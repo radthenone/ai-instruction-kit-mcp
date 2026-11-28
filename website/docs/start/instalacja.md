@@ -86,6 +86,6 @@ printf '%s' '{"tool_input":{"command":"git reset --hard HEAD"}}' \
 git status --short -uall .claude .codex .github/prompts
 ```
 
-Zewnętrzny review `/open-code-review` (opcjonalnie, potrzebny w domyślnym `night-run` przy plikach wykonywalnych): zob. [Narzędzia zewnętrzne](narzedzia-zewnetrzne.md).
+Zewnętrzny review `/open-code-review-delegate` (opcjonalnie, potrzebny w domyślnym `night-run` przy plikach wykonywalnych; tryb natywny `/open-code-review` jako opcja z providerem): zob. [Narzędzia zewnętrzne](narzedzia-zewnetrzne.md).
 
 Dalej: [Pierwsza konfiguracja projektu](pierwsza-konfiguracja.md).

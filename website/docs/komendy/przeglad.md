@@ -38,7 +38,7 @@ Szczegóły: [Git](git.md).
 | `review-tests` | dowód, że testy i komendy faktycznie przechodzą |
 | `review-edge` | przypadki brzegowe, regresje, brakująca walidacja |
 | `review-council` | rada trzech delegatów w rundach, dla dużych decyzji |
-| `/open-code-review` (zewnętrzny) | przegląd diffa przez `ocr`, domyślny review nocy przy plikach wykonywalnych; zob. [Narzędzia zewnętrzne](../start/narzedzia-zewnetrzne.md) |
+| `/open-code-review-delegate` (zewnętrzny) | przegląd diffa modelem hosta przez `ocr`, domyślny review nocy przy plikach wykonywalnych (tryb natywny `/open-code-review` jako opcja z providerem); zob. [Narzędzia zewnętrzne](../start/narzedzia-zewnetrzne.md) |
 
 Szczegóły: [Review](review.md).
 
