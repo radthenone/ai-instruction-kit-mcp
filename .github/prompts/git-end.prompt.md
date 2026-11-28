@@ -159,15 +159,18 @@ Bez `#N`: bez `Closes`. Istniejący PR: `gh pr view --json url -q .url`.
 
 ### 4. Checks (CI) i wątki review bota (CodeRabbit)
 
+**W T3 Code:** po `gh pr create` i `link_pull_request` (natywnie lub przez fallback `acp-mcp-call`) kończysz; nie uruchamiasz `gh pr checks --watch`, `sleep`, pętli; nie wołasz `watch_pull_request` (obserwację CI oraz wątki bota przejmuje wątek główny T3 wg karty transportu). Czerwone CI ani `no checks reported` nie są tu sprawdzane; raport oddajesz z oznaczeniem `checks: przejęte przez wątek główny T3`.
+
+**Poza T3 Code:**
 Po utworzeniu PR (lub na istniejącym PR) sprawdź status CI:
 
 ```bash
 gh pr checks <PR> --watch
 ```
 
-Czerwone CI → hand-back z logiem CI, kodu nie naprawiasz.
+Czerwone CI → hand-back z logiem CI, kodu nie naprawiasz (w T3 Code: `gh pr checks --watch` nie uruchamiasz, checks przejmuje wątek główny T3).
 
-Gdy `gh pr checks` zwróci `no checks reported` (błąd/brak CI): odczekaj 60 s i powtórz sprawdzenie raz (checki mogą rejestrować się z opóźnieniem). Jeśli nadal brak checks: przy `Host: local` po przejściu bramek szybkich przejdź do obsługi wątków review; przy `Host: vps` brak CI to błąd (hand-back z logiem CI, brak merge).
+Gdy `gh pr checks` zwróci `no checks reported` (błąd/brak CI): odczekaj 60 s i powtórz sprawdzenie raz (checki mogą rejestrować się z opóźnieniem). Jeśli nadal brak checks: przy `Host: local` po przejściu bramek szybkich przejdź do obsługi wątków review; przy `Host: vps` brak CI to błąd (hand-back z logiem CI, brak merge; w T3 Code nie dotyczy — checks i wątki bota prowadzi wątek główny T3).
 
 Po zielonych checks (lub przy `Host: local` bez checks po bramkach szybkich) przejdź do obsługi wątków review:
 
@@ -180,7 +183,7 @@ Jeśli brak `coderabbit` w `integrations:` — krok wątków bota jest pominięt
 
 **Wyzwalacz review bota (repo bez auto review):**
 Publiczne repo z mniej niż 10 gwiazdkami na darmowym tierze CodeRabbit nie dostaje automatycznych review, więc review wywołuje agent. Komendy działają mimo wyłączonego auto review.
-- Warunek: tylko gdy `coderabbit` jest w `integrations:` (bez integracji krok pominięty). Zaraz po `gh pr create`, przed `gh pr checks --watch` (albo na istniejącym PR bez review bota) odczytaj komentarze bota; czekaj na pierwszy komentarz bota maks. 3 min. Trigger jest potrzebny, gdy komentarz bota zawiera `does not receive automatic reviews`. Bez tego komunikatu (auto review działa) niczego nie wysyłasz, żeby nie dublować review. Sygnałem jest komentarz bota, nie stan checka `CodeRabbit`: `skipped` bywa też pauzą po serii commitów, gdy review i tak jest.
+- Warunek: tylko gdy `coderabbit` jest w `integrations:` (bez integracji krok pominięty). Zaraz po `gh pr create`, przed `gh pr checks --watch` (albo na istniejącym PR bez review bota; w T3 Code bez `gh pr checks --watch`, trigger i obserwację review bota przejmuje wątek główny T3) odczytaj komentarze bota; czekaj na pierwszy komentarz bota maks. 3 min. Trigger jest potrzebny, gdy komentarz bota zawiera `does not receive automatic reviews`. Bez tego komunikatu (auto review działa) niczego nie wysyłasz, żeby nie dublować review. Sygnałem jest komentarz bota, nie stan checka `CodeRabbit`: `skipped` bywa też pauzą po serii commitów, gdy review i tak jest.
 ```bash
 PR_NUMBER=$(gh pr view --json number -q .number)
 REPO_OWNER=$(gh repo view --json owner -q .owner.login)
@@ -335,7 +338,7 @@ to inna rzecz, target mergu, nie branch do którego user wraca w IDE).
 
 ### 6. Raport
 
-Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone checks z `gh pr checks --watch`, błąd CI lub potwierdzony brak checks po timeout). Raport bez końcowego stanu `gh pr checks` (przed zakończeniem `gh pr checks --watch`) jest zakazany.
+Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone checks z `gh pr checks --watch`, błąd CI lub potwierdzony brak checks po timeout). Raport bez końcowego stanu `gh pr checks` (przed zakończeniem `gh pr checks --watch`) jest zakazany — w T3: po `gh pr create` i `link_pull_request` kończysz; nie uruchamiasz `gh pr checks --watch`, `sleep`, pętli; raport bez końcowego stanu checks dozwolony tylko w tej ścieżce z oznaczeniem „checks: przejęte przez wątek główny T3”.
 
 ```markdown
 ## /git-end OK
@@ -355,5 +358,5 @@ Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone ch
 - Nie force na chronione; na feature `--force-with-lease` tylko za zgodą.  
 - Nie `gh pr merge` bez wyraźnej prośby + green CI.  
 - Nie sekretów w commitach.
-- Czerwone CI (`gh pr checks --watch`): hand-back z logiem CI, kodu nie naprawiasz.
-- Zakaz oddawania raportu bez końcowego stanu `gh pr checks` (nigdy nie oddawaj wyniku przed zakończeniem `gh pr checks --watch`).
+- Czerwone CI (`gh pr checks --watch`): hand-back z logiem CI, kodu nie naprawiasz (w T3: po `gh pr create` i `link_pull_request` kończysz; nie uruchamiasz `gh pr checks --watch`, `sleep`, pętli; nie wołasz `watch_pull_request`, a checks przejmuje wątek główny T3).
+- Zakaz oddawania raportu bez końcowego stanu `gh pr checks` (nigdy nie oddawaj wyniku przed zakończeniem `gh pr checks --watch`; w T3: po `gh pr create` i `link_pull_request` raport bez końcowego stanu checks dozwolony tylko w tej ścieżce z oznaczeniem „checks: przejęte przez wątek główny T3”).
