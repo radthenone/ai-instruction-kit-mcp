@@ -57,11 +57,10 @@ class TestNightRunT3CardContract(unittest.TestCase):
 
     def test_gate_in_night_run_agent(self) -> None:
         """Jedno zdanie bramki w night-run.md."""
-        self.assertIn("delegate_task", self.agent_text)
         self.assertIn(".ai/night-run-t3.md", self.agent_text)
         self.assertIn("karta zastępuje transport, nie kroki procedury", self.agent_text)
-        self.assertIn("T3_ACP_MCP_NODE", self.agent_text)
-        self.assertIn("orchestrator_capabilities", self.agent_text)
+        self.assertIn("T3CODE_THREAD_ID", self.agent_text)
+        self.assertIn("nie po liście narzędzi `t3_*` ani po `T3_ACP_MCP_NODE`", self.agent_text)
 
     def test_t3_tool_invocation_rule_and_acp_fallback(self) -> None:
         """Reguła wywołań narzędzi T3 Code: natywne -> acp-mcp-call -> needs-human oraz wymagane identyfikatory."""
@@ -117,7 +116,7 @@ class TestNightRunT3CardContract(unittest.TestCase):
     def test_t3_environment_detection_in_child_paths(self) -> None:
         """Wykrycie T3 jest środowiskowe: w T3 dziecko kończy po PR; bez znacznika i bez ścieżki (b)."""
         self.assertIn("karta T3 w użyciu", self.git_end_text)
-        self.assertIn("T3_ACP_MCP_NODE", self.git_end_text)
+        self.assertIn("T3CODE_THREAD_ID", self.git_end_text)
         self.assertNotIn("transport: t3", self.git_end_text)
         self.assertNotIn("transport: t3", self.ticket_text)
         self.assertNotIn("(b) samodzielnie", self.git_end_text)
@@ -128,19 +127,15 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("gh pr checks <PR> --watch", self.git_end_text)
 
     def test_t3_condition_shared_by_gate_ticket_and_git_end(self) -> None:
-        """Jeden warunek karty T3: ta sama lista sygnałów i plik karty w bramce night-run oraz git-end."""
-        signals = (
-            "`delegate_task`, `watch_pull_request`, `link_pull_request`, `unwatch_pull_request`, "
-            "`write_pull_request_guides`, `t3_pending_request`, `t3_thread_organize`, `task_status`, "
-            "`orchestrator_capabilities`, `t3_*`"
-        )
-        self.assertIn(signals, self.agent_text)
-        self.assertIn(signals, self.git_end_text)
+        """Jeden warunek karty T3: zmienna T3CODE_THREAD_ID i plik karty w bramce night-run, sesji ticketu i git-end."""
+        self.assertIn("T3CODE_THREAD_ID", self.agent_text)
+        self.assertIn("T3CODE_THREAD_ID", self.git_end_text)
         self.assertIn(".ai/night-run-t3.md", self.agent_text)
         self.assertIn(".ai/night-run-t3.md", self.git_end_text)
-        self.assertIn("T3_ACP_MCP_NODE", self.agent_text)
-        self.assertIn("T3_ACP_MCP_NODE", self.git_end_text)
         self.assertIn("karta T3 w użyciu", self.ticket_text)
+        self.assertIn("niezależnie od providera", self.git_end_text)
+        self.assertIn("niezależnie od providera", self.ticket_text)
+        self.assertIn("niezależnie od providera", self.card_text)
 
     def test_git_end_names_t3_tools_explicitly(self) -> None:
         """L-3: git-end wypisuje nazwy narzędzi T3 wprost."""
