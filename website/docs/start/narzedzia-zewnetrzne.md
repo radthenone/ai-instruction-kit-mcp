@@ -46,7 +46,7 @@ ocr config provider      # interaktywnie; klucz API zostaje lokalnie
 ocr llm test             # sprawdza połączenie z providerem
 ```
 
-Bez providera OCR użyj `open-code-review-delegate` (model hosta, bez klucza OCR). W `night-run` podaj go jako skill review w argumentach.
+Bez providera OCR użyj `open-code-review-delegate` (model hosta, bez klucza OCR). W `night-run` skille review z argumentów zastępują cały domyślny łańcuch, więc podaj pełny zestaw, np. `/kit-ai:review-bugbot /open-code-review-delegate /kit-ai:review-edge`.
 
 ## Caveman i Ponytail
 
