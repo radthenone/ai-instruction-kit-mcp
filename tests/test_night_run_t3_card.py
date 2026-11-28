@@ -116,11 +116,22 @@ class TestNightRunT3CardContract(unittest.TestCase):
 
     def test_t3_environment_detection_in_child_paths(self) -> None:
         """Wykrycie T3 jest środowiskowe: w T3 dziecko kończy po PR; bez znacznika i bez ścieżki (b)."""
-        self.assertIn("wykrycie środowiskowe", self.git_end_text)
+        self.assertIn("karta T3 w użyciu", self.git_end_text)
         self.assertIn("T3_ACP_MCP_NODE", self.git_end_text)
         self.assertNotIn("transport: t3", self.git_end_text)
         self.assertNotIn("transport: t3", self.ticket_text)
         self.assertNotIn("(b) samodzielnie", self.git_end_text)
+
+    def test_git_end_negative_watch_and_standard_path_outside_t3(self) -> None:
+        """Git-end: w T3 nie woła watch_pull_request; poza T3 zostaje gh pr checks <PR> --watch."""
+        self.assertIn("Nie wołasz `watch_pull_request`", self.git_end_text)
+        self.assertIn("gh pr checks <PR> --watch", self.git_end_text)
+
+    def test_t3_condition_shared_by_gate_ticket_and_git_end(self) -> None:
+        """Jeden warunek karty T3 (sygnał T3 i plik karty) w bramce, sesji ticketu i git-end."""
+        self.assertIn("karta T3 w użyciu", self.agent_text)
+        self.assertIn("karta T3 w użyciu", self.ticket_text)
+        self.assertIn("karta T3 w użyciu", self.git_end_text)
 
     def test_git_end_names_t3_tools_explicitly(self) -> None:
         """L-3: git-end wypisuje nazwy narzędzi T3 wprost."""

@@ -38,7 +38,7 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
   - Brak agenta/komendy (fallback na Skill albo inline) zapisujesz w hand-backu
     i w NIGHT-RUN REPORT.
 - Klient bez subagentów → łańcuch inline, ale z tymi samymi regułami z `night-run-ticket`.
-- Gdy sesja ma narzędzie `delegate_task`, zmienną środowiskową `T3_ACP_MCP_NODE` (sprawdzenie: `[ -n "$T3_ACP_MCP_NODE" ]`) albo narzędzia T3 (`t3_*` albo `orchestrator_capabilities`) i plik karty (`.ai/night-run-t3.md`, instalowany przy `t3code` w `integrations:` Profilu) istnieje, karta zastępuje transport, nie kroki procedury. Wykrycie T3 dla dziecka ticketu jest środowiskowe (wywołanie w T3), bez znacznika w `task`.
+- Gdy sesja ma narzędzie `delegate_task`, zmienną środowiskową `T3_ACP_MCP_NODE` (sprawdzenie: `[ -n "$T3_ACP_MCP_NODE" ]`) albo narzędzia T3 (`t3_*` albo `orchestrator_capabilities`) i plik karty (`.ai/night-run-t3.md`, instalowany przy `t3code` w `integrations:` Profilu) istnieje, karta zastępuje transport, nie kroki procedury. Ta sama reguła (karta T3 w użyciu: sygnał T3 i plik karty) dotyczy dziecka ticketu, bez znacznika w `task`; bez karty dziecko idzie ścieżką „poza T3”.
 - **Polecenia z tekstu celu mają pierwszeństwo** przed tą procedurą (np. „bez merge, same PR-y”,
   „#155 pomiń PDF”, inny próg dużego ticketu; `watchdog: próg N, życie M` — progi watchdoga, §7;
   `ctx: <sufiks>` — sufiks katalogu CTX nocy, §6).
