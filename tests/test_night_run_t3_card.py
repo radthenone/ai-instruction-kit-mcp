@@ -114,10 +114,10 @@ class TestNightRunT3CardContract(unittest.TestCase):
     def test_git_end_prompt_t3_path(self) -> None:
         """Szablon .github/prompts/git-end.prompt.md zawiera ścieżkę T3 Code."""
         prompt_path = KIT_ROOT / ".github" / "prompts" / "git-end.prompt.md"
-        if prompt_path.is_file():
-            text = prompt_path.read_text(encoding="utf-8")
-            self.assertIn("link_pull_request", text)
-            self.assertIn("checks: przejęte przez wątek główny T3", text)
+        self.assertTrue(prompt_path.is_file(), f"Brak pliku {prompt_path}")
+        text = prompt_path.read_text(encoding="utf-8")
+        self.assertIn("link_pull_request", text)
+        self.assertIn("checks: przejęte przez wątek główny T3", text)
 
     def test_ticket_session_delegation_in_card(self) -> None:
         """Sesja ticketu: delegate_task, worktree, async, clientRequestId, task."""
