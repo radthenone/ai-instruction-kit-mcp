@@ -29,7 +29,7 @@ Opcje:
   --with-overlay      Skopiuj templates/project.md → .ai/project.md (jeśli brak)
   --skip-agents       Nie kopiuj agentów (/kit-ai:git-*, /kit-ai:review-*, /kit-ai:subagent-*) ani skilli
                       z templates/shared/skills/
-  --with-plugins      Best-effort doinstaluj zewnętrzne pluginy (mattpocock skills przez npx;
+  --with-plugins      Best-effort doinstaluj zewnętrzne pluginy (mattpocock skills i open-code-review przez npx;
                       Superpowers/Autopilot tylko instrukcja — to marketplace pluginów Claude/Cursor,
                       nie da się zainstalować z skryptu). Wymaga npx w PATH (Node.js)
   --keep-unselected-clients
@@ -1122,20 +1122,29 @@ install_opencode() {
 install_plugins() {
   echo ""
   echo "== --with-plugins =="
-  if command -v npx >/dev/null 2>&1; then
+  # Kreator `npx skills add` jest interaktywny — bez terminala zawiesiłby bootstrap.
+  if command -v npx >/dev/null 2>&1 && [[ -t 0 ]]; then
     echo "  -> mattpocock/skills (npx skills@latest add mattpocock/skills)"
     (cd "$TARGET" && npx --yes skills@latest add mattpocock/skills) || \
       echo "  ! npx skills add nie powiodło się — doinstaluj ręcznie w $TARGET" >&2
+    echo "  -> alibaba/open-code-review (npx skills@latest add alibaba/open-code-review; w kreatorze wybierz Global)"
+    (cd "$TARGET" && npx --yes skills@latest add alibaba/open-code-review) || \
+      echo "  ! npx skills add open-code-review nie powiodło się — doinstaluj ręcznie w $TARGET" >&2
   else
-    echo "  ! brak npx w PATH — pomiń mattpocock/skills albo zainstaluj Node.js, potem ręcznie:" >&2
+    echo "  ! brak npx w PATH albo terminala (kreator npx skills jest interaktywny) — doinstaluj ręcznie:" >&2
     echo "      cd $TARGET && npx skills@latest add mattpocock/skills" >&2
+    echo "      cd $TARGET && npx skills@latest add alibaba/open-code-review" >&2
   fi
   cat <<'EOF'
   -> Superpowers (Claude Code plugin marketplace) — bez CLI, ręcznie w Claude Code:
        /plugin marketplace add obra/superpowers-marketplace
        /plugin install superpowers@superpowers-marketplace
   -> Autopilot (Cursor) — ręcznie w Cursor: Settings → Extensions/Skills → Autopilot.
-  Te trzy to zewnętrzne ekosystemy pluginów (Claude/Cursor), nie ten kit — zob. dokumentację kita
+  -> open-code-review: CLI `ocr` i provider LLM (domyślny review nocy /open-code-review), ręcznie:
+       npm install -g @alibaba-group/open-code-review
+       ocr config provider
+       ocr llm test
+  Wszystko powyżej to zewnętrzne narzędzia, nie ten kit — zob. dokumentację kita
   „Narzędzia zewnętrzne”.
 EOF
 }
