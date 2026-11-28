@@ -161,20 +161,27 @@ Bez `#N`: bez `Closes`. Istniejący PR: `gh pr view --json url -q .url`.
 
 ### 4. Checks (CI) i wątki review bota (CodeRabbit)
 
+**Ścieżka T3 Code** (karta T3 w użyciu: wykrycie wyłącznie po zmiennej `T3CODE_THREAD_ID` i istniejący `.ai/night-run-t3.md`, identycznie jak w bramce `night-run.md`; niezależnie od providera; bez znacznika w zleceniu):
+- Narzędzia T3 w tej ścieżce (nazwy wprost): `delegate_task`, `watch_pull_request`, `link_pull_request`, `unwatch_pull_request`, `write_pull_request_guides`, `t3_pending_request`, `t3_thread_organize`, `task_status`.
+- W T3 zawsze: po `gh pr create` i `link_pull_request` kończysz. Nie wołasz `watch_pull_request`, nie uruchamiasz `gh pr checks --watch`, `sleep` ani pętli. Obserwację PR woła wątek wywołujący git-end (karta §0): dla sesji ticketu — wątek główny orkiestratora (§4a karty); dla wywołania interaktywnego — ta sesja po zwrocie git-enda: `watch_pull_request` (natywnie albo `acp-mcp-call`), raport stanu checks; bez merge i bez prośby o merge. Trigger review (tylko przy `integrations: coderabbit`) wysyła git-end po `gh pr create`, bez czekania na odpowiedź bota.
+- Czerwone CI i brak checks: w sesji ticketu obsługuje wątek główny wg karty §4a (runda naprawcza z puli 6, log CI przez `t3_thread_send`; brak checks przy `Host: vps` → needs-human, bez merge). Przy wywołaniu interaktywnym czerwone CI to hand-back z logiem do autora zmiany; git-end nie wysyła nic do wątku i nie merguje.
+- Raport oddajesz z oznaczeniem `checks: przejęte przez wątek główny T3`.
+
+**Poza T3 Code:**
 Po utworzeniu PR (lub na istniejącym PR) sprawdź status CI:
 
 ```bash
 gh pr checks <PR> --watch
 ```
 
-Czerwone CI → hand-back z logiem CI, kodu nie naprawiasz.
+Czerwone CI → hand-back z logiem CI, kodu nie naprawiasz (w T3: `gh pr checks --watch` nie uruchamiasz; checks obserwuje wątek główny T3 wg §4a karty).
 
 Gdy `gh pr checks` zwróci `no checks reported` (błąd/brak CI): odczekaj 60 s i powtórz sprawdzenie raz (checki mogą rejestrować się z opóźnieniem). Jeśli nadal brak checks: przy `Host: local` po przejściu bramek szybkich przejdź do obsługi wątków review; przy `Host: vps` brak CI to błąd (hand-back z logiem CI, brak merge).
 
 Po zielonych checks (lub przy `Host: local` bez checks po bramkach szybkich) przejdź do obsługi wątków review:
 
 **Właściciel procedury i rund:**
-Właścicielem procedury obsługi wątków i zapytań GraphQL jest `git-end` (ten krok definiuje zapytania, filtrowanie, decyzje i reguły rund). Jednak `git-end` sam kodu nie naprawia (kodu nie naprawiasz): w procedurze autonomicznej `night-run` wykonawcą i prowadzącym rundy jest subagent ticketu (to on bada wątki, modyfikuje kod, dopisuje testy i odpowiada botowi, a `git-end` służy do pusha i checks); w pracy interaktywnej poprawki w kodzie wykonuje autor zmiany. Czerwone CI po pushu rundy wlicza się do limitu 3 prób CI (naprawa błędu CI po pushu rundy pomniejsza pulę 3 prób CI).
+Właścicielem procedury obsługi wątków i zapytań GraphQL jest `git-end` (ten krok definiuje zapytania, filtrowanie, decyzje i reguły rund). Jednak `git-end` sam kodu nie naprawia (kodu nie naprawiasz): w procedurze autonomicznej `night-run` wykonawcą i prowadzącym rundy jest subagent ticketu (to on bada wątki, modyfikuje kod, dopisuje testy i odpowiada botowi, a `git-end` służy do pusha i checks); w pracy interaktywnej poprawki w kodzie wykonuje autor zmiany. Czerwone CI po pushu rundy wlicza się do puli 6 rund po pushu.
 
 **Gate na integrację:**
 Wątki sprawdzasz **tylko wtedy, gdy `coderabbit` jest na liście `integrations:` w Profilu** (`.ai/project.profile.yaml` / MCP `get_bundle`).
@@ -182,7 +189,7 @@ Jeśli brak `coderabbit` w `integrations:` — krok wątków bota jest pominięt
 
 **Wyzwalacz review bota (repo bez auto review):**
 Publiczne repo z mniej niż 10 gwiazdkami na darmowym tierze CodeRabbit nie dostaje automatycznych review, więc review wywołuje agent. Komendy działają mimo wyłączonego auto review.
-- Warunek: tylko gdy `coderabbit` jest w `integrations:` (bez integracji krok pominięty). Zaraz po `gh pr create`, przed `gh pr checks --watch` (albo na istniejącym PR bez review bota) odczytaj komentarze bota; czekaj na pierwszy komentarz bota maks. 3 min. Trigger jest potrzebny, gdy komentarz bota zawiera `does not receive automatic reviews`. Bez tego komunikatu (auto review działa) niczego nie wysyłasz, żeby nie dublować review. Sygnałem jest komentarz bota, nie stan checka `CodeRabbit`: `skipped` bywa też pauzą po serii commitów, gdy review i tak jest.
+- Warunek: tylko gdy `coderabbit` jest w `integrations:` (bez integracji krok pominięty). Zaraz po `gh pr create`, przed `gh pr checks --watch` (albo na istniejącym PR bez review bota) odczytaj komentarze bota; poza T3 czekaj na pierwszy komentarz bota maks. 3 min. W T3 (bez `gh pr checks --watch`) czytasz komentarze raz, bez czekania: obecny komunikat `does not receive automatic reviews` → trigger; brak komunikatu w tym odczycie → trigger też (podwójne review kosztuje mniej niż brak review). Podmiot triggera: git-end w sesji, która go wywołała. Poza T3 trigger jest potrzebny, gdy komentarz bota zawiera `does not receive automatic reviews`. Poza T3 bez tego komunikatu (auto review działa) niczego nie wysyłasz, żeby nie dublować review. Sygnałem jest komentarz bota, nie stan checka `CodeRabbit`: `skipped` bywa też pauzą po serii commitów, gdy review i tak jest.
 ```bash
 PR_NUMBER=$(gh pr view --json number -q .number)
 REPO_OWNER=$(gh repo view --json owner -q .owner.login)
@@ -192,7 +199,7 @@ BOT_COMMENTS=$(gh api --paginate "repos/$REPO_OWNER/$REPO_NAME/issues/$PR_NUMBER
 [ "$READ_OK" = 1 ] && printf '%s' "$BOT_COMMENTS" | grep -q "does not receive automatic reviews"  # trigger, gdy 0
 ```
 Błąd odczytu (niezerowy kod `gh api`) to nie brak komunikatu: ponów odczyt raz, a przy kolejnym błędzie odnotuj go w raporcie i wyślij trigger (podwójne review kosztuje mniej niż brak review). Trigger pomijasz tylko po udanym odczycie bez komunikatu.
-- Pierwszy trigger na PR: `gh pr comment "$PR_NUMBER" --body "@coderabbitai full review"`. Po każdym kolejnym pushu rundy naprawczej na tym PR: `gh pr comment "$PR_NUMBER" --body "@coderabbitai review"` (przyrostowo, od ostatniego review). Komenda jest jedyną treścią komentarza. Stan trybu ręcznego trzyma sam PR: trigger po pushu wysyłasz, gdy na PR jest już komentarz `@coderabbitai full review` (sprawdź komentarze PR, także po wznowieniu sesji), bo bot podmienia swój komentarz walkthrough i komunikat o braku auto review nie zawsze jest widoczny. W `night-run` trigger po pushu rundy wysyła `git-end` razem z pushem; subagent ticketu go nie powtarza.
+- Pierwszy trigger na PR: `gh pr comment "$PR_NUMBER" --body "@coderabbitai full review"`. Po każdym kolejnym pushu rundy naprawczej na tym PR: `gh pr comment "$PR_NUMBER" --body "@coderabbitai review"` (przyrostowo, od ostatniego review). Komenda jest jedyną treścią komentarza. Stan trybu ręcznego trzyma sam PR: trigger po pushu wysyłasz, gdy na PR jest już komentarz `@coderabbitai full review` (sprawdź komentarze PR, także po wznowieniu sesji), bo bot podmienia swój komentarz walkthrough i komunikat o braku auto review nie zawsze jest widoczny. W `night-run` (także w T3) trigger po pushu rundy wysyła `git-end` razem z pushem, tylko przy `integrations: coderabbit`; subagent ticketu go nie powtarza.
 - `Review rate limited` w odpowiedzi bota nie jest rundą ani brakiem review: pauza. Odczekaj czas z komunikatu (`@coderabbitai rate limit` podaje termin) i wyślij tę samą komendę ponownie. Limit pauzy to łącznie 60 min od pierwszej odpowiedzi `Review rate limited` dla tego head, niezależnie od liczby ponowień. W trakcie pauzy limit 10–15 min na review nie biegnie i nie podejmujesz decyzji o braku review; liczysz go od odpowiedzi `Review triggered.`. Po 60 min pauzy → reguła „Brak review po limicie” (niżej).
 - `files exceed the limit` (limit plików na review) → odnotuj w raporcie „review pominięte: limit plików” i przejdź dalej bez blokady, także przy R ≥ 1. Ponownej komendy nie wysyłasz.
 - Limit czasu czekania na review („Pobranie wątków”) liczysz od wysłania komendy, a przy pauzie po limicie od odpowiedzi `Review triggered.`.
@@ -276,7 +283,7 @@ mutation($threadId: ID!) {
 ```
 
 **Rundy wątków (maks. 6 rund):**
-- Definicja rundy: runda w puli 6 rund po pushu to push z poprawką (współdzielona między poprawkami po czerwonym CI a poprawkami po uwagach CodeRabbit — zarówno z otwartych wątków, jak i uwag actionable w treści review bota na bieżący head). Runda startuje wtedy, gdy czerwone CI wymaga poprawki w kodzie lub gdy bot ma otwarte wątki bądź uwagi actionable w treści review na bieżący head wymagające poprawek w kodzie. Cykl z samymi odpowiedziami z uzasadnieniem lub resolve nieaktualnych wątków nie jest rundą naprawczą i nie zwiększa licznika `R`.
+- Definicja rundy: runda w puli 6 rund po pushu to push z poprawką (współdzielona z poprawkami po czerwonym CI; poprawki po uwagach CodeRabbit — z otwartych wątków i uwag actionable w treści review bota na bieżący head — wchodzą do niej tylko przy `integrations: coderabbit`). Runda startuje wtedy, gdy czerwone CI wymaga poprawki w kodzie lub gdy bot ma otwarte wątki bądź uwagi actionable w treści review na bieżący head wymagające poprawek w kodzie. Cykl z samymi odpowiedziami z uzasadnieniem lub resolve nieaktualnych wątków nie jest rundą naprawczą i nie zwiększa licznika `R`.
 - Kontrola limitu, także po wznowieniu: przed każdą rundą naprawczą (przed pushem) sprawdź `R >= 6` (R z `## Stan`, sprzed zwiększenia; brak linii dla #<N> → R z prompta). Jeśli `R >= 6` przed zwiększeniem licznika, nie zapisuj R+1 i zastosuj „Priorytet przy R = 6” (poniżej).
 - Przed każdym pushem naprawczym, także gdy w jednym wywołaniu jest ich więcej, odczytaj `coderabbit-rundy: #<N> <R>` z `## Stan` CTX (R = wartość odczytana przed tą rundą; brak linii dla #<N> → R z prompta), zapisz `coderabbit-rundy: #<N> <R+1>` (zastąp istniejącą linię dla #<N>, jedna linia w `## Stan`) i dopiero potem push i zmianę wątków. To jedyny zapis licznika w tym cyklu: obsługa odpowiedzi i wątków przestarzałych go nie powtarza. Przerwanie po zapisie zawyża licznik o jeden, nigdy go nie zaniża. Zapis tylko w procedurze night-run, gdy prompt niesie ścieżkę `<CTX>`. Bez `<CTX>` licznika nie zapisujesz: kontrolę limitu prowadź z R z prompta i rund wykonanych w tym wywołaniu, a wartość zwróć w raporcie.
 - W rundzie obsługujesz **wszystkie otwarte wątki naraz**:
@@ -337,7 +344,7 @@ to inna rzecz, target mergu, nie branch do którego user wraca w IDE).
 
 ### 6. Raport
 
-Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone checks z `gh pr checks --watch`, błąd CI lub potwierdzony brak checks po timeout). Raport bez końcowego stanu `gh pr checks` (przed zakończeniem `gh pr checks --watch`) jest zakazany.
+Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone checks z `gh pr checks --watch`, błąd CI lub potwierdzony brak checks po timeout). Raport bez końcowego stanu `gh pr checks` (przed zakończeniem `gh pr checks --watch`) jest zakazany — w T3: po `gh pr create` i `link_pull_request` kończysz; nie uruchamiasz `gh pr checks --watch`, `sleep`, pętli; raport bez końcowego stanu checks dozwolony tylko w T3 z oznaczeniem „checks: przejęte przez wątek główny T3”.
 
 ```markdown
 ## /kit-ai/git-end OK
@@ -345,7 +352,7 @@ Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone ch
 - PR: <url>
 - Base: … (target PR-a — merge base, nie branch powrotu)
 - Closes: #N
-- Checks: … (końcowy stan z `gh pr checks`: pass / fail / brak checks po timeout)
+- Checks: … (końcowy stan z `gh pr checks`: pass / fail / brak checks po timeout; w T3: `przejęte przez wątek główny T3`; następny krok wywołującego: `watch_pull_request` (natywnie albo `acp-mcp-call`))
 - Etykieta / tablica: … (albo „brak dopasowania” / „brak scope project”)
 - Rundy CodeRabbit: … (0–6 albo „pominięto — brak coderabbit w integrations”; trigger: `full review` / `review` ×K / brak, gdy auto review działa)
 - IDE teraz na: … (branch powrotu jeśli był zapisany, inaczej nadal branch feature)
@@ -357,5 +364,5 @@ Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone ch
 - Nie force na chronione; na feature `--force-with-lease` tylko za zgodą.  
 - Nie `gh pr merge` bez wyraźnej prośby + green CI.  
 - Nie sekretów w commitach.
-- Czerwone CI (`gh pr checks --watch`): hand-back z logiem CI, kodu nie naprawiasz.
-- Zakaz oddawania raportu bez końcowego stanu `gh pr checks` (nigdy nie oddawaj wyniku przed zakończeniem `gh pr checks --watch`).
+- Czerwone CI (`gh pr checks --watch`): hand-back z logiem CI, kodu nie naprawiasz (w T3: po `gh pr create` i `link_pull_request` kończysz, checks przejmuje wątek główny T3 wg §4a karty; nigdy `sleep` ani pętla).
+- Zakaz oddawania raportu bez końcowego stanu `gh pr checks` (nigdy nie oddawaj wyniku przed zakończeniem `gh pr checks --watch`; w T3: po `gh pr create` i `link_pull_request` raport bez końcowego stanu checks dozwolony tylko w T3 z oznaczeniem „checks: przejęte przez wątek główny T3”).

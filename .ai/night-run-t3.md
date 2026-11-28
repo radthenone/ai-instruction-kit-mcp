@@ -3,6 +3,19 @@
 Karta transportu dla procedury `/night-run` w środowisku T3 Code (plik instalowany jako `.ai/night-run-t3.md`).
 Zastępuje transport procedury `/night-run` (uruchamianie i nadzór zadań, sprzątanie, raportowanie), nie zmienia kroków procedury zlecenia ticketu (`night-run-ticket`).
 
+## 0. Jednolita reguła wywołań narzędzi T3 Code (natywne i fallback ACP)
+
+Wykrycie T3 (karta w użyciu): wyłącznie zmienna środowiskowa `T3CODE_THREAD_ID` (ustawiona w claudeAgent i antigravity). Nie wykrywaj po liście narzędzi `t3_*` ani po `T3_ACP_MCP_NODE`; `T3_ACP_MCP_NODE` jest wyłącznie mechanizmem fallbacku `acp-mcp-call` (pkt 2). Reguła dotyczy każdego providera.
+
+Od startu do sprzątania (także po utworzeniu PR przez `gh pr create`) każde wywołanie narzędzia środowiska T3 Code (`delegate_task`, `task_status`, `task_cancel`, `link_pull_request`, `watch_pull_request`, `unwatch_pull_request`, `schedule_task`, `t3_pending_request`, `t3_thread_organize`, `write_pull_request_guides` (wołane po otrzymaniu hand-backu z URL PR), `orchestrator_capabilities`) obowiązuje jednolita hierarchia wywołań:
+1. **Narzędzie natywne:** w pierwszej kolejności sprawdzasz i uruchamiasz narzędzie natywne dostępne w sesji.
+2. **Fallback `acp-mcp-call` przez `T3_ACP_MCP_NODE`:** gdy narzędzia natywnego brak w sesji, obowiązuje OBOWIĄZKOWY fallback przez wywołanie `acp-mcp-call` za pośrednictwem środowiska Node ze zmiennej `T3_ACP_MCP_NODE` (oraz `T3_ACP_MCP_ENTRYPOINT`, gdy jest ustawione): nazwa narzędzia + argumenty w formacie JSON. Konkretny format wywołania helpera potwierdza środowisko T3 (w karcie przyjęte jako założenie, nie fakt zweryfikowany). Obowiązuje bezwzględny zakaz raportowania „`watch_pull_request niedostępne`” bez uprzedniej próby wywołania przez fallback `acp-mcp-call`.
+3. **Fail-closed (`needs-human`):** gdy obie ścieżki (narzędzie natywne oraz fallback `acp-mcp-call`) zawiodą → natychmiastowy jawny stan `needs-human` (fail-closed); zakaz `sleep`, zakaz `gh pr checks --watch`, zakaz pętli odpytywania. Wyjątek timera: dla `schedule_task`, przy obu zawodnych ścieżkach, użyj timera środowiska; `needs-human` dopiero, gdy brak także timera.
+
+**Obowiązkowy check i podział ról przy obserwacji PR:**
+- Po `link_pull_request` wątek główny (orkiestrator night-run albo sesja interaktywna, która wywołała git-end; interaktywnie bez merge) woła `watch_pull_request` (natywnie lub przez fallback `acp-mcp-call`) obowiązkowo przed końcem tury.
+- Dziecko ticketu (sesja delegowana) NIGDY nie woła `watch_pull_request` (delegated children never watch; niezależnie od providera): obserwację CI przejmuje wątek główny, także przy pracy single-ticket lub inline w T3.
+
 ## 1. Sesja ticketu (orkiestrator → dziecko ticketu)
 
 Orkiestrator nocy uruchamia sesję dla każdego ticketu za pomocą narzędzia `delegate_task`:
@@ -59,8 +72,19 @@ Przykład: `review: claude claude-haiku-5-5` → `target: {providerInstanceId: "
 
 - watchdog i cron pominięte: w środowisku T3 nie uruchamia się skryptu `.ai/night-run-watchdog.sh` ani `CronCreate` (T3 samodzielnie zarządza cyklem życia zadań i wątków w tle).
 - oczekujące prośby: orkiestrator sprawdza `t3_pending_request(action: 'list')` po każdym `delegate_task` i przy każdym `task_status` i automatycznie zatwierdza (`action: 'respond'`) wyłącznie pytanie o zaufanie do worktree utworzonego przez tę noc (ścieżka pod katalogiem worktree T3 tego uruchomienia, porównana ze ścieżką worktree sesji ticketu z wyniku `delegate_task`; brak pewności dopasowania → needs-human). Każdy inny oczekujący dialog (także uprawnienia narzędzi) nie jest zatwierdzany automatycznie: ticket → needs-human z opisem dialogu w raporcie.
-- nasłuch PR reaktywny, zamiast pętli `gh pr checks --watch` (ani `sleep`, `Monitor`, `CronCreate` i watchdog): zaraz po `gh pr create` orkiestrator woła `link_pull_request` z pełnym URL PR, potem `watch_pull_request`; T3 wybudza orkiestratora po zakończeniu checków albo przy nowym komentarzu lub review, a orkiestrator kończy turę zamiast czekać; gdy checki zakończą się, a review bieżącego head commita jeszcze nie nadeszło (wynik `null`), orkiestrator uzbraja jednorazowy timer na limit czasu oczekiwania na review (10–15 min, np. narzędziem `schedule` z `TimerCondition: 'any'` lub timerem środowiska), aby po upływie limitu podjąć autonomiczną decyzję wg `git-end` (brak review po limicie), nawet gdy bot nie odezwie się wcale; ten sam mechanizm budzi orkiestratora na koniec pauzy po `Review rate limited` (sekcja 5); wcześniejsze wybudzenie z `watch_pull_request` anuluje timer (definitywnie, gdy review nadeszło; gdy po wybudzeniu review nadal ma wynik `null` dla tego samego head, orkiestrator uzbraja timer ponownie na czas pozostały do pierwotnego terminu, bez restartowania limitu od nowa; push nowego head otwiera nowe oczekiwanie z pełnym limitem 10–15 min);
+- nasłuch PR reaktywny, zamiast pętli `gh pr checks --watch` (ani `sleep`, `Monitor`, `CronCreate` i watchdog): po hand-backu z URL PR orkiestrator woła `link_pull_request` z pełnym URL PR (idempotentnie, także gdy dziecko już linkowało), potem `watch_pull_request`; T3 wybudza orkiestratora po zakończeniu checków albo przy nowym komentarzu lub review, a orkiestrator kończy turę zamiast czekać; gdy checki zakończą się, a review bieżącego head commita jeszcze nie nadeszło (wynik `null`), orkiestrator uzbraja jednorazowy timer na limit czasu oczekiwania na review (10–15 min, np. narzędziem `schedule_task` lub timerem środowiska), aby po upływie limitu podjąć autonomiczną decyzję wg `git-end` (brak review po limicie), nawet gdy bot nie odezwie się wcale; ten sam mechanizm budzi orkiestratora na koniec pauzy po `Review rate limited` (sekcja 5); wcześniejsze wybudzenie z `watch_pull_request` anuluje timer (definitywnie, gdy review nadeszło; gdy po wybudzeniu review nadal ma wynik `null` dla tego samego head, orkiestrator uzbraja timer ponownie na czas pozostały do pierwotnego terminu, bez restartowania limitu od nowa; push nowego head otwiera nowe oczekiwanie z pełnym limitem 10–15 min);
 - `unwatch_pull_request` po `MERGED`, po decyzji needs-human dla PR i przed końcem nocy (NIGHT-RUN REPORT) — na każdym PR, który orkiestrator obserwuje.
+
+## 4a. Merge i raport po zielonym CI (tylko orkiestrator night-run)
+
+Gdy `watch_pull_request` wybudzi wątek główny z zielonymi checks, a review bieżącego head jest odczytane (§5), wątek główny kończy PR (wyłącznie orkiestrator night-run; interaktywny git-end w T3 nie merguje):
+1. Bramka wg `night-run-ticket` »Sprawdzenie przed merge« (fail-closed na `reviewThreads` przez GraphQL, `Nadpisania` `merge-mimo-spec` i `merge-mimo-wątków`, brak review przy R ≥ 1); Spec sprawdza krok 2. Brak zgodności → nie merguj; wróć do §5 albo needs-human (przypadek E).
+2. Sprawdzenie przed merge (ta sama procedura co w `night-run-ticket`, transport inny): nowy `delegate_task` (role `review`, `mode: wait`, `isolation: shared`, target jak review w §2) dostaje wiersze Spec z hand-backu ticketu (kryteria z `Kryterium ukończenia` i tabelę Spec z hand-backu), nie z review orkiestratora, oraz numer PR; czyta diff przez `gh pr diff <PR>` (tylko odczyt), bo checkout wątku głównego jest na bazie, nie na branchu PR. Wiersz `niespełnione` (High) → needs-human, bez merge; `niesprawdzalne` nie blokuje.
+3. Merge: `pull_request_merge` (T3); w jego braku `gh pr merge <PR> --merge`.
+4. Final report: komentarz na PR `## Final report (night-run) — #<N>` (`pull_request_respond` albo `gh pr comment`). Na issue tylko link do niego, potem `gh issue close <N>` (krok 8 `night-run-ticket`).
+5. Po MERGED: sprzątanie wg §5 (`unwatch_pull_request`, worktree, branch).
+
+**Czerwone CI i brak checks (przed merge):** czerwone CI → wątek główny przekazuje log CI sesji ticketu przez `t3_thread_send` na `childThreadId` jako runda naprawcza z puli 6 (po pushu, licznik `coderabbit-rundy` w `## Stan`); sesja ticketu zachowuje worktree i gałąź; po poprawce wraca do checks; bez zielonego CI nie merguje. Brak checks po wybudzeniu przy `Host: vps` → needs-human, bez merge.
 
 ## 5. Uwagi CodeRabbit i sprzątanie po MERGED
 
@@ -75,7 +99,7 @@ gh api graphql -f id=<threadId> -f query='
 mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'
 ```
 
-- repo bez auto review (komentarz bota `does not receive automatic reviews`): po `gh pr create` sesja ticketu wysyła `@coderabbitai full review`, a po każdym pushu poprawki `@coderabbitai review`, wg „Wyzwalacz review bota” w `git-end`; bez triggera `watch_pull_request` nie dostanie review;
+- repo bez auto review (komentarz bota `does not receive automatic reviews`): po `gh pr create` sesja ticketu wysyła `@coderabbitai full review`, a po każdym pushu poprawki `@coderabbitai review`, wg „Wyzwalacz review bota” w `git-end` (tylko przy `integrations: coderabbit`); bez triggera `watch_pull_request` nie dostanie review;
 - `reviewThreads` filtruj po `isResolved: false` i autorze `coderabbitai`; `id` wątku idzie do `resolveReviewThread(input:{threadId:$id})`;
 - uwaga niezaadresowana albo odrzucona → wątek zostaje otwarty, z odpowiedzią w wątku (powód), nie zamykany po cichu;
 - przed pushem poprawki odczytaj pełną treść wszystkich wcześniejszych review CodeRabbit ze wszystkich stron endpointu reviews (potok ze wszystkich stron jw., bez filtra `commit_id`: `set -o pipefail; gh api --paginate --slurp repos/<owner>/<repo>/pulls/<N>/reviews | jq 'flatten | map(select(.user.login == "coderabbitai[bot]"))'`) i uwagi wymagające działania przekaż sesji ticketu razem z uwagami z wątków;
@@ -102,7 +126,7 @@ W końcowym raporcie nocy (NIGHT-RUN REPORT):
 
 ## 7. Clean Slate
 
-Hand-back `clean-slate` (sekcja „Clean Slate” w `night-run`) → przysługuje wyłącznie przy `clean-slate: on` w argumencie celu (bez `clean-slate: on` Clean Slate nie rusza, sufit wynosi 9 delegacji na ticket); gdy spełniony jest warunek bezpieczeństwa z `night-run`, orkiestrator wykonuje kroki w tej kolejności; każdy zapis w `## Stan` to osobny krok:
+Hand-back `clean-slate` (sekcja „Clean Slate” w `night-run`) → przysługuje wyłącznie przy `clean-slate: on` w argumencie celu (bez `clean-slate: on` Clean Slate nie rusza, sufit wynosi 11 delegacji na ticket (5 + 6); gdy spełniony jest warunek bezpieczeństwa z `night-run`, orkiestrator wykonuje kroki w tej kolejności; każdy zapis w `## Stan` to osobny krok:
 1. zapisuje w `## Stan` etap `clean-slate: w toku` ze starym `taskId`, notatką o błędzie X i ścieżce Y oraz ścieżką worktree (`ticket: #<N> clean-slate: w toku, <stary taskId>, <ścieżka worktree>, notatka: <X, Y>`);
 2. usuwa worktree ticketu (`node .ai/worktree.mjs remove <katalog>`);
 3. zapisuje w `## Stan` etap `clean-slate: worktree usunięty`;
@@ -120,4 +144,4 @@ Wznowienie bierze etap, ścieżkę worktree i notatkę z `## Stan`, nie z pamię
 - etap `clean-slate: worktree usunięty` bez nowego `taskId` → przejdź do kroku 4.
 
 Krok 4 przy wznowieniu podaje ten sam `clientRequestId`, więc T3 wznawia zlecenie bez nowego `taskId`; nigdy drugi `delegate_task` z innym `clientRequestId` dla tego samego Clean Slate i nigdy drugi Clean Slate na ticket.
-Nowy subagent po Clean Slate ma własny sufit rund, a limit 6 rund po pushu obejmuje cały ticket. Twardy sufit kosztu: domyślnie 9 delegacji na ticket (3 + 6); z `clean-slate: on` 10 delegacji na ticket (3 + 6 + 1 Clean Slate). Po suficie zawsze stop.
+Nowy subagent po Clean Slate ma własny sufit rund, a limit 6 rund po pushu obejmuje cały ticket. Twardy sufit kosztu: domyślnie 11 delegacji na ticket (5 + 6); z `clean-slate: on` 12 delegacji na ticket (5 + 6 + 1 Clean Slate). Po suficie zawsze stop.

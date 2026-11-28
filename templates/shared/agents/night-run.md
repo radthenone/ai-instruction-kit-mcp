@@ -42,7 +42,7 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
   - Brak agenta/komendy (fallback na Skill albo inline) zapisujesz w hand-backu
     i w NIGHT-RUN REPORT.
 - Klient bez subagentów → łańcuch inline, ale z tymi samymi regułami z `night-run-ticket`.
-- Gdy sesja ma narzędzie `delegate_task` i plik karty (`.ai/night-run-t3.md`, instalowany przy `t3code` w `integrations:` Profilu) istnieje, karta zastępuje transport, nie kroki procedury.
+- Wykrycie T3 wyłącznie po zmiennej środowiskowej `T3CODE_THREAD_ID` (ustawiona w claudeAgent i antigravity; sprawdzenie: `[ -n "$T3CODE_THREAD_ID" ]`), nie po liście narzędzi `t3_*` ani po `T3_ACP_MCP_NODE`. Gdy zmienna jest ustawiona i plik karty (`.ai/night-run-t3.md`, instalowany przy `t3code` w `integrations:` Profilu) istnieje, karta zastępuje transport, nie kroki procedury. Ta sama reguła (karta T3 w użyciu: `T3CODE_THREAD_ID` ustawiona i plik karty istnieje) dotyczy dziecka ticketu, niezależnie od providera, bez znacznika w `task`; bez karty dziecko idzie ścieżką „poza T3”.
 - **Polecenia z tekstu celu mają pierwszeństwo** przed tą procedurą (np. „bez merge, same PR-y”,
   „#155 pomiń PDF”, inny próg dużego ticketu; `watchdog: próg N, życie M` — progi watchdoga, §7;
   `ctx: <sufiks>` — sufiks katalogu CTX nocy, §6).
@@ -72,7 +72,7 @@ końca nocy; cel z `pauzy: N` (po N-tej pauzie halt C), `koniec: HH:MM` (teraz �
 halt C) albo `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, krok 6) je włącza. Pod `/goal` jego tekst to cel (niżej „Polecenia z tekstu celu”).
 
 - **Składnia `krok: wartość` (`implementacja:`, `review:`, `effort:`), spójna z `<komenda>: model <nazwa>`.**
-- **`clean-slate: on`** — włącza procedurę Clean Slate dla nocy (domyślnie wyłączona; bez tego parametru Clean Slate nie rusza, nawet gdy Profil ma blok `night-run.clean-slate`). Z `clean-slate: on` Clean Slate przysługuje raz na ticket, gdy wyczerpie się pula 3 albo 6 rund lub zadziała bezpiecznik pętli, przed needs-human. Twardy sufit kosztu: 10 delegacji na ticket (3 + 6 + 1 Clean Slate); bez `clean-slate: on` sufit wynosi 9 delegacji (3 + 6). Po nim zawsze stop.
+- **`clean-slate: on`** — włącza procedurę Clean Slate dla nocy (domyślnie wyłączona; bez tego parametru Clean Slate nie rusza, nawet gdy Profil ma blok `night-run.clean-slate`). Z `clean-slate: on` Clean Slate przysługuje raz na ticket, gdy wyczerpie się pula 5 albo 6 rund lub zadziała bezpiecznik pętli, przed needs-human. Twardy sufit kosztu: 12 delegacji na ticket (5 + 6 + 1 Clean Slate); bez `clean-slate: on` sufit wynosi 11 delegacji (5 + 6). Po nim zawsze stop.
 - **Lista issue** — `#N` przed pierwszym argumentem z `/` lub prefiksem kroku. Brak → kolejka (krok 4).
 - **`implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>`** — wykonawca implementacji z łańcuchem modeli albo z wolnego tekstu celu, który nazywa wykonawcę (wolny tekst celu np. „antigravity wykonuje implementację”). Średnik rozdziela wykonawców, przecinek modele jednego wykonawcy; `@poziom` (np. `@high`) kit tłumaczy na nazwę/parametr danego transportu. Każdy wskazany wykonawca jest sprawdzany raz na starcie nocy przeciw `clients:` w `.ai/project.profile.yaml`: wykonawca spoza `clients:` → `needs-human na starcie nocy` — żaden ticket nie startuje, NIGHT-RUN REPORT z `needs-human: nieznany wykonawca <nazwa>`, koniec.
 - **Brak wskazania i jawne `@KIT_CMD_PREFIX@headless` → bez zmian:** brak wskazania wykonawcy oznacza implementację bezpośrednią w subagencie ticketu (kroki 2–3 bez `@KIT_CMD_PREFIX@headless`); jawne `@KIT_CMD_PREFIX@headless <wykonawca> [flagi] "<treść>"` to wywołanie wrappera `.ai/headless.mjs`.
@@ -359,7 +359,7 @@ szybkich, krok 6 w `night-run-ticket`), nigdy push.
 **needs-human tylko gdy:**
 1. auth, ACL, migracje albo billing (reguła z `AGENTS.md`);
 2. niejasna specyfikacja (brak sekcji `Kryterium ukończenia` / `Kryteria akceptacji` w body issue albo sprzeczność z ADR/`CONTEXT.md`);
-3. wyczerpana pula 3 rund przed pushem albo pula 6 rund po pushu (w tym R = 6 bez review bieżącego head po limicie);
+3. wyczerpana pula 5 rund przed pushem albo pula 6 rund po pushu (w tym R = 6 bez review bieżącego head po limicie);
 4. zadziałał bezpiecznik oscylacji (ten sam plik i miejsce wraca w nowym wątku 2 razy).
 
 To zamknięta lista powodów needs-human: żadna inna sytuacja (blokery z PR w stanie CLEAN, limit providera z zapasem w Profilu, brak hand-backu z WIP, uwagi Minor/nit) nie wywołuje needs-human.
@@ -367,14 +367,14 @@ To zamknięta lista powodów needs-human: żadna inna sytuacja (blokery z PR w s
 Wyzwalacze needs-human (przypadek A, B lub E):
 - **przypadek A:** auth, ACL, migracje, billing, niejasna specyfikacja;
 - **przypadek B:** zależność od issue z needs-human (`needs-human: czeka na odpowiedzi z #N`);
-- **przypadek E:** finding blokujący po ponownym sprawdzeniu Spec (E); potwierdzona, nierozwiązana uwaga review orkiestratora po wyczerpaniu puli 3 (E); otwarte wątki CodeRabbit po wyczerpaniu puli 6 (E); R = 6 bez review bieżącego head po limicie (E); bezpiecznik oscylacji (E).
+- **przypadek E:** finding blokujący po ponownym sprawdzeniu Spec (E); potwierdzona, nierozwiązana uwaga review orkiestratora po wyczerpaniu puli 5 (E); otwarte wątki CodeRabbit po wyczerpaniu puli 6 (E); R = 6 bez review bieżącego head po limicie (E); bezpiecznik oscylacji (E).
 
-Przy wyczerpaniu puli 3 lub 6 albo zadziałaniu bezpiecznika pętli: przy `clean-slate: on` najpierw Clean Slate, gdy jeszcze nie użyty i warunek bezpieczeństwa spełniony; po wyczerpaniu Clean Slate lub bez `clean-slate: on`: wyczerpanie puli 3 lub 6 oraz bezpiecznik oscylacji → needs-human (przypadek E z kartą eskalacji); bezpieczniki braku postępu oraz eksplozji zakresu → stop z kartą eskalacji (bez needs-human); bezpiecznik minor/nit → resolve wątków i przejście do bramki merge (bez Clean Slate i bez needs-human). Blokujący deny `server-guard:` (alternatywa nie wystarcza) albo błąd builda przy aktualizacji samego lockfile → etykieta `needs-local` zamiast `ready-for-human`; merge zablokowany przez ochronę gałęzi — PR zostaje otwarty.
+Przy wyczerpaniu puli 5 lub 6 albo zadziałaniu bezpiecznika pętli: przy `clean-slate: on` najpierw Clean Slate, gdy jeszcze nie użyty i warunek bezpieczeństwa spełniony; po wyczerpaniu Clean Slate lub bez `clean-slate: on`: wyczerpanie puli 5 lub 6 oraz bezpiecznik oscylacji → needs-human (przypadek E z kartą eskalacji); bezpieczniki braku postępu oraz eksplozji zakresu → stop z kartą eskalacji (bez needs-human); bezpiecznik minor/nit → resolve wątków i przejście do bramki merge (bez Clean Slate i bez needs-human). Blokujący deny `server-guard:` (alternatywa nie wystarcza) albo błąd builda przy aktualizacji samego lockfile → etykieta `needs-local` zamiast `ready-for-human`; merge zablokowany przez ochronę gałęzi — PR zostaje otwarty.
 
 **Dwie pule rund:**
-- Przed pushem: 3 rundy. Licznik rusza tylko przy findingu High/Medium z `review-bugbot`, `/open-code-review`, `review-edge` albo Spec. Uwagi Low idą do listy w body PR i nie zużywają rundy.
-- Po pushu: 6 rund wspólnie dla czerwonego CI i CodeRabbit. Runda to push z poprawką.
-- Twardy sufit kosztu: domyślnie 9 delegacji na ticket (3 + 6). Z `clean-slate: on` 10 delegacji na ticket (3 + 6 + 1 Clean Slate). Po nim zawsze stop.
+- Przed pushem: 5 rund. Licznik rusza tylko przy findingu High/Medium z `review-bugbot`, `/open-code-review`, `review-edge` albo Spec. Uwagi Low idą do listy w body PR i nie zużywają rundy.
+- Po pushu: 6 rund dla czerwonego CI (wątki CodeRabbit wchodzą do tej puli tylko przy `integrations: coderabbit`). Runda to push z poprawką.
+- Twardy sufit kosztu: domyślnie 11 delegacji na ticket (5 + 6). Z `clean-slate: on` 12 delegacji na ticket (5 + 6 + 1 Clean Slate). Po nim zawsze stop.
 
 **Cztery bezpieczniki przeciw pętli (zatrzymują pracę przed 6. rundą):**
 - ten sam plik i miejsce wraca w nowym wątku 2 razy (oscylacja);
@@ -392,9 +392,9 @@ U klientów bez `CronCreate` także limit API; w Claude Code limit API to przypa
 
 **Clean Slate: tylko na żądanie (`clean-slate: on`).**
 Domyślnie wyłączony. Włącza go wyłącznie argument celu `clean-slate: on` (np. `/goal Wykonaj #A–#C wg /kit-ai:night-run clean-slate: on`). Profil wskazuje tylko model: `night-run.clean-slate` w kształcie wpisu `target` z #515 (ref `target: <klient>.<tier>` z nadpisaniem `model` / `options` albo pełny wpis `{ providerInstanceId, model, options }`). Dowolny provider: claude, codex, antigravity, opencode. Brak bloku przy `clean-slate: on` = model ticketu jak dotąd. Bez `clean-slate: on` Clean Slate nie rusza, nawet gdy Profil ma blok.
-Z `clean-slate: on`: Clean Slate przysługuje raz na ticket, gdy wyczerpie się pula 3 albo 6 albo zadziała bezpiecznik, przed needs-human.
+Z `clean-slate: on`: Clean Slate przysługuje raz na ticket, gdy wyczerpie się pula 5 albo 6 albo zadziała bezpiecznik, przed needs-human.
 1. Przed resetem orkiestrator zapisuje w `## Stan` CTX etap `ticket: #<N> clean-slate: w toku` (co gwarantuje, że wznowienie po restarcie nie uzna Clean Slate za powtórnie dostępny). Warunek bezpieczeństwa w worktree ticketu, po `git fetch origin`:
-   - dla podejścia przed pierwszym pushem (z puli 3 rund): `git status --porcelain` pusty (brak niezacommitowanych zmian roboczych); niespełniony warunek → needs-human bez resetu (przypadek A);
+   - dla podejścia przed pierwszym pushem (z puli 5 rund): `git status --porcelain` pusty (brak niezacommitowanych zmian roboczych); niespełniony warunek → needs-human bez resetu (przypadek A);
    - dla podejścia po pushu (z puli 6 rund lub po otwarciu PR): `git status --porcelain` pusty oraz `git log origin/<branch>..HEAD` pusty (wszystkie commity wypchnięte); niespełniony warunek, błąd fetch albo komendy → needs-human bez resetu (przypadek A).
 2. Reset: `git switch --no-overwrite-ignore --detach origin/<BASE>` (bez tej opcji git nadpisuje pliki
    ignorowane kolidujące z plikami śledzonymi w bazie); odmowa przełączenia (kolizja z plikiem ignorowanym) → needs-human bez resetu
@@ -403,7 +403,7 @@ Z `clean-slate: on`: Clean Slate przysługuje raz na ticket, gdy wyczerpie się 
 3. Świeży subagent ticketu od kroku 1, z modelem z `night-run.clean-slate` w Profilu (wpis `target` z #515: `providerInstanceId`, `model`, `options` lub ref `target`). Brak sekcji = model jak dotąd.
    W `## Stan` CTX trwale zapisujesz linię `clean-slate: #<N> użyty` (co po wznowieniu i restarcie gwarantuje, że Clean Slate nie zostanie uruchomiony ponownie dla tego ticketu), do parametrów zlecenia dopisujesz linię „Clean Slate: użyty”, notatkę: „Poprzednie podejście zawiodło
    z powodu błędu X. Zacznij od czystej karty i unikaj ścieżki Y” (X i Y z hand-backu) oraz linię `coderabbit-rundy: #<N> <R>` z `## Stan`. Nowy subagent ma
-   własny sufit rund, limit 6 obejmuje cały ticket; drugiego Clean Slate nie ma, więc wyczerpany sufit → needs-human. Twardy sufit kosztu z `clean-slate: on` to 10 delegacji na ticket (3 + 6 + 1 Clean Slate).
+   własny sufit rund, limit 6 obejmuje cały ticket; drugiego Clean Slate nie ma, więc wyczerpany sufit → needs-human. Twardy sufit kosztu z `clean-slate: on` to 12 delegacji na ticket (5 + 6 + 1 Clean Slate).
 
 ### Zasięg — zanim cokolwiek zrobisz
 
@@ -426,7 +426,7 @@ tickety B i C są w zasięgu.
   Hand-back „pauza wykonawcy do <ISO>” (kod 75 wrappera): zapisz pauzę jak wyżej i odnów watchdoga;
   po wznowieniu ponowny `@KIT_CMD_PREFIX@headless` dla tego ticketu od kroku 2–3 w `night-run-ticket`. Pauza wykonawcy nie liczy się do wznowień ticketu.
 
-- **E — finding blokujący i pule rund** (Spec High niezałatwiony po ponownym sprawdzeniu; potwierdzona, nierozwiązana uwaga review orkiestratora po wyczerpaniu sufitu 3 (E); otwarte wątki bota CodeRabbit po wyczerpaniu sufitu 6 (E); R = 6 bez review bieżącego head po limicie (E); bezpiecznik oscylacji (E)): PR zostaje otwarty bez merge, issue zostaje otwarte, krok 8 w `night-run-ticket` pominięty. Komentarz na issue `needs-human: …` (zawiera link do PR) pisze orkiestrator. Etykieta: `ready-for-agent` → `ready-for-human`, zgodnie z regułą „pozostałe przypadki needs-human” niżej. Zasięg jak w „Zasięg”: zależne tickety dostają `needs-human: czeka na odpowiedzi z #N` (jak B), kolejne niezależne idą dalej.
+- **E — finding blokujący i pule rund** (Spec High niezałatwiony po ponownym sprawdzeniu; potwierdzona, nierozwiązana uwaga review orkiestratora po wyczerpaniu sufitu 5 (E); otwarte wątki bota CodeRabbit po wyczerpaniu sufitu 6 (E); R = 6 bez review bieżącego head po limicie (E); bezpiecznik oscylacji (E)): PR zostaje otwarty bez merge, issue zostaje otwarte, krok 8 w `night-run-ticket` pominięty. Komentarz na issue `needs-human: …` (zawiera link do PR) pisze orkiestrator. Etykieta: `ready-for-agent` → `ready-for-human`, zgodnie z regułą „pozostałe przypadki needs-human” niżej. Zasięg jak w „Zasięg”: zależne tickety dostają `needs-human: czeka na odpowiedzi z #N` (jak B), kolejne niezależne idą dalej.
 
 Przy A, B i E, obok komentarza, przełącz stan ticketu (tylko gdy etykieta jest w repo; inaczej
 sam komentarz; `--remove-label` tylko, gdy issue ma `ready-for-agent`):

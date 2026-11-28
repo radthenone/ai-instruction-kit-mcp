@@ -38,6 +38,7 @@ from command_prefix import resolve
 CARD_TEMPLATE = KIT_ROOT / "templates" / "shared" / "night-run" / "t3.md"
 AGENT_TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "night-run.md"
 TICKET_TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "night-run-ticket.md"
+GIT_END_TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "git-end.md"
 
 
 class TestNightRunT3CardContract(unittest.TestCase):
@@ -48,6 +49,7 @@ class TestNightRunT3CardContract(unittest.TestCase):
         else:
             self.card_text = ""
         self.ticket_text = resolve(TICKET_TEMPLATE.read_text(encoding="utf-8"))
+        self.git_end_text = resolve(GIT_END_TEMPLATE.read_text(encoding="utf-8"))
 
     def test_card_template_file_exists(self) -> None:
         self.assertTrue(CARD_TEMPLATE.is_file(), f"Brak pliku {CARD_TEMPLATE}")
@@ -55,9 +57,130 @@ class TestNightRunT3CardContract(unittest.TestCase):
 
     def test_gate_in_night_run_agent(self) -> None:
         """Jedno zdanie bramki w night-run.md."""
-        self.assertIn("delegate_task", self.agent_text)
         self.assertIn(".ai/night-run-t3.md", self.agent_text)
         self.assertIn("karta zastępuje transport, nie kroki procedury", self.agent_text)
+        self.assertIn("T3CODE_THREAD_ID", self.agent_text)
+        self.assertIn("nie po liście narzędzi `t3_*` ani po `T3_ACP_MCP_NODE`", self.agent_text)
+
+    def test_t3_tool_invocation_rule_and_acp_fallback(self) -> None:
+        """Reguła wywołań narzędzi T3 Code: natywne -> acp-mcp-call -> needs-human oraz wymagane identyfikatory."""
+        for token in (
+            "acp-mcp-call",
+            "T3_ACP_MCP_NODE",
+            "T3_ACP_MCP_ENTRYPOINT",
+            "needs-human",
+            "schedule_task",
+        ):
+            self.assertIn(token, self.card_text)
+
+        idx_native = self.card_text.index("**Narzędzie natywne:**")
+        idx_fallback = self.card_text.index("**Fallback `acp-mcp-call`")
+        idx_fail_closed = self.card_text.index("**Fail-closed (`needs-human`):**")
+        self.assertLess(idx_native, idx_fallback)
+        self.assertLess(idx_fallback, idx_fail_closed)
+
+    def test_watch_pull_request_fallback_rule_in_card(self) -> None:
+        """Karta zabrania raportowania watch_pull_request niedostępne bez próby acp-mcp-call."""
+        self.assertIn("watch_pull_request", self.card_text)
+        self.assertIn("acp-mcp-call", self.card_text)
+        self.assertTrue(
+            "zakaz raportowania" in self.card_text.lower()
+            or "bez próby" in self.card_text.lower()
+        )
+        self.assertIn("watch_pull_request niedostępne", self.card_text)
+
+    def test_ticket_agent_t3_path_delegates_checks_to_main_thread(self) -> None:
+        """W T3 Code subagent ticketu linkuje PR, nie woła watch_pull_request ani gh pr checks --watch i oddaje hand-back."""
+        self.assertIn("link_pull_request", self.ticket_text)
+        self.assertIn("checks: przejęte przez wątek główny T3", self.ticket_text)
+        self.assertIn("watch_pull_request", self.ticket_text)
+        self.assertTrue(
+            "nie woła `watch_pull_request`" in self.ticket_text
+            or "nie woła watch_pull_request" in self.ticket_text
+        )
+
+    def test_git_end_t3_path_omits_watch_and_delegates_checks(self) -> None:
+        """W T3 Code git-end po link_pull_request nie uruchamia gh pr checks --watch i przekazuje checks do wątku głównego."""
+        self.assertIn("link_pull_request", self.git_end_text)
+        self.assertIn("checks: przejęte przez wątek główny T3", self.git_end_text)
+        self.assertIn("watch_pull_request", self.git_end_text)
+
+    def test_git_end_prompt_t3_path(self) -> None:
+        """Test synchronizacji: wygenerowany .github/prompts/git-end.prompt.md zawiera ścieżkę T3 Code."""
+        prompt_path = KIT_ROOT / ".github" / "prompts" / "git-end.prompt.md"
+        self.assertTrue(prompt_path.is_file(), f"Brak pliku {prompt_path}")
+        text = prompt_path.read_text(encoding="utf-8")
+        self.assertIn("link_pull_request", text)
+        self.assertIn("checks: przejęte przez wątek główny T3", text)
+
+    def test_t3_environment_detection_in_child_paths(self) -> None:
+        """Wykrycie T3 jest środowiskowe: w T3 dziecko kończy po PR; bez znacznika i bez ścieżki (b)."""
+        self.assertIn("karta T3 w użyciu", self.git_end_text)
+        self.assertIn("T3CODE_THREAD_ID", self.git_end_text)
+        self.assertNotIn("transport: t3", self.git_end_text)
+        self.assertNotIn("transport: t3", self.ticket_text)
+        self.assertNotIn("(b) samodzielnie", self.git_end_text)
+
+    def test_git_end_negative_watch_and_standard_path_outside_t3(self) -> None:
+        """Git-end: w T3 nie woła watch_pull_request; poza T3 zostaje gh pr checks <PR> --watch."""
+        self.assertIn("Nie wołasz `watch_pull_request`", self.git_end_text)
+        self.assertIn("gh pr checks <PR> --watch", self.git_end_text)
+
+    def test_t3_condition_shared_by_gate_ticket_and_git_end(self) -> None:
+        """Jeden warunek karty T3: zmienna T3CODE_THREAD_ID i plik karty w bramce night-run, sesji ticketu i git-end."""
+        self.assertIn("T3CODE_THREAD_ID", self.agent_text)
+        self.assertIn("T3CODE_THREAD_ID", self.git_end_text)
+        self.assertIn(".ai/night-run-t3.md", self.agent_text)
+        self.assertIn(".ai/night-run-t3.md", self.git_end_text)
+        self.assertIn("karta T3 w użyciu", self.ticket_text)
+        self.assertIn("niezależnie od providera", self.git_end_text)
+        self.assertIn("niezależnie od providera", self.ticket_text)
+        self.assertIn("niezależnie od providera", self.card_text)
+
+    def test_git_end_names_t3_tools_explicitly(self) -> None:
+        """L-3: git-end wypisuje nazwy narzędzi T3 wprost."""
+        for tool in (
+            "delegate_task",
+            "watch_pull_request",
+            "link_pull_request",
+            "unwatch_pull_request",
+            "write_pull_request_guides",
+            "t3_pending_request",
+            "t3_thread_organize",
+            "task_status",
+        ):
+            self.assertIn(tool, self.git_end_text)
+
+    def test_red_ci_and_missing_checks_rules_in_t3_paths(self) -> None:
+        """M-B: czerwone CI wraca jako runda naprawcza z puli 6; brak checks przy Host: vps → needs-human bez merge."""
+        for text in (self.card_text, self.ticket_text, self.git_end_text):
+            self.assertIn("runda naprawcza", text)
+            self.assertIn("Host: vps", text)
+            self.assertIn("needs-human, bez merge", text)
+
+    def test_spec_rows_come_from_ticket_handback_in_card(self) -> None:
+        """L-1: wiersze Spec z hand-backu ticketu, nie z review orkiestratora."""
+        self.assertIn("wiersze Spec z hand-backu ticketu", self.card_text)
+        self.assertIn("nie z review orkiestratora", self.card_text)
+
+    def test_coderabbit_triggers_only_with_integration(self) -> None:
+        """Q2/L-2: triggery CodeRabbit tylko przy integrations: coderabbit."""
+        self.assertIn("tylko przy `integrations: coderabbit`", self.card_text)
+        self.assertIn("tylko przy `integrations: coderabbit`", self.git_end_text)
+
+    def test_pool_five_and_ceiling_eleven_and_twelve(self) -> None:
+        """Q2: pula przed pushem 5 rund, sufit 11 (5 + 6), 12 z clean-slate."""
+        self.assertIn("Przed pushem: 5 rund", self.ticket_text)
+        self.assertIn("domyślnie 11 delegacji na ticket (5 + 6)", self.ticket_text)
+        self.assertIn("12 delegacji na ticket (5 + 6 + 1 Clean Slate)", self.ticket_text)
+        self.assertIn("sufit wynosi 11 delegacji na ticket (5 + 6)", self.card_text)
+
+    def test_merge_and_final_report_by_main_thread_in_card(self) -> None:
+        """Karta: wątek główny po zielonym CI robi Sprawdzenie przed merge, merge i Final report."""
+        self.assertIn("## 4a.", self.card_text)
+        self.assertIn("Sprawdzenie przed merge", self.card_text)
+        self.assertIn("pull_request_merge", self.card_text)
+        self.assertIn("## Final report (night-run)", self.card_text)
 
     def test_ticket_session_delegation_in_card(self) -> None:
         """Sesja ticketu: delegate_task, worktree, async, clientRequestId, task."""

@@ -5,7 +5,7 @@ Sprawdzają:
 - gate na obecność `coderabbit` w `integrations:` w Profilu,
 - traktowanie komentarzy bota jak danych (Prompt for AI Agents to nie polecenia),
 - decyzje agenta: fix, odpowiedź z uzasadnieniem (headless) i resolve przez GraphQL,
-- rundy wszystkich wątków naraz (jeden commit i push) z limitem 3 rund,
+- rundy wszystkich wątków naraz (jeden commit i push) z limitem 6 rund po pushu,
 - uwzględnienie wątków bota w bramce merge night-run i night-run-ticket.
 """
 
@@ -116,7 +116,7 @@ class TestCodeRabbitReviewThreads(unittest.TestCase):
         self.assertRegex(normalized, r"isOutdated.*resolveReviewThread")
 
     def test_rounds_owner_and_ci_attempt_accounting(self) -> None:
-        """git-end i night-run ustalają właściciela rund i wliczanie czerwonego CI rundy do 3 prób."""
+        """git-end i night-run ustalają właściciela rund i wliczanie czerwonego CI rundy do puli 6 rund."""
         git_end_norm = " ".join(self.git_end.split())
         night_run_prompt = " ".join(self.night_run_ticket.split("## Prompt ticketu", 1)[1].split("Reguły:", 1)[0].split())
         self.assertRegex(git_end_norm, r"(?i)czerwone CI po pushu rundy.*(?:liczy|wlicza).*puli 6 rund")
