@@ -138,6 +138,8 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn(signals, self.git_end_text)
         self.assertIn(".ai/night-run-t3.md", self.agent_text)
         self.assertIn(".ai/night-run-t3.md", self.git_end_text)
+        self.assertIn("T3_ACP_MCP_NODE", self.agent_text)
+        self.assertIn("T3_ACP_MCP_NODE", self.git_end_text)
         self.assertIn("karta T3 w użyciu", self.ticket_text)
 
     def test_git_end_names_t3_tools_explicitly(self) -> None:

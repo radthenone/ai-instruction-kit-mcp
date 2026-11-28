@@ -198,5 +198,5 @@ Reguły:
 
 Hand-back (bez streszczania pracy): stan (do review / MERGED / needs-human / halt); branch, katalog (worktree ticketu albo katalog główny), PR,
 link `Final report`; testy unit/x, integration-db/y, integration/z, e2e/w (z komend);
-dodane modele, serwisy, endpointy, migracje; założenia; findingi review w języku Profilu; rundy CodeRabbit: <0–6 / n/d>; raport per krok: transport, model, przejścia na zapas (koszt delegata n/a bez logów); model: <per komenda: agent
+dodane modele, serwisy, endpointy, migracje; założenia; findingi review w języku Profilu; tabela Spec (kryterium → stan); rundy CodeRabbit: <0–6 / n/d>; raport per krok: transport, model, przejścia na zapas (koszt delegata n/a bez logów); model: <per komenda: agent
 <nazwa> (<model>) / skill / inline — fallback przy braku agenta>.

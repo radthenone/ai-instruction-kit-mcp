@@ -173,7 +173,7 @@ gh pr checks <PR> --watch
 
 Czerwone CI → hand-back z logiem CI, kodu nie naprawiasz (w T3: `gh pr checks --watch` nie uruchamiasz; checks obserwuje wątek główny T3 wg §4a karty).
 
-Gdy `gh pr checks` zwróci `no checks reported` (błąd/brak CI): odczekaj 60 s i powtórz sprawdzenie raz (checki mogą rejestrować się z opóźnieniem). Jeśli nadal brak checks: przy `Host: local` po przejściu bramek szybkich przejdź do obsługi wątków review; przy `Host: vps` brak CI to błąd (hand-back z logiem CI, brak merge; w T3: brak checks po wybudzeniu przy `Host: vps` = needs-human, bez merge (karta §4a); wątki bota prowadzi wątek główny T3).
+Gdy `gh pr checks` zwróci `no checks reported` (błąd/brak CI): odczekaj 60 s i powtórz sprawdzenie raz (checki mogą rejestrować się z opóźnieniem). Jeśli nadal brak checks: przy `Host: local` po przejściu bramek szybkich przejdź do obsługi wątków review; przy `Host: vps` brak CI to błąd (hand-back z logiem CI, brak merge).
 
 Po zielonych checks (lub przy `Host: local` bez checks po bramkach szybkich) przejdź do obsługi wątków review:
 
@@ -186,7 +186,7 @@ Jeśli brak `coderabbit` w `integrations:` — krok wątków bota jest pominięt
 
 **Wyzwalacz review bota (repo bez auto review):**
 Publiczne repo z mniej niż 10 gwiazdkami na darmowym tierze CodeRabbit nie dostaje automatycznych review, więc review wywołuje agent. Komendy działają mimo wyłączonego auto review.
-- Warunek: tylko gdy `coderabbit` jest w `integrations:` (bez integracji krok pominięty). Zaraz po `gh pr create`, przed `gh pr checks --watch` (albo na istniejącym PR bez review bota; w T3 trigger wysyła sesja ticketu, bez czekania na odpowiedź bota i bez `gh pr checks --watch`) odczytaj komentarze bota; czekaj na pierwszy komentarz bota maks. 3 min. Trigger jest potrzebny, gdy komentarz bota zawiera `does not receive automatic reviews`. Bez tego komunikatu (auto review działa) niczego nie wysyłasz, żeby nie dublować review. Sygnałem jest komentarz bota, nie stan checka `CodeRabbit`: `skipped` bywa też pauzą po serii commitów, gdy review i tak jest.
+- Warunek: tylko gdy `coderabbit` jest w `integrations:` (bez integracji krok pominięty). Zaraz po `gh pr create`, przed `gh pr checks --watch` (albo na istniejącym PR bez review bota) odczytaj komentarze bota; poza T3 czekaj na pierwszy komentarz bota maks. 3 min. W T3 (bez `gh pr checks --watch`) czytasz komentarze raz, bez czekania: obecny komunikat `does not receive automatic reviews` → trigger; brak komunikatu w tym odczycie → trigger też (podwójne review kosztuje mniej niż brak review). Podmiot triggera: git-end w sesji, która go wywołała. Poza T3 trigger jest potrzebny, gdy komentarz bota zawiera `does not receive automatic reviews`. Poza T3 bez tego komunikatu (auto review działa) niczego nie wysyłasz, żeby nie dublować review. Sygnałem jest komentarz bota, nie stan checka `CodeRabbit`: `skipped` bywa też pauzą po serii commitów, gdy review i tak jest.
 ```bash
 PR_NUMBER=$(gh pr view --json number -q .number)
 REPO_OWNER=$(gh repo view --json owner -q .owner.login)
@@ -349,7 +349,7 @@ Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone ch
 - PR: <url>
 - Base: … (target PR-a — merge base, nie branch powrotu)
 - Closes: #N
-- Checks: … (końcowy stan z `gh pr checks`: pass / fail / brak checks po timeout; w T3: `przejęte przez wątek główny T3`)
+- Checks: … (końcowy stan z `gh pr checks`: pass / fail / brak checks po timeout; w T3: `przejęte przez wątek główny T3`; następny krok wywołującego: `watch_pull_request` (natywnie albo `acp-mcp-call`))
 - Etykieta / tablica: … (albo „brak dopasowania” / „brak scope project”)
 - Rundy CodeRabbit: … (0–6 albo „pominięto — brak coderabbit w integrations”; trigger: `full review` / `review` ×K / brak, gdy auto review działa)
 - IDE teraz na: … (branch powrotu jeśli był zapisany, inaczej nadal branch feature)
