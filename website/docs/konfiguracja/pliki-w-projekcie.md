@@ -30,7 +30,7 @@ Treści modułów kit nie kopiuje. Czyta je serwer MCP.
 | `--clients LISTA` | klienci, domyślnie `all` |
 | `--language pl\|en` | język prozy |
 | `--with-overlay` | skopiuj `templates/project.md` do `.ai/project.md`, jeśli go brak |
-| `--with-plugins` | best-effort: `npx skills add mattpocock/skills` i wypisanie komend Superpowers i Autopilot |
+| `--with-plugins` | best-effort: `npx skills add mattpocock/skills` i `npx skills add alibaba/open-code-review`, wypisanie komend Superpowers, Autopilot i CLI `ocr` |
 | `--keep-unselected-clients` | nie sprzątaj plików klientów spoza `--clients` |
 | `--remove` | usuń pliki kita (to samo co `kit-ai remove`) |
 

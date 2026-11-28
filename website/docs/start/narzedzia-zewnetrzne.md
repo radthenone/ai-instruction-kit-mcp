@@ -25,6 +25,29 @@ Nie mieszaj warstw: kit jest prawdą o stacku i nazwach branchy, Matt o procesie
 
 W repo z kitem setup Matta nie jest potrzebny. `kit-ai reload` tworzy jego brakujące pliki w `docs/agents/` i w `AGENTS.md`.
 
+## Open Code Review (`/open-code-review`)
+
+Domyślny review nocy (`night-run`) przy diffach z plikami wykonywalnymi (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`), obok `review-bugbot` i jednego review (security > stack > edge). Sam tekst dostaje tylko `review-bugbot`. Ta sama komenda w Git Bash (Windows) i na serwerze Linux:
+
+```bash title="Git Bash · bash"
+npx skills add alibaba/open-code-review
+```
+
+W kreatorze zostaw oba skille: `open-code-review` i `open-code-review-delegate`. Zakres wybierz `Global`, metodę `Symlink`.
+
+!!! warning "Skille działają z pełnymi uprawnieniami agenta"
+    Przed pierwszym użyciem przejrzyj `SKILL.md` każdego instalowanego skilla.
+
+`/open-code-review` wymaga jeszcze CLI `ocr` i skonfigurowanego providera LLM. Bez nich review kończy się błędem, a `night-run` zgłasza ticket jako needs-human. Nie przełącza się sam na delegata.
+
+```bash title="Git Bash · bash"
+npm install -g @alibaba-group/open-code-review
+ocr config provider      # interaktywnie; klucz API zostaje lokalnie
+ocr llm test             # sprawdza połączenie z providerem
+```
+
+Bez providera OCR użyj `open-code-review-delegate` (model hosta, bez klucza OCR). W `night-run` podaj go jako skill review w argumentach.
+
 ## Caveman i Ponytail
 
 - **Caveman** (Claude Code): `claude plugin marketplace add JuliusBrussee/caveman && claude plugin install caveman@caveman`.
