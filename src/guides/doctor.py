@@ -69,7 +69,7 @@ KIT_TEMPLATES: dict[str, str] = {
 PROJECT_BLOCKS: dict[str, str] = {"AGENTS.md": "agents", "BUGBOT.md": "rules"}
 AGENT_TEMPLATES = "templates/shared/agents"
 
-# Komendy z innych warstw (Matt, Superpowers, Cursor) i wbudowane w klienta (`/review`
+# Komendy z innych warstw (Matt, Superpowers, Cursor, OCR) i wbudowane w klienta (`/review`
 # w Claude Code), których kit nie instaluje. Ich brak to brak warstwy zewnętrznej —
 # nie rozjazd reguł projektu — więc doctor ich nie zgłasza. Komendy kita (`/kit-ai:review-*`,
 # `/kit-ai:git-*`, …) muszą istnieć.
@@ -88,6 +88,8 @@ EXTERNAL_COMMANDS = frozenset(
         "handoff",
         "design-sync",
         "batch",
+        "open-code-review",
+        "open-code-review-delegate",
     }
 )
 

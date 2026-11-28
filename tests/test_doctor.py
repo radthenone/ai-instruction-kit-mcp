@@ -1032,6 +1032,17 @@ class TestCommands(unittest.TestCase):
 
             self.assertEqual(_report(workspace).warnings, ())
 
+    def test_external_open_code_review_skill_is_not_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = _workspace(tmp)
+            _write(kit / "manifest.yaml", "modules: {}\n")
+            _write(
+                kit / "templates" / "shared" / "agents" / "night-run.md",
+                "Review: `/open-code-review`, awaryjnie `/open-code-review-delegate`.\n",
+            )
+
+            self.assertEqual(run_doctor(kit, kit, clients="claude").warnings, ())
+
     def test_client_builtin_review_is_not_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             kit = _workspace(tmp)
