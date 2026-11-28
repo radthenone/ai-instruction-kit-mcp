@@ -138,7 +138,7 @@ class TestCleanSlateProcedure(unittest.TestCase):
         self.assertIn("clean-slate: on", text)
         self.assertIn("hand-back `clean-slate`", text)
         self.assertIn("Clean Slate: użyty", text)
-        self.assertIn("gdy wyczerpie się pula 3 albo 6 albo zadziała bezpiecznik", text)
+        self.assertIn("gdy wyczerpie się pula 5 albo 6 albo zadziała bezpiecznik", text)
 
     def test_ticket_keeps_clean_slate_branch_name(self) -> None:
         text = _flat(TICKET)
@@ -150,7 +150,7 @@ class TestCleanSlateProcedure(unittest.TestCase):
 
     def test_trigger_includes_pool_exhaustion_and_loop_guards(self) -> None:
         text = _flat(NIGHT_RUN)
-        self.assertIn("gdy wyczerpie się pula 3 albo 6 albo zadziała bezpiecznik", text)
+        self.assertIn("gdy wyczerpie się pula 5 albo 6 albo zadziała bezpiecznik", text)
         self.assertIn("najpierw Clean Slate, gdy jeszcze nie użyty i warunek bezpieczeństwa spełniony", text)
         self.assertIn("Bez `clean-slate: on` Clean Slate nie rusza", text)
 
@@ -161,8 +161,8 @@ class TestCleanSlateProcedure(unittest.TestCase):
         self.assertIn("`night-run.clean-slate`", text)
         self.assertIn("Brak bloku przy `clean-slate: on` = model ticketu jak dotąd", text)
         self.assertIn("raz na ticket", text)
-        self.assertIn("Twardy sufit kosztu: domyślnie 9 delegacji na ticket (3 + 6)", text)
-        self.assertIn("Z `clean-slate: on` 10 delegacji na ticket (3 + 6 + 1 Clean Slate)", text)
+        self.assertIn("Twardy sufit kosztu: domyślnie 11 delegacji na ticket (5 + 6)", text)
+        self.assertIn("Z `clean-slate: on` 12 delegacji na ticket (5 + 6 + 1 Clean Slate)", text)
 
     def test_clean_slate_hands_over_coderabbit_round_counter(self) -> None:
         """Nowy subagent po Clean Slate dostaje `coderabbit-rundy` z `## Stan`; limit 6 obejmuje cały ticket (#546)."""
@@ -196,7 +196,7 @@ class TestCleanSlateT3Card(unittest.TestCase):
         self.assertIn("warunek bezpieczeństwa z `night-run`", text)
         self.assertIn("linię `coderabbit-rundy: #<N> <R>` z `## Stan`", text)
         self.assertIn("limit 6 rund po pushu obejmuje cały ticket", text)
-        self.assertIn("10 delegacji na ticket (3 + 6 + 1 Clean Slate)", text)
+        self.assertIn("12 delegacji na ticket (5 + 6 + 1 Clean Slate)", text)
 
     def test_records_stage_before_removing_worktree(self) -> None:
         text = _flat(T3_CARD)

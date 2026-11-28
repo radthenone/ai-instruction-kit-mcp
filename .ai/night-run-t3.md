@@ -20,7 +20,7 @@ Orkiestrator nocy uruchamia sesję dla każdego ticketu za pomocą narzędzia `d
 - `isolation: worktree` — T3 tworzy izolowane worktree dla sesji ticketu z plikami kita i środowiskiem `.venv` (przygotowanymi przez hak `post-checkout`), a T3 nadaje temu worktree własny branch;
 - `mode: async` — uruchomienie asynchroniczne;
 - `clientRequestId` — klucz idempotencji złożony z nazwy katalogu CTX i numeru ticketu (np. `<nazwa katalogu CTX>-<numer ticketu>`); ponowienie z tym samym `clientRequestId` nie tworzy drugiego dziecka;
-- `task` — wskazuje procedurę `night-run-ticket`, podaje parametry zlecenia (baza `<BASE>`, ścieżka `<CTX>`, nazwa brancha `<typ>/<N>-<slug>` (ta sama wartość co `title`; sesja ticketu jej nie wyprowadza), handoffy blokujących, treść issue, reguły, linia `transport: t3`) i wprost zezwala na dalszą delegację (sesja ticketu ma pełne prawo delegować implementację i podzadania);
+- `task` — wskazuje procedurę `night-run-ticket`, podaje parametry zlecenia (baza `<BASE>`, ścieżka `<CTX>`, nazwa brancha `<typ>/<N>-<slug>` (ta sama wartość co `title`; sesja ticketu jej nie wyprowadza), handoffy blokujących, treść issue, reguły) i wprost zezwala na dalszą delegację (sesja ticketu ma pełne prawo delegować implementację i podzadania);
 - `role: general`, `title: "<typ>/<N>-<slug>"` — tytuł to nazwa brancha z konwencji kita (`/git-start`, np. `feat/475-enforce-branch-naming`), z której T3 wyprowadza nazwę brancha worktree; nie wolny tekst.
 
 Sesja ticketu zaraz po starcie (przed `/git-start #<N>`) najpierw sprawdza bazę: `git fetch origin` (błąd fetch → needs-human); niepusty `git status --porcelain` (brudne worktree) → needs-human; gdy `git merge-base --is-ancestor HEAD origin/<BASE>` zwraca 0 i `git status --porcelain` jest pusty, wykonuje `git merge --ff-only origin/<BASE>` (inny PR zmergował się po utworzeniu worktree); potem `git merge-base --is-ancestor origin/<BASE> HEAD`. Niezerowy kod wyjścia (rozbieżna historia albo brudne worktree; baza się nie zgadza → needs-human): bez zmiany nazwy, bez ponownego użycia brancha, ticket nie jest kontynuowany. Potem sprawdza `git branch --show-current`. Gdy T3 nadało inną nazwę niż `<typ>/<N>-<slug>` z `task`, natychmiast wykonuje `git branch -m <typ>/<N>-<slug>` (przed pierwszym commitem i push), żeby PR powstał pod nazwą z konwencji. Pusty wynik (odłączony HEAD) → `git switch -c <typ>/<N>-<slug>`. Branch o tej nazwie już istnieje (odmowa `-m`) → needs-human, nigdy `-M`. Potem `/git-start` użyje aktywnego brancha `<typ>/<N>-<slug>` zamiast tworzyć nowy.
@@ -77,10 +77,12 @@ Przykład: `review: claude claude-haiku-5-5` → `target: {providerInstanceId: "
 
 Gdy `watch_pull_request` wybudzi wątek główny z zielonymi checks, a review bieżącego head jest odczytane (§5), wątek główny kończy PR:
 1. Bramka i Spec w całości wg `night-run-ticket` »Sprawdzenie przed merge« (w tym fail-closed na `reviewThreads` przez GraphQL, `Nadpisania` `merge-mimo-spec` i `merge-mimo-wątków`, brak review przy R ≥ 1, `niesprawdzalne` nie blokuje). Brak zgodności → nie merguj; wróć do §5 albo needs-human (przypadek E).
-2. Sprawdzenie przed merge (ta sama procedura co w `night-run-ticket`, transport inny): nowy `delegate_task` (role `review`, `mode: wait`, `isolation: shared`, target jak review w §2) dostaje wiersze Spec z hand-backu ticketu oraz numer PR i czyta diff przez `gh pr diff <PR>` (tylko odczyt), bo checkout wątku głównego jest na bazie, nie na branchu PR. Wiersz `niespełnione` (High) → needs-human, bez merge.
+2. Sprawdzenie przed merge (ta sama procedura co w `night-run-ticket`, transport inny): nowy `delegate_task` (role `review`, `mode: wait`, `isolation: shared`, target jak review w §2) dostaje wiersze Spec z hand-backu ticketu (kryteria z `Kryterium ukończenia` i tabelę Spec z hand-backu), nie z review orkiestratora, oraz numer PR; czyta diff przez `gh pr diff <PR>` (tylko odczyt), bo checkout wątku głównego jest na bazie, nie na branchu PR. Wiersz `niespełnione` (High) → needs-human, bez merge.
 3. Merge: `pull_request_merge` (T3); w jego braku `gh pr merge <PR> --merge`.
 4. Final report: komentarz na PR `## Final report (night-run) — #<N>` (`pull_request_respond` albo `gh pr comment`). Na issue tylko link do niego, potem `gh issue close <N>` (krok 8 `night-run-ticket`).
 5. Po MERGED: sprzątanie wg §5 (`unwatch_pull_request`, worktree, branch).
+
+**Czerwone CI i brak checks (przed merge):** czerwone CI → wątek główny przekazuje log CI sesji ticketu jako runda naprawcza z puli 6 (po pushu, licznik `coderabbit-rundy`); po poprawce wraca do checks; bez zielonego CI nie merguje. Brak checks po wybudzeniu przy `Host: vps` → needs-human, bez merge.
 
 ## 5. Uwagi CodeRabbit i sprzątanie po MERGED
 
@@ -95,7 +97,7 @@ gh api graphql -f id=<threadId> -f query='
 mutation($id:ID!){resolveReviewThread(input:{threadId:$id}){thread{isResolved}}}'
 ```
 
-- repo bez auto review (komentarz bota `does not receive automatic reviews`): poza T3 sesja ticketu wysyła `@coderabbitai full review` po `gh pr create` i `@coderabbitai review` po każdym pushu poprawki, wg „Wyzwalacz review bota” w `git-end`; w T3 (`transport: t3`) oba triggery wysyła wątek główny po pierwszym komentarzu bota, `git-end` ich tam nie wysyła; bez triggera `watch_pull_request` nie dostanie review;
+- repo bez auto review (komentarz bota `does not receive automatic reviews`): po `gh pr create` sesja ticketu wysyła `@coderabbitai full review`, a po każdym pushu poprawki `@coderabbitai review`, wg „Wyzwalacz review bota” w `git-end` (tylko przy `integrations: coderabbit`); bez triggera `watch_pull_request` nie dostanie review;
 - `reviewThreads` filtruj po `isResolved: false` i autorze `coderabbitai`; `id` wątku idzie do `resolveReviewThread(input:{threadId:$id})`;
 - uwaga niezaadresowana albo odrzucona → wątek zostaje otwarty, z odpowiedzią w wątku (powód), nie zamykany po cichu;
 - przed pushem poprawki odczytaj pełną treść wszystkich wcześniejszych review CodeRabbit ze wszystkich stron endpointu reviews (potok ze wszystkich stron jw., bez filtra `commit_id`: `set -o pipefail; gh api --paginate --slurp repos/<owner>/<repo>/pulls/<N>/reviews | jq 'flatten | map(select(.user.login == "coderabbitai[bot]"))'`) i uwagi wymagające działania przekaż sesji ticketu razem z uwagami z wątków;
@@ -122,7 +124,7 @@ W końcowym raporcie nocy (NIGHT-RUN REPORT):
 
 ## 7. Clean Slate
 
-Hand-back `clean-slate` (sekcja „Clean Slate” w `night-run`) → przysługuje wyłącznie przy `clean-slate: on` w argumencie celu (bez `clean-slate: on` Clean Slate nie rusza, sufit wynosi 9 delegacji na ticket); gdy spełniony jest warunek bezpieczeństwa z `night-run`, orkiestrator wykonuje kroki w tej kolejności; każdy zapis w `## Stan` to osobny krok:
+Hand-back `clean-slate` (sekcja „Clean Slate” w `night-run`) → przysługuje wyłącznie przy `clean-slate: on` w argumencie celu (bez `clean-slate: on` Clean Slate nie rusza, sufit wynosi 11 delegacji na ticket (5 + 6); gdy spełniony jest warunek bezpieczeństwa z `night-run`, orkiestrator wykonuje kroki w tej kolejności; każdy zapis w `## Stan` to osobny krok:
 1. zapisuje w `## Stan` etap `clean-slate: w toku` ze starym `taskId`, notatką o błędzie X i ścieżce Y oraz ścieżką worktree (`ticket: #<N> clean-slate: w toku, <stary taskId>, <ścieżka worktree>, notatka: <X, Y>`);
 2. usuwa worktree ticketu (`node .ai/worktree.mjs remove <katalog>`);
 3. zapisuje w `## Stan` etap `clean-slate: worktree usunięty`;
@@ -140,4 +142,4 @@ Wznowienie bierze etap, ścieżkę worktree i notatkę z `## Stan`, nie z pamię
 - etap `clean-slate: worktree usunięty` bez nowego `taskId` → przejdź do kroku 4.
 
 Krok 4 przy wznowieniu podaje ten sam `clientRequestId`, więc T3 wznawia zlecenie bez nowego `taskId`; nigdy drugi `delegate_task` z innym `clientRequestId` dla tego samego Clean Slate i nigdy drugi Clean Slate na ticket.
-Nowy subagent po Clean Slate ma własny sufit rund, a limit 6 rund po pushu obejmuje cały ticket. Twardy sufit kosztu: domyślnie 9 delegacji na ticket (3 + 6); z `clean-slate: on` 10 delegacji na ticket (3 + 6 + 1 Clean Slate). Po suficie zawsze stop.
+Nowy subagent po Clean Slate ma własny sufit rund, a limit 6 rund po pushu obejmuje cały ticket. Twardy sufit kosztu: domyślnie 11 delegacji na ticket (5 + 6); z `clean-slate: on` 12 delegacji na ticket (5 + 6 + 1 Clean Slate). Po suficie zawsze stop.

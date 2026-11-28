@@ -114,12 +114,51 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("link_pull_request", text)
         self.assertIn("checks: przejęte przez wątek główny T3", text)
 
-    def test_transport_t3_marker_in_task_and_paths(self) -> None:
-        """Znacznik transport: t3 łączy bramkę, zlecenie, ścieżkę dziecka ticketu i git-end."""
-        self.assertIn("transport: t3", self.agent_text)
-        self.assertIn("transport: t3", self.card_text)
-        self.assertIn("transport: t3", self.ticket_text)
-        self.assertIn("transport: t3", self.git_end_text)
+    def test_t3_environment_detection_in_child_paths(self) -> None:
+        """Wykrycie T3 jest środowiskowe: w T3 dziecko kończy po PR; bez znacznika i bez ścieżki (b)."""
+        self.assertIn("wykrycie środowiskowe", self.git_end_text)
+        self.assertIn("T3_ACP_MCP_NODE", self.git_end_text)
+        self.assertNotIn("transport: t3", self.git_end_text)
+        self.assertNotIn("transport: t3", self.ticket_text)
+        self.assertNotIn("(b) samodzielnie", self.git_end_text)
+
+    def test_git_end_names_t3_tools_explicitly(self) -> None:
+        """L-3: git-end wypisuje nazwy narzędzi T3 wprost."""
+        for tool in (
+            "delegate_task",
+            "watch_pull_request",
+            "link_pull_request",
+            "unwatch_pull_request",
+            "write_pull_request_guides",
+            "t3_pending_request",
+            "t3_thread_organize",
+            "task_status",
+        ):
+            self.assertIn(tool, self.git_end_text)
+
+    def test_red_ci_and_missing_checks_rules_in_t3_paths(self) -> None:
+        """M-B: czerwone CI wraca jako runda naprawcza z puli 6; brak checks przy Host: vps → needs-human bez merge."""
+        for text in (self.card_text, self.ticket_text, self.git_end_text):
+            self.assertIn("runda naprawcza", text)
+            self.assertIn("Host: vps", text)
+            self.assertIn("needs-human, bez merge", text)
+
+    def test_spec_rows_come_from_ticket_handback_in_card(self) -> None:
+        """L-1: wiersze Spec z hand-backu ticketu, nie z review orkiestratora."""
+        self.assertIn("wiersze Spec z hand-backu ticketu", self.card_text)
+        self.assertIn("nie z review orkiestratora", self.card_text)
+
+    def test_coderabbit_triggers_only_with_integration(self) -> None:
+        """Q2/L-2: triggery CodeRabbit tylko przy integrations: coderabbit."""
+        self.assertIn("tylko przy `integrations: coderabbit`", self.card_text)
+        self.assertIn("tylko przy `integrations: coderabbit`", self.git_end_text)
+
+    def test_pool_five_and_ceiling_eleven_and_twelve(self) -> None:
+        """Q2: pula przed pushem 5 rund, sufit 11 (5 + 6), 12 z clean-slate."""
+        self.assertIn("Przed pushem: 5 rund", self.ticket_text)
+        self.assertIn("domyślnie 11 delegacji na ticket (5 + 6)", self.ticket_text)
+        self.assertIn("12 delegacji na ticket (5 + 6 + 1 Clean Slate)", self.ticket_text)
+        self.assertIn("sufit wynosi 11 delegacji na ticket (5 + 6)", self.card_text)
 
     def test_merge_and_final_report_by_main_thread_in_card(self) -> None:
         """Karta: wątek główny po zielonym CI robi Sprawdzenie przed merge, merge i Final report."""

@@ -103,11 +103,11 @@ class TestNightRunMergeGate(unittest.TestCase):
 
     def test_repair_rounds_two_pools_and_cost_ceiling(self) -> None:
         self.assertIn("Dwie pule rund", self.prompt)
-        self.assertIn("Przed pushem: 3 rundy", self.prompt)
-        self.assertIn("Po pushu: 6 rund wspólnie dla czerwonego CI i CodeRabbit", self.prompt)
+        self.assertIn("Przed pushem: 5 rund", self.prompt)
+        self.assertIn("Po pushu: 6 rund dla czerwonego CI", self.prompt)
         self.assertIn("Twardy sufit kosztu", self.prompt)
-        self.assertIn("9 delegacji na ticket (3 + 6)", self.prompt)
-        self.assertIn("10 delegacji na ticket (3 + 6 + 1 Clean Slate)", self.prompt)
+        self.assertIn("11 delegacji na ticket (5 + 6)", self.prompt)
+        self.assertIn("12 delegacji na ticket (5 + 6 + 1 Clean Slate)", self.prompt)
 
     def test_loop_guards_stop_repair_loop_before_round_six(self) -> None:
         problems = _section(self.text, "## Gdy ticket napotka problem", "## Tick watchdoga")
@@ -124,7 +124,7 @@ class TestNightRunMergeGate(unittest.TestCase):
         self.assertIn("To zamknięta lista powodów needs-human", problems)
         self.assertIn("auth, ACL, migracje albo billing", problems)
         self.assertIn("niejasna specyfikacja", problems)
-        self.assertIn("wyczerpana pula 3 rund przed pushem albo pula 6 rund po pushu", problems)
+        self.assertIn("wyczerpana pula 5 rund przed pushem albo pula 6 rund po pushu", problems)
         self.assertIn("bezpiecznik oscylacji", problems)
 
     def test_handback_after_ceiling_or_breaker_carries_card_data(self) -> None:
