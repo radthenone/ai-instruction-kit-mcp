@@ -90,7 +90,7 @@ halt C) albo `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, 
   NIGHT-RUN REPORT z `needs-human: nieznany skill review <nazwa>`, koniec.
   `/review` poza Claude Code (brak wbudowanego review) → traktowane jak nieznany skill review
   (needs-human na starcie nocy).
-  Domyślny `/open-code-review` (łańcuch, krok 2) sprawdzasz tak samo na starcie nocy: brak na liście skilli klienta → needs-human na starcie nocy, żaden ticket nie startuje.
+  Bez skilli review z argumentów domyślny łańcuch (krok 2) wymaga skilla `open-code-review` (wywołanie `/open-code-review`) i CLI `ocr`: oba sprawdzasz raz na starcie nocy (skill na liście skilli klienta, CLI przez `command -v ocr`); brak → needs-human na starcie nocy, żaden ticket nie startuje.
   Rozróżnienie `/code-review` i `/review`:
   - `/code-review` = osobisty skill (gdy istnieje), dostaje numer issue (`/code-review <N>`), bo jego oś Spec czyta issue;
   - `/review [effort] [--fix]` = wbudowane review Claude Code; dostaje zakres `<BASE>...HEAD`;

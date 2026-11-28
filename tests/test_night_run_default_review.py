@@ -43,6 +43,7 @@ NIGHT_RUN_TICKET_COPIES = (
 )
 
 EXEC_RULE = "→ + `/open-code-review` + jedno review, w kolejności:"
+START_CHECK = "Bez skilli review z argumentów domyślny łańcuch (krok 2) wymaga skilla `open-code-review`"
 ROUND_RULE = "z `review-bugbot`, `/open-code-review`, `review-edge` albo Spec."
 MERGE_BLOCK_SCOPE = "(bugbot, `/open-code-review`, edge, pozostałe /review-*)"
 PROMPT_ORDER = (
@@ -132,11 +133,10 @@ class TestNightRunDefaultReview(unittest.TestCase):
         self.assertIn("bez zgody użytkownika nie przełączaj na `open-code-review-delegate`", step_two)
 
     def test_open_code_review_missing_skill_checked_at_night_start(self) -> None:
-        """Brak /open-code-review na liście skilli klienta zatrzymuje noc na starcie (#466)."""
-        self.assertIn(
-            "Domyślny `/open-code-review` (łańcuch, krok 2) sprawdzasz tak samo na starcie nocy",
-            self.review_args_section,
-        )
+        """Brak skilla open-code-review albo CLI ocr zatrzymuje noc na starcie, gdy działa domyślny łańcuch (#466)."""
+        args = self.review_args_section
+        self.assertIn(START_CHECK, args)
+        self.assertIn("`command -v ocr`", args)
 
     def test_findings_routed_to_implementation_executor_with_test(self) -> None:
         """Findingi z review trafiają do wykonawcy implementacji, poprawka razem z testem (#466)."""
@@ -201,10 +201,7 @@ class TestNightRunDefaultReview(unittest.TestCase):
                 self.assertIn("wykonawca implementacji", step_three)
                 self.assertIn("poprawka razem z testem", step_three)
                 self.assertIn("zastępują domyślny łańcuch", review_args)
-                self.assertIn(
-                    "Domyślny `/open-code-review` (łańcuch, krok 2) sprawdzasz tak samo na starcie nocy",
-                    review_args,
-                )
+                self.assertIn(START_CHECK, review_args)
                 self.assertIn(ROUND_RULE, copy)
 
     def test_all_ticket_client_copies_contain_findings_routing(self) -> None:

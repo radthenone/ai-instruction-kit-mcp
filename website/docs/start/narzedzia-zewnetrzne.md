@@ -38,7 +38,7 @@ W kreatorze zostaw oba skille: `open-code-review` i `open-code-review-delegate`.
 !!! warning "Skille działają z pełnymi uprawnieniami agenta"
     Przed pierwszym użyciem przejrzyj `SKILL.md` każdego instalowanego skilla.
 
-`/open-code-review` wymaga jeszcze CLI `ocr` i skonfigurowanego providera LLM. Bez nich review kończy się błędem, a `night-run` zgłasza ticket jako needs-human. Nie przełącza się sam na delegata.
+`/open-code-review` wymaga jeszcze CLI `ocr` i skonfigurowanego providera LLM. Bez skilla albo CLI `ocr` `night-run` z domyślnym review zatrzymuje się na starcie nocy (needs-human). Błąd OCR w trakcie (np. provider) kończy ticket jako needs-human. Night-run nie przełącza się sam na delegata.
 
 ```bash title="Git Bash · bash"
 npm install -g @alibaba-group/open-code-review
