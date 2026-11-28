@@ -116,13 +116,19 @@ class TestCleanSlateProfile(unittest.TestCase):
             (root / ".ai").mkdir()
             profile = root / ".ai" / "project.profile.yaml"
             profile.write_text("name: demo\nlanguage: pl\n", encoding="utf-8")
-            self.assertNotIn("Clean Slate", render_night_ctx(root, host="local"))
+            self.assertIn(
+                "- Clean Slate: domyślnie wyłączony; przy `clean-slate: on` model ticketu",
+                render_night_ctx(root, host="local"),
+            )
             profile.write_text(
                 "name: demo\nlanguage: pl\nnight-run:\n  clean-slate:\n    model: opus\n    effort: high\n",
                 encoding="utf-8",
             )
             out = render_night_ctx(root, host="local")
-            self.assertIn("- Clean Slate: model `opus`, effort `high` — źródło: Profil", out)
+            self.assertIn(
+                "- Clean Slate: domyślnie wyłączony (włącza `clean-slate: on` w celu); model przy włączeniu: model `opus`, effort `high` — źródło: Profil",
+                out,
+            )
 
     def test_profile_template_documents_section(self) -> None:
         text = PROFILE_TEMPLATE.read_text(encoding="utf-8")

@@ -219,6 +219,32 @@ class NightCtxTest(unittest.TestCase):
         out = self._ctx()
         self.assertIn("Pełny zestaw testów: tylko CI", out)
 
+    def test_clean_slate_off_by_default_without_profile_block(self) -> None:
+        _init_repo(self.repo)
+        _write_overlay(self.repo)
+        _write_profile(self.repo)
+        out = self._ctx()
+        self.assertIn("- Clean Slate: domyślnie wyłączony; przy `clean-slate: on` model ticketu", out)
+        self.assertIn("domyślnie wyłączony", out)
+        self.assertIn("clean-slate: on", out)
+
+    def test_clean_slate_off_by_default_with_profile_block(self) -> None:
+        _init_repo(self.repo)
+        _write_overlay(self.repo)
+        (self.repo / ".ai").mkdir(parents=True, exist_ok=True)
+        (self.repo / ".ai" / "project.profile.yaml").write_text(
+            "name: demo\nlanguage: pl\nbackend: none\nweb: none\nmobile: none\n"
+            "night-run:\n  clean-slate:\n    model: opus\n    effort: high\n",
+            encoding="utf-8",
+        )
+        out = self._ctx()
+        self.assertIn(
+            "- Clean Slate: domyślnie wyłączony (włącza `clean-slate: on` w celu); model przy włączeniu: model `opus`, effort `high` — źródło: Profil",
+            out,
+        )
+        self.assertIn("domyślnie wyłączony", out)
+        self.assertIn("clean-slate: on", out)
+
 
 class TestNightCtxGit(unittest.TestCase):
     def test_git_subprocess_uses_utf8_and_replace(self) -> None:
