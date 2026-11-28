@@ -159,7 +159,7 @@ Bez `#N`: bez `Closes`. Istniejący PR: `gh pr view --json url -q .url`.
 
 ### 4. Checks (CI) i wątki review bota (CodeRabbit)
 
-**Ścieżka T3 Code** (wykrycie jak w bramce `night-run.md`):
+**Ścieżka T3 Code** (wykrycie: narzędzia T3 albo `T3_ACP_MCP_NODE`, bez warunku na plik karty; w T3 nie używasz `gh pr checks --watch`, a gdy `watch_pull_request` zawodzi na obu ścieżkach → needs-human):
 - (a) zlecenie od night-run z linią `transport: t3` (sesja ticketu wg karty `.ai/night-run-t3.md`): po `gh pr create` i `link_pull_request` kończysz; nie uruchamiasz `gh pr checks --watch`, `sleep`, pętli; nie wołasz `watch_pull_request` (checks i wątki bota przejmuje wątek główny T3, karta §4–4a). Raport oddajesz z oznaczeniem `checks: przejęte przez wątek główny T3`.
 - (b) samodzielnie w T3 (bez `transport: t3`): po `gh pr create` i `link_pull_request` wołasz `watch_pull_request` (natywnie albo fallback `acp-mcp-call` wg §0 `.ai/night-run-t3.md`), kończysz turę i czekasz na wybudzenie; nie uruchamiasz `gh pr checks --watch`, `sleep` ani pętli.
 
@@ -172,7 +172,7 @@ gh pr checks <PR> --watch
 
 Czerwone CI → hand-back z logiem CI, kodu nie naprawiasz (w T3 Code: `gh pr checks --watch` nie uruchamiasz; checks obserwuje `watch_pull_request` albo wątek główny T3).
 
-Gdy `gh pr checks` zwróci `no checks reported` (błąd/brak CI): odczekaj 60 s i powtórz sprawdzenie raz (checki mogą rejestrować się z opóźnieniem). Jeśli nadal brak checks: przy `Host: local` po przejściu bramek szybkich przejdź do obsługi wątków review; przy `Host: vps` brak CI to błąd (hand-back z logiem CI, brak merge; w T3 Code nie dotyczy — checks i wątki bota prowadzi wątek główny T3).
+Gdy `gh pr checks` zwróci `no checks reported` (błąd/brak CI): odczekaj 60 s i powtórz sprawdzenie raz (checki mogą rejestrować się z opóźnieniem). Jeśli nadal brak checks: przy `Host: local` po przejściu bramek szybkich przejdź do obsługi wątków review; przy `Host: vps` brak CI to błąd (hand-back z logiem CI, brak merge; ścieżka (a): nie dotyczy, checks i wątki bota prowadzi wątek główny T3; ścieżka (b): brak checks po wybudzeniu = hand-back, brak merge).
 
 Po zielonych checks (lub przy `Host: local` bez checks po bramkach szybkich) przejdź do obsługi wątków review:
 
@@ -185,7 +185,7 @@ Jeśli brak `coderabbit` w `integrations:` — krok wątków bota jest pominięt
 
 **Wyzwalacz review bota (repo bez auto review):**
 Publiczne repo z mniej niż 10 gwiazdkami na darmowym tierze CodeRabbit nie dostaje automatycznych review, więc review wywołuje agent. Komendy działają mimo wyłączonego auto review.
-- Warunek: tylko gdy `coderabbit` jest w `integrations:` (bez integracji krok pominięty). Zaraz po `gh pr create`, przed `gh pr checks --watch` (albo na istniejącym PR bez review bota; w T3 Code bez `gh pr checks --watch` trigger i odczyt review bota robi wątek obserwujący PR, karta T3 §4) odczytaj komentarze bota; czekaj na pierwszy komentarz bota maks. 3 min. Trigger jest potrzebny, gdy komentarz bota zawiera `does not receive automatic reviews`. Bez tego komunikatu (auto review działa) niczego nie wysyłasz, żeby nie dublować review. Sygnałem jest komentarz bota, nie stan checka `CodeRabbit`: `skipped` bywa też pauzą po serii commitów, gdy review i tak jest.
+- Warunek: tylko gdy `coderabbit` jest w `integrations:` (bez integracji krok pominięty). Zaraz po `gh pr create`, przed `gh pr checks --watch` (albo na istniejącym PR bez review bota; w T3 Code bez `gh pr checks --watch` trigger i odczyt review bota robi wątek obserwujący PR, karta T3 §5) odczytaj komentarze bota; czekaj na pierwszy komentarz bota maks. 3 min. Trigger jest potrzebny, gdy komentarz bota zawiera `does not receive automatic reviews`. Bez tego komunikatu (auto review działa) niczego nie wysyłasz, żeby nie dublować review. Sygnałem jest komentarz bota, nie stan checka `CodeRabbit`: `skipped` bywa też pauzą po serii commitów, gdy review i tak jest.
 ```bash
 PR_NUMBER=$(gh pr view --json number -q .number)
 REPO_OWNER=$(gh repo view --json owner -q .owner.login)
@@ -195,7 +195,7 @@ BOT_COMMENTS=$(gh api --paginate "repos/$REPO_OWNER/$REPO_NAME/issues/$PR_NUMBER
 [ "$READ_OK" = 1 ] && printf '%s' "$BOT_COMMENTS" | grep -q "does not receive automatic reviews"  # trigger, gdy 0
 ```
 Błąd odczytu (niezerowy kod `gh api`) to nie brak komunikatu: ponów odczyt raz, a przy kolejnym błędzie odnotuj go w raporcie i wyślij trigger (podwójne review kosztuje mniej niż brak review). Trigger pomijasz tylko po udanym odczycie bez komunikatu.
-- Pierwszy trigger na PR: `gh pr comment "$PR_NUMBER" --body "@coderabbitai full review"`. Po każdym kolejnym pushu rundy naprawczej na tym PR: `gh pr comment "$PR_NUMBER" --body "@coderabbitai review"` (przyrostowo, od ostatniego review). Komenda jest jedyną treścią komentarza. Stan trybu ręcznego trzyma sam PR: trigger po pushu wysyłasz, gdy na PR jest już komentarz `@coderabbitai full review` (sprawdź komentarze PR, także po wznowieniu sesji), bo bot podmienia swój komentarz walkthrough i komunikat o braku auto review nie zawsze jest widoczny. W `night-run` trigger po pushu rundy wysyła `git-end` razem z pushem; subagent ticketu go nie powtarza.
+- Pierwszy trigger na PR: `gh pr comment "$PR_NUMBER" --body "@coderabbitai full review"`. Po każdym kolejnym pushu rundy naprawczej na tym PR: `gh pr comment "$PR_NUMBER" --body "@coderabbitai review"` (przyrostowo, od ostatniego review). Komenda jest jedyną treścią komentarza. Stan trybu ręcznego trzyma sam PR: trigger po pushu wysyłasz, gdy na PR jest już komentarz `@coderabbitai full review` (sprawdź komentarze PR, także po wznowieniu sesji), bo bot podmienia swój komentarz walkthrough i komunikat o braku auto review nie zawsze jest widoczny. W `night-run` poza T3 trigger po pushu rundy wysyła `git-end` razem z pushem; subagent ticketu go nie powtarza. W T3 (`transport: t3`) trigger wysyła wątek główny (karta T3 §5), a `git-end` go nie wysyła.
 - `Review rate limited` w odpowiedzi bota nie jest rundą ani brakiem review: pauza. Odczekaj czas z komunikatu (`@coderabbitai rate limit` podaje termin) i wyślij tę samą komendę ponownie. Limit pauzy to łącznie 60 min od pierwszej odpowiedzi `Review rate limited` dla tego head, niezależnie od liczby ponowień. W trakcie pauzy limit 10–15 min na review nie biegnie i nie podejmujesz decyzji o braku review; liczysz go od odpowiedzi `Review triggered.`. Po 60 min pauzy → reguła „Brak review po limicie” (niżej).
 - `files exceed the limit` (limit plików na review) → odnotuj w raporcie „review pominięte: limit plików” i przejdź dalej bez blokady, także przy R ≥ 1. Ponownej komendy nie wysyłasz.
 - Limit czasu czekania na review („Pobranie wątków”) liczysz od wysłania komendy, a przy pauzie po limicie od odpowiedzi `Review triggered.`.

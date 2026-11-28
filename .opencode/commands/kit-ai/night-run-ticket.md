@@ -114,7 +114,7 @@ Kroki:
    Na VPS (`Host: vps` w nagłówku <CTX>) `uv run` zawsze z `--no-sync`.
 5. `/kit-ai/git-commit`. Nie pushujesz. Oddajesz hand-back.
 --- po wznowieniu ---
-6. Poprawki z review (po `--fix`: zebrane przez `/kit-ai/git-commit` w osobnym commicie i sprawdzone ponownym CI). Potwierdzone findingi poprawia wykonawca implementacji z kroków 2–3 (ścieżki 2–4: ten sam wykonawca i model, poprawka razem z testem). Ścieżka 1: poprawiasz sam, razem z testem. Bez `--fix` zapisz poprawki przez `/kit-ai/git-commit` w osobnym commicie przed `/kit-ai/git-end`, bo `/kit-ai/git-end` przy niecommitowanych zmianach zatrzymuje się. Potem `/kit-ai/git-end --stay` (review zrobione, nie czekaj). W prompcie `/kit-ai/git-end`
+6. Poprawki z review (po `--fix`: zebrane przez `/kit-ai/git-commit` w osobnym commicie i sprawdzone ponownym CI). Potwierdzone findingi poprawia wykonawca implementacji z kroków 2–3 (ścieżki 2–4: ten sam wykonawca i model, poprawka razem z testem). Ścieżka 1: poprawiasz sam, razem z testem. Bez `--fix` zapisz poprawki przez `/kit-ai/git-commit` w osobnym commicie przed `/kit-ai/git-end`, bo `/kit-ai/git-end` przy niecommitowanych zmianach zatrzymuje się. Potem `/kit-ai/git-end --stay` (review zrobione, nie czekaj). W sesji z linią `transport: t3` przekazujesz do promptu `/kit-ai/git-end` także linię `transport: t3` (bez niej git-end trafi do ścieżki (b) i zacznie obserwować PR z dziecka). W prompcie `/kit-ai/git-end`
    przekazujesz treść opisu PR: testy, założenia jako Q z odpowiedzią, niepewne findingi (nagłówki sekcji
    i podsumowanie w języku Profilu; nagłówek tabeli, wartości Severity, cytaty kodu i ścieżki bez zmian), a także
    etykiety i tytuł dla `gh pr create`: wszystkie etykiety issue (`gh issue view <N> --json labels
