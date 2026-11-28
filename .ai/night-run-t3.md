@@ -11,7 +11,7 @@ Od startu do sprzątania (także po utworzeniu PR przez `gh pr create`) każde w
 3. **Fail-closed (`needs-human`):** gdy obie ścieżki (narzędzie natywne oraz fallback `acp-mcp-call`) zawiodą → natychmiastowy jawny stan `needs-human` (fail-closed); zakaz `sleep`, zakaz `gh pr checks --watch`, zakaz pętli odpytywania. Wyjątek timera: dla `schedule_task`, przy obu zawodnych ścieżkach, użyj timera środowiska; `needs-human` dopiero, gdy brak także timera.
 
 **Obowiązkowy check i podział ról przy obserwacji PR:**
-- Po `link_pull_request` wątek główny (orkiestrator albo sesja interaktywna, która wywołała git-end) woła `watch_pull_request` (natywnie lub przez fallback `acp-mcp-call`) obowiązkowo przed końcem tury.
+- Po `link_pull_request` wątek główny (orkiestrator night-run albo sesja interaktywna, która wywołała git-end; interaktywnie bez merge) woła `watch_pull_request` (natywnie lub przez fallback `acp-mcp-call`) obowiązkowo przed końcem tury.
 - Dziecko ticketu (sesja delegowana) NIGDY nie woła `watch_pull_request` (delegated children never watch): obserwację CI przejmuje wątek główny, także przy pracy single-ticket lub inline w T3.
 
 ## 1. Sesja ticketu (orkiestrator → dziecko ticketu)
@@ -73,9 +73,9 @@ Przykład: `review: claude claude-haiku-5-5` → `target: {providerInstanceId: "
 - nasłuch PR reaktywny, zamiast pętli `gh pr checks --watch` (ani `sleep`, `Monitor`, `CronCreate` i watchdog): po hand-backu z URL PR orkiestrator woła `link_pull_request` z pełnym URL PR (idempotentnie, także gdy dziecko już linkowało), potem `watch_pull_request`; T3 wybudza orkiestratora po zakończeniu checków albo przy nowym komentarzu lub review, a orkiestrator kończy turę zamiast czekać; gdy checki zakończą się, a review bieżącego head commita jeszcze nie nadeszło (wynik `null`), orkiestrator uzbraja jednorazowy timer na limit czasu oczekiwania na review (10–15 min, np. narzędziem `schedule_task` lub timerem środowiska), aby po upływie limitu podjąć autonomiczną decyzję wg `git-end` (brak review po limicie), nawet gdy bot nie odezwie się wcale; ten sam mechanizm budzi orkiestratora na koniec pauzy po `Review rate limited` (sekcja 5); wcześniejsze wybudzenie z `watch_pull_request` anuluje timer (definitywnie, gdy review nadeszło; gdy po wybudzeniu review nadal ma wynik `null` dla tego samego head, orkiestrator uzbraja timer ponownie na czas pozostały do pierwotnego terminu, bez restartowania limitu od nowa; push nowego head otwiera nowe oczekiwanie z pełnym limitem 10–15 min);
 - `unwatch_pull_request` po `MERGED`, po decyzji needs-human dla PR i przed końcem nocy (NIGHT-RUN REPORT) — na każdym PR, który orkiestrator obserwuje.
 
-## 4a. Merge i raport po zielonym CI (wątek główny T3)
+## 4a. Merge i raport po zielonym CI (tylko orkiestrator night-run)
 
-Gdy `watch_pull_request` wybudzi wątek główny z zielonymi checks, a review bieżącego head jest odczytane (§5), wątek główny kończy PR:
+Gdy `watch_pull_request` wybudzi wątek główny z zielonymi checks, a review bieżącego head jest odczytane (§5), wątek główny kończy PR (wyłącznie orkiestrator night-run; interaktywny git-end w T3 nie merguje):
 1. Bramka wg `night-run-ticket` »Sprawdzenie przed merge« (fail-closed na `reviewThreads` przez GraphQL, `Nadpisania` `merge-mimo-spec` i `merge-mimo-wątków`, brak review przy R ≥ 1); Spec sprawdza krok 2. Brak zgodności → nie merguj; wróć do §5 albo needs-human (przypadek E).
 2. Sprawdzenie przed merge (ta sama procedura co w `night-run-ticket`, transport inny): nowy `delegate_task` (role `review`, `mode: wait`, `isolation: shared`, target jak review w §2) dostaje wiersze Spec z hand-backu ticketu (kryteria z `Kryterium ukończenia` i tabelę Spec z hand-backu), nie z review orkiestratora, oraz numer PR; czyta diff przez `gh pr diff <PR>` (tylko odczyt), bo checkout wątku głównego jest na bazie, nie na branchu PR. Wiersz `niespełnione` (High) → needs-human, bez merge; `niesprawdzalne` nie blokuje.
 3. Merge: `pull_request_merge` (T3); w jego braku `gh pr merge <PR> --merge`.

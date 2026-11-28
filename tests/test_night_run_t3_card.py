@@ -128,10 +128,17 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("gh pr checks <PR> --watch", self.git_end_text)
 
     def test_t3_condition_shared_by_gate_ticket_and_git_end(self) -> None:
-        """Jeden warunek karty T3 (sygnał T3 i plik karty) w bramce, sesji ticketu i git-end."""
-        self.assertIn("karta T3 w użyciu", self.agent_text)
+        """Jeden warunek karty T3: ta sama lista sygnałów i plik karty w bramce night-run oraz git-end."""
+        signals = (
+            "`delegate_task`, `watch_pull_request`, `link_pull_request`, `unwatch_pull_request`, "
+            "`write_pull_request_guides`, `t3_pending_request`, `t3_thread_organize`, `task_status`, "
+            "`orchestrator_capabilities`, `t3_*`"
+        )
+        self.assertIn(signals, self.agent_text)
+        self.assertIn(signals, self.git_end_text)
+        self.assertIn(".ai/night-run-t3.md", self.agent_text)
+        self.assertIn(".ai/night-run-t3.md", self.git_end_text)
         self.assertIn("karta T3 w użyciu", self.ticket_text)
-        self.assertIn("karta T3 w użyciu", self.git_end_text)
 
     def test_git_end_names_t3_tools_explicitly(self) -> None:
         """L-3: git-end wypisuje nazwy narzędzi T3 wprost."""
