@@ -1,17 +1,19 @@
 """Testy kontraktu dobierania domyślnego review nocy po typach plików w diffie (#466).
 
-Weryfikuje zakres z issue #466:
+Weryfikuje zakres z issue #466, rozszerzony o domyślne /open-code-review:
 - szablon opisuje wyzwalacze po typach plików w domyślnym łańcuchu review:
   * zawsze /review-bugbot;
-  * diff dotyka plików wykonywalnych (*.py, *.mjs, *.js, *.ts, *.sh) -> + jedno review, w kolejności:
+  * diff dotyka plików wykonywalnych (*.py, *.mjs, *.js, *.ts, *.sh) -> + /open-code-review + jedno review, w kolejności:
     /review-security (auth, sekrety, guardy) > review stacku (Tier ≠ none) > /review-edge;
   * sam tekst (*.md, docs, szablony procedur) -> tylko bugbot;
-  * maks. 2 review na ticket;
+  * maks. 3 review na ticket;
   * bez /code-review w domyślnym łańcuchu i bez --fix (Spec sprawdza bramka przed merge);
+  * brak albo błąd /open-code-review -> needs-human, bez przełączenia na delegata bez zgody;
   * findingi -> wykonawca implementacji, poprawka razem z testem;
   * skille review z argumentów nadal zastępują domyślny łańcuch;
   * prompt subagenta review zawiera pełną kolejność i warunki wyboru drugiego review;
   * krok 6 w night-run-ticket kieruje potwierdzone findingi do wykonawcy implementacji z testem;
+  * licznik rund i bramka przed merge w night-run-ticket liczą findingi z /open-code-review;
 - kopie szablonów u klientów zachowują ten sam kontrakt.
 """
 
@@ -38,6 +40,15 @@ NIGHT_RUN_TICKET_COPIES = (
     ".codex/skills/night-run-ticket/SKILL.md",
     ".github/prompts/night-run-ticket.prompt.md",
     ".opencode/commands/kit-ai/night-run-ticket.md",
+)
+
+EXEC_RULE = "→ + `/open-code-review` + jedno review, w kolejności:"
+ROUND_RULE = "z `review-bugbot`, `/open-code-review`, `review-edge` albo Spec."
+MERGE_BLOCK_SCOPE = "(bugbot, `/open-code-review`, edge, pozostałe /review-*)"
+PROMPT_ORDER = (
+    "Review w tej kolejności: `/review-bugbot`; gdy diff dotyka plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, "
+    "`*.ts`, `*.sh`), `/open-code-review` (`--from origin/$BASE`, bez `--analysis`, bez poprawek) i jedno dodatkowe review: `/review-security` > review stacku (Tier ≠ `none`) > "
+    "`/review-edge`. Maks. 3 review; bez `/code-review` i `--fix`. Czytaj tylko diff"
 )
 
 
@@ -69,11 +80,14 @@ class TestNightRunDefaultReview(unittest.TestCase):
 
     def test_default_review_always_runs_bugbot(self) -> None:
         """Domyślny łańcuch review zawsze uruchamia /review-bugbot (#466)."""
-        step_two = self.step_two_section
-        self.assertIn("zawsze `/review-bugbot`", step_two)
+        self.assertIn("zawsze `/review-bugbot`;", self.step_two_section)
+
+    def test_open_code_review_only_for_executable_diffs(self) -> None:
+        """/open-code-review dochodzi tylko przy diffie z plikami wykonywalnymi (#466)."""
+        self.assertIn(EXEC_RULE, self.step_two_section)
 
     def test_default_review_file_type_triggers(self) -> None:
-        """Diff z plikami wykonywalnymi dobiera drugie review, a sam tekst tylko bugbota (#466)."""
+        """Diff z plikami wykonywalnymi dobiera OCR i drugie review, a sam tekst tylko bugbota (#466)."""
         step_two = self.step_two_section
         self.assertIn("diff dotyka plików wykonywalnych", step_two)
         self.assertIn("`*.py`", step_two)
@@ -84,28 +98,22 @@ class TestNightRunDefaultReview(unittest.TestCase):
         self.assertIn("sam tekst", step_two)
         self.assertIn("`*.md`", step_two)
         self.assertIn("szablony procedur", step_two)
-        self.assertIn("tylko bugbot", step_two)
+        self.assertIn("→ tylko bugbot;", step_two)
 
     def test_second_review_priority_order(self) -> None:
         """Kolejność drugiego review: /review-security > review stacku > /review-edge (#466)."""
-        step_two = self.step_two_section
         self.assertIn(
             "`/review-security` (auth, sekrety, guardy) > review stacku (Tier ≠ `none`) > `/review-edge`",
-            step_two,
+            self.step_two_section,
         )
 
     def test_review_subagent_prompt_ordering_contract(self) -> None:
-        """Prompt subagenta review zawiera pełną regułę kolejności review (#466)."""
-        step_two = self.step_two_section
-        self.assertIn(
-            "Review w tej kolejności: `/review-bugbot`; gdy diff dotyka plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`), jedno dodatkowe review: `/review-security` > review stacku (Tier ≠ `none`) > `/review-edge`. Maks. 2 review; bez `/code-review` i `--fix`. Czytaj tylko diff",
-            step_two,
-        )
+        """Prompt subagenta review zawiera pełną regułę kolejności i wynik OCR (#466)."""
+        self.assertIn(PROMPT_ORDER, self.step_two_section)
 
-    def test_max_two_reviews_per_ticket(self) -> None:
-        """Maksymalnie 2 review na ticket w domyślnym łańcuchu (#466)."""
-        step_two = self.step_two_section
-        self.assertIn("maks. 2 review na ticket", step_two)
+    def test_max_three_reviews_per_ticket(self) -> None:
+        """Maksymalnie 3 review na ticket: bugbot, przy plikach wykonywalnych /open-code-review i jedno dodatkowe (#466)."""
+        self.assertIn("maks. 3 review na ticket", self.step_two_section)
 
     def test_default_review_excludes_code_review_and_fix(self) -> None:
         """Domyślny łańcuch review nie zawiera /code-review ani --fix (#466)."""
@@ -114,11 +122,32 @@ class TestNightRunDefaultReview(unittest.TestCase):
         self.assertIn("Spec sprawdza bramka przed merge", step_two)
         self.assertIn("bez `--fix`", step_two)
 
+    def test_open_code_review_failure_is_needs_human(self) -> None:
+        """Brak albo błąd /open-code-review to needs-human, a delegata nie włącza się bez zgody (#466)."""
+        step_two = self.step_two_section
+        self.assertIn("`Reproduced` → potwierdzony", step_two)
+        self.assertIn("`Uncertain` → niepewny", step_two)
+        self.assertIn("Brak wyniku albo błąd `/open-code-review`", step_two)
+        self.assertIn("needs-human, bez `/git-end`", step_two)
+        self.assertIn("bez zgody użytkownika nie przełączaj na `open-code-review-delegate`", step_two)
+
+    def test_open_code_review_missing_skill_checked_at_night_start(self) -> None:
+        """Brak /open-code-review na liście skilli klienta zatrzymuje noc na starcie (#466)."""
+        self.assertIn(
+            "Domyślny `/open-code-review` (łańcuch, krok 2) sprawdzasz tak samo na starcie nocy",
+            self.review_args_section,
+        )
+
     def test_findings_routed_to_implementation_executor_with_test(self) -> None:
         """Findingi z review trafiają do wykonawcy implementacji, poprawka razem z testem (#466)."""
         step_three = self.step_three_section
         self.assertIn("wykonawca implementacji", step_three)
         self.assertIn("poprawka razem z testem", step_three)
+
+    def test_ticket_round_counter_counts_open_code_review(self) -> None:
+        """Licznik rund i bramka przed merge w night-run-ticket liczą /open-code-review (#466)."""
+        self.assertIn(ROUND_RULE, self.ticket_text)
+        self.assertIn(MERGE_BLOCK_SCOPE, self.ticket_text)
 
     def test_ticket_step_six_confirmed_findings_routing(self) -> None:
         """Krok 6 w night-run-ticket kieruje potwierdzone findingi do wykonawcy implementacji (#466)."""
@@ -137,7 +166,7 @@ class TestNightRunDefaultReview(unittest.TestCase):
         self.assertIn("zastępują domyślny łańcuch", self.review_args_section)
 
     def test_all_client_copies_contain_default_review_contract(self) -> None:
-        """Wszystkie śledzone kopie szablonu night-run u klientów zachowują kontrakt #466."""
+        """Wszystkie śledzone kopie szablonu night-run u klientów zachowują kontrakt #466 i OCR."""
         for rel in NIGHT_RUN_COPIES:
             with self.subTest(copy=rel):
                 copy = (ROOT / rel).read_text(encoding="utf-8").replace("/kit-ai:", "/").replace("/kit-ai/", "/")
@@ -147,7 +176,8 @@ class TestNightRunDefaultReview(unittest.TestCase):
                 step_two = chain_sec.split("2. **Review.**", 1)[1].split("3. **Wznów subagenta", 1)[0]
                 step_three = chain_sec.split("3. **Wznów subagenta", 1)[1].split("4. Sprawdź dowód", 1)[0]
 
-                self.assertIn("zawsze `/review-bugbot`", step_two)
+                self.assertIn("zawsze `/review-bugbot`;", step_two)
+                self.assertIn(EXEC_RULE, step_two)
                 self.assertIn("diff dotyka plików wykonywalnych", step_two)
                 self.assertIn("`*.py`", step_two)
                 self.assertIn("`*.mjs`", step_two)
@@ -157,25 +187,28 @@ class TestNightRunDefaultReview(unittest.TestCase):
                 self.assertIn("sam tekst", step_two)
                 self.assertIn("`*.md`", step_two)
                 self.assertIn("szablony procedur", step_two)
-                self.assertIn("tylko bugbot", step_two)
+                self.assertIn("→ tylko bugbot;", step_two)
                 self.assertIn(
                     "`/review-security` (auth, sekrety, guardy) > review stacku (Tier ≠ `none`) > `/review-edge`",
                     step_two,
                 )
-                self.assertIn(
-                    "Review w tej kolejności: `/review-bugbot`; gdy diff dotyka plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`), jedno dodatkowe review: `/review-security` > review stacku (Tier ≠ `none`) > `/review-edge`. Maks. 2 review; bez `/code-review` i `--fix`. Czytaj tylko diff",
-                    step_two,
-                )
-                self.assertIn("maks. 2 review na ticket", step_two)
+                self.assertIn(PROMPT_ORDER, step_two)
+                self.assertIn("maks. 3 review na ticket", step_two)
                 self.assertIn("bez `/code-review` w domyślnym łańcuchu", step_two)
                 self.assertIn("Spec sprawdza bramka przed merge", step_two)
                 self.assertIn("bez `--fix`", step_two)
+                self.assertIn("Brak wyniku albo błąd `/open-code-review`", step_two)
                 self.assertIn("wykonawca implementacji", step_three)
                 self.assertIn("poprawka razem z testem", step_three)
                 self.assertIn("zastępują domyślny łańcuch", review_args)
+                self.assertIn(
+                    "Domyślny `/open-code-review` (łańcuch, krok 2) sprawdzasz tak samo na starcie nocy",
+                    review_args,
+                )
+                self.assertIn(ROUND_RULE, copy)
 
     def test_all_ticket_client_copies_contain_findings_routing(self) -> None:
-        """Wszystkie śledzone kopie szablonu night-run-ticket u klientów zawierają routing poprawek (#466)."""
+        """Kopie szablonu night-run-ticket u klientów zawierają routing poprawek i liczniki OCR (#466)."""
         for rel in NIGHT_RUN_TICKET_COPIES:
             with self.subTest(copy=rel):
                 copy = (ROOT / rel).read_text(encoding="utf-8").replace("/kit-ai:", "/").replace("/kit-ai/", "/")
@@ -188,6 +221,8 @@ class TestNightRunDefaultReview(unittest.TestCase):
                     step_six,
                 )
                 self.assertIn("Potem `/git-end --stay`", step_six)
+                self.assertIn(ROUND_RULE, copy)
+                self.assertIn(MERGE_BLOCK_SCOPE, copy)
 
 
 if __name__ == "__main__":
