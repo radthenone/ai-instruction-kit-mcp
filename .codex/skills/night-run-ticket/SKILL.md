@@ -123,8 +123,8 @@ Kroki:
    etykietę). Wartość `--label` jest parsowana jak pole CSV: nazwę z przecinkiem lub cudzysłowem ujmujesz
    w podwójne cudzysłowy, a wewnętrzne cudzysłowy podwajasz (np. `--label '"backend,api"'`). Tytuł PR: czysty Conventional Commit po angielsku
    opisujący zmianę domenową issue (np. `feat(transport): add T3 Code card`), bez prefiksu `(night-run)`.
-   W T3 Code (środowisko T3 Code / sesja z kartą `.ai/night-run-t3.md`): dziecko kończy na utworzeniu PR i podlinkowaniu (`link_pull_request`); nie uruchamia `gh pr checks --watch`; nie woła `watch_pull_request` (delegated children never watch — obserwację CI przejmuje wątek główny); nie merguje i nie pisze Final report (kroki 7–8 przejmuje wątek główny wg karty T3 §4–5). Hand-back z URL PR i stanem `checks: przejęte przez wątek główny T3`.
-   Poza T3 Code — **CI pilnuje agent `git-end`:** `gh pr checks <PR> --watch` wzorcem „Praca w tle” (bez `sleep N; <cmd>`;
+   W sesji z linią `transport: t3` (zlecenie od night-run wg karty `.ai/night-run-t3.md`): dziecko kończy na utworzeniu PR i podlinkowaniu (`link_pull_request`); nie uruchamia `gh pr checks --watch`; nie woła `watch_pull_request` (delegated children never watch — obserwację CI przejmuje wątek główny); nie merguje i nie pisze Final report (kroki 7–8 wykonuje wątek główny wg karty T3 §4a). Hand-back z URL PR i stanem `checks: przejęte przez wątek główny T3`.
+   Poza sesją `transport: t3` — **CI pilnuje agent `git-end`:** `gh pr checks <PR> --watch` wzorcem „Praca w tle” (bez `sleep N; <cmd>`;
    checki mogą rejestrować się z opóźnieniem). `EXIT` ≠ 0 i w logu `no checks reported` → powtórz raz
    po minucie; nadal brak → przy `Host: local` merge po bramkach szybkich (zapis w `Final report`);
    przy `Host: vps` brak CI = brak merge: kroki 7–8 pomijasz, PR otwarty, hand-back needs-human

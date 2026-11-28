@@ -63,11 +63,6 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("T3_ACP_MCP_NODE", self.agent_text)
         self.assertIn("orchestrator_capabilities", self.agent_text)
 
-    def test_gate_detects_t3_code_via_env_or_tools(self) -> None:
-        """Wykrycie T3 Code w bramce night-run.md przez T3_ACP_MCP_NODE lub orchestrator_capabilities."""
-        self.assertIn("T3_ACP_MCP_NODE", self.agent_text)
-        self.assertIn("orchestrator_capabilities", self.agent_text)
-
     def test_t3_tool_invocation_rule_and_acp_fallback(self) -> None:
         """Reguła wywołań narzędzi T3 Code: natywne -> acp-mcp-call -> needs-human oraz wymagane identyfikatory."""
         for token in (
@@ -79,9 +74,9 @@ class TestNightRunT3CardContract(unittest.TestCase):
         ):
             self.assertIn(token, self.card_text)
 
-        idx_native = self.card_text.index("natywne")
-        idx_fallback = self.card_text.index("acp-mcp-call")
-        idx_fail_closed = self.card_text.index("needs-human", idx_fallback)
+        idx_native = self.card_text.index("**Narzędzie natywne:**")
+        idx_fallback = self.card_text.index("**Fallback `acp-mcp-call`")
+        idx_fail_closed = self.card_text.index("**Fail-closed (`needs-human`):**")
         self.assertLess(idx_native, idx_fallback)
         self.assertLess(idx_fallback, idx_fail_closed)
 
@@ -112,12 +107,26 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("watch_pull_request", self.git_end_text)
 
     def test_git_end_prompt_t3_path(self) -> None:
-        """Szablon .github/prompts/git-end.prompt.md zawiera ścieżkę T3 Code."""
+        """Test synchronizacji: wygenerowany .github/prompts/git-end.prompt.md zawiera ścieżkę T3 Code."""
         prompt_path = KIT_ROOT / ".github" / "prompts" / "git-end.prompt.md"
         self.assertTrue(prompt_path.is_file(), f"Brak pliku {prompt_path}")
         text = prompt_path.read_text(encoding="utf-8")
         self.assertIn("link_pull_request", text)
         self.assertIn("checks: przejęte przez wątek główny T3", text)
+
+    def test_transport_t3_marker_in_task_and_paths(self) -> None:
+        """Znacznik transport: t3 łączy bramkę, zlecenie, ścieżkę dziecka ticketu i git-end."""
+        self.assertIn("transport: t3", self.agent_text)
+        self.assertIn("transport: t3", self.card_text)
+        self.assertIn("transport: t3", self.ticket_text)
+        self.assertIn("transport: t3", self.git_end_text)
+
+    def test_merge_and_final_report_by_main_thread_in_card(self) -> None:
+        """Karta: wątek główny po zielonym CI robi Sprawdzenie przed merge, merge i Final report."""
+        self.assertIn("## 4a.", self.card_text)
+        self.assertIn("Sprawdzenie przed merge", self.card_text)
+        self.assertIn("pull_request_merge", self.card_text)
+        self.assertIn("## Final report (night-run)", self.card_text)
 
     def test_ticket_session_delegation_in_card(self) -> None:
         """Sesja ticketu: delegate_task, worktree, async, clientRequestId, task."""
