@@ -1122,7 +1122,8 @@ install_opencode() {
 install_plugins() {
   echo ""
   echo "== --with-plugins =="
-  if command -v npx >/dev/null 2>&1; then
+  # Kreator `npx skills add` jest interaktywny — bez terminala zawiesiłby bootstrap.
+  if command -v npx >/dev/null 2>&1 && [[ -t 0 ]]; then
     echo "  -> mattpocock/skills (npx skills@latest add mattpocock/skills)"
     (cd "$TARGET" && npx --yes skills@latest add mattpocock/skills) || \
       echo "  ! npx skills add nie powiodło się — doinstaluj ręcznie w $TARGET" >&2
@@ -1130,7 +1131,7 @@ install_plugins() {
     (cd "$TARGET" && npx --yes skills@latest add alibaba/open-code-review) || \
       echo "  ! npx skills add open-code-review nie powiodło się — doinstaluj ręcznie w $TARGET" >&2
   else
-    echo "  ! brak npx w PATH — pomiń mattpocock/skills i open-code-review albo zainstaluj Node.js, potem ręcznie:" >&2
+    echo "  ! brak npx w PATH albo terminala (kreator npx skills jest interaktywny) — doinstaluj ręcznie:" >&2
     echo "      cd $TARGET && npx skills@latest add mattpocock/skills" >&2
     echo "      cd $TARGET && npx skills@latest add alibaba/open-code-review" >&2
   fi
