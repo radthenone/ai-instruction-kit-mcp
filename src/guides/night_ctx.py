@@ -266,15 +266,15 @@ def render_night_ctx(workspace: Path, *, host: str | None = None) -> str:
     except (OSError, ProfileError) as err:
         clean_slate_lines = [f"- Clean Slate: błąd Profilu — {err}"]
     else:
-        clean_slate_lines = (
-            [
-                "- Clean Slate: "
-                + ", ".join(f"{key} `{value}`" for key, value in clean_slate.items())
-                + " — źródło: Profil"
+        if clean_slate:
+            model_info = ", ".join(f"{key} `{value}`" for key, value in clean_slate.items())
+            clean_slate_lines = [
+                f"- Clean Slate: domyślnie wyłączony (włącza `clean-slate: on` w celu); model przy włączeniu: {model_info} — źródło: Profil"
             ]
-            if clean_slate
-            else []
-        )
+        else:
+            clean_slate_lines = [
+                "- Clean Slate: domyślnie wyłączony; przy `clean-slate: on` model ticketu"
+            ]
     return "\n".join(
         [
             f"# Kontekst nocy — {name}",
