@@ -678,29 +678,56 @@ class TestNightRunT3CardInstall(unittest.TestCase):
 
 
 class TestNightRunT3WatchdogSchedule(unittest.TestCase):
-    """Cykliczny watchdog wątku orkiestratora (#602): zakładanie, wznawianie i sprzątanie."""
+    """Cykliczny watchdog wątku orkiestratora (#602): zakładanie, wznawianie, wygaśnięcie i sprzątanie."""
 
     def setUp(self) -> None:
         self.card_text = resolve(CARD_TEMPLATE.read_text(encoding="utf-8"))
         self.agent_text = resolve(AGENT_TEMPLATE.read_text(encoding="utf-8"))
 
+    def _watchdog_section(self) -> str:
+        """Zwraca sekcję 4b karty: od jej nagłówka do następnego nagłówka `## `."""
+        start = self.card_text.index("## 4b. Watchdog wątku orkiestratora")
+        end = self.card_text.index("\n## ", start + 1)
+        return self.card_text[start:end]
+
     def test_cyclic_watchdog_created_at_night_start(self) -> None:
-        """Start nocy: interval 30 min, wynik w wątku orkiestratora, bez pola modelu, id w ## Stan."""
+        """Założenie: interval 30 min, bez wiązania z wątkiem (świeża sesja), bez modelu; wątek i id w ## Stan."""
+        section = self._watchdog_section()
         for token in (
-            "## 4b. Watchdog wątku orkiestratora",
             "'interval'",
             "everyMs: 1800000",
-            "bindToCurrentThread: true",
-            "-watchdog",
+            "bindToCurrentThread: false",
+            "freshSession: true",
+            "-watchdog-<n>",
             "bez pola modelu",
             "watchdog-t3:",
+            "orchestrator-thread:",
+            "list_scheduled_tasks",
         ):
-            self.assertIn(token, self.card_text)
+            self.assertIn(token, section)
+        self.assertNotIn("bindToCurrentThread: true", section)
+        self.assertIn("orchestrator-thread:", self.agent_text)
 
     def test_watchdog_resumes_only_failed_or_stalled_thread(self) -> None:
-        """Prompt watchdoga: stan przez t3_thread_read, wznowienie przez t3_thread_send tylko przy failed/interrupted lub bezczynności."""
-        for token in ("t3_thread_read", "t3_thread_send", "failed", "interrupted", "wznów", "krok: koniec"):
-            self.assertIn(token, self.card_text)
+        """Wysyłka „wznów” tylko przy failed/interrupted; bezczynność i czekanie na delegata nie wznawiają."""
+        section = self._watchdog_section()
+        self.assertIn("wyłącznie przy stanie `failed` albo `interrupted`", section)
+        self.assertIn("nie jest wznowieniem", section)
+        self.assertNotIn("wątek nie pracuje przy niezamkniętej nocy", section)
+        for token in ("t3_thread_read", "t3_thread_send", "mode: 'auto'"):
+            self.assertIn(token, section)
+
+    def test_watchdog_expires_on_night_end_or_after_twelve_hours(self) -> None:
+        """Wygaśnięcie: krok koniec, okno koniec z ## Stan albo 12 h od założenia (24 biegi po 30 min)."""
+        section = self._watchdog_section()
+        for token in ("krok: koniec", "okno-koniec", "12 h", "delete_scheduled_task", "watchdog-t3.log"):
+            self.assertIn(token, section)
+
+    def test_watchdog_deleted_before_recreate_on_resume_and_clean_slate(self) -> None:
+        """Wznowienie i Clean Slate: najpierw usunięcie poprzedniego zadania, potem założenie z kolejnym n."""
+        section = self._watchdog_section()
+        self.assertIn("przy wznowieniu nocy i przed Clean Slate", section)
+        self.assertIn("n=<n>", section)
 
     def test_watchdog_deleted_on_every_exit_path(self) -> None:
         """Sprzątanie: delete_scheduled_task w NIGHT-RUN REPORT oraz przed Clean Slate ticketu."""
