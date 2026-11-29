@@ -258,7 +258,7 @@ orkiestrator **nie wywołuje żadnych narzędzi** i odpowiada jedną linią, np.
    poprawiasz `## Stan`, jeśli hand-back zmienia krok. W parametrach zlecenia kroki 2–3 w `night-run-ticket` dostają `Wykonawca` z wpisanymi `implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>` albo `/headless <EXEC> [FLAGI] "<TREŚĆ>"` lub `brak`, oraz dwiema
    rozstrzygniętymi wartościami: `LIMIT` (`przejmij` / `czekaj`; z tekstu celu `limit:`, brak → `przejmij`)
    i `PRZEJĘCIE` (alias + źródło): (a) tekst celu `przejęcie: <alias>` (tylko ta noc), (b) Profil
-   `targets.claude.takeover` (brak wpisu = kopia `standard`): alias z pola `model` (`claude-haiku-*` → `haiku`, analogicznie `sonnet`, `opus`, `fable`; nieznane id → `sesja`), (c) brak → `sesja` (model sesji). Alias z celu spoza `haiku`/`sonnet`/
+   `targets.<klient sesji ticketu>.takeover` (brak wpisu = kopia `standard` tego klienta): alias z pola `model` (`claude-haiku-*` → `haiku`, analogicznie `sonnet`, `opus`, `fable`; nieznane id → `sesja`), (c) brak → `sesja` (model sesji). Alias z celu spoza `haiku`/`sonnet`/
    `opus`/`fable` → `sesja` z wpisem w raporcie („nieznany alias przejęcia”). Bez `/headless` i `implementacja:` pole `Wykonawca` ma wartość `brak`.
 2. **Review.** Przed review — w obu wariantach — nadpisz `## Stan` (krok `review`; przy
    skillach z argumentów także nazwa bieżącego skilla), w tym samym wywołaniu narzędzi co

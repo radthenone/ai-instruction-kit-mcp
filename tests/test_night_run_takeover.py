@@ -36,7 +36,7 @@ class NightRunTakeoverTest(unittest.TestCase):
     def test_takeover_model_source_order(self) -> None:
         chain = self.night.index("## Łańcuch na ticket")
         goal = self.night.index("tekst celu", chain)
-        profile = self.night.index("targets.claude.takeover", chain)
+        profile = self.night.index("targets.<klient sesji ticketu>.takeover", chain)
         session = self.night.index("`sesja`", chain)
         self.assertLess(goal, profile)
         self.assertLess(profile, session)
