@@ -69,6 +69,8 @@
 # MCP na każdej innej (Windows `M:/…` na Linuksie → CONNECTION_CLOSED). Odtwarza je
 # `bootstrap-project.sh` na danej maszynie — nie kopiuj ich z repo.
 @KIT_MACHINE_FILES@
+# Znacznik startu przebiegu bootstrapu: po przerwaniu (SIGKILL) trap go nie usuwa.
+/.ai/.kit-run.*
 
 # --- Skille spoza kita (npx skills add …) ------------------------------------
 # Instalowane globalnie w ~/.agents/skills/ i linkowane do projektu. Kopia w repo

@@ -1253,7 +1253,9 @@ if headless_enabled; then HEADLESS=1; fi
 STAGED_AGENTS="$(mktemp -d)"
 BRIEF_FILE="$(mktemp)"
 BRIEF_RULES_FILE="$(mktemp)"
-trap 'rm -rf "$STAGED_AGENTS" "$BRIEF_FILE" "$BRIEF_RULES_FILE"' EXIT
+# Znacznik startu przebiegu: stamp bierze Kit Copy z plików przepisanych po jego założeniu (#613).
+KIT_RUN_MARK="$(mktemp "$TARGET/.ai/.kit-run.XXXXXX")"
+trap 'rm -rf "$STAGED_AGENTS" "$BRIEF_FILE" "$BRIEF_RULES_FILE" "$KIT_RUN_MARK"' EXIT
 SKIPPED_AGENTS="$(stage_shared_agents "$STAGED_AGENTS")"
 # Python na Windowsie kończy linie `\r\n` — `\r` przykleja się do nazwy i `rm -f` chybia.
 SKIPPED_AGENTS="${SKIPPED_AGENTS//$'\r'/}"
@@ -1332,6 +1334,18 @@ else
 fi
 BOOTSTRAPPED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 mkdir -p "$TARGET/.ai"
+
+# Błąd kopiowania w install_worktree (set -e) kończy przebieg przed stampem: zostaje stary stamp,
+# więc doctor porówna przepisane pliki z jego hashami, dopóki bootstrap się nie uda.
+install_worktree
+install_integrations
+
+# Stamp zapisujemy po wszystkich zapisach (worktree i integracje piszą jako ostatnie).
+# Hashe Kit Copy liczy guides.kit_copies z plików przepisanych od znacznika KIT_RUN_MARK
+# (ADR-0020, #613). Błąd liczenia nie blokuje bootstrapu: stamp zapisuje się bez hashy.
+KIT_COPIES_JSON="$(KIT_WORKSPACE="$WORKSPACE_PATH" PYTHONPATH="$KIT_ROOT/src" \
+  "$PYTHON_BIN" -m guides.kit_copies stamp "$TARGET" "$KIT_RUN_MARK")" || KIT_COPIES_JSON="{}"
+rm -f "$KIT_RUN_MARK"
 cat > "$TARGET/.ai/.kit-bootstrap.json" <<JSON
 {
   "kit_commit": "${KIT_COMMIT}",
@@ -1339,13 +1353,11 @@ cat > "$TARGET/.ai/.kit-bootstrap.json" <<JSON
   "kit_version": "${KIT_VERSION:-}",
   "bootstrapped_at": "${BOOTSTRAPPED_AT}",
   "language": "${LANGUAGE}",
-  "clients": "${CLIENTS_ARG}"
+  "clients": "${CLIENTS_ARG}",
+  "copies": ${KIT_COPIES_JSON}
 }
 JSON
 echo "  + .ai/.kit-bootstrap.json (stamp dla check_kit_status)"
-
-install_worktree
-install_integrations
 
 warn_tracked_machine_files
 
