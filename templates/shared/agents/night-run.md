@@ -204,7 +204,7 @@ nigdy tam (ani CTX, ani `## Stan`, ani logi pracy w tle).
   raportem: `node .ai/headless.mjs --report --ctx <tamten katalog> > <CTX_DIR>/zalegle-<nazwa tamtego katalogu>.md`
   (wrapper kasuje bufor dopiero po wypisaniu). Plik wpisz do NIGHT-RUN REPORT jako `zaległe wywołania`.
 - **Stan (`## Stan` na końcu CTX):** linie `krok: ticket|review|resume|ci|koniec`,
-  `subagent: <id>` (transkrypt czyta watchdog), `watchdog: <id zadania w tle>`, `wznowienia
+  `subagent: <id>` (transkrypt czyta watchdog), `watchdog: <id zadania w tle>` (w T3 Code zamiast niego linia `watchdog-t3: <scheduledTaskId>` cyklicznego `schedule_task`, karta T3 §4b), `wznowienia
   per ticket`, pauzy limitu: otwarta `pauza limitu od <ts>; wznowienie <ts> (epoch N)` (zapisuje
   ją watchdog), zamknięta `pauza limitu od <ts> do <ts>` (zamyka ją watchdog po wznowieniu; ty tylko sprawdzasz),
   oraz `coderabbit-rundy: #<N> <R>` (licznik rund po pushu ticketu #N w puli 6 rund wspólnej dla czerwonego CI i CodeRabbit; jedna linia, zastępowana przy każdym zapisie; zwiększany o jeden (`R+1`) przed każdym pushem naprawczym po czerwonym CI oraz przed pushem naprawczym z poprawkami po review CodeRabbit; cykle bez pusha, np. same odpowiedzi z uzasadnieniem, resolve nieaktualnych wątków lub bezpiecznik minor/nit, nie zwiększają `R`; linia innego ticketu nie dotyczy bieżącego ticketu, wtedy R = 0; przetrwa wznowienie i Clean Slate; nadpisując `## Stan`, najpierw przeczytaj aktualny plik i zachowaj tę linię). Na starcie nowego ticketu (nie przy wznowieniu ani fallbacku tego samego ticketu) w tym zapisie ustaw `coderabbit-rundy: #<N> 0`; wartość zachowaj tylko przy wznowieniu i Clean Slate tego samego ticketu. Nadpisujesz **Ty**
@@ -532,7 +532,7 @@ Propozycje z tego kroku (kit, projekt, agent, zewnętrzne) idą do rozmowy i rap
 
 ## NIGHT-RUN REPORT — ostatnia wiadomość
 
-Zaczynasz od `CronDelete` i zatrzymania watchdoga. Pod `/goal` raport i dowody muszą paść
+Zaczynasz od `CronDelete` i zatrzymania watchdoga (w T3 Code: `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:` w `## Stan`, karta T3 §4b; dotyczy każdego zakończenia nocy: sukces, `koniec:`, halt albo needs-human całej nocy). Pod `/goal` raport i dowody muszą paść
 w rozmowie (warunek sprawdza transkrypt).
 
 Przed wysłaniem raportu:

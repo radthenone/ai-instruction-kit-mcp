@@ -21,6 +21,7 @@ Od startu do sprzątania (także po utworzeniu PR przez `gh pr create`) każde w
 - Orkiestrator w T3 nie uruchamia testów ani bramek (powtórzenie zasady z `night-run.md`: orkiestrator nie odpala testów, bo jego kontekst ma zostać mały).
 - Każda komenda w tle (orkiestrator, sesja ticketu, wykonawca) ma jawny `timeout`; komenda w tle bez `timeout` nie startuje.
 - Przy każdym `delegate_task` i przy każdym hand-backu zakładasz jednorazowy `schedule_task` na 60 min (`schedule: {type: 'once', runAt: <teraz + 60 min>}`), który wybudza orkiestratora.
+- Na starcie nocy zakładasz cykliczny watchdog wątku orkiestratora (§4b), sprzątasz go przy zakończeniu nocy i odtwarzasz po wznowieniu.
 - Po wybudzeniu sprawdzasz `git log` brancha ticketu i stan PR. Brak postępu (brak nowego commita, push albo zmiany stanu PR) → wznowienie wg §3 (`taskId` i `childThreadId` z `## Stan`). Drugi brak postępu dla tego samego `taskId` → `needs-human`.
 
 ## 1. Sesja ticketu (orkiestrator → dziecko ticketu)
@@ -94,7 +95,7 @@ Przejęcie ticketu (wg `LIMIT: przejmij`, gdy wykonawca padł na limicie) robi `
 
 ## 4. Watchdog i cron
 
-- watchdog i cron pominięte: w środowisku T3 nie uruchamia się skryptu `.ai/night-run-watchdog.sh` ani `CronCreate` (T3 samodzielnie zarządza cyklem życia zadań i wątków w tle).
+- watchdog i cron pominięte: w środowisku T3 nie uruchamia się skryptu `.ai/night-run-watchdog.sh` ani `CronCreate` (T3 samodzielnie zarządza cyklem życia zadań i wątków w tle). Jedynym watchdogiem w T3 jest cykliczny `schedule_task` z §4b.
 - oczekujące prośby: orkiestrator sprawdza `t3_pending_request(action: 'list')` po każdym `delegate_task` i przy każdym wybudzeniu i automatycznie zatwierdza (`action: 'respond'`) wyłącznie pytanie o zaufanie do worktree utworzonego przez tę noc (ścieżka pod katalogiem worktree T3 tego uruchomienia, porównana ze ścieżką worktree sesji ticketu z wyniku `delegate_task`; brak pewności dopasowania → needs-human). Każdy inny oczekujący dialog (także uprawnienia narzędzi) nie jest zatwierdzany automatycznie: ticket → needs-human z opisem dialogu w raporcie.
 - nasłuch PR reaktywny, zamiast pętli `gh pr checks --watch` (ani `sleep`, `Monitor`, `CronCreate` i watchdog): po hand-backu z URL PR orkiestrator woła `link_pull_request` z pełnym URL PR (idempotentnie, także gdy dziecko już linkowało), potem `watch_pull_request`; T3 wybudza orkiestratora po zakończeniu checków albo przy nowym komentarzu lub review, a orkiestrator kończy turę zamiast czekać; gdy checki zakończą się, a review bieżącego head commita jeszcze nie nadeszło (wynik `null`), orkiestrator uzbraja jednorazowy timer na limit czasu oczekiwania na review (10–15 min, np. narzędziem `schedule_task` lub timerem środowiska), aby po upływie limitu podjąć autonomiczną decyzję wg `git-end` (brak review po limicie), nawet gdy bot nie odezwie się wcale; ten sam mechanizm budzi orkiestratora na koniec pauzy po `Review rate limited` (sekcja 5); wcześniejsze wybudzenie z `watch_pull_request` anuluje timer (definitywnie, gdy review nadeszło; gdy po wybudzeniu review nadal ma wynik `null` dla tego samego head, orkiestrator uzbraja timer ponownie na czas pozostały do pierwotnego terminu, bez restartowania limitu od nowa; push nowego head otwiera nowe oczekiwanie z pełnym limitem 10–15 min);
 - Zakaz odpytywania w pętli: orkiestrator nie odpytuje w pętli (`task_status`, `t3_pending_request`), nie używa `sleep` ani `Monitor`; po każdym uruchomieniu czeka na wybudzenie (zdarzenie delegacji, `watch_pull_request`, `schedule_task`) i kończy turę.
@@ -110,6 +111,27 @@ Gdy `watch_pull_request` wybudzi wątek główny z zielonymi checks, a review bi
 5. Po MERGED: sprzątanie wg §5 (`unwatch_pull_request`, worktree, branch).
 
 **Czerwone CI i brak checks (przed merge):** czerwone CI → wątek główny przekazuje log CI sesji ticketu przez `t3_thread_send` na `childThreadId` jako runda naprawcza z puli 6 (po pushu, licznik `coderabbit-rundy` w `## Stan`); sesja ticketu zachowuje worktree i gałąź; po poprawce wraca do checks; bez zielonego CI nie merguje. Brak checks po wybudzeniu przy `Host: vps` → needs-human, bez merge.
+
+## 4b. Watchdog wątku orkiestratora (cykliczny `schedule_task`)
+
+Cykliczne zadanie wybudza orkiestratora, gdy główny wątek nocy przerwie się albo zawiśnie (np. po błędzie kwoty providera). Zakłada je, sprząta i odtwarza orkiestrator; nie należy do sesji ticketu. Nie zastępuje jednorazowego `schedule_task` na 60 min z §0a.
+
+- **Założenie (raz, na starcie nocy, przed pierwszym `delegate_task`):** `schedule_task` z:
+  - `schedule: {type: 'interval', everyMs: 1800000}` (co 30 min; `schedule_task` nie przyjmuje składni cron);
+  - `bindToCurrentThread: true` (wynik trafia do wątku orkiestratora);
+  - `clientRequestId: <nazwa katalogu CTX>-watchdog` (ponowienie nie zakłada drugiego zadania);
+  - `title: "night-run watchdog <nazwa katalogu CTX>"`;
+  - bez pola modelu: zadanie działa na domyślnym modelu wątku night-run;
+  - `prompt`: treść z punktu „Prompt watchdoga” z pełną ścieżką CTX i `threadId` orkiestratora wpisanymi wprost.
+- **Zapis:** `scheduledTaskId` z odpowiedzi zapisujesz w `## Stan` CTX jako linię `watchdog-t3: <scheduledTaskId> (interval 30 min)`.
+- **Prompt watchdoga** (zadanie działa bez tej sesji, więc czyta wszystko z promptu i z `## Stan`):
+  1. Przeczytaj `## Stan` w `<CTX>`. Gdy `krok: koniec` → `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:` i zakończ.
+  2. `t3_thread_read` wątku `<threadId>`. Gdy ostatni bieg wątku ma stan `failed` albo `interrupted`, albo wątek nie pracuje przy niezamkniętej nocy (`krok` ≠ `koniec`) → `t3_thread_send` do `<threadId>` z `mode: 'auto'` i treścią „wznów noc: przeczytaj `## Stan` w `<CTX>` i wznów od kroku z `## Stan`”.
+  3. Wątek pracuje albo czeka normalnie → zakończ bez wiadomości i bez ingerencji w wątek.
+- **Bez duplikatu:** przed założeniem sprawdź `list_scheduled_tasks` z zapisanym `scheduledTaskId`; gdy zadanie istnieje i działa, drugiego nie zakładasz.
+- **Wznowienie nocy** (restart hosta, wznowienie sesji, nowy start na tym samym CTX): gdy linia `watchdog-t3:` brakuje albo zadanie nie istnieje, zakładasz je ponownie i nadpisujesz linię (najpierw czytasz aktualny `## Stan`).
+- **Sprzątanie (obowiązkowe):** `delete_scheduled_task` z `scheduledTaskId` przy każdym zakończeniu nocy: sukces, `koniec:`, halt albo needs-human całej nocy. Robisz to na początku NIGHT-RUN REPORT i zapisujesz w `## Stan` linię `watchdog-t3: usunięty`.
+- **Clean Slate:** patrz §7 — watchdog usuwasz przed Clean Slate, a zakładasz ponownie dopiero po kroku 5.
 
 ## 5. Uwagi CodeRabbit i sprzątanie po MERGED
 
@@ -162,6 +184,8 @@ Hand-back `clean-slate` (sekcja „Clean Slate” w `night-run`) → przysługuj
    - Profil nadpisuje `provider`, a nie podaje `model` → nowe zadanie nie dziedziczy modelu z innego providera: bierze model z konfiguracji wybranego providera (`orchestrator_capabilities`) albo pomija `target.model` (sekcja 2); Profil nie nadpisuje providera: po rotacji provider zapasu zostaje (a model zapasu zostaje tylko wtedy, gdy profil nie podaje `model`); bez rotacji provider i model pozostają jak w sekcji 1;
    - `task` zawiera linię „Clean Slate: użyty”, notatkę zapisaną w kroku 1 oraz linię `coderabbit-rundy: #<N> <R>` z `## Stan`;
 5. zapisuje nowy `taskId` i nowy `childThreadId` w `## Stan` w miejsce starych (`ticket: #<N> taskId: <taskId> childThreadId: <childThreadId>`).
+
+Watchdog wątku orkiestratora (§4b) usuwasz przed Clean Slate, zanim wykonasz krok 1, bo wybudzenie w trakcie resetu zdublowałoby ticket; w `## Stan` zapisujesz `watchdog-t3: usunięty (clean-slate w toku)`. Ponownie zakładasz go wg §4b dopiero po kroku 5.
 
 Wznowienie bierze etap, ścieżkę worktree i notatkę z `## Stan`, nie z pamięci sesji:
 - etap `clean-slate: w toku` i worktree istnieje → dokończ usunięcie i przejdź do kroku 3;

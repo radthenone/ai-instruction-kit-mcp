@@ -677,5 +677,38 @@ class TestNightRunT3CardInstall(unittest.TestCase):
             self.assertFalse(target.exists(), f"Plik {target} nie został usunięty przy remove")
 
 
+class TestNightRunT3WatchdogSchedule(unittest.TestCase):
+    """Cykliczny watchdog wątku orkiestratora (#602): zakładanie, wznawianie i sprzątanie."""
+
+    def setUp(self) -> None:
+        self.card_text = resolve(CARD_TEMPLATE.read_text(encoding="utf-8"))
+        self.agent_text = resolve(AGENT_TEMPLATE.read_text(encoding="utf-8"))
+
+    def test_cyclic_watchdog_created_at_night_start(self) -> None:
+        """Start nocy: interval 30 min, wynik w wątku orkiestratora, bez pola modelu, id w ## Stan."""
+        for token in (
+            "## 4b. Watchdog wątku orkiestratora",
+            "'interval'",
+            "everyMs: 1800000",
+            "bindToCurrentThread: true",
+            "-watchdog",
+            "bez pola modelu",
+            "watchdog-t3:",
+        ):
+            self.assertIn(token, self.card_text)
+
+    def test_watchdog_resumes_only_failed_or_stalled_thread(self) -> None:
+        """Prompt watchdoga: stan przez t3_thread_read, wznowienie przez t3_thread_send tylko przy failed/interrupted lub bezczynności."""
+        for token in ("t3_thread_read", "t3_thread_send", "failed", "interrupted", "wznów", "krok: koniec"):
+            self.assertIn(token, self.card_text)
+
+    def test_watchdog_deleted_on_every_exit_path(self) -> None:
+        """Sprzątanie: delete_scheduled_task w NIGHT-RUN REPORT oraz przed Clean Slate ticketu."""
+        self.assertIn("delete_scheduled_task", self.agent_text)
+        self.assertIn("delete_scheduled_task", self.card_text)
+        self.assertIn("przed Clean Slate", self.card_text)
+        self.assertIn("po kroku 5", self.card_text)
+
+
 if __name__ == "__main__":
     unittest.main()
