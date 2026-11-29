@@ -21,7 +21,7 @@ Od startu do sprzątania (także po utworzeniu PR przez `gh pr create`) każde w
 - Orkiestrator w T3 nie uruchamia testów ani bramek (powtórzenie zasady z `night-run.md`: orkiestrator nie odpala testów, bo jego kontekst ma zostać mały).
 - Każda komenda w tle (orkiestrator, sesja ticketu, wykonawca) ma jawny `timeout`; komenda w tle bez `timeout` nie startuje.
 - Przy każdym `delegate_task` i przy każdym hand-backu zakładasz jednorazowy `schedule_task` na 60 min (`schedule: {type: 'once', runAt: <teraz + 60 min>}`), który wybudza orkiestratora.
-- Na starcie nocy zakładasz cykliczny watchdog wątku orkiestratora (§4b), sprzątasz go przy zakończeniu nocy i odtwarzasz po wznowieniu.
+- Na starcie nocy zakładasz cykliczny watchdog wątku orkiestratora (§4b), sprzątasz go przy zakończeniu nocy i odtwarzasz po wznowieniu orkiestratora po restarcie albo przerwaniu sesji. Wznowienie wywołane przez watchdog nie zmienia zadania.
 - Po wybudzeniu sprawdzasz `git log` brancha ticketu i stan PR. Brak postępu (brak nowego commita, push albo zmiany stanu PR) → wznowienie wg §3 (`taskId` i `childThreadId` z `## Stan`). Drugi brak postępu dla tego samego `taskId` → `needs-human`.
 
 ## 1. Sesja ticketu (orkiestrator → dziecko ticketu)
@@ -81,6 +81,7 @@ Przykład: `review: claude claude-haiku-5-5` → `target: {providerInstanceId: "
 - Identyfikator zadania `taskId` i identyfikator wątku `childThreadId` zwrócone przez `delegate_task` zostają zapisane w `## Stan` w pliku CTX (`ticket: #<N> taskId: <taskId> childThreadId: <childThreadId>`);
 - `task_status` wyłącznie przy wznowieniu po restarcie albo przerwaniu sesji orkiestratora (odpytanie po zapisanym `taskId`); w normalnym przebiegu go nie wołasz; `childThreadId` wznowienie odczytuje z tego samego zapisu i przekazuje do kroku 5 sekcji 5 (`t3_thread_organize` z `threadId`);
 - ponowienie wywołania z tym samym `clientRequestId` nie tworzy drugiego dziecka.
+- nadpisując `## Stan`, najpierw czytasz aktualny plik i zachowujesz linie `coderabbit-rundy:`, `orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:` i `pr-watch:` (zasada z `night-run`).
 
 - Karta eskalacji needs-human (sekcja „Karta eskalacji” w `night-run`): pole `Wątek T3:` to wartość pola `link` z wyniku `delegate_task` sesji ticketu, wstawiona dosłownie.
 
@@ -126,22 +127,28 @@ Cykliczne zadanie wybudza orkiestratora, gdy główny wątek nocy zakończył si
   - bez pola modelu: zadanie działa na domyślnym modelu sesji;
   - `prompt`: treść z punktu „Prompt watchdoga” z pełną ścieżką CTX, numerem `n=<n>` i tytułem z tego założenia wpisanymi wprost.
 
-  Po założeniu wywołaj `list_scheduled_tasks` z zwróconym `scheduledTaskId`: zadanie musi istnieć i być włączone. Gdy nie, odnotuj to w raporcie i kontynuuj noc bez watchdoga.
-- **Zapis:** `scheduledTaskId` zapisujesz w `## Stan` w jednym formacie: `watchdog-t3: <id> (n=<n>, założony <ISO UTC>, interwał 30 min)`.
-- **Usunięcie poprzedniego zadania (przy wznowieniu nocy i przed Clean Slate):** najpierw `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:`, gdy linia istnieje; błąd braku zadania odnotuj i kontynuuj. Dopiero potem zakładasz nowe z `n` o jeden większym niż w linii. Po usunięciu dopisujesz do tej samej linii `, usunięty` przed zamknięciem nawiasu; `n` zostaje w linii.
+  Zaraz po założeniu zapisujesz linię `watchdog-t3:` (punkt „Zapis”), a dopiero potem wywołujesz `list_scheduled_tasks` z zwróconym `scheduledTaskId`: zadanie musi istnieć i być włączone. Gdy nie, odnotuj to w raporcie i kontynuuj noc bez watchdoga.
+- **Zapis (w tej samej turze, zaraz po założeniu):** `scheduledTaskId` zapisujesz w `## Stan` w jednym formacie: `watchdog-t3: <id> (n=<n>, założony <ISO UTC>, interwał 30 min)`. Nic innego nie robisz między założeniem a tym zapisem, żeby nowe zadanie nie widziało starego `n`.
+- **Usunięcie poprzedniego zadania (przy wznowieniu nocy po restarcie lub przerwaniu sesji i przed Clean Slate):** najpierw `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:`, gdy linia istnieje; błąd braku zadania odnotuj i kontynuuj. Dopiero potem zakładasz nowe z `n` o jeden większym niż w linii. Po usunięciu dopisujesz do tej samej linii `, usunięty` przed zamknięciem nawiasu; `n` zostaje w linii. Wznowienie wywołane przez watchdog (wiadomość „wznów noc”) nie usuwa i nie zakłada zadania; zadanie zmienia się tylko przy wznowieniu orkiestratora po restarcie lub przerwaniu sesji.
 - **Prompt watchdoga** (bieg w świeżej sesji: nie zakładaj, że pamiętasz poprzedni bieg; czytaj ten prompt, `## Stan` i log). Prompt zawiera wpisane przy założeniu `n=<n>`, ścieżkę `<CTX>` i tytuł `night-run watchdog <nazwa katalogu CTX> #<n>`.
-  1. Przeczytaj `## Stan` w `<CTX>` i pobierz bieżący czas UTC. Gdy linia `watchdog-t3:` ma `n` inne niż `n=<n>` tego promptu, zadanie jest zastąpione: znajdź je w `list_scheduled_tasks` po tytule `night-run watchdog <nazwa katalogu CTX> #<n>`, usuń `delete_scheduled_task`, dopisz linię do logu (krok 5) i zakończ. Gdy `krok: koniec`, albo bieżący czas ≥ `okno-koniec`, albo od `watchdog-t3-start` minęło 12 h → `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:`, dopisz linię do logu (krok 5) i zakończ.
+  1. Przeczytaj `## Stan` w `<CTX>` i pobierz bieżący czas UTC. Porównaj `n` z linii `watchdog-t3:` z `n=<n>` tego promptu:
+     - brak linii `watchdog-t3:` → decyzja `bez-zmian`; nic nie usuwasz i nie wysyłasz;
+     - `n` w linii mniejsze od `n=<n>` → linia nie została jeszcze zapisana po założeniu nowszego zadania: decyzja `bez-zmian`; nic nie usuwasz i nie wysyłasz;
+     - `n` w linii większe od `n=<n>` → to zadanie jest zastąpione: znajdź je w `list_scheduled_tasks` po tytule `night-run watchdog <nazwa katalogu CTX> #<n>`, usuń `delete_scheduled_task`, dopisz linię do logu (krok 5) i zakończ (decyzja `usunięto`);
+     - `n` równe → bieżące zadanie. Gdy `krok: koniec`, albo bieżący czas ≥ `okno-koniec`, albo od `watchdog-t3-start` minęło 12 h → `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:`, dopisz linię do logu (decyzja `usunięto`) i zakończ. Brak linii `okno-koniec:` albo `watchdog-t3-start:` oznacza pominięcie danego warunku.
+
+     Usuwasz po tytule tylko własne zadanie z `n` mniejszym od `n` w linii `watchdog-t3:`; przy większym `n` nic nie usuwasz.
   2. Ustal stan wątku orkiestratora: `t3_thread_read` wątku `<threadId>` z linii `orchestrator-thread:`. Gdy stan biegu to `failed` albo `interrupted` (nazwa pola stanu biegu w odpowiedzi `t3_thread_read` niezweryfikowana; stan opisany słownie), ustal `stan=failed` albo `stan=interrupted`. Gdy wątek ma bieg w toku, ustal `stan=ok`. Gdy nie ma biegu i naraz spełnione są cztery warunki zawieszenia, ustal `stan=zawieszenie`:
      - (a) wątek nie ma biegu w toku;
-     - (b) dla każdego `taskId` z linii `ticket:` w `## Stan` `task_status` nie zwraca stanu `running`;
+     - (b) dla każdego `taskId` z linii `ticket:` w `## Stan` `task_status` nie zwraca stanu `running` (pole i wartość w odpowiedzi niezweryfikowane; stan opisany słownie);
      - (c) `list_scheduled_tasks` nie pokazuje zadania typu `once` z `runAt` w przyszłości (nazwy pól wyniku niezweryfikowane) i `## Stan` nie ma linii `pr-watch:`;
      - (d) mtime pliku `<CTX>` (`stat -c %Y <CTX>`) jest starszy niż 75 min; gdy `stat` się nie uda, warunek (d) nie jest spełniony.
 
      W każdym innym przypadku ustal `stan=ok`. Zawieszenie to sytuacja, w której spełnione są naraz wszystkie cztery warunki (a)–(d). Koniec tury w trakcie czekania na delegata albo PR nie jest zawieszeniem: wtedy warunek (b) albo (c) nie jest spełniony.
   3. Licznik nieudanych wznowień: z ostatniej linii `<katalog CTX>/watchdog-t3.log` bierzesz poprzednie `decyzja` i `nieudane=<k>`. Dla `stan=failed`, `stan=interrupted` albo `stan=zawieszenie`: gdy poprzednia `decyzja` to `wznowiono` albo `tylko-log`, `k` = poprzednie `k` + 1; inaczej `k` = 0. Dla `stan=ok`: `k` = 0.
   4. Wysyłka: gdy stan to `failed`, `interrupted` albo `zawieszenie` i `k` < 3, wyślij `t3_thread_send` do `<threadId>` z `mode: 'auto'` i treścią „wznów noc: przeczytaj `## Stan` w `<CTX>` i wznów od kroku z `## Stan`” (decyzja `wznowiono`). Gdy stan to `failed`, `interrupted` albo `zawieszenie` i `k` ≥ 3, nic nie wysyłaj (decyzja `tylko-log`). W każdym innym przypadku, także przy braku pewności co do stanu, nic nie wysyłaj (decyzja `bez-zmian`). Bezczynność, także oczekiwanie na delegata, nie jest wznowieniem.
-  5. Każdy bieg dopisuje jedną linię do `<katalog CTX>/watchdog-t3.log` (dopisz, nie nadpisuj): `<ISO UTC> decyzja=<usunięto|wznowiono|bez-zmian|tylko-log> stan=<ok|failed|interrupted|zawieszenie> nieudane=<k>`. Przy wyjściu w kroku 1 decyzja to `usunięto`, a stan i licznik to `stan=n/d nieudane=n/d`. Watchdog nie zapisuje `## Stan`.
-- **Sprzątanie (obowiązkowe):** `delete_scheduled_task` z `scheduledTaskId` przy każdym zakończeniu nocy: sukces, `koniec:`, halt albo needs-human całej nocy. Robisz to na początku NIGHT-RUN REPORT i dopisujesz `, usunięty` do linii `watchdog-t3:` w `## Stan`.
+  5. Każdy bieg dopisuje jedną linię do `<katalog CTX>/watchdog-t3.log` (dopisz, nie nadpisuj): `<ISO UTC> decyzja=<usunięto|wznowiono|bez-zmian|tylko-log> stan=<ok|failed|interrupted|zawieszenie> nieudane=<k>`. Przy wyjściu w kroku 1 decyzja to `usunięto` albo `bez-zmian` (zależnie od przyczyny), a stan i licznik to `stan=n/d nieudane=n/d`. Watchdog nie zapisuje `## Stan`.
+- **Sprzątanie (obowiązkowe):** `delete_scheduled_task` z `scheduledTaskId` przy każdym zakończeniu nocy: sukces, `koniec:`, halt albo needs-human całej nocy. Robisz to na początku NIGHT-RUN REPORT i dopisujesz `, usunięty` do linii `watchdog-t3:` w `## Stan`. Potem usuwasz osierocone zadania: w `list_scheduled_tasks` każde zadanie, którego tytuł zaczyna się od `night-run watchdog <nazwa katalogu CTX>`, a którego nie ma w linii `watchdog-t3:`; watchdog bez linii sam siebie nie usuwa.
 - **Clean Slate:** patrz §7 — watchdog usuwasz przed Clean Slate, a zakładasz ponownie po kroku 5 z kolejnym `n`.
 
 ## 5. Uwagi CodeRabbit i sprzątanie po MERGED

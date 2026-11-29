@@ -723,6 +723,7 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         for token in ("task_status", "runAt", "pr-watch:", "75 min", "stat -c %Y", "t3_thread_read", "t3_thread_send", "mode: 'auto'"):
             self.assertIn(token, section)
         self.assertNotIn("wątek nie pracuje przy niezamkniętej nocy", section)
+        self.assertIn("pole i wartość w odpowiedzi niezweryfikowane", section)
         self.assertIn("pr-watch: <URL PR>", self.card_text)
 
     def test_waiting_for_delegate_or_pr_is_not_stall(self) -> None:
@@ -746,10 +747,11 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
     def test_watchdog_deleted_before_recreate_on_resume_and_clean_slate(self) -> None:
         """Wznowienie i Clean Slate: najpierw usunięcie poprzedniego zadania, potem założenie z kolejnym n."""
         section = self._watchdog_section()
-        self.assertIn("przy wznowieniu nocy i przed Clean Slate", section)
+        self.assertIn("przy wznowieniu nocy po restarcie lub przerwaniu sesji i przed Clean Slate", section)
         self.assertIn("n=<n>", section)
         self.assertIn("zastąpione", section)
         self.assertIn(", usunięty", section)
+        self.assertIn("Wznowienie wywołane przez watchdog (wiadomość „wznów noc”) nie usuwa i nie zakłada zadania", section)
 
     def test_watchdog_line_has_one_format_in_card_and_agent(self) -> None:
         """Jeden format linii watchdog-t3: w karcie i w szablonie nocy; watchdog-t3-start i pr-watch w Stan."""
@@ -758,6 +760,28 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         self.assertIn(line, self.agent_text)
         self.assertIn("watchdog-t3-start: <ISO UTC>", self.agent_text)
         self.assertIn("pr-watch: <URL PR>", self.agent_text)
+
+    def test_missing_line_is_no_op_and_self_delete_only_when_stale(self) -> None:
+        """Brak linii watchdog-t3: to bez-zmian; zadanie usuwa się tylko przy n mniejszym od n w linii (wyścig)."""
+        section = self._watchdog_section()
+        for token in (
+            "brak linii `watchdog-t3:` → decyzja `bez-zmian`",
+            "`n` w linii mniejsze od `n=<n>`",
+            "w tej samej turze",
+            "z `n` mniejszym od `n` w linii `watchdog-t3:`",
+        ):
+            self.assertIn(token, section)
+
+    def test_stan_overwrite_keeps_watchdog_lines_in_both_files(self) -> None:
+        """Nadpisanie ## Stan zachowuje linie watchdoga, pr-watch i orchestrator-thread w karcie i w szablonie nocy."""
+        phrase = "`orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:` i `pr-watch:`"
+        self.assertIn(phrase, self.card_text)
+        self.assertIn(phrase, self.agent_text)
+
+    def test_orphan_watchdogs_swept_at_night_end(self) -> None:
+        """Sprzątanie nocy usuwa osierocone zadania po tytule, w karcie i w szablonie nocy."""
+        self.assertIn("osierocone zadania", self._watchdog_section())
+        self.assertIn("osierocone zadania", self.agent_text)
 
     def test_watchdog_deleted_on_every_exit_path(self) -> None:
         """Sprzątanie: delete_scheduled_task w NIGHT-RUN REPORT oraz przed Clean Slate (wycinek §7 karty)."""

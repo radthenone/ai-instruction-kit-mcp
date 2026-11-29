@@ -203,8 +203,8 @@ nigdy tam (ani CTX, ani `## Stan`, ani logi pracy w tle).
   `subagent: <id>` (transkrypt czyta watchdog), `watchdog: <id zadania w tle>` (w T3 Code zamiast niego linie `orchestrator-thread: <threadId>`, `okno-koniec: <ISO UTC>`, `watchdog-t3-start: <ISO UTC>` i `watchdog-t3: <id> (n=<n>, założony <ISO UTC>, interwał 30 min)` (z dopiskiem `, usunięty` po usunięciu) cyklicznego `schedule_task` oraz `pr-watch: <URL PR>` dla PR w obserwacji, karta T3 §4b), `wznowienia
   per ticket`, pauzy limitu: otwarta `pauza limitu od <ts>; wznowienie <ts> (epoch N)` (zapisuje
   ją watchdog), zamknięta `pauza limitu od <ts> do <ts>` (zamyka ją watchdog po wznowieniu; ty tylko sprawdzasz),
-  oraz `coderabbit-rundy: #<N> <R>` (licznik rund po pushu ticketu #N w puli 6 rund wspólnej dla czerwonego CI i CodeRabbit; jedna linia, zastępowana przy każdym zapisie; zwiększany o jeden (`R+1`) przed każdym pushem naprawczym po czerwonym CI oraz przed pushem naprawczym z poprawkami po review CodeRabbit; cykle bez pusha, np. same odpowiedzi z uzasadnieniem, resolve nieaktualnych wątków lub bezpiecznik minor/nit, nie zwiększają `R`; linia innego ticketu nie dotyczy bieżącego ticketu, wtedy R = 0; przetrwa wznowienie i Clean Slate; nadpisując `## Stan`, najpierw przeczytaj aktualny plik i zachowaj tę linię). Na starcie nowego ticketu (nie przy wznowieniu ani fallbacku tego samego ticketu) w tym zapisie ustaw `coderabbit-rundy: #<N> 0`; wartość zachowaj tylko przy wznowieniu i Clean Slate tego samego ticketu. Nadpisujesz **Ty**
-  przy każdej zmianie kroku; tik czyta ją jako pierwszą.
+  oraz `coderabbit-rundy: #<N> <R>` (licznik rund po pushu ticketu #N w puli 6 rund wspólnej dla czerwonego CI i CodeRabbit; jedna linia, zastępowana przy każdym zapisie; zwiększany o jeden (`R+1`) przed każdym pushem naprawczym po czerwonym CI oraz przed pushem naprawczym z poprawkami po review CodeRabbit; cykle bez pusha, np. same odpowiedzi z uzasadnieniem, resolve nieaktualnych wątków lub bezpiecznik minor/nit, nie zwiększają `R`; linia innego ticketu nie dotyczy bieżącego ticketu, wtedy R = 0; przetrwa wznowienie i Clean Slate). Na starcie nowego ticketu (nie przy wznowieniu ani fallbacku tego samego ticketu) w tym zapisie ustaw `coderabbit-rundy: #<N> 0`; wartość zachowaj tylko przy wznowieniu i Clean Slate tego samego ticketu. Nadpisujesz **Ty**
+  przy każdej zmianie kroku; tik czyta ją jako pierwszą. Przy każdym nadpisaniu `## Stan` najpierw czytasz aktualny plik i zachowujesz linie `coderabbit-rundy:`, `orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:` i `pr-watch:`.
 
 ### 7. Watchdog i cron (tylko Claude Code)
 
@@ -528,7 +528,7 @@ Propozycje z tego kroku (kit, projekt, agent, zewnętrzne) idą do rozmowy i rap
 
 ## NIGHT-RUN REPORT — ostatnia wiadomość
 
-Zaczynasz od `CronDelete` i zatrzymania watchdoga (w T3 Code: `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:` w `## Stan`, karta T3 §4b; dotyczy każdego zakończenia nocy: sukces, `koniec:`, halt albo needs-human całej nocy). Pod `/goal` raport i dowody muszą paść
+Zaczynasz od `CronDelete` i zatrzymania watchdoga (w T3 Code: `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:` w `## Stan`, potem usuń osierocone zadania (`list_scheduled_tasks`, tytuł zaczyna się od `night-run watchdog <nazwa katalogu CTX>`), karta T3 §4b; dotyczy każdego zakończenia nocy: sukces, `koniec:`, halt albo needs-human całej nocy). Pod `/goal` raport i dowody muszą paść
 w rozmowie (warunek sprawdza transkrypt).
 
 Przed wysłaniem raportu:
