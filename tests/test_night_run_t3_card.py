@@ -684,11 +684,16 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         self.card_text = resolve(CARD_TEMPLATE.read_text(encoding="utf-8"))
         self.agent_text = resolve(AGENT_TEMPLATE.read_text(encoding="utf-8"))
 
+    def _card_section(self, heading: str) -> str:
+        """Zwraca wycinek karty od nagłówka `heading` do następnego nagłówka `## ` albo do końca pliku."""
+        start = self.card_text.find(heading)
+        self.assertNotEqual(start, -1, f"Brak nagłówka {heading!r} w karcie")
+        end = self.card_text.find("\n## ", start + 1)
+        return self.card_text[start:] if end == -1 else self.card_text[start:end]
+
     def _watchdog_section(self) -> str:
-        """Zwraca sekcję 4b karty: od jej nagłówka do następnego nagłówka `## `."""
-        start = self.card_text.index("## 4b. Watchdog wątku orkiestratora")
-        end = self.card_text.index("\n## ", start + 1)
-        return self.card_text[start:end]
+        """Zwraca sekcję 4b karty (watchdog wątku orkiestratora)."""
+        return self._card_section("## 4b. Watchdog wątku orkiestratora")
 
     def test_cyclic_watchdog_created_at_night_start(self) -> None:
         """Założenie: interval 30 min, bez wiązania z wątkiem (świeża sesja), bez modelu; wątek i id w ## Stan."""
@@ -700,7 +705,7 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
             "freshSession: true",
             "-watchdog-<n>",
             "bez pola modelu",
-            "watchdog-t3:",
+            "watchdog-t3-start:",
             "orchestrator-thread:",
             "list_scheduled_tasks",
         ):
@@ -708,19 +713,34 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         self.assertNotIn("bindToCurrentThread: true", section)
         self.assertIn("orchestrator-thread:", self.agent_text)
 
-    def test_watchdog_resumes_only_failed_or_stalled_thread(self) -> None:
-        """Wysyłka „wznów” tylko przy failed/interrupted; bezczynność i czekanie na delegata nie wznawiają."""
+    def test_watchdog_wakes_on_failed_interrupted_or_stall_only(self) -> None:
+        """Wznowienie tylko przy stanie failed, interrupted albo zawieszeniu; zawieszenie wymaga czterech warunków naraz."""
         section = self._watchdog_section()
-        self.assertIn("wyłącznie przy stanie `failed` albo `interrupted`", section)
-        self.assertIn("nie jest wznowieniem", section)
+        for token in ("stan=failed", "stan=interrupted", "stan=zawieszenie", "wszystkie cztery warunki (a)–(d)"):
+            self.assertIn(token, section)
+        for guard in ("(a)", "(b)", "(c)", "(d)"):
+            self.assertIn(guard, section)
+        for token in ("task_status", "runAt", "pr-watch:", "75 min", "stat -c %Y", "t3_thread_read", "t3_thread_send", "mode: 'auto'"):
+            self.assertIn(token, section)
         self.assertNotIn("wątek nie pracuje przy niezamkniętej nocy", section)
-        for token in ("t3_thread_read", "t3_thread_send", "mode: 'auto'"):
+        self.assertIn("pr-watch: <URL PR>", self.card_text)
+
+    def test_waiting_for_delegate_or_pr_is_not_stall(self) -> None:
+        """Koniec tury w czekaniu na delegata albo PR nie jest zawieszeniem; bezczynność nie jest wznowieniem."""
+        section = self._watchdog_section()
+        self.assertIn("Koniec tury w trakcie czekania na delegata albo PR nie jest zawieszeniem", section)
+        self.assertIn("Bezczynność, także oczekiwanie na delegata, nie jest wznowieniem", section)
+
+    def test_watchdog_stops_resuming_after_three_failed_attempts(self) -> None:
+        """Po trzech nieudanych wznowieniach z rzędu watchdog tylko loguje; licznik nieudane=<k> w logu."""
+        section = self._watchdog_section()
+        for token in ("nieudane=<k>", "tylko-log", "`k` ≥ 3", "watchdog-t3.log"):
             self.assertIn(token, section)
 
     def test_watchdog_expires_on_night_end_or_after_twelve_hours(self) -> None:
-        """Wygaśnięcie: krok koniec, okno koniec z ## Stan albo 12 h od założenia (24 biegi po 30 min)."""
+        """Wygaśnięcie: krok koniec, okno koniec z ## Stan albo 12 h od watchdog-t3-start (24 biegi po 30 min)."""
         section = self._watchdog_section()
-        for token in ("krok: koniec", "okno-koniec", "12 h", "delete_scheduled_task", "watchdog-t3.log"):
+        for token in ("krok: koniec", "okno-koniec", "watchdog-t3-start", "12 h", "delete_scheduled_task", "watchdog-t3.log"):
             self.assertIn(token, section)
 
     def test_watchdog_deleted_before_recreate_on_resume_and_clean_slate(self) -> None:
@@ -728,13 +748,24 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         section = self._watchdog_section()
         self.assertIn("przy wznowieniu nocy i przed Clean Slate", section)
         self.assertIn("n=<n>", section)
+        self.assertIn("zastąpione", section)
+        self.assertIn(", usunięty", section)
+
+    def test_watchdog_line_has_one_format_in_card_and_agent(self) -> None:
+        """Jeden format linii watchdog-t3: w karcie i w szablonie nocy; watchdog-t3-start i pr-watch w Stan."""
+        line = "watchdog-t3: <id> (n=<n>, założony <ISO UTC>, interwał 30 min)"
+        self.assertIn(line, self.card_text)
+        self.assertIn(line, self.agent_text)
+        self.assertIn("watchdog-t3-start: <ISO UTC>", self.agent_text)
+        self.assertIn("pr-watch: <URL PR>", self.agent_text)
 
     def test_watchdog_deleted_on_every_exit_path(self) -> None:
-        """Sprzątanie: delete_scheduled_task w NIGHT-RUN REPORT oraz przed Clean Slate ticketu."""
+        """Sprzątanie: delete_scheduled_task w NIGHT-RUN REPORT oraz przed Clean Slate (wycinek §7 karty)."""
         self.assertIn("delete_scheduled_task", self.agent_text)
-        self.assertIn("delete_scheduled_task", self.card_text)
-        self.assertIn("przed Clean Slate", self.card_text)
-        self.assertIn("po kroku 5", self.card_text)
+        clean_slate = self._card_section("## 7. Clean Slate")
+        self.assertIn("delete_scheduled_task", clean_slate)
+        self.assertIn("przed Clean Slate", clean_slate)
+        self.assertIn("po kroku 5", clean_slate)
 
 
 if __name__ == "__main__":
