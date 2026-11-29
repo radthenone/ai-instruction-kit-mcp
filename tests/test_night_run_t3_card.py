@@ -719,5 +719,138 @@ class TestNightRunT3CardInstall(unittest.TestCase):
             self.assertFalse(target.exists(), f"Plik {target} nie został usunięty przy remove")
 
 
+class TestNightRunT3WatchdogSchedule(unittest.TestCase):
+    """Cykliczny watchdog wątku orkiestratora (#602): zakładanie, wznawianie, wygaśnięcie i sprzątanie."""
+
+    def setUp(self) -> None:
+        self.card_text = resolve(CARD_TEMPLATE.read_text(encoding="utf-8"))
+        self.agent_text = resolve(AGENT_TEMPLATE.read_text(encoding="utf-8"))
+
+    def _card_section(self, heading: str) -> str:
+        """Zwraca wycinek karty od nagłówka `heading` do następnego nagłówka `## ` albo do końca pliku."""
+        start = self.card_text.find(heading)
+        self.assertNotEqual(start, -1, f"Brak nagłówka {heading!r} w karcie")
+        end = self.card_text.find("\n## ", start + 1)
+        return self.card_text[start:] if end == -1 else self.card_text[start:end]
+
+    def _watchdog_section(self) -> str:
+        """Zwraca sekcję 4b karty (watchdog wątku orkiestratora)."""
+        return self._card_section("## 4b. Watchdog wątku orkiestratora")
+
+    def test_cyclic_watchdog_created_at_night_start(self) -> None:
+        """Założenie: interval 30 min, bez wiązania z wątkiem (świeża sesja), bez modelu; wątek i id w ## Stan."""
+        section = self._watchdog_section()
+        for token in (
+            "'interval'",
+            "everyMs: 1800000",
+            "bindToCurrentThread: false",
+            "freshSession: true",
+            "-watchdog-<n>",
+            "bez pola modelu",
+            "watchdog-t3-start:",
+            "orchestrator-thread:",
+            "list_scheduled_tasks",
+        ):
+            self.assertIn(token, section)
+        self.assertNotIn("bindToCurrentThread: true", section)
+        self.assertIn("orchestrator-thread:", self.agent_text)
+
+    def test_watchdog_wakes_on_failed_interrupted_or_stall_only(self) -> None:
+        """Wznowienie tylko przy stanie failed, interrupted albo zawieszeniu; zawieszenie wymaga czterech warunków naraz."""
+        section = self._watchdog_section()
+        for token in ("stan=failed", "stan=interrupted", "stan=zawieszenie", "wszystkie cztery warunki (a)–(d)"):
+            self.assertIn(token, section)
+        for guard in ("(a)", "(b)", "(c)", "(d)"):
+            self.assertIn(guard, section)
+        for token in ("task_status", "runAt", "pr-watch:", "75 min", "stat -c %Y", "t3_thread_read", "t3_thread_send", "mode: 'auto'"):
+            self.assertIn(token, section)
+        self.assertNotIn("wątek nie pracuje przy niezamkniętej nocy", section)
+        self.assertIn("pole i wartość w odpowiedzi niezweryfikowane", section)
+        self.assertIn("pr-watch: <URL PR>", self.card_text)
+
+    def test_waiting_for_delegate_or_pr_is_not_stall(self) -> None:
+        """Koniec tury w czekaniu na delegata albo PR nie jest zawieszeniem; bezczynność nie jest wznowieniem."""
+        section = self._watchdog_section()
+        self.assertIn("Koniec tury w trakcie czekania na delegata albo PR nie jest zawieszeniem", section)
+        self.assertIn("Bezczynność, także oczekiwanie na delegata, nie jest wznowieniem", section)
+
+    def test_watchdog_stops_resuming_after_three_failed_attempts(self) -> None:
+        """Po trzech nieudanych wznowieniach z rzędu watchdog tylko loguje; licznik nieudane=<k> w logu."""
+        section = self._watchdog_section()
+        for token in (
+            "nieudane=<k>",
+            "tylko-log",
+            "`k` ≥ 3",
+            "watchdog-t3.log",
+            "z ostatniego wpisu z własnym `n=<n>`",
+            "n=<n> decyzja=",
+        ):
+            self.assertIn(token, section)
+
+    def test_watchdog_expires_on_night_end_or_after_twelve_hours(self) -> None:
+        """Wygaśnięcie: krok koniec, okno koniec z ## Stan albo 12 h od watchdog-t3-start (24 biegi po 30 min)."""
+        section = self._watchdog_section()
+        for token in ("krok: koniec", "okno-koniec", "watchdog-t3-start", "12 h", "delete_scheduled_task", "watchdog-t3.log"):
+            self.assertIn(token, section)
+
+    def test_watchdog_deleted_before_recreate_on_resume_and_clean_slate(self) -> None:
+        """Wznowienie i Clean Slate: najpierw usunięcie poprzedniego zadania, potem założenie z kolejnym n."""
+        section = self._watchdog_section()
+        self.assertIn("przy wznowieniu nocy po restarcie lub przerwaniu sesji i przed Clean Slate", section)
+        self.assertIn("n=<n>", section)
+        self.assertIn("zastąpione", section)
+        self.assertIn(", usunięty", section)
+        self.assertIn("Wznowienie wywołane przez watchdog (wiadomość „wznów noc”) nie usuwa i nie zakłada zadania", section)
+
+    def test_watchdog_line_has_one_format_in_card_and_agent(self) -> None:
+        """Jeden format linii watchdog-t3: w karcie i w szablonie nocy; watchdog-t3-start i pr-watch w Stan."""
+        line = "watchdog-t3: <id> (n=<n>, założony <ISO UTC>, interwał 30 min)"
+        self.assertIn(line, self.card_text)
+        self.assertIn(line, self.agent_text)
+        self.assertIn("watchdog-t3-start: <ISO UTC>", self.agent_text)
+        self.assertIn("pr-watch: <URL PR>", self.agent_text)
+
+    def test_missing_line_is_no_op_and_self_delete_only_when_stale(self) -> None:
+        """Brak linii watchdog-t3: to bez-zmian; zadanie usuwa się tylko przy n mniejszym od n w linii (wyścig)."""
+        section = self._watchdog_section()
+        for token in (
+            "brak linii `watchdog-t3:` → decyzja `bez-zmian`",
+            "`n` w linii mniejsze od `n=<n>`",
+            "w tej samej turze",
+            "z `n` mniejszym od `n` w linii `watchdog-t3:`",
+        ):
+            self.assertIn(token, section)
+
+    def test_stan_overwrite_keeps_watchdog_lines_in_both_files(self) -> None:
+        """Nadpisanie ## Stan zachowuje linie watchdoga, pr-watch i orchestrator-thread w karcie i w szablonie nocy."""
+        phrase = "`orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:` i `pr-watch:`"
+        self.assertIn(phrase, self.card_text)
+        self.assertIn(phrase, self.agent_text)
+
+    def test_orphan_exits_without_log_and_counter_is_per_task(self) -> None:
+        """Osierocone zadanie kończy bieg bez zapisu do logu; licznik liczy tylko wpisy z własnym n; ograniczenia opisane."""
+        section = self._watchdog_section()
+        for token in (
+            "kończysz bieg bez zapisu do logu i bez zmiany licznika",
+            "nie wygasa po `koniec` ani po 12 h",
+            "z ostatniego wpisu z własnym `n=<n>`",
+            "n=<n> decyzja=",
+            "brak pewności, że zadanie powstało, i niezweryfikowane nazwy pól wyniku",
+            "niezweryfikowane na T3: zwrócone `scheduledTaskId` może być istniejącym zadaniem z tym samym `clientRequestId`",
+        ):
+            self.assertIn(token, section)
+
+    def test_watchdog_deleted_on_every_exit_path(self) -> None:
+        """Sprzątanie: delete_scheduled_task w NIGHT-RUN REPORT oraz przed Clean Slate (wycinek §7 karty)."""
+        self.assertIn("delete_scheduled_task", self.agent_text)
+        clean_slate = self._card_section("## 7. Clean Slate")
+        self.assertIn("delete_scheduled_task", clean_slate)
+        self.assertIn("przed Clean Slate", clean_slate)
+        self.assertIn("po kroku 5", clean_slate)
+        exit_list = "sukces, `koniec:`, halt albo needs-human całej nocy"
+        self.assertIn(exit_list, self._watchdog_section())
+        self.assertIn(exit_list, self.agent_text)
+
+
 if __name__ == "__main__":
     unittest.main()
