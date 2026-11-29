@@ -364,7 +364,7 @@ class TestNightRunT3CardContract(unittest.TestCase):
             self.card_text,
         )
         self.assertIn("ticket → needs-human z opisem dialogu w raporcie", self.card_text)
-        self.assertIn("po każdym `delegate_task` i przy każdym `task_status`", self.card_text)
+        self.assertIn("po każdym `delegate_task` i przy każdym wybudzeniu", self.card_text)
         self.assertIn("brak pewności dopasowania → needs-human", self.card_text)
 
     def test_provider_rotation_only_with_fallback_parameter(self) -> None:
@@ -425,7 +425,7 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertNotIn("options", example)
         self.assertIn("targets.<wykonawca>.<tier>", section)
         self.assertNotIn("t3.targets", self.card_text)
-        self.assertIn("targets.<wykonawca>.takeover", self.card_text)
+        self.assertIn("targets.<klient sesji ticketu>.takeover", self.card_text)
         self.assertIn(".ai/project.profile.yaml", section)
 
     def test_profile_target_and_options_rules_do_not_conflict(self) -> None:
@@ -544,6 +544,71 @@ class TestNightRunT3CardContract(unittest.TestCase):
         )
         self.assertIn("executedModel", self.card_text)
         self.assertIn("niepotwierdzony", self.card_text)
+
+    def test_background_work_timeout_and_safety_net_in_card(self) -> None:
+        """Pkt 0: jawny timeout dla pracy w tle; jednorazowy schedule_task 60 min przy delegacji i hand-backu."""
+        card = " ".join(self.card_text.split())
+        self.assertIn("## 0a. Siatka bezpieczeństwa", card)
+        self.assertIn("Orkiestrator w T3 nie uruchamia testów ani bramek", card)
+        self.assertIn("Każda komenda w tle (orkiestrator, sesja ticketu, wykonawca) ma jawny `timeout`", card)
+        self.assertIn("Przy każdym `delegate_task` i przy każdym hand-backu", card)
+        self.assertIn("jednorazowy `schedule_task` na 60 min", card)
+        self.assertIn("`git log` brancha ticketu", card)
+        self.assertIn("Drugi brak postępu dla tego samego `taskId` → `needs-human`", card)
+
+    def test_review_is_orchestrator_delegate_task_in_card(self) -> None:
+        """Pkt 1: review = delegate_task orkiestratora (role review, mode wait, isolation shared); sesja ticketu nie robi review."""
+        section = self.card_text.split("## 1a.", 1)[1].split("## 2.", 1)[0]
+        for token in (
+            "Review robi wyłącznie orkiestrator; sesja ticketu nie robi review.",
+            "`delegate_task`",
+            "`role: review`",
+            "`mode: wait`",
+            "`isolation: shared`",
+            "worktree ticketu",
+            "Język wyjścia: <language>",
+            "Severity | Location | Finding | Fix",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, section)
+
+    def test_resume_ticket_session_via_t3_thread_send_in_card(self) -> None:
+        """Pkt 1: wznowienie sesji ticketu z tabelą findingów przez t3_thread_send na childThreadId, zamiast SendMessage."""
+        section = self.card_text.split("## 1a.", 1)[1].split("## 2.", 1)[0]
+        self.assertIn(
+            "`t3_thread_send` (`threadId: <childThreadId>`, `message: <tabela findingów>`) zamiast `SendMessage`",
+            section,
+        )
+
+    def test_section2_has_no_review_sentence_in_card(self) -> None:
+        """Pkt 2: zdanie o review przeniesione do sekcji 1a; §2 go nie zawiera."""
+        section = self.card_text.split("## 2.", 1)[1].split("## 3.", 1)[0]
+        self.assertNotIn("role: review", section)
+        self.assertNotIn("a review idzie", section)
+
+    def test_takeover_via_delegate_task_targets_client_in_card_and_agent(self) -> None:
+        """Pkt 3: przejęcie = delegate_task z targets.<klient sesji ticketu>.takeover w checkoucie sesji; ujednolicone z night-run.md."""
+        section = self.card_text.split("## 3a.", 1)[1].split("## 4.", 1)[0]
+        for token in (
+            "`delegate_task`",
+            "`targets.<klient sesji ticketu>.takeover`",
+            "`isolation: shared`",
+            "`Agent`",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, section)
+        self.assertNotIn("targets.<wykonawca>.takeover", self.card_text)
+        chain = self.agent_text.index("## Łańcuch na ticket")
+        self.assertIn("targets.<klient sesji ticketu>.takeover", self.agent_text[chain:])
+        self.assertNotIn("targets.claude.takeover", self.agent_text)
+
+    def test_task_status_only_on_resumption_and_no_polling_loop_in_card(self) -> None:
+        """Pkt 4: task_status tylko przy wznowieniu po restarcie lub przerwaniu; t3_pending_request po delegacji i wybudzeniu; zakaz pętli."""
+        card = " ".join(self.card_text.split())
+        self.assertIn("`task_status` wyłącznie przy wznowieniu po restarcie albo przerwaniu sesji orkiestratora", card)
+        self.assertNotIn("przy każdym `task_status`", card)
+        self.assertIn("po każdym `delegate_task` i przy każdym wybudzeniu", card)
+        self.assertIn("Zakaz odpytywania w pętli", card)
 
 
 def _write_profile(workspace: Path, integrations: str) -> None:

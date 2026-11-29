@@ -16,6 +16,13 @@ Od startu do sprzątania (także po utworzeniu PR przez `gh pr create`) każde w
 - Po `link_pull_request` wątek główny (orkiestrator night-run albo sesja interaktywna, która wywołała git-end; interaktywnie bez merge) woła `watch_pull_request` (natywnie lub przez fallback `acp-mcp-call`) obowiązkowo przed końcem tury.
 - Dziecko ticketu (sesja delegowana) NIGDY nie woła `watch_pull_request` (delegated children never watch; niezależnie od providera): obserwację CI przejmuje wątek główny, także przy pracy single-ticket lub inline w T3.
 
+## 0a. Siatka bezpieczeństwa
+
+- Orkiestrator w T3 nie uruchamia testów ani bramek (powtórzenie zasady z `night-run.md`: orkiestrator nie odpala testów, bo jego kontekst ma zostać mały).
+- Każda komenda w tle (orkiestrator, sesja ticketu, wykonawca) ma jawny `timeout`; komenda w tle bez `timeout` nie startuje.
+- Przy każdym `delegate_task` i przy każdym hand-backu zakładasz jednorazowy `schedule_task` na 60 min (`schedule: {type: 'once', runAt: <teraz + 60 min>}`), który wybudza orkiestratora.
+- Po wybudzeniu sprawdzasz `git log` brancha ticketu i stan PR. Brak postępu (brak nowego commita, push albo zmiany stanu PR) → wznowienie wg §3 (`taskId` i `childThreadId` z `## Stan`). Drugi brak postępu dla tego samego `taskId` → `needs-human`.
+
 ## 1. Sesja ticketu (orkiestrator → dziecko ticketu)
 
 Orkiestrator nocy uruchamia sesję dla każdego ticketu za pomocą narzędzia `delegate_task`:
@@ -32,6 +39,14 @@ PR sesji ticketu (`gh pr create`, krok 6 `night-run-ticket`) dostaje wszystkie e
 Sesja ticketu tworzy PR w kroku 6 i zwraca jego URL dopiero w hand-backu, więc orkiestrator woła `write_pull_request_guides(pullRequests: [{url: "<URL PR>"}])` po otrzymaniu hand-backu z URL PR, nie w trakcie review, żeby w zakładce PR Guide w T3 Code powstał przewodnik po zmianach PR.
 
 Limit providera (429 / quota) w sesji ticketu albo wykonawcy → bez cichej zmiany providera. Rotacja jest dozwolona tylko wtedy, gdy parametry nocy podają zapasowego wykonawcę (`zapas: <wykonawca> <model>`): kolejne zadania dostają `target.providerInstanceId` i `target.model` z tego parametru; działa w obie strony (`antigravity` ↔ `claudeAgent`), ale tylko na podstawie parametru. Alternatywnie w procedurze night-run orkiestrator wykonuje jeden krok w dół łańcucha zapasowych modeli z Profilu (`targets`, #515), bez pytania i bez needs-human. Sesja ticketu, która dostała limit, startuje raz od nowa przez `delegate_task` na zapasie z `clientRequestId` o sufiksie `-zapas`; nowy `taskId` sesji zastępuje stary w `## Stan`. Po ponowieniu na zapasie orkiestrator zapisuje w `## Stan` użytego wykonawcę i model (`zapas: <wykonawca> <model>`). Ponowienie po limicie wykonawcy wykonuje sesja ticketu na zapasie; wpis `## Stan` pozostaje bez zmian (`taskId` sesji ticketu). Pola `night-run.clean-slate` z Profilu mają pierwszeństwo przed zapasem (sekcja 7). `zapas` z tym samym providerem co bieżący albo bez modelu → needs-human. Bez parametru `zapas` limit → needs-human (chyba że Profil podaje łańcuch zapasowych modeli). Limit także na zapasowym (wyczerpanie obu providerów) → needs-human, bez pauzy, `sleep`, `ScheduleWakeup` ani odpytywania o reset limitu; wznowienie robi człowiek.
+
+## 1a. Review i wznowienie (orkiestrator)
+
+- Review robi wyłącznie orkiestrator; sesja ticketu nie robi review.
+- Review = `delegate_task` orkiestratora: `role: review`, `mode: wait`, `isolation: shared`; katalog pracy to worktree ticketu (`delegate_task` nie ma pola `cwd`, więc ścieżkę worktree i branch podajesz w `task`); target wg §2.
+- `task`: skille review z argumentów, w kolejności z argumentów, z linią `Język wyjścia: <language>`; wynik w tabeli `Severity | Location | Finding | Fix`.
+- `timeoutMs` (maks. 45 s) nie anuluje review; przy przekroczeniu nie odpytujesz w pętli (§4).
+- Wznowienie sesji ticketu z tabelą findingów: `t3_thread_send` (`threadId: <childThreadId>`, `message: <tabela findingów>`) zamiast `SendMessage`.
 
 ## 2. Wykonawca implementacji (z sesji ticketu)
 
@@ -54,8 +69,8 @@ Parametry nocy `implementacja: <wykonawca> <model>; review: <wykonawca> <model>`
 | `antigravity` | `antigravity` | model z listy providera | `[{id: "thought_level", value: "high"}]` |
 | `opencode` | `opencode` | `<provider>/<model>` z listy providera, np. `opencode/deepseek-v4.1-flash-free` | `[{id: "variant", value: "high"}]` |
 
-Przykład: `review: claude claude-haiku-5-5` → `target: {providerInstanceId: "claudeAgent", model: "claude-haiku-5-5"}`, a review idzie z `role: review`, `mode: wait`, `isolation: shared` (bez wpisu w profilu).
-- konfiguracja w `.ai/project.profile.yaml`: jeśli profil projektu zawiera blok `targets.<wykonawca>.<tier>` (gdzie tier to `light`, `standard`, `heavy`), orkiestrator bierze pola wpisu (`providerInstanceId`, `model`, `options`) tak, jak je wpis podaje (domyślnie `standard` dla implementacji, `heavy` dla review); pole podane jawnie w parametrze nocy nadpisuje wpis (tylko to pole, np. `review: claude claude-haiku-5-5` zmienia `model`, reszta wpisu zostaje); przejęcie ticketu w T3 bierze `targets.<wykonawca>.takeover` (brak wpisu = kopia `standard` tego wykonawcy; wykonawca bez `standard` i bez `takeover` → needs-human); jawny parametr nocy ma zawsze pierwszeństwo przed konfiguracją w profilu;
+Przykład: `review: claude claude-haiku-5-5` → `target: {providerInstanceId: "claudeAgent", model: "claude-haiku-5-5"}` (bez wpisu w profilu).
+- konfiguracja w `.ai/project.profile.yaml`: jeśli profil projektu zawiera blok `targets.<wykonawca>.<tier>` (gdzie tier to `light`, `standard`, `heavy`), orkiestrator bierze pola wpisu (`providerInstanceId`, `model`, `options`) tak, jak je wpis podaje (domyślnie `standard` dla implementacji, `heavy` dla review); pole podane jawnie w parametrze nocy nadpisuje wpis (tylko to pole, np. `review: claude claude-haiku-5-5` zmienia `model`, reszta wpisu zostaje); przejęcie ticketu w T3 bierze `targets.<klient sesji ticketu>.takeover` (zasady w sekcji 3a); jawny parametr nocy ma zawsze pierwszeństwo przed konfiguracją w profilu;
 - przed pierwszym `delegate_task` w sesji: `orchestrator_capabilities`; nazwy modeli i `options` z wpisu profilu albo parametru nocy sprawdzaj w jego wyniku, nie z pamięci; brak w wyniku → needs-human; `providerInstanceId` z wpisu profilu, a bez wpisu z tabeli (nazwa domyślna) — ta reguła dotyczy też wpisu profilu: gdy w wyniku `orchestrator_capabilities` ta instancja jest wyłączona albo jej nie ma → needs-human; nie wybieraj innej instancji tego samego `driverKind`, nawet gdy włączona jest dokładnie jedna (np. `opencode2`);
 - options: z wpisu profilu albo z parametru nocy (np. `@poziom`, `#wariant` w nazwie modelu lub parametr `effort:` / `variant:`); parametr nocy zastępuje całą listę `options` wpisu, a bez parametru obowiązuje lista z wpisu; gdy provider wymaga opcji, a wpisu brak, użyj jego `default`; poziom wysiłku orkiestrator tłumaczy na właściwą opcję providera: `id: "effort"` (Claude), `id: "variant"` (OpenCode), `id: "thought_level"` (Antigravity), `id: "reasoningEffort"` (Codex); brak wskazanego poziomu i brak `options` we wpisie → pomiń `options` (provider używa wartości `default` z `orchestrator_capabilities`); brak `<model>` w parametrze i we wpisie → pomiń pole `model` (domyślny model providera);
 - provider albo model niedostępny → needs-human, bez cichej zamiany na inny model i bez fallbacku na natywne narzędzia.
@@ -63,16 +78,26 @@ Przykład: `review: claude claude-haiku-5-5` → `target: {providerInstanceId: "
 ## 3. Stan i wznawianie
 
 - Identyfikator zadania `taskId` i identyfikator wątku `childThreadId` zwrócone przez `delegate_task` zostają zapisane w `## Stan` w pliku CTX (`ticket: #<N> taskId: <taskId> childThreadId: <childThreadId>`);
-- po przerwaniu sesji orkiestratora lub restarcie wznowienie następuje przez odpytanie `task_status` na podstawie zapisanego `taskId`; `childThreadId` wznowienie odczytuje z tego samego zapisu i przekazuje do kroku 5 sekcji 5 (`t3_thread_organize` z `threadId`);
+- `task_status` wyłącznie przy wznowieniu po restarcie albo przerwaniu sesji orkiestratora (odpytanie po zapisanym `taskId`); w normalnym przebiegu go nie wołasz; `childThreadId` wznowienie odczytuje z tego samego zapisu i przekazuje do kroku 5 sekcji 5 (`t3_thread_organize` z `threadId`);
 - ponowienie wywołania z tym samym `clientRequestId` nie tworzy drugiego dziecka.
 
 - Karta eskalacji needs-human (sekcja „Karta eskalacji” w `night-run`): pole `Wątek T3:` to wartość pola `link` z wyniku `delegate_task` sesji ticketu, wstawiona dosłownie.
 
+## 3a. Przejęcie w T3
+
+Przejęcie ticketu (wg `LIMIT: przejmij`, gdy wykonawca padł na limicie) robi `delegate_task` orkiestratora, nie narzędzie `Agent` z aliasem:
+- `role: general`, `mode: async`, `isolation: shared`: praca w checkoucie sesji ticketu (ten sam worktree i branch, z WIP).
+- `target`: `targets.<klient sesji ticketu>.takeover` (`providerInstanceId`, `model`, `options` z wpisu Profilu); klient to provider sesji ticketu w kluczu `targets` (np. `claude`); brak wpisu = kopia `standard` tego klienta; wykonawca, który padł, nie jest brany; klient bez `standard` i bez `takeover` → needs-human; jawny alias `przejęcie: <alias>` z tekstu celu nadpisuje tylko `model` (ID z `orchestrator_capabilities`; brak → needs-human).
+- `clientRequestId`: `<nazwa katalogu CTX>-<numer ticketu>-takeover`; ponowienie z tym samym kluczem nie tworzy drugiego przejęcia.
+- `task`: stan z `## Stan`, WIP w worktree, log postępu w CTX, obowiązkowy hand-back.
+- Po `delegate_task` zapisujesz nowy `taskId` i `childThreadId` w `## Stan` (jak przy Clean Slate, sekcja 7); po hand-backu obowiązuje siatka z sekcji 0a.
+
 ## 4. Watchdog i cron
 
 - watchdog i cron pominięte: w środowisku T3 nie uruchamia się skryptu `.ai/night-run-watchdog.sh` ani `CronCreate` (T3 samodzielnie zarządza cyklem życia zadań i wątków w tle).
-- oczekujące prośby: orkiestrator sprawdza `t3_pending_request(action: 'list')` po każdym `delegate_task` i przy każdym `task_status` i automatycznie zatwierdza (`action: 'respond'`) wyłącznie pytanie o zaufanie do worktree utworzonego przez tę noc (ścieżka pod katalogiem worktree T3 tego uruchomienia, porównana ze ścieżką worktree sesji ticketu z wyniku `delegate_task`; brak pewności dopasowania → needs-human). Każdy inny oczekujący dialog (także uprawnienia narzędzi) nie jest zatwierdzany automatycznie: ticket → needs-human z opisem dialogu w raporcie.
+- oczekujące prośby: orkiestrator sprawdza `t3_pending_request(action: 'list')` po każdym `delegate_task` i przy każdym wybudzeniu i automatycznie zatwierdza (`action: 'respond'`) wyłącznie pytanie o zaufanie do worktree utworzonego przez tę noc (ścieżka pod katalogiem worktree T3 tego uruchomienia, porównana ze ścieżką worktree sesji ticketu z wyniku `delegate_task`; brak pewności dopasowania → needs-human). Każdy inny oczekujący dialog (także uprawnienia narzędzi) nie jest zatwierdzany automatycznie: ticket → needs-human z opisem dialogu w raporcie.
 - nasłuch PR reaktywny, zamiast pętli `gh pr checks --watch` (ani `sleep`, `Monitor`, `CronCreate` i watchdog): po hand-backu z URL PR orkiestrator woła `link_pull_request` z pełnym URL PR (idempotentnie, także gdy dziecko już linkowało), potem `watch_pull_request`; T3 wybudza orkiestratora po zakończeniu checków albo przy nowym komentarzu lub review, a orkiestrator kończy turę zamiast czekać; gdy checki zakończą się, a review bieżącego head commita jeszcze nie nadeszło (wynik `null`), orkiestrator uzbraja jednorazowy timer na limit czasu oczekiwania na review (10–15 min, np. narzędziem `schedule_task` lub timerem środowiska), aby po upływie limitu podjąć autonomiczną decyzję wg `git-end` (brak review po limicie), nawet gdy bot nie odezwie się wcale; ten sam mechanizm budzi orkiestratora na koniec pauzy po `Review rate limited` (sekcja 5); wcześniejsze wybudzenie z `watch_pull_request` anuluje timer (definitywnie, gdy review nadeszło; gdy po wybudzeniu review nadal ma wynik `null` dla tego samego head, orkiestrator uzbraja timer ponownie na czas pozostały do pierwotnego terminu, bez restartowania limitu od nowa; push nowego head otwiera nowe oczekiwanie z pełnym limitem 10–15 min);
+- Zakaz odpytywania w pętli: orkiestrator nie odpytuje w pętli (`task_status`, `t3_pending_request`), nie używa `sleep` ani `Monitor`; po każdym uruchomieniu czeka na wybudzenie (zdarzenie delegacji, `watch_pull_request`, `schedule_task`) i kończy turę.
 - `unwatch_pull_request` po `MERGED`, po decyzji needs-human dla PR i przed końcem nocy (NIGHT-RUN REPORT) — na każdym PR, który orkiestrator obserwuje.
 
 ## 4a. Merge i raport po zielonym CI (tylko orkiestrator night-run)
