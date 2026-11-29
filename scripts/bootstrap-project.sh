@@ -1140,10 +1140,10 @@ install_plugins() {
        /plugin marketplace add obra/superpowers-marketplace
        /plugin install superpowers@superpowers-marketplace
   -> Autopilot (Cursor) — ręcznie w Cursor: Settings → Extensions/Skills → Autopilot.
-  -> open-code-review: CLI `ocr` i provider LLM (domyślny review nocy /open-code-review), ręcznie:
+  -> open-code-review: CLI `ocr` (domyślny review nocy /open-code-review-delegate, provider LLM tylko dla trybu natywnego /open-code-review), ręcznie:
        npm install -g @alibaba-group/open-code-review
-       ocr config provider
-       ocr llm test
+       ocr config provider      # opcjonalnie, tylko dla trybu natywnego
+       ocr llm test             # opcjonalnie, tylko dla trybu natywnego
   Wszystko powyżej to zewnętrzne narzędzia, nie ten kit — zob. dokumentację kita
   „Narzędzia zewnętrzne”.
 EOF

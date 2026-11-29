@@ -25,9 +25,9 @@ Nie mieszaj warstw: kit jest prawdą o stacku i nazwach branchy, Matt o procesie
 
 W repo z kitem setup Matta nie jest potrzebny. `kit-ai reload` tworzy jego brakujące pliki w `docs/agents/` i w `AGENTS.md`.
 
-## Open Code Review (`/open-code-review`)
+## Open Code Review (`/open-code-review-delegate`)
 
-Domyślny review nocy (`night-run`) przy diffach z plikami wykonywalnymi (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`), obok `review-bugbot` i jednego review (security > stack > edge). Sam tekst dostaje tylko `review-bugbot`. Ta sama komenda w Git Bash (Windows) i na serwerze Linux:
+Domyślny review nocy (`night-run`) przy diffach z plikami wykonywalnymi (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`) używa `/open-code-review-delegate` (model hosta, bez osobnego klucza LLM), obok `review-bugbot` i jednego review (security > stack > edge). Sam tekst dostaje tylko `review-bugbot`. Ta sama komenda w Git Bash (Windows) i na serwerze Linux:
 
 ```bash title="Git Bash · bash"
 npx skills add alibaba/open-code-review
@@ -38,15 +38,20 @@ W kreatorze zostaw oba skille: `open-code-review` i `open-code-review-delegate`.
 !!! warning "Skille działają z pełnymi uprawnieniami agenta"
     Przed pierwszym użyciem przejrzyj `SKILL.md` każdego instalowanego skilla.
 
-`/open-code-review` wymaga jeszcze CLI `ocr` i skonfigurowanego providera LLM. Bez skilla albo CLI `ocr` `night-run` z domyślnym review zatrzymuje się na starcie nocy (needs-human). Błąd OCR w trakcie (np. provider) kończy ticket jako needs-human. Night-run nie przełącza się sam na delegata.
+Domyślny tryb `/open-code-review-delegate` wymaga CLI `ocr` (bez konfiguracji providera). Bez skilla `open-code-review-delegate` albo CLI `ocr` `night-run` z domyślnym review zatrzymuje się na starcie nocy (needs-human):
 
 ```bash title="Git Bash · bash"
 npm install -g @alibaba-group/open-code-review
+```
+
+Tryb natywny (`/open-code-review`) jest opcjonalny i używa własnego providera LLM. Możesz go włączyć jawnie jako skill review z argumentów (np. `/kit-ai:review-bugbot /open-code-review /kit-ai:review-edge`). Wymaga skonfigurowania providera i sprawdzenia połączenia:
+
+```bash title="Git Bash · bash"
 ocr config provider      # interaktywnie; klucz API zostaje lokalnie
 ocr llm test             # sprawdza połączenie z providerem
 ```
 
-Bez providera OCR użyj `open-code-review-delegate` (model hosta, bez klucza OCR). W `night-run` skille review z argumentów zastępują cały domyślny łańcuch, więc podaj pełny zestaw, np. `/kit-ai:review-bugbot /open-code-review-delegate /kit-ai:review-edge`.
+Gdy w argumentach nocy podano `/open-code-review`, start nocy sprawdza także `ocr llm test` (błąd kończy start nocy jako needs-human).
 
 ## Caveman i Ponytail
 

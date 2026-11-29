@@ -90,7 +90,8 @@ halt C) albo `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, 
   NIGHT-RUN REPORT z `needs-human: nieznany skill review <nazwa>`, koniec.
   `/review` poza Claude Code (brak wbudowanego review) → traktowane jak nieznany skill review
   (needs-human na starcie nocy).
-  Bez skilli review z argumentów domyślny łańcuch (krok 2) wymaga skilla `open-code-review` (wywołanie `/open-code-review`) i CLI `ocr`: oba sprawdzasz raz na starcie nocy (skill na liście skilli klienta, CLI przez `command -v ocr`); brak → needs-human na starcie nocy, żaden ticket nie startuje.
+  Gdy w argumentach podano jawnie `/open-code-review` (tryb natywny): sprawdzasz skill na liście skilli klienta, CLI przez `command -v ocr` oraz połączenie z providerem przez `ocr llm test` (błąd → needs-human na starcie nocy, żaden ticket nie startuje).
+  Bez skilli review z argumentów domyślny łańcuch (krok 2) wymaga skilla `open-code-review-delegate` (wywołanie `/open-code-review-delegate`) i CLI `ocr`: oba sprawdzasz raz na starcie nocy (skill na liście skilli klienta, CLI przez `command -v ocr`; bez `ocr llm test`); brak → needs-human na starcie nocy, żaden ticket nie startuje.
   Rozróżnienie `/code-review` i `/review`:
   - `/code-review` = osobisty skill (gdy istnieje), dostaje numer issue (`/code-review <N>`), bo jego oś Spec czyta issue;
   - `/review [effort] [--fix]` = wbudowane review Claude Code; dostaje zakres `<BASE>...HEAD`;
@@ -270,14 +271,14 @@ orkiestrator **nie wywołuje żadnych narzędzi** i odpowiada jedną linią, np.
    wznowieniu zbiera poprawki przez `/git-commit` (w osobnym commicie na branchu ticketu) i uruchamia ponowne CI.
    Bez argumentów — **subagent review** (zawsze nowy), który wykonuje domyślny łańcuch review dobrany po typach plików w diffie:
    - zawsze `/review-bugbot`;
-   - diff dotyka plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`) → + `/open-code-review` + jedno review, w kolejności: `/review-security` (auth, sekrety, guardy) > review stacku (Tier ≠ `none`) > `/review-edge`;
+   - diff dotyka plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`) → + `/open-code-review-delegate` + jedno review, w kolejności: `/review-security` (auth, sekrety, guardy) > review stacku (Tier ≠ `none`) > `/review-edge`;
    - sam tekst (`*.md`, docs, szablony procedur) → tylko bugbot;
    - maks. 3 review na ticket;
    - bez `/code-review` w domyślnym łańcuchu (Spec sprawdza bramka przed merge) i bez `--fix`.
    Prompt subagenta review: „Review `git diff origin/$BASE...HEAD` na `<branch>`:
    Język wyjścia: <language> (wartość z `get_language`).
-   Review w tej kolejności: `/review-bugbot`; gdy diff dotyka plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`), `/open-code-review` (`--from origin/$BASE`, bez `--analysis`, bez poprawek) i jedno dodatkowe review: `/review-security` > review stacku (Tier ≠ `none`) > `/review-edge`. Maks. 3 review; bez `/code-review` i `--fix`. Czytaj tylko diff
-   i dotknięte pliki, zakresami. Wynik `/open-code-review` przepisz do tabeli: `Reproduced` → potwierdzony, `Uncertain` → niepewny, `critical` i `high` → High, `medium` → Medium, `low` → Low. Brak wyniku albo błąd `/open-code-review` (np. brak `ocr` lub providera): review niezaliczone, needs-human, bez `/git-end`; bez zgody użytkownika nie przełączaj na `open-code-review-delegate`. Zwróć `Severity | Location | Finding | Fix` (nagłówek tabeli
+   Review w tej kolejności: `/review-bugbot`; gdy diff dotyka plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`), `/open-code-review-delegate` (`--from origin/$BASE`, bez `--analysis`, bez poprawek) i jedno dodatkowe review: `/review-security` > review stacku (Tier ≠ `none`) > `/review-edge`. Maks. 3 review; bez `/code-review` i `--fix`. Czytaj tylko diff
+   i dotknięte pliki, zakresami. Wynik `/open-code-review-delegate` przepisz do tabeli: `critical` i `high` → High, `medium` → Medium, `low` → Low; findingi delegate = niepewny, chyba że subagent review potwierdzi je w kodzie (wtedy potwierdzony). Dla jawnego `/open-code-review` z argumentów: `Reproduced` → potwierdzony, `Uncertain` → niepewny, `critical` i `high` → High, `medium` → Medium, `low` → Low. Brak wyniku albo błąd `/open-code-review-delegate` (np. brak `ocr`): review niezaliczone, needs-human, bez `/git-end`. Zwróć `Severity | Location | Finding | Fix` (nagłówek tabeli
    bez zmian) + potwierdzony/niepewny. Dodaj wiersze Spec: każde kryterium z sekcji `Kryterium ukończenia` (albo `Kryteria akceptacji`; nagłówek bez ogonków `Kryterium ukonczenia` też się liczy) w body issue (`gh issue view <N>`) to wiersz Spec z Location `Spec: …`; niespełnione = High, spełnione = bez findingu. Linie `Ręcznie:` / `Recznie:` są niesprawdzalne w diffie: wiersz Spec ze statusem `niesprawdzalne`, nie High. Nie edytuj.” Zapisz jego id w `## Stan`.
    Raport review pokazywany użytkownikowi (i zapisywany w `## Stan` / raporcie nocy) orkiestrator
    przekłada na język Profilu: nagłówki sekcji, etykiety werdyktów i podsumowanie (np. `## Standardy` /
@@ -368,7 +369,7 @@ Wyzwalacze needs-human (przypadek A, B lub E):
 Przy wyczerpaniu puli 5 lub 6 albo zadziałaniu bezpiecznika pętli: przy `clean-slate: on` najpierw Clean Slate, gdy jeszcze nie użyty i warunek bezpieczeństwa spełniony; po wyczerpaniu Clean Slate lub bez `clean-slate: on`: wyczerpanie puli 5 lub 6 oraz bezpiecznik oscylacji → needs-human (przypadek E z kartą eskalacji); bezpieczniki braku postępu oraz eksplozji zakresu → stop z kartą eskalacji (bez needs-human); bezpiecznik minor/nit → resolve wątków i przejście do bramki merge (bez Clean Slate i bez needs-human). Blokujący deny `server-guard:` (alternatywa nie wystarcza) albo błąd builda przy aktualizacji samego lockfile → etykieta `needs-local` zamiast `ready-for-human`; merge zablokowany przez ochronę gałęzi — PR zostaje otwarty.
 
 **Dwie pule rund:**
-- Przed pushem: 5 rund. Licznik rusza tylko przy findingu High/Medium z `review-bugbot`, `/open-code-review`, `review-edge` albo Spec. Uwagi Low idą do listy w body PR i nie zużywają rundy.
+- Przed pushem: 5 rund. Licznik rusza tylko przy findingu High/Medium z `review-bugbot`, `/open-code-review-delegate`, `review-edge` albo Spec. Uwagi Low idą do listy w body PR i nie zużywają rundy.
 - Po pushu: 6 rund dla czerwonego CI (wątki CodeRabbit wchodzą do tej puli tylko przy `integrations: coderabbit`). Runda to push z poprawką.
 - Twardy sufit kosztu: domyślnie 11 delegacji na ticket (5 + 6). Z `clean-slate: on` 12 delegacji na ticket (5 + 6 + 1 Clean Slate). Po nim zawsze stop.
 
