@@ -352,11 +352,12 @@ def sync(workspace: Path, kit_root: Path) -> list[Change]:
     if not target.is_file():
         _write(target, rendered)
         changes.append(Change(CODING_STANDARDS_REL, "created"))
-    elif _read(target) != rendered:
-        _write(target, rendered)
-        changes.append(Change(CODING_STANDARDS_REL, "updated"))
     else:
-        changes.append(Change(CODING_STANDARDS_REL, "unchanged"))
+        # Zapis także bez zmiany treści: Bootstrap Stamp bierze Kit Copy z plików przepisanych
+        # w przebiegu (#613), a ten plik jest w całości kitowy.
+        changed = _read(target) != rendered
+        _write(target, rendered)
+        changes.append(Change(CODING_STANDARDS_REL, "updated" if changed else "unchanged"))
 
     return changes
 

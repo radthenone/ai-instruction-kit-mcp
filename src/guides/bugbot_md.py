@@ -586,10 +586,10 @@ def sync_file(
 
     def refresh(fresh: str) -> SyncResult:
         fresh = _with_aside(fresh, aside)
-        if fresh != raw:
-            _write(dest, fresh)
-            return SyncResult("refreshed")
-        return SyncResult("unchanged")
+        # Zapis także bez zmiany treści: Bootstrap Stamp bierze Kit Copy z plików przepisanych
+        # w przebiegu, więc plik zarządzany przez kit ma zawsze świeży mtime (#613).
+        _write(dest, fresh)
+        return SyncResult("refreshed" if fresh != raw else "unchanged")
 
     if rules is not None:
         return refresh(render(template, tiers, rules, paths, block, brief, brief_rules=brief_rules))
