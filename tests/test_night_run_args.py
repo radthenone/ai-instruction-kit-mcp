@@ -96,6 +96,26 @@ class TestNightRunArgs(unittest.TestCase):
     def test_report_lists_executor_and_review(self) -> None:
         self.assertIn("| Ticket | Stan | Wykonawca | Review | Model | Dowód |", self.text)
 
+    def test_target_override_syntax_and_precedence(self) -> None:
+        """#597: składnia <krok|skill>: target <klient>.<tier> i jej pierwszeństwo przed tierem."""
+        self.assertIn("<krok|skill>: target <klient>.<tier>", self.text)
+        self.assertIn("Forma `target` ma pierwszeństwo przed tierem", self.text)
+        self.assertIn("implementacja: target antigravity.light", self.text)
+        self.assertIn("git-start: target claude.light", self.text)
+        self.assertIn("/kit-ai:review-edge: target claude.heavy", self.text)
+
+    def test_command_model_and_target_conflict_is_needs_human(self) -> None:
+        """#597: <komenda>: model <nazwa> i <komenda>: target … dla tej samej komendy naraz -> needs-human na starcie nocy."""
+        self.assertIn("konflikt obu form: `needs-human` na starcie nocy", self.text)
+        self.assertIn("`<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz", self.text)
+
+    def test_unknown_target_ref_or_missing_in_capabilities_is_needs_human(self) -> None:
+        """#597: nieznany klient/tier, skill spoza listy skilli, target nieobecny w orchestrator_capabilities, model bez aliasu -> needs-human na starcie nocy."""
+        self.assertIn("nieznany klient/tier z Profilu", self.text)
+        self.assertIn("skill spoza listy skilli klienta", self.text)
+        self.assertIn("target nieobecny w `orchestrator_capabilities`", self.text)
+        self.assertIn("model w Claude bez aliasu → `needs-human` na starcie nocy", self.text)
+
     def test_reload_refreshed_client_copies(self) -> None:
         for rel in COPIES:
             with self.subTest(copy=rel):

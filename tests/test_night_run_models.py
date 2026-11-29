@@ -13,6 +13,11 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import sys
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
 from _shell import is_ci, posix_path, resolve_bash
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
@@ -75,6 +80,32 @@ class TestNightRunModels(unittest.TestCase):
         self.assertIn("meta.json", self.text)
         self.assertIn("message.model", self.text)
         self.assertIn("Fallback modelu", report)
+
+    def test_no_brak_model_session_sentence(self) -> None:
+        """#597: brak zdania 'brak MODEL = model sesji'."""
+        self.assertNotIn("brak MODEL = model sesji", self.text)
+        self.assertNotIn("brak lub „gdzie uważasz” → model sesji", self.text)
+        self.assertNotIn("brak MODEL", self.text)
+
+    def test_ticket_model_takes_night_run_ticket_tier(self) -> None:
+        """#597: brak wskazania MODEL -> tier night-run-ticket z agents: w Profilu (w T3 target, poza T3 z frontmattera/targetu, poza T3 Antigravity/Codex bez zmian model sesji)."""
+        self.assertIn("tier `night-run-ticket` z `agents:` w Profilu", self.text)
+        self.assertIn("targets.<host>.<tier night-run-ticket>", self.text)
+        self.assertIn("poza T3 Antigravity i Codex bez zmian: model sesji, zapisane jawnie", self.text)
+
+    def test_report_model_column_includes_target_and_source(self) -> None:
+        """#597: kolumna Model w NIGHT-RUN REPORT podaje target i jego źródło (tier / cel / sesja)."""
+        self.assertIn("Kolumna Model w NIGHT-RUN REPORT podaje target i jego źródło (`tier` / `cel` / `sesja`)", self.text)
+        self.assertIn("options sesji", self.text)
+
+    def test_t3_kit_commands_dispatch_per_client_in_template_and_ticket(self) -> None:
+        """#597: reguła uruchamiania komend kita w T3 wg targetu z Profilu."""
+        for text in (self.text, self.ticket):
+            self.assertIn("targets.<host>.<tier>", text)
+            self.assertIn("delegate_task", text)
+            self.assertIn("isolation: shared", text)
+            self.assertIn("options sesji", text)
+            self.assertIn("forma `target` ma pierwszeństwo", text)
 
     def test_copies_have_rule_and_no_old_review_path(self) -> None:
         for rel in COPIES:

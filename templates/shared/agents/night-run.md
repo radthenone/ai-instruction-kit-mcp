@@ -35,10 +35,10 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
 <!-- /clients -->
   - **opencode:** komenda `/<nazwa>` z `.opencode/commands/kit-ai/` (model z frontmattera; `targets.opencode`); brak `model:` → model sesji.
   - **klienci bez modelu per agent** (Cursor, Codex, VS Code, Kiro, Kilo, Antigravity) →
-    bez zmian: inline albo skill na modelu sesji. Dla klientów bez typu agenta (Codex, VS Code, Antigravity, inline): wczytaj `night-run-ticket` (skill albo prompt klienta) i wykonaj go z parametrami zlecenia.
-  - **Model komendy z celu** — tylko jawna forma `<komenda>: model <nazwa>` (np.
-    `git-start: model haiku`) nadpisuje frontmatter tej komendy tam, gdzie klient ma
-    parametr modelu. Samo `model: <nazwa>` ustawia wyłącznie model ticketu (niżej).
+    w T3 Code (karta T3 w użyciu) komendy kita (`@KIT_CMD_PREFIX@git-*`, `@KIT_CMD_PREFIX@review-*`, inne z `agents:`) działają na `targets.<host>.<tier>` z bloku `agents:` w Profilu; różny `providerInstanceId` lub `model` od targetu sesji → `delegate_task` (`isolation: shared`, `mode: wait`); równe `providerInstanceId` i `model` (różnica tylko w `options`) → inline, bez nowego wątku (w raporcie `options sesji`). Poza T3 Antigravity i Codex bez zmian (model sesji, zapisane jawnie); dla klientów bez typu agenta (Codex, VS Code, Antigravity, inline): wczytaj `night-run-ticket` (skill albo prompt klienta) i wykonaj go z parametrami zlecenia.
+  - **Model komendy i target z celu** — jawna forma `<komenda>: model <nazwa>` (np.
+    `git-start: model haiku`) oraz nadpisanie targetu `<krok|skill>: target <klient>.<tier>` (np.
+    `git-start: target claude.light`, `implementacja: target antigravity.light`, `/kit-ai:review-edge: target claude.heavy`) nadpisuje frontmatter komendy lub tier z Profilu tam, gdzie klient ma parametr modelu lub obsługuje targety; forma `target` ma pierwszeństwo przed tierem. W Claude i OpenCode przy braku nadpisania natywny agent działa z frontmatterem (bez `delegate_task` z tieru); przy nadpisaniu na innego providera następuje `delegate_task`, a przy nadpisaniu na tego samego providera z innym modelem: w Claude natywny `Agent` z parametrem `model` (alias z id modelu; brak aliasu → `needs-human` na starcie nocy), w OpenCode → `delegate_task`. Walidacja na starcie nocy: nieznany klient/tier z Profilu, skill spoza listy skilli klienta, target nieobecny w `orchestrator_capabilities` albo model w Claude bez aliasu → `needs-human` na starcie nocy. Konflikt form: `<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz → `needs-human` na starcie nocy. Samo `model: <nazwa>` ustawia wyłącznie model ticketu (niżej).
   - Brak agenta/komendy (fallback na Skill albo inline) zapisujesz w hand-backu
     i w NIGHT-RUN REPORT.
 - Klient bez subagentów → łańcuch inline, ale z tymi samymi regułami z `night-run-ticket`.
@@ -46,8 +46,8 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
 - **Polecenia z tekstu celu mają pierwszeństwo** przed tą procedurą (np. „bez merge, same PR-y”,
   „#155 pomiń PDF”, inny próg dużego ticketu; `watchdog: próg N, życie M` — progi watchdoga, §7;
   `ctx: <sufiks>` — sufiks katalogu CTX nocy, §6).
-- **Model ticketu** (`MODEL`) z celu, np. „model: sonnet”; w Claude parametr `model` Agenta
-  (tylko aliasy: sonnet/opus/haiku/fable). Brak lub „gdzie uważasz” → model sesji; tańszy tylko
+- **Model ticketu** (`MODEL`) z celu, np. „model: sonnet” lub `<krok>: target <klient>.<tier>`; w Claude parametr `model` Agenta
+  (tylko aliasy: sonnet/opus/haiku/fable). Brak wskazania lub „gdzie uważasz” → tier `night-run-ticket` z `agents:` w Profilu (w T3 obiekt target z `targets.<host>.<tier night-run-ticket>`; poza T3 w Claude/OpenCode model z frontmattera/targetu, a poza T3 Antigravity i Codex bez zmian: model sesji, zapisane jawnie); tańszy tylko
   dla ticketu mechanicznego (≤2 kryteria, 1 aplikacja, bez pieniędzy, płatności
   i współbieżności) — tańszy model robi ~2× więcej tur, więc na większym wychodzi drożej.
   Model i powód per ticket → NIGHT-RUN REPORT.
@@ -71,7 +71,7 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
 końca nocy; cel z `pauzy: N` (po N-tej pauzie halt C), `koniec: HH:MM` (teraz ≥ koniec →
 halt C) albo `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, krok 6) je włącza. Pod `/goal` jego tekst to cel (niżej „Polecenia z tekstu celu”).
 
-- **Składnia `krok: wartość` (`implementacja:`, `review:`, `effort:`), spójna z `<komenda>: model <nazwa>`.**
+- **Składnia `krok: wartość` (`implementacja:`, `review:`, `effort:`), spójna z `<komenda>: model <nazwa>` oraz `<krok|skill>: target <klient>.<tier>` (np. `implementacja: target antigravity.light`, `git-start: target claude.light`, `/kit-ai:review-edge: target claude.heavy`). Forma `target` ma pierwszeństwo przed tierem. Podanie `<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz → konflikt obu form: `needs-human` na starcie nocy.**
 - **`clean-slate: on`** — włącza procedurę Clean Slate dla nocy (domyślnie wyłączona; bez tego parametru Clean Slate nie rusza, nawet gdy Profil ma blok `night-run.clean-slate`). Z `clean-slate: on` Clean Slate przysługuje raz na ticket, gdy wyczerpie się pula 5 albo 6 rund lub zadziała bezpiecznik pętli, przed needs-human. Twardy sufit kosztu: 12 delegacji na ticket (5 + 6 + 1 Clean Slate); bez `clean-slate: on` sufit wynosi 11 delegacji (5 + 6). Po nim zawsze stop.
 - **Lista issue** — `#N` przed pierwszym argumentem z `/` lub prefiksem kroku. Brak → kolejka (krok 4).
 - **`implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>`** — wykonawca implementacji z łańcuchem modeli albo z wolnego tekstu celu, który nazywa wykonawcę (wolny tekst celu np. „antigravity wykonuje implementację”). Średnik rozdziela wykonawców, przecinek modele jednego wykonawcy; `@poziom` (np. `@high`) kit tłumaczy na nazwę/parametr danego transportu. Każdy wskazany wykonawca jest sprawdzany raz na starcie nocy przeciw `clients:` w `.ai/project.profile.yaml`: wykonawca spoza `clients:` → `needs-human na starcie nocy` — żaden ticket nie startuje, NIGHT-RUN REPORT z `needs-human: nieznany wykonawca <nazwa>`, koniec.
@@ -564,6 +564,8 @@ Retro: <liczba znalezisk> (kit <n> · projekt <n> · agent <n> · zewnętrzne <n
 | #J | skipped: needs-local / skipped: <etykieta> / skipped: w innej nocy <katalog> / skipped: zależność #N w innej nocy <katalog> / halted | — | — | — | etykieta stanu, inna noc albo link do komentarza halted | — |
 
 Raport per krok: kolumny Wykonawca i Model odnotowują transport (natywna delegacja / `@KIT_CMD_PREFIX@headless` / subagent), użyty model oraz przejścia na zapas (np. `<model-1> → <model-2> (limit)`). Koszt delegata `n/a`, gdy transport nie zostawia logów.
+
+Kolumna Model w NIGHT-RUN REPORT podaje target i jego źródło (`tier` / `cel` / `sesja`), np. `ticket: claude-haiku-5-5 (tier)` / `git-start: antigravity.light (tier)` / `implementacja: antigravity.light (cel)` / `inline (sesja)`; przy równych `providerInstanceId` i `model` z różnicą tylko w opcjach odnotowuje `options sesji`.
 
 Kolumna Wykonawca: gdy kod 75 został przejęty, zapisz `opencode → przejęte (<model>, limit)` (zamiast `opencode`
 nazwa wykonawcy z `EXEC`); model i źródło (cel / Profil / sesja) przepisz z hand-backu do kolumny Model jako
