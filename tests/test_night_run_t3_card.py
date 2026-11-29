@@ -778,11 +778,6 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         self.assertIn(phrase, self.card_text)
         self.assertIn(phrase, self.agent_text)
 
-    def test_orphan_watchdogs_swept_at_night_end(self) -> None:
-        """Sprzątanie nocy usuwa osierocone zadania po tytule, w karcie i w szablonie nocy."""
-        self.assertIn("osierocone zadania", self._watchdog_section())
-        self.assertIn("osierocone zadania", self.agent_text)
-
     def test_watchdog_deleted_on_every_exit_path(self) -> None:
         """Sprzątanie: delete_scheduled_task w NIGHT-RUN REPORT oraz przed Clean Slate (wycinek §7 karty)."""
         self.assertIn("delete_scheduled_task", self.agent_text)

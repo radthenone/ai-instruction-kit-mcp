@@ -530,7 +530,7 @@ Propozycje z tego kroku (kit, projekt, agent, zewnętrzne) idą do rozmowy i rap
 
 ## NIGHT-RUN REPORT — ostatnia wiadomość
 
-Zaczynasz od `CronDelete` i zatrzymania watchdoga (w T3 Code: `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:` w `## Stan`, potem usuń osierocone zadania (`list_scheduled_tasks`, tytuł zaczyna się od `night-run watchdog <nazwa katalogu CTX>`), karta T3 §4b; dotyczy każdego zakończenia nocy: sukces, `koniec:`, halt albo needs-human całej nocy). Pod `/goal` raport i dowody muszą paść
+Zaczynasz od `CronDelete` i zatrzymania watchdoga (w T3 Code: `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:` w `## Stan`, karta T3 §4b; dotyczy każdego zakończenia nocy: sukces, `koniec:`, halt albo needs-human całej nocy). Pod `/goal` raport i dowody muszą paść
 w rozmowie (warunek sprawdza transkrypt).
 
 Przed wysłaniem raportu:
