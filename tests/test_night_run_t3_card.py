@@ -735,7 +735,14 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
     def test_watchdog_stops_resuming_after_three_failed_attempts(self) -> None:
         """Po trzech nieudanych wznowieniach z rzędu watchdog tylko loguje; licznik nieudane=<k> w logu."""
         section = self._watchdog_section()
-        for token in ("nieudane=<k>", "tylko-log", "`k` ≥ 3", "watchdog-t3.log"):
+        for token in (
+            "nieudane=<k>",
+            "tylko-log",
+            "`k` ≥ 3",
+            "watchdog-t3.log",
+            "z ostatniego wpisu z własnym `n=<n>`",
+            "n=<n> decyzja=",
+        ):
             self.assertIn(token, section)
 
     def test_watchdog_expires_on_night_end_or_after_twelve_hours(self) -> None:
@@ -778,6 +785,19 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         self.assertIn(phrase, self.card_text)
         self.assertIn(phrase, self.agent_text)
 
+    def test_orphan_exits_without_log_and_counter_is_per_task(self) -> None:
+        """Osierocone zadanie kończy bieg bez zapisu do logu; licznik liczy tylko wpisy z własnym n; ograniczenia opisane."""
+        section = self._watchdog_section()
+        for token in (
+            "kończysz bieg bez zapisu do logu i bez zmiany licznika",
+            "nie wygasa po `koniec` ani po 12 h",
+            "z ostatniego wpisu z własnym `n=<n>`",
+            "n=<n> decyzja=",
+            "brak pewności, że zadanie powstało, i niezweryfikowane nazwy pól wyniku",
+            "niezweryfikowane na T3: zwrócone `scheduledTaskId` może być istniejącym zadaniem z tym samym `clientRequestId`",
+        ):
+            self.assertIn(token, section)
+
     def test_watchdog_deleted_on_every_exit_path(self) -> None:
         """Sprzątanie: delete_scheduled_task w NIGHT-RUN REPORT oraz przed Clean Slate (wycinek §7 karty)."""
         self.assertIn("delete_scheduled_task", self.agent_text)
@@ -785,6 +805,9 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         self.assertIn("delete_scheduled_task", clean_slate)
         self.assertIn("przed Clean Slate", clean_slate)
         self.assertIn("po kroku 5", clean_slate)
+        exit_list = "sukces, `koniec:`, halt albo needs-human całej nocy"
+        self.assertIn(exit_list, self._watchdog_section())
+        self.assertIn(exit_list, self.agent_text)
 
 
 if __name__ == "__main__":
