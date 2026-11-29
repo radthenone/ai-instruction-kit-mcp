@@ -77,6 +77,7 @@ EXTERNAL_COMMANDS = frozenset(
     {
         "grill-me",
         "grill-with-docs",
+        "implement",
         "tdd",
         "triage",
         "code-review",

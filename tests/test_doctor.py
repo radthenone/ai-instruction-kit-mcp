@@ -1043,6 +1043,21 @@ class TestCommands(unittest.TestCase):
 
             self.assertEqual(run_doctor(kit, kit, clients="claude").warnings, ())
 
+    def test_external_implement_skill_is_not_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = _workspace(tmp)
+            _write(kit / "manifest.yaml", "modules: {}\n")
+            _write(
+                kit / "templates" / "shared" / "agents" / "night-run.md",
+                "Skill z `disable-model-invocation` (np. `/implement`) → `needs-human`.\n"
+                "Kontrola: `/nieistniejaca-komenda`.\n",
+            )
+
+            warnings = run_doctor(kit, kit, clients="claude").warnings
+
+            self.assertEqual([warning.line for warning in warnings], [2], warnings)
+            self.assertIn("/nieistniejaca-komenda", warnings[0].message)
+
     def test_client_builtin_review_is_not_flagged(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             kit = _workspace(tmp)
