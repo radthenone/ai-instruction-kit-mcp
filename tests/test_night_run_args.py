@@ -116,6 +116,24 @@ class TestNightRunArgs(unittest.TestCase):
         self.assertIn("target nieobecny w `orchestrator_capabilities`", self.text)
         self.assertIn("model w Claude bez aliasu → `needs-human` na starcie nocy", self.text)
 
+    def test_implementation_skill_in_args_and_executor_order_field(self) -> None:
+        """#598: skill implementacji w argumentach i pole Wykonawca w zleceniu ticketu."""
+        self.assertIn("Skill implementacji w argumentach", self.text)
+        self.assertIn("<skill>: target <klient>.<tier>", self.text)
+        self.assertIn("pole `Wykonawca` w zleceniu ticketu przyjmuje skill", self.text)
+        self.assertIn("Wykonawca: implementacja: <wykonawca> <model>, <model>; <wykonawca> <model> | /headless <EXEC> [FLAGI] \"<TREŚĆ>\" --ctx <CTX_DIR> | <skill> [target <klient>.<tier>] | brak", self.text)
+
+    def test_implementation_skill_validation_at_start(self) -> None:
+        """#598: walidacja startowa skilla implementacji (lista skilli klienta z targetu wg mapowania T3, disable-model-invocation -> needs-human)."""
+        self.assertIn("skill musi być na liście skilli klienta z targetu (nie hosta), pod nazwą wg mapowania komend w T3", self.text)
+        self.assertIn("nieznany skill implementacji", self.text)
+        self.assertIn("Skill z `disable-model-invocation` (np. `/implement`) wskazany w celu → `needs-human` na starcie nocy", self.text)
+
+    def test_process_skill_ban_lifted_for_explicit_implementation_skill(self) -> None:
+        """#598: zdjęcie zakazu skilli procesowych dla skilla implementacji wskazanego w celu i ścieżka 1 bez wskazania."""
+        self.assertIn("Zakaz skilli procesowych nie obejmuje skilla implementacji wskazanego jawnie w celu", self.ticket)
+        self.assertIn("bez wskazania zostaje ścieżka 1 (test-first w sesji ticketu)", self.ticket)
+
     def test_reload_refreshed_client_copies(self) -> None:
         for rel in COPIES:
             with self.subTest(copy=rel):

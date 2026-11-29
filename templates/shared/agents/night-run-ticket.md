@@ -39,7 +39,7 @@ needs-human. Brak speca → layout domyślny z bundla (`stack:frontend:ui-struct
 
 Język odpowiedzi, statusy i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.
 
-Kroki wykonujesz dosłownie, poza wyborem wariantu kroków 2–3 (4 ścieżki: brak wskazania, jawne @KIT_CMD_PREFIX@headless, implementacja: z delegacją, implementacja: bez delegacji).
+Kroki wykonujesz dosłownie, poza wyborem wariantu kroków 2–3 (ścieżki: brak wskazania, jawne @KIT_CMD_PREFIX@headless, implementacja: z delegacją, implementacja: bez delegacji, albo skill implementacji wskazany w celu).
 
 Kroki:
 1. `@KIT_CMD_PREFIX@git-start #<N>`. Branch musi wychodzić z <BASE>; inaczej
@@ -112,12 +112,17 @@ Kroki:
 
      **Raport per krok:**
      W hand-backu ticketu przekazujesz: transport (natywna delegacja / `@KIT_CMD_PREFIX@headless` / subagent), model, przejścia na zapas; Koszt delegata `n/a`, gdy transport nie zostawia logów. Dalej kroki 4–5.
+   - **Ścieżka ze skillem implementacji (gdy parametr Wykonawca wskazuje skill implementacji, np. `<skill>: target <klient>.<tier>` albo sam `<skill>`):**
+     Skill implementacji wskazany jawnie w celu (np. `/tdd: target claude.standard` albo sam `/tdd`) działa w kroku 2–3 jako wykonawca: pula 5 rund (przed pushem), poprawki z review w kroku 6 przez ten sam skill i target, hand-back jak dla `implementacja:` (raport per krok: transport, model, przejścia na zapas).
+     Zlecenie skilla podaje seams wyprowadzone z `Kryterium ukończenia` / `Kryteria akceptacji` (+ AGENT-BRIEF, jeśli jest) i JEST ich potwierdzeniem; stały tekst skilla („confirm them with the user”) nie jest powodem needs-human.
+     Needs-human zgłaszasz tylko wtedy, gdy potrzebny seam nie wynika z `Kryterium ukończenia` / AGENT-BRIEF albo gdy skill każe użyć narzędzia pytającego (zero pytań do człowieka).
+     Wyprowadzone seams umieszczasz w hand-backu i w opisie PR (treść dla `@KIT_CMD_PREFIX@git-end`).
 4. Lokalnie tylko testy dotknięte ticketem + bramki szybkie z <CTX>. Pełny zestaw: CI.
    Na VPS (`Host: vps` w nagłówku <CTX>) `uv run` zawsze z `--no-sync`.
 5. `@KIT_CMD_PREFIX@git-commit`. Nie pushujesz. Oddajesz hand-back.
 --- po wznowieniu ---
-6. Poprawki z review (po `--fix`: zebrane przez `@KIT_CMD_PREFIX@git-commit` w osobnym commicie i sprawdzone ponownym CI). Potwierdzone findingi poprawia wykonawca implementacji z kroków 2–3 (ścieżki 2–4: ten sam wykonawca i model, poprawka razem z testem). Ścieżka 1: poprawiasz sam, razem z testem. Bez `--fix` zapisz poprawki przez `@KIT_CMD_PREFIX@git-commit` w osobnym commicie przed `@KIT_CMD_PREFIX@git-end`, bo `@KIT_CMD_PREFIX@git-end` przy niecommitowanych zmianach zatrzymuje się. Potem `@KIT_CMD_PREFIX@git-end --stay` (review zrobione, nie czekaj). W prompcie `@KIT_CMD_PREFIX@git-end`
-   przekazujesz treść opisu PR: testy, założenia jako Q z odpowiedzią, niepewne findingi (nagłówki sekcji
+6. Poprawki z review (po `--fix`: zebrane przez `@KIT_CMD_PREFIX@git-commit` w osobnym commicie i sprawdzone ponownym CI). Potwierdzone findingi poprawia wykonawca implementacji z kroków 2–3 (ścieżki 2–4: ten sam wykonawca i model, poprawka razem z testem; przy skillu implementacji: ten sam skill i target, poprawka razem z testem). Ścieżka 1: poprawiasz sam, razem z testem. Bez `--fix` zapisz poprawki przez `@KIT_CMD_PREFIX@git-commit` w osobnym commicie przed `@KIT_CMD_PREFIX@git-end`, bo `@KIT_CMD_PREFIX@git-end` przy niecommitowanych zmianach zatrzymuje się. Potem `@KIT_CMD_PREFIX@git-end --stay` (review zrobione, nie czekaj). W prompcie `@KIT_CMD_PREFIX@git-end`
+   przekazujesz treść opisu PR: testy, założenia jako Q z odpowiedzią, wyprowadzone seams (przy wykonawcy ze skilla implementacji), niepewne findingi (nagłówki sekcji
    i podsumowanie w języku Profilu; nagłówek tabeli, wartości Severity, cytaty kodu i ścieżki bez zmian), a także
    etykiety i tytuł dla `gh pr create`: wszystkie etykiety issue (`gh issue view <N> --json labels
    -q '.labels[].name'`) poza etykietami procesowymi stanu: `ready-for-agent`, `ready-for-human`, `needs-info`,
@@ -159,7 +164,7 @@ Reguły:
 - Plik > ~150 linii czytasz zakresami: `codegraph explore` (gdy jest `.codegraph/`) albo
   `grep -n` + `sed -n X,Yp`, wiele odczytów w jednej komendzie. Nigdy całego pliku: ani
   `cat` / `xargs cat`, ani Read bez `offset`/`limit`.
-- Bez skilli procesowych (writing-plans, tdd, verification, review-*); wolno `@KIT_CMD_PREFIX@git-*`, `@KIT_CMD_PREFIX@headless`.
+- Bez skilli procesowych (writing-plans, tdd, verification, review-*); wolno `@KIT_CMD_PREFIX@git-*`, `@KIT_CMD_PREFIX@headless`. Zakaz skilli procesowych nie obejmuje skilla implementacji wskazanego jawnie w celu (np. `/tdd`); bez wskazania zostaje ścieżka 1 (test-first w sesji ticketu).
 - Deny od guarda kita (`server-guard:` / `git-guard:` w powodzie) to reguła, nie awaria:
   nie obchodzisz jej (ta sama komenda spod taska wpisana wprost, `bash -c`, własny skrypt,
   inny interpreter), nie liczysz jej do prób naprawy. Wolno użyć alternatywy wskazanej
@@ -202,5 +207,5 @@ Reguły:
 
 Hand-back (bez streszczania pracy): stan (do review / MERGED / needs-human / halt); branch, katalog (worktree ticketu albo katalog główny), PR,
 link `Final report`; testy unit/x, integration-db/y, integration/z, e2e/w (z komend);
-dodane modele, serwisy, endpointy, migracje; założenia; findingi review w języku Profilu; tabela Spec (kryterium → stan); rundy CodeRabbit: <0–6 / n/d>; raport per krok: transport, model, przejścia na zapas (koszt delegata n/a bez logów); model: <per komenda: agent
+dodane modele, serwisy, endpointy, migracje; założenia; findingi review w języku Profilu; tabela Spec (kryterium → stan); rundy CodeRabbit: <0–6 / n/d>; raport per krok: transport, model, przejścia na zapas (koszt delegata n/a bez logów); wyprowadzone seams (przy wykonawcy ze skilla implementacji); model: <per komenda: agent
 <nazwa> (<model>) / skill / inline — fallback przy braku agenta>.

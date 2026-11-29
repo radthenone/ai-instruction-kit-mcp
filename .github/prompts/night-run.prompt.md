@@ -34,7 +34,7 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
     w T3 Code (karta T3 w użyciu) komendy kita (`/git-*`, `/review-*`, inne z `agents:`) działają na `targets.<host>.<tier>` z bloku `agents:` w Profilu; różny `providerInstanceId` lub `model` od targetu sesji → `delegate_task` (`isolation: shared`, `mode: wait`); równe `providerInstanceId` i `model` (różnica tylko w `options`) → inline, bez nowego wątku (w raporcie `options sesji`). Poza T3 Antigravity i Codex bez zmian (model sesji, zapisane jawnie); dla klientów bez typu agenta (Codex, VS Code, Antigravity, inline): wczytaj `night-run-ticket` (skill albo prompt klienta) i wykonaj go z parametrami zlecenia.
   - **Model komendy i target z celu** — jawna forma `<komenda>: model <nazwa>` (np.
     `git-start: model haiku`) oraz nadpisanie targetu `<krok|skill>: target <klient>.<tier>` (np.
-    `git-start: target claude.light`, `implementacja: target antigravity.light`, `/kit-ai:review-edge: target claude.heavy`) nadpisuje frontmatter komendy lub tier z Profilu tam, gdzie klient ma parametr modelu lub obsługuje targety; forma `target` ma pierwszeństwo przed tierem. W Claude i OpenCode przy braku nadpisania natywny agent działa z frontmatterem (bez `delegate_task` z tieru); przy nadpisaniu na innego providera następuje `delegate_task`, a przy nadpisaniu na tego samego providera z innym modelem: w Claude natywny `Agent` z parametrem `model` (alias z id modelu; brak aliasu → `needs-human` na starcie nocy), w OpenCode → `delegate_task`. Walidacja na starcie nocy: nieznany klient/tier z Profilu, skill spoza listy skilli klienta, target nieobecny w `orchestrator_capabilities` albo model w Claude bez aliasu → `needs-human` na starcie nocy. Konflikt form: `<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz → `needs-human` na starcie nocy. Samo `model: <nazwa>` ustawia wyłącznie model ticketu (niżej).
+    `git-start: target claude.light`, `implementacja: target antigravity.light`, `/kit-ai:review-edge: target claude.heavy`) nadpisuje frontmatter komendy lub tier z Profilu tam, gdzie klient ma parametr modelu lub obsługuje targety; forma `target` ma pierwszeństwo przed tierem. W Claude i OpenCode przy braku nadpisania natywny agent działa z frontmatterem (bez `delegate_task` z tieru); przy nadpisaniu na innego providera następuje `delegate_task`, a przy nadpisaniu na tego samego providera z innym modelem: w Claude natywny `Agent` z parametrem `model` (alias z id modelu; brak aliasu → `needs-human` na starcie nocy), w OpenCode → `delegate_task`. Walidacja na starcie nocy: nieznany klient/tier z Profilu, skill spoza listy skilli klienta (przy skillu implementacji: skill musi być na liście skilli klienta z targetu (nie hosta), pod nazwą wg mapowania komend w T3; brak → `needs-human` na starcie nocy), skill z `disable-model-invocation` (np. `/implement`) wskazany w celu → `needs-human` na starcie nocy, target nieobecny w `orchestrator_capabilities` albo model w Claude bez aliasu → `needs-human` na starcie nocy. Konflikt form: `<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz → `needs-human` na starcie nocy. Samo `model: <nazwa>` ustawia wyłącznie model ticketu (niżej).
   - Brak agenta/komendy (fallback na Skill albo inline) zapisujesz w hand-backu
     i w NIGHT-RUN REPORT.
 - Klient bez subagentów → łańcuch inline, ale z tymi samymi regułami z `night-run-ticket`.
@@ -52,7 +52,7 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
 - **Nie uruchamiasz** `superpowers:brainstorming`, `superpowers:finishing-a-development-branch`
   ani skilli z `disable-model-invocation` (`grill-with-docs`, `to-spec`, `to-tickets`,
   `implement`…) —
-  stają na akceptacji człowieka.
+  stają na akceptacji człowieka. Skill z `disable-model-invocation` (np. `/implement`) wskazany w celu → `needs-human` na starcie nocy.
 - Czego nie da się wyczytać z repo → rozsądny default Django/React/Expo, **w raporcie jako
   założenie**.
 
@@ -71,6 +71,7 @@ halt C) albo `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, 
 - **`clean-slate: on`** — włącza procedurę Clean Slate dla nocy (domyślnie wyłączona; bez tego parametru Clean Slate nie rusza, nawet gdy Profil ma blok `night-run.clean-slate`). Z `clean-slate: on` Clean Slate przysługuje raz na ticket, gdy wyczerpie się pula 5 albo 6 rund lub zadziała bezpiecznik pętli, przed needs-human. Twardy sufit kosztu: 12 delegacji na ticket (5 + 6 + 1 Clean Slate); bez `clean-slate: on` sufit wynosi 11 delegacji (5 + 6). Po nim zawsze stop.
 - **Lista issue** — `#N` przed pierwszym argumentem z `/` lub prefiksem kroku. Brak → kolejka (krok 4).
 - **`implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>`** — wykonawca implementacji z łańcuchem modeli albo z wolnego tekstu celu, który nazywa wykonawcę (wolny tekst celu np. „antigravity wykonuje implementację”). Średnik rozdziela wykonawców, przecinek modele jednego wykonawcy; `@poziom` (np. `@high`) kit tłumaczy na nazwę/parametr danego transportu. Każdy wskazany wykonawca jest sprawdzany raz na starcie nocy przeciw `clients:` w `.ai/project.profile.yaml`: wykonawca spoza `clients:` → `needs-human na starcie nocy` — żaden ticket nie startuje, NIGHT-RUN REPORT z `needs-human: nieznany wykonawca <nazwa>`, koniec.
+- **Skill implementacji w argumentach (`<skill>: target <klient>.<tier>` z #597 albo sam `<skill>`, np. `/tdd: target claude.standard` lub `/tdd`)** — wykonuje kroki 2–3 ticketu jako wykonawca (pole `Wykonawca` w zleceniu ticketu przyjmuje skill). Walidacja startowa: skill musi być na liście skilli klienta z targetu (nie hosta), pod nazwą wg mapowania komend w T3 (tabela „Mapowanie komend kita” / sekcja T3); brak na liście skilli klienta z targetu → `needs-human` na starcie nocy — żaden ticket nie startuje, NIGHT-RUN REPORT z `needs-human: nieznany skill implementacji <nazwa>`, koniec. Skill z `disable-model-invocation` (np. `/implement`) wskazany w celu → `needs-human` na starcie nocy — żaden ticket nie startuje, NIGHT-RUN REPORT z `needs-human: skill z disable-model-invocation <nazwa>`, koniec.
 - **Brak wskazania i jawne `/headless` → bez zmian:** brak wskazania wykonawcy oznacza implementację bezpośrednią w subagencie ticketu (kroki 2–3 bez `/headless`); jawne `/headless <wykonawca> [flagi] "<treść>"` to wywołanie wrappera `.ai/headless.mjs`.
 - **`/headless <wykonawca> [flagi] "<treść>"`** — implementację ticketu robi wykonawca
   headless (`EXEC`, `FLAGI`, `TREŚĆ`). Argument kończy zamykający cudzysłów treści
@@ -255,7 +256,7 @@ orkiestrator **nie wywołuje żadnych narzędzi** i odpowiada jedną linią, np.
 1. **Subagent ticketu** (świeży, typ `night-run-ticket`, `model: MODEL`): z parametrami zlecenia z sekcji „Zlecenie ticketu” (kroki 1–8 w `night-run-ticket`), z podstawioną listą plików `handoff-<B>.md` dla blokujących #N (`blocked_by`, przechodnio w obrębie listy tej nocy; brak blokujących → brak handoffów). Łańcuch prowadzi sesja ticketu. Orkiestrator zleca tylko ticket i trzyma jedną linię stanu (`#N: <stan> <PR> <koszt>`). Przed startem ticketu upewnij się, że żaden inny CTX tego dnia nie ma go w `## Stan` jako trwającego (reguła z kroku 4; w razie kolizji pomijasz: `skipped: w innej nocy <katalog>`). Subagent ticketu dostaje z kontekstu nocy tylko część wspólną (nagłówek, mapa, konwencje, pułapki) oraz wskazane handoffy blokujących — nie cały CTX z Przekazaniami ani handoffy niezależnych ticketów. `## Stan` w `CTX` (ticket, id, krok `ticket`) nadpisujesz **w tym samym
    wywołaniu narzędzi co uruchomienie subagenta** (Claude Code: razem z odnowieniem watchdoga, sekcja 7), nie w osobnej turze — każda
    tura czyta cały kontekst. Wraca z hand-backiem i niewypchniętym branchem; wtedy
-   poprawiasz `## Stan`, jeśli hand-back zmienia krok. W parametrach zlecenia kroki 2–3 w `night-run-ticket` dostają `Wykonawca` z wpisanymi `implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>` albo `/headless <EXEC> [FLAGI] "<TREŚĆ>"` lub `brak`, oraz dwiema
+   poprawiasz `## Stan`, jeśli hand-back zmienia krok. W parametrach zlecenia kroki 2–3 w `night-run-ticket` dostają `Wykonawca` z wpisanymi `implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>`, `/headless <EXEC> [FLAGI] "<TREŚĆ>"`, wskazanym skillem implementacji (`<skill>` lub `<skill>: target <klient>.<tier>`) lub `brak` (pole `Wykonawca` w zleceniu ticketu przyjmuje skill), oraz dwiema
    rozstrzygniętymi wartościami: `LIMIT` (`przejmij` / `czekaj`; z tekstu celu `limit:`, brak → `przejmij`)
    i `PRZEJĘCIE` (alias + źródło): (a) tekst celu `przejęcie: <alias>` (tylko ta noc), (b) Profil
    `targets.<klient sesji ticketu>.takeover` (brak wpisu = kopia `standard` tego klienta): alias z pola `model` (`claude-haiku-*` → `haiku`, analogicznie `sonnet`, `opus`, `fable`; nieznane id → `sesja`), (c) brak → `sesja` (model sesji). Alias z celu spoza `haiku`/`sonnet`/
@@ -309,7 +310,7 @@ Przekazujesz subagentowi ticketu parametry zlecenia (orkiestrator nie przepisuje
 ```markdown
 Ticket #N, BASE, CTX: #<N>, baza <BASE>, kontekst <CTX>
 Handoffy blokujących: <lista plików $CTX_DIR/handoff-<B>.md | brak blokujących>
-Wykonawca: implementacja: <wykonawca> <model>, <model>; <wykonawca> <model> | /headless <EXEC> [FLAGI] "<TREŚĆ>" --ctx <CTX_DIR> | brak
+Wykonawca: implementacja: <wykonawca> <model>, <model>; <wykonawca> <model> | /headless <EXEC> [FLAGI] "<TREŚĆ>" --ctx <CTX_DIR> | <skill> [target <klient>.<tier>] | brak
 LIMIT: <przejmij | czekaj>
 PRZEJĘCIE: <alias> (<źródło>)
 Nadpisania: merge-mimo-spec, merge-mimo-wątków | brak
@@ -542,7 +543,7 @@ Host: <vps | local> (z `kit-ai host`; nagłówek CTX)
 Sufiks CTX: <brak / z celu: <sufiks> / automatyczny: <sufiks> (noc w toku w <katalog>)>
 Bramki szybkie: <lista> (źródło: CI / overlay / założenie) · pełny zestaw: CI
 Model ticketu: <MODEL> albo per ticket: #N <model> — <powód>
-Wykonawca: <EXEC / subagent / subagent (brak /headless)> · Review: <skille z argumentów / domyślne>
+Wykonawca: <EXEC / subagent / subagent (brak /headless) / <skill>> · Review: <skille z argumentów / domyślne>
 Modele kroków: <git-start: haiku · git-commit: haiku · git-end: haiku · review: sonnet>
 Fallback modelu: <komenda: skill / inline (sesja) — gdy brak agenta>
 Pauzy limitu: <liczba> (przestój <od>–<do>, reset: <godzina z komunikatu / brak>)
@@ -559,7 +560,7 @@ Retro: <liczba znalezisk> (kit <n> · projekt <n> · agent <n> · zewnętrzne <n
 | #K | MERGED | opencode → przejęte (haiku, limit) | /review-edge | przejęcie: haiku (Profil) · git-end: haiku | `gh pr view <PR> --json state` → MERGED; <link Final report> | 40 / 3.2M / 25k / 120k / 14 min |
 | #J | skipped: needs-local / skipped: <etykieta> / skipped: w innej nocy <katalog> / skipped: zależność #N w innej nocy <katalog> / halted | — | — | — | etykieta stanu, inna noc albo link do komentarza halted | — |
 
-Raport per krok: kolumny Wykonawca i Model odnotowują transport (natywna delegacja / `/headless` / subagent), użyty model oraz przejścia na zapas (np. `<model-1> → <model-2> (limit)`). Koszt delegata `n/a`, gdy transport nie zostawia logów.
+Raport per krok: kolumny Wykonawca i Model odnotowują transport (natywna delegacja / `/headless` / skill implementacji / subagent), użyty model oraz przejścia na zapas (np. `<model-1> → <model-2> (limit)`). Koszt delegata `n/a`, gdy transport nie zostawia logów.
 
 Kolumna Model w NIGHT-RUN REPORT podaje target i jego źródło (`tier` / `cel` / `sesja`), np. `ticket: claude-haiku-5-5 (tier)` / `git-start: antigravity.light (tier)` / `implementacja: antigravity.light (cel)` / `inline (sesja)`; przy równych `providerInstanceId` i `model` z różnicą tylko w opcjach odnotowuje `options sesji`.
 
