@@ -194,6 +194,7 @@ Reguły:
   go do skutku; `Monitor` ani czekanie w tle nie zwalniają z zakazu kończenia tury.
   To dozwolone tylko tutaj, u subagenta ticketu; orkiestrator nie blokuje się
   i na powiadomienia nie reaguje narzędziami.
+- Limit czasu: każdą komendę testową, `kit-ai reload` i długi skrypt uruchamiasz z `timeout` (np. `timeout 120 …` dla pojedynczego testu, `timeout 300 …` dla zestawu), nigdy bez limitu; zawieszony podproces kończy się limitem i nie blokuje sesji. W narzędziach z powiadomieniami tła (np. `NotificationTimeoutSeconds` w `run_command`) ustawiasz próg powiadomienia, żeby zwis został zgłoszony, a nie czekał bez końca.
 - Odkrycie części niesprawdzalnej w trakcie pracy: gdy ticket ma część weryfikowalną
   (VPS + CI) i część niesprawdzalną (testy na telefonie, ręczne UI, sprzęt) — robisz część
   weryfikowalną, zakładasz dziecko `needs-local` podpięte jako sub-issue i zablokowane

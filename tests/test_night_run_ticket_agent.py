@@ -159,6 +159,16 @@ class NightRunTicketAgentTest(unittest.TestCase):
         card = T3_CARD_TEMPLATE.read_text(encoding="utf-8")
         self.assertEqual(class_list(ticket), class_list(card))
 
+    def test_ticket_agent_enforces_command_timeouts(self) -> None:
+        """Komendy testowe, `kit-ai reload` i długie skrypty mają `timeout`; zwis nie blokuje sesji (#605)."""
+        ticket = TICKET_AGENT_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("\n- Limit czasu:", ticket, "Reguła limitu czasu musi być w Regułach ticketu")
+        rule = ticket.split("\n- Limit czasu:", 1)[1].split("\n- ", 1)[0]
+        phrases = ("`timeout 120", "`timeout 300", "`kit-ai reload`", "NotificationTimeoutSeconds", "`run_command`")
+        for phrase in phrases:
+            with self.subTest(phrase=phrase):
+                self.assertIn(phrase, rule)
+
 
 if __name__ == "__main__":
     unittest.main()
