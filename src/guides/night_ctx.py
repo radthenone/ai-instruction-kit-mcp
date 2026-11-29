@@ -1,4 +1,4 @@
-"""Nagłówek kontekstu nocy ``/night-run`` — jedno deterministyczne źródło (#314).
+"""Nagłówek kontekstu nocy ``/kit-ai:night-run`` — jedno deterministyczne źródło (#314).
 
 Orkiestrator nie wnioskuje już ``Host`` z treści bundla: uruchamia ``kit-ai night-ctx``
 i wkleja wynik bez zmian. Ten sam moduł liczy BASE wspólną regułą bazy, bramki szybkie
@@ -10,10 +10,14 @@ from __future__ import annotations
 
 import re
 import subprocess
+from collections.abc import Mapping
 from pathlib import Path
+from typing import Any
 
 import yaml
 
+# council ładuje scripts/model_tiers.py (wspólny resolver wpisu target z #515)
+from guides.council import ProfileError, parse_profile, resolve_target
 from guides.host_profile import get_host_profile
 from guides.resolver import (
     PROFILE_REL_PATH,
@@ -28,6 +32,14 @@ CI_TRIGGERS = ("pull_request", "pull_request_target", "push")
 _CI_EXCLUDE = re.compile(r"\b(deploy|publish|release|secret)\b", re.IGNORECASE)
 _GATE_LIMIT = 4
 _GATE_TICK = re.compile(r"`([^`]+)`")
+CLEAN_SLATE_KEYS = (
+    "target",
+    "providerInstanceId",
+    "model",
+    "options",
+    "provider",
+    "effort",
+)
 
 
 def marker(host: str) -> str:
@@ -77,7 +89,7 @@ def _is_strict_ancestor(repo: Path, ancestor: str, descendant: str) -> bool:
 
 
 def base_branch(workspace: Path, overlay_text: str) -> tuple[str, str]:
-    """BASE i powód — ta sama reguła co w ``/git-start`` i ``/night-run``.
+    """BASE i powód — ta sama reguła co w ``/kit-ai:git-start`` i ``/kit-ai:night-run``.
 
     Returns:
         tuple: ``(gałąź, powód)`` — ``base: z project.md``, ``dev aktywny``,
@@ -185,6 +197,50 @@ def _profile(workspace: Path) -> dict[str, object]:
     return data if isinstance(data, dict) else {}
 
 
+def clean_slate_config(
+    profile: Mapping[str, object], targets: dict[str, dict[str, dict]] | None = None
+) -> dict[str, Any]:
+    """Model i opcje Clean Slate z ``night-run.clean-slate`` w Profilu (#502, #546).
+
+    Wspiera kształt wpisu ``target`` z #515 (ref ``target: <klient>.<tier>`` z opcjonalnym
+    nadpisaniem ``model`` / ``options`` albo pełny wpis ``{providerInstanceId, model, options}``)
+    oraz wsteczną zgodność z ``provider`` / ``model`` / ``effort``. Ref przechodzi przez
+    ``resolve_target`` (jak w council), więc wynik ma ``providerInstanceId`` / ``model`` /
+    ``options``, a ``model`` / ``options`` z sekcji wygrywają z wpisem w ``targets``.
+
+    Args:
+        profile: Wczytany Profil projektu.
+        targets: Wynik ``parse_profile`` (klucz ``targets``); brak = pusty.
+
+    Returns:
+        dict: Niepuste pola konfiguracji; brak albo zły typ sekcji → ``{}``.
+
+    Raises:
+        ProfileError: Ref ``target`` bez wpisu w ``targets`` (komunikat z nazwą refu).
+    """
+    night = profile.get("night-run")
+    section = night.get("clean-slate") if isinstance(night, dict) else None
+    if not isinstance(section, dict):
+        return {}
+    res: dict[str, Any] = {}
+    for key in CLEAN_SLATE_KEYS:
+        if key not in section or section[key] is None:
+            continue
+        val = section[key]
+        if key == "options":
+            if isinstance(val, (list, dict)) and val:
+                res[key] = val
+        elif isinstance(val, (str, int, float)):
+            s = str(val).strip()
+            if s:
+                res[key] = s
+    if "target" in res:
+        entry = {key: res[key] for key in ("target", "model", "options") if key in res}
+        resolved = resolve_target(entry, targets if targets is not None else {})
+        return {key: val for key, val in resolved.items() if val}
+    return res
+
+
 def render_night_ctx(workspace: Path, *, host: str | None = None) -> str:
     """Złóż nagłówek CTX nocy ze znacznikiem generatora."""
     workspace = workspace.resolve()
@@ -195,11 +251,30 @@ def render_night_ctx(workspace: Path, *, host: str | None = None) -> str:
     except OSError:
         overlay_text = ""
     profile = _profile(workspace)
+    profile_path = workspace / PROFILE_REL_PATH
     language = normalize_language(str(profile.get("language", "pl")))
     name = str(profile.get("name") or workspace.name)
     base, base_reason = base_branch(workspace, overlay_text)
     gates, gate_source = quick_gates(workspace, overlay_text)
     gate_text = ", ".join(f"`{gate}`" for gate in gates)
+    try:
+        try:
+            clean_slate = clean_slate_config(profile)
+        except ProfileError:
+            # Blok targets czytamy tylko dla refu, żeby błąd w nim nie psuł nagłówka bez Clean Slate.
+            clean_slate = clean_slate_config(profile, parse_profile(profile_path.read_text(encoding="utf-8"))[0])
+    except (OSError, ProfileError) as err:
+        clean_slate_lines = [f"- Clean Slate: błąd Profilu — {err}"]
+    else:
+        if clean_slate:
+            model_info = ", ".join(f"{key} `{value}`" for key, value in clean_slate.items())
+            clean_slate_lines = [
+                f"- Clean Slate: domyślnie wyłączony (włącza `clean-slate: on` w celu); model przy włączeniu: {model_info} — źródło: Profil"
+            ]
+        else:
+            clean_slate_lines = [
+                "- Clean Slate: domyślnie wyłączony; przy `clean-slate: on` model ticketu"
+            ]
     return "\n".join(
         [
             f"# Kontekst nocy — {name}",
@@ -210,6 +285,7 @@ def render_night_ctx(workspace: Path, *, host: str | None = None) -> str:
             f"- Host: `{host}` — źródło: `kit-ai host` (`detect_host_profile()`)",
             f"- Bramki szybkie: {gate_text} — źródło: {gate_source}",
             f"- Język: `{language}` — źródło: Profil",
+            *clean_slate_lines,
             "- Pełny zestaw testów: tylko CI",
             "",
         ]

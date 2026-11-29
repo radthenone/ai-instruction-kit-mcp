@@ -69,16 +69,19 @@ KIT_TEMPLATES: dict[str, str] = {
 PROJECT_BLOCKS: dict[str, str] = {"AGENTS.md": "agents", "BUGBOT.md": "rules"}
 AGENT_TEMPLATES = "templates/shared/agents"
 
-# Komendy z innych warstw (Matt, Superpowers, Cursor), których kit nie instaluje.
-# Ich brak to brak warstwy zewnętrznej — nie rozjazd reguł projektu — więc doctor
-# ich nie zgłasza. Komendy kita (`/review-*`, `/git-*`, …) muszą istnieć.
+# Komendy z innych warstw (Matt, Superpowers, Cursor, OCR) i wbudowane w klienta (`/review`
+# w Claude Code), których kit nie instaluje. Ich brak to brak warstwy zewnętrznej —
+# nie rozjazd reguł projektu — więc doctor ich nie zgłasza. Komendy kita (`/kit-ai:review-*`,
+# `/kit-ai:git-*`, …) muszą istnieć.
 EXTERNAL_COMMANDS = frozenset(
     {
         "grill-me",
         "grill-with-docs",
+        "implement",
         "tdd",
         "triage",
         "code-review",
+        "review",
         "compact",
         "goal",
         "loop",
@@ -86,6 +89,8 @@ EXTERNAL_COMMANDS = frozenset(
         "handoff",
         "design-sync",
         "batch",
+        "open-code-review",
+        "open-code-review-delegate",
     }
 )
 
@@ -178,13 +183,18 @@ CLIENT_DIRS: dict[str, str] = {
 # nazwa pliku (bez ``.md`` / ``.prompt``) albo katalogu skilla.
 COMMAND_SURFACES: dict[str, tuple[str, ...]] = {
     "cursor": (".cursor/agents/*.md", ".cursor/skills/*/SKILL.md"),
-    "claude": (".claude/agents/*.md", ".claude/commands/*.md", ".claude/skills/*/SKILL.md"),
+    "claude": (
+        ".claude/agents/*.md",
+        ".claude/commands/*.md",
+        ".claude/skills/*/SKILL.md",
+        ".claude/skills/kit-ai/skills/*/SKILL.md",
+    ),
     "codex": (".codex/skills/*/SKILL.md",),
     "vscode": (".github/prompts/*.prompt.md",),
     "kiro": (".kiro/agents/*.md",),
     "kilo": (".kilocode/workflows/*.md",),
     "antigravity": (".agents/skills/*/SKILL.md",),
-    "opencode": (".opencode/command/*.md",),
+    "opencode": (".opencode/commands/kit-ai/*.md", ".opencode/command/*.md"),
 }
 
 # Znane rozszerzenia plików (F3, #266): goła nazwa z kropką bez nich to zwykle
@@ -249,7 +259,7 @@ _URL_CONTEXT = re.compile(
     r"|\b(?:GET|POST|PUT|PATCH|DELETE)\b"
 )
 # Komenda: `/nazwa` albo `/nazwa-z-myslnikami`. Odrzuca fragmenty ścieżek
-# (`src/foo`, `/dev/null`), wildcardy (`/review-*`) i URL-e (`https://`).
+# (`src/foo`, `/dev/null`), wildcardy (`/kit-ai:review-*`) i URL-e (`https://`).
 _COMMAND = re.compile(
     r"(?<![\w/.\-*?<>])/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?![-\w/.*:]|\s*-->)"
 )
@@ -379,6 +389,12 @@ def _read(path: Path) -> str:
         return path.read_text(encoding="utf-8", errors="replace").replace("\r\n", "\n")
     except OSError:
         return ""
+
+
+def _read_template(path: Path) -> str:
+    """Treść szablonu z podstawionymi placeholderami prefiksu (#525, #530)."""
+    # shortcut: domyślny sigil "/" i pusty namespace dla cursor/shared; docelowo czytać z manifestu command_prefixes["cursor"] (#525, #530)
+    return _read(path).replace("@KIT_CMD_PREFIX@", "/").replace("@KIT_NAME_PREFIX@", "")
 
 
 def _line_of(text: str, offset: int) -> int:
@@ -540,7 +556,7 @@ def _command_names(workspace: Path, clients: set[str], *, is_kit: bool) -> set[s
             "templates/shared/agents/*.md",
             "templates/shared/skills/*/SKILL.md",
             "templates/cursor/skills/*/SKILL.md",
-            "templates/opencode/command/*.md",
+            "templates/opencode/commands/kit-ai/*.md",
         ]
     names = {
         _command_name(path)
@@ -681,7 +697,7 @@ def _kit_template_lines(
     if is_kit or kit_root is None or template is None:
         return set()
     kit_lines = {
-        line.strip() for line in render_paths(_read(kit_root / template), paths).splitlines()
+        line.strip() for line in render_paths(_read_template(kit_root / template), paths).splitlines()
     }
     kit_lines.discard("")
     return {
@@ -707,7 +723,7 @@ def _stale_kit_lines(
     if is_kit or kit_root is None or template is None:
         return set()
     current = {
-        line.strip() for line in render_paths(_read(kit_root / template), paths).splitlines()
+        line.strip() for line in render_paths(_read_template(kit_root / template), paths).splitlines()
     }
     own = {
         number: line.strip()
@@ -737,7 +753,7 @@ def _uncertain_migration(
     block = PROJECT_BLOCKS.get(rel)
     if is_kit or kit_root is None or template is None or block is None:
         return None
-    template_text = _read(kit_root / template)
+    template_text = _read_template(kit_root / template)
     if not template_text or not needs_migration(text, template_text, block):
         return None
     history = read_template_history(kit_root, template)
@@ -746,7 +762,7 @@ def _uncertain_migration(
     migration = propose_migration(text, template_text, history, paths, block)
     if migration.text is not None:
         return None
-    fix = '`/kit-project-edit "napraw zgłoszenia doctora"`'
+    fix = '`/kit-ai:kit-project-edit "napraw zgłoszenia doctora"`'
     if migration.proposal:
         count = _plural(len(migration.proposal), "linia", "linie", "linii")
         what = f"propozycja bloku: {count} w `value`"
@@ -835,7 +851,7 @@ def _path_key_findings(
     if kit_root is None or not bugbot.is_file():
         return []
     rendered = {line.strip() for line in _read(bugbot).splitlines()}
-    template = _read(kit_root / KIT_TEMPLATES["BUGBOT.md"])
+    template = _read_template(kit_root / KIT_TEMPLATES["BUGBOT.md"])
     defaults = path_defaults(template)
     findings: list[Finding] = []
     for line in template.splitlines():
@@ -1295,7 +1311,7 @@ def run_doctor(
             stale = _stale_kit_lines(rel, text, kit_root, is_kit=is_kit, paths=path_keys)
         if stale:
             skip_lines |= stale
-            fix = '`/kit-project-edit "napraw zgłoszenia doctora"`'
+            fix = '`/kit-ai:kit-project-edit "napraw zgłoszenia doctora"`'
             findings.append(
                 Finding(
                     "warning",
@@ -1331,8 +1347,9 @@ def run_doctor(
         if templates.is_dir():
             for path in sorted(templates.glob("*.md")):
                 rel = path.relative_to(workspace).as_posix()
+                template_text = _read_template(path)
                 findings.extend(
-                    _command_findings(rel, _read(path), available, clients_label)
+                    _command_findings(rel, template_text, available, clients_label)
                 )
 
     findings.extend(_package_infos(workspace, overlay_text, overlay_paths))

@@ -692,7 +692,7 @@ class TestStaleKitContent(unittest.TestCase):
 
             self.assertEqual(len(report.warnings), 1)
             self.assertEqual(report.fixable, report.warnings)
-            self.assertIn('/kit-project-edit "napraw zgłoszenia doctora"', report.warnings[0].message)
+            self.assertIn('/kit-ai:kit-project-edit "napraw zgłoszenia doctora"', report.warnings[0].message)
 
 
 class TestUncertainMigration(unittest.TestCase):
@@ -1032,6 +1032,46 @@ class TestCommands(unittest.TestCase):
 
             self.assertEqual(_report(workspace).warnings, ())
 
+    def test_external_open_code_review_skill_is_not_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = _workspace(tmp)
+            _write(kit / "manifest.yaml", "modules: {}\n")
+            _write(
+                kit / "templates" / "shared" / "agents" / "night-run.md",
+                "Review: `/open-code-review`, awaryjnie `/open-code-review-delegate`.\n",
+            )
+
+            self.assertEqual(run_doctor(kit, kit, clients="claude").warnings, ())
+
+    def test_external_implement_skill_is_not_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = _workspace(tmp)
+            _write(kit / "manifest.yaml", "modules: {}\n")
+            _write(
+                kit / "templates" / "shared" / "agents" / "night-run.md",
+                "Skill z `disable-model-invocation` (np. `/implement`) → `needs-human`.\n"
+                "Kontrola: `/nieistniejaca-komenda`.\n",
+            )
+
+            warnings = run_doctor(kit, kit, clients="claude").warnings
+
+            self.assertEqual([warning.line for warning in warnings], [2], warnings)
+            self.assertIn("/nieistniejaca-komenda", warnings[0].message)
+
+    def test_client_builtin_review_is_not_flagged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = _workspace(tmp)
+            _write(kit / "manifest.yaml", "modules: {}\n")
+            _write(
+                kit / "templates" / "shared" / "agents" / "night-run.md",
+                "Wbudowane `/review` Claude Code; kit: `/review-ghost`.\n",
+            )
+
+            warnings = run_doctor(kit, kit, clients="claude").warnings
+
+            self.assertEqual(len(warnings), 1, warnings)
+            self.assertIn("/review-ghost", warnings[0].message)
+
     def test_kit_templates_are_not_checked_in_app_repo(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
@@ -1251,7 +1291,7 @@ class TestCli(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertEqual(
                 out.rstrip().splitlines()[-1],
-                'doctor: 1 do naprawy → /kit-project-edit "napraw zgłoszenia doctora"',
+                'doctor: 1 do naprawy → /kit-ai:kit-project-edit "napraw zgłoszenia doctora"',
             )
             self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["warnings"], 1)
 
@@ -1313,12 +1353,11 @@ class TestCli(unittest.TestCase):
         self.assertEqual(out, "doctor: błąd RuntimeError: boom")
 
 
-class TestReadmeVerification(unittest.TestCase):
-    """#268: sekcja „Weryfikacja” README opisuje zachowanie doctora."""
+class TestDoctorDocs(unittest.TestCase):
+    """#268, #576: strona „Doctor” w dokumentacji opisuje zachowanie doctora."""
 
-    def test_verification_section_covers_doctor_behaviour(self) -> None:
-        text = (KIT_ROOT / "README.md").read_text(encoding="utf-8")
-        section = text.split("### 3. Weryfikacja", 1)[1].split("\n### ", 1)[0]
+    def test_doctor_page_covers_doctor_behaviour(self) -> None:
+        section = (KIT_ROOT / "website" / "docs" / "diagnostyka" / "doctor.md").read_text(encoding="utf-8")
 
         for needle in (
             "`stale-path`",
@@ -1372,7 +1411,7 @@ class TestMcpReload(unittest.TestCase):
                 out = server.reload_workspace(dry_run=False)
 
             self.assertIn("doctor: OSTRZEŻENIE", out)
-            self.assertIn('Uruchom teraz `/kit-project-edit "napraw zgłoszenia doctora"`', out)
+            self.assertIn('Uruchom teraz `/kit-ai:kit-project-edit "napraw zgłoszenia doctora"`', out)
 
 
 class TestMcpStatus(unittest.TestCase):

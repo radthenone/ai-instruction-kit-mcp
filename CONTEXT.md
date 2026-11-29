@@ -45,7 +45,7 @@ _Avoid_: channel, transport, delivery
 ### Configuration
 
 **Profile**:
-The full set of choices that determines which Instruction Modules a repo gets: its Language, Clients, the Stack in each Tier, Capabilities, Patterns and Decisions. Lives in the Workspace and is committed with it; the Kit ships no ready-made Profiles. A Profile that chooses nothing gets the core modules only.
+The full set of choices that determines which Instruction Modules a repo gets: its Language, Clients, the Stack in each Tier, Capabilities, Patterns and Decisions. Lives in the Workspace and is committed with it; the Kit ships no ready-made Profiles. A Profile that chooses nothing gets the core modules only. Model Targets sit in the same file but choose models, not Instruction Modules.
 _Avoid_: config, settings, preset
 
 **Tier**:
@@ -88,6 +88,22 @@ _Avoid_: locale, i18n, translation
 A superseded spelling of a Module ID or of a Capability name, still accepted so existing Profiles keep resolving. Every Alias resolves to exactly one canonical Module ID.
 _Avoid_: synonym, legacy name, shorthand
 
+**Model tier**:
+The model class an agent or a delegated task belongs to: `light`, `standard`, `heavy`, or `takeover`. Each tier has at most one Target per Client; `takeover` exists for every Client. Not a Tier, which is a layer of the product.
+_Avoid_: model level, model class
+
+**Target**:
+The `targets.<client>.<model tier>` entry in a Profile, holding `providerInstanceId`, `model` and `options`. The only place a model choice is recorded (ADR-0018); the older `models:` and `t3.targets` blocks are an error.
+_Avoid_: model config, models block, t3 targets
+
+**Model alias**:
+A Claude Code model name (`haiku`, `sonnet`, `opus`, `fable`) accepted by an Agent call. Not an Alias: it names a model, not an old spelling of a Module ID.
+_Avoid_: model shorthand, short name
+
+**Provider option**:
+A setting a model provider accepts, carried in a Target's `options`: `effort` (Claude), `variant` (OpenCode), `thought_level` (Antigravity), `reasoningEffort` (Codex). Not a Variant.
+_Avoid_: model setting, flag
+
 ### Distribution
 
 **Kit Root**:
@@ -129,6 +145,24 @@ _Avoid_: lockfile, manifest, version file
 **Managed Worktree**:
 A linked git worktree built or synced by the Kit's method, so it carries the gitignored files and dependencies it needs from the main checkout. A plain git worktree is not one until synced (ADR-0014).
 _Avoid_: kit worktree, isolated workspace
+
+### Commands
+
+**Command**:
+The slash-command form of a kit agent template, written for one Client in that Client's native form (ADR-0019). The name a user types depends on the Client. The same template also yields a Subagent form, which another agent starts.
+_Avoid_: flat command, alias, prompt
+
+**Command prefix**:
+What a Client's native form adds to a Command name: `kit-ai:` in the Claude plugin, `kit-ai/` as a directory in opencode, nothing for Clients with bare names. Set per Client in `command_prefixes` in the Manifest, and filled into generated files and the Brief.
+_Avoid_: scope, tag
+
+**Kit-ai plugin**:
+The Claude Code plugin `kit-ai`, which Bootstrap writes as a skills directory. Each Command is one skill, invoked `/kit-ai:<name>`. Tier-dependent Commands are added and removed with their Tier.
+_Avoid_: marketplace plugin, skills folder
+
+**Flat command file**:
+The retired form of a Command: `.claude/commands/<name>.md` for Claude and `.opencode/command/<name>.md` for opencode, invoked `/<name>`. Bootstrap writes none. Reload removes those whose names match a Command (ADR-0019), including opencode's `goal.md` and `loop.md` since #567.
+_Avoid_: legacy command, old command file
 
 ### Agents
 
@@ -179,6 +213,10 @@ _Avoid_: blocker, spec failure, blocking review
 **Sesja**:
 Jeden zapis rozmowy agenta (plik JSONL wraz z jego subagentami) albo jeden przebieg headless lub nocny ticket, traktowany jako całość przy analizie.
 _Avoid_: Transkrypt, run, rozmowa
+
+**Plik zdarzeń**:
+Plik `headless.events.log` obok `headless.log` w katalogu przebiegu headless. Zawiera tylko linie wrappera (`[headless] …`), bez wyjścia wykonawcy. Czytają go Monitor i retro; starsze przebiegi bez tego pliku retro czyta z `headless.log`.
+_Avoid_: events file, log zdarzeń
 
 **Koszt**:
 Liczba tokenów zużytych przez jedną Sesję: wejście, cache i wyjście. Nie jest kwotą w pieniądzach.

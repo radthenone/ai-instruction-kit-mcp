@@ -6,7 +6,7 @@ bez zmian w kicie. Renderowane są tylko brakujące pliki ``docs/agents/*``
 (użytkownik może je edytować) oraz blok ``## Agent skills`` w ``AGENTS.md``.
 
 ``CODING_STANDARDS.md`` jest indeksem źródeł standardów (bez kopii reguł),
-odświeżanym przy każdym reloadzie. Korzystają z niego agenci ``/review-*`` kita
+odświeżanym przy każdym reloadzie. Korzystają z niego agenci ``/kit-ai:review-*`` kita
 i skill ``/code-review`` Matta.
 
 Moduł jest stdlib-only: bootstrap woła go przez ``scripts/matt_contract.py``.
@@ -272,7 +272,7 @@ def coding_standards(workspace: Path) -> str:
         sources.append(("CONTEXT.md", "słownik domeny — nazwy pojęć i ich znaczenie"))
     sources.append(
         (
-            "MCP `project-guides`",
+            "MCP `kit-ai-mcp`",
             "`get_bundle` (Stack i Tiery) oraz `get_overlay` (overlay projektu)",
         )
     )
@@ -399,7 +399,10 @@ def remove(workspace: Path, kit_root: Path) -> list[Change]:
 
     standards = workspace / CODING_STANDARDS_REL
     if standards.is_file():
-        if _read(standards) == coding_standards(workspace):
+        rendered = coding_standards(workspace)
+        # Render sprzed zmiany nazwy serwera (#576) też jest nietknięty.
+        legacy = rendered.replace("MCP `kit-ai-mcp`", "MCP `project-guides`")
+        if _read(standards) in (rendered, legacy):
             standards.unlink()
             changes.append(Change(CODING_STANDARDS_REL, "removed"))
         else:

@@ -27,9 +27,9 @@ Opcje:
                       (lista po przecinku; alias: copilot→vscode). Domyślnie: all
   --from SOURCE       Źródło uvx: ścieżka lokalna lub git+https://… (domyślnie: placeholder GitHub)
   --with-overlay      Skopiuj templates/project.md → .ai/project.md (jeśli brak)
-  --skip-agents       Nie kopiuj agentów (/git-*, /review-*, /subagent-*) ani skilli
+  --skip-agents       Nie kopiuj agentów (/kit-ai:git-*, /kit-ai:review-*, /kit-ai:subagent-*) ani skilli
                       z templates/shared/skills/
-  --with-plugins      Best-effort doinstaluj zewnętrzne pluginy (mattpocock skills przez npx;
+  --with-plugins      Best-effort doinstaluj zewnętrzne pluginy (mattpocock skills i open-code-review przez npx;
                       Superpowers/Autopilot tylko instrukcja — to marketplace pluginów Claude/Cursor,
                       nie da się zainstalować z skryptu). Wymaga npx w PATH (Node.js)
   --keep-unselected-clients
@@ -68,6 +68,8 @@ KIT_ROOT="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 SHARED_AGENTS="$KIT_ROOT/templates/shared/agents"
 # Komplet agentów (SHARED_AGENTS jest niżej podmieniane na zestaw po filtrze Tierów).
 ALL_AGENTS="$SHARED_AGENTS"
+# Kopie z dawnych instalacji zostają u użytkowników.
+LEGACY_COMMAND_NAMES=(review-backend review-frontend review-ui subagent-backend subagent-frontend teacher-backend teacher-frontend)
 PROFILE_TIERS=""
 REMOVE=0
 SHARED_GUARDS="$KIT_ROOT/templates/shared/guards"
@@ -159,6 +161,12 @@ if [[ -z "${KIT_PYTHON:-}" ]]; then
   fi
 fi
 
+# Kopia szablonu do celu z podstawieniem @KIT_CMD_PREFIX@ / @KIT_NAME_PREFIX@ (#525).
+# Wartości z manifest.yaml (command_prefixes); pliki bez placeholderów idą bajt w bajt jak cp.
+copy_prefixed() {
+  "$PYTHON_BIN" "$KIT_ROOT/scripts/command_prefix.py" copy "$KIT_ROOT/manifest.yaml" "$@"
+}
+
 # Bootstrap wymaga Pythona 3 (f-stringi / pathlib / type hints w guides.clients).
 if ! "$PYTHON_BIN" -c 'import sys; raise SystemExit(0 if sys.version_info[0] == 3 else 1)' >/dev/null 2>&1; then
   echo "Wymagany Python 3 (znaleziono: $($PYTHON_BIN --version 2>&1))" >&2
@@ -220,11 +228,22 @@ kit_files() {
   rm -rf "$sandbox"
 }
 
+# Czy katalog (ścieżka względem $TARGET) po rozwiązaniu dowiązań i junctionów leży
+# w $TARGET (#566). `pwd -P` rozwiązuje też junction w Git Bash. Brak katalogu = nie.
+dir_in_target() {
+  local real root
+  real="$(cd -P "$TARGET/$1" 2>/dev/null && pwd -P)" || return 1
+  root="$(cd -P "$TARGET" && pwd -P)"
+  [[ "$real" == "$root" || "$real" == "$root"/* ]]
+}
+
 # Usuń jeden plik kita (ścieżka względem $TARGET) i puste katalogi nad nim, aż do $TARGET.
 # Cudzy plik w tym samym katalogu blokuje rmdir, więc katalog zostaje razem z nim.
+# Katalog nadrzędny wskazujący poza workspace (dowiązanie, junction) — nic nie kasujemy.
 kit_rm() {
   local rel="$1" dir
   [[ -e "$TARGET/$rel" || -L "$TARGET/$rel" ]] || return 0
+  dir_in_target "$(dirname "$rel")" || return 0
   rm -f "$TARGET/$rel"
   echo "  - $rel"
   dir="$(dirname "$rel")"
@@ -256,6 +275,43 @@ client_present() {
 # Usuwa TYLKO pliki, które bootstrap sam kładzie dla danego klienta — po nazwie, nigdy
 # całego katalogu. Własne agenty, komendy, hooki i skille użytkownika obok zostają.
 # Plik użytkownika o nazwie identycznej z plikiem kita też zniknie (README).
+prune_legacy_claude_commands() {
+  local name
+  for name in "$ALL_AGENTS"/*.md; do
+    kit_rm ".claude/commands/$(basename "$name")"
+  done
+  for name in "${LEGACY_COMMAND_NAMES[@]}"; do
+    kit_rm ".claude/commands/${name}.md"
+  done
+  rmdir "$TARGET/.claude/commands" 2>/dev/null || true
+}
+
+# Komendy kita spod starej ścieżki OpenCode (#527): przed #527 agentów, skille i
+# /kit-ai:headless renderowaliśmy do `.opencode/command/<nazwa>.md` (wywołanie `/<nazwa>`).
+# Teraz to `.opencode/commands/kit-ai/<nazwa>.md` (`/kit-ai/<nazwa>`). Od #567 także
+# `/goal` i `/loop` (`/kit-ai/goal`, `/kit-ai/loop`), więc ich płaskie pliki też znikają.
+prune_legacy_opencode_commands() {
+  local name
+  for name in goal loop; do
+    kit_rm ".opencode/command/${name}.md"
+  done
+  for name in "$ALL_AGENTS"/*.md; do
+    kit_rm ".opencode/command/$(basename "$name")"
+  done
+  for name in "${LEGACY_COMMAND_NAMES[@]}"; do
+    kit_rm ".opencode/command/${name}.md"
+  done
+  if compgen -G "$SHARED_SKILLS/*/SKILL.md" >/dev/null; then
+    for name in "$SHARED_SKILLS"/*/; do
+      kit_rm ".opencode/command/$(basename "$name").md"
+    done
+  fi
+  # Skill sprzed zmiany nazwy (`retro` → `kit-retro`, #422) znika tylko z markerem kita.
+  if [[ -d "$TARGET/.opencode/command" ]]; then
+    "$PYTHON_BIN" "$KIT_ROOT/scripts/install_shared_skills.py" prune-renamed opencode "$TARGET/.opencode/command" "$TARGET"
+  fi
+}
+
 prune_client() {
   local id="$1" files rel name
   client_present "$id" || return 0
@@ -268,6 +324,23 @@ prune_client() {
     fi
     kit_rm "$rel"
   done <<< "$files"
+  # Kitowe skille spod nazw sprzed zmiany (#422) — lista wyżej zna tylko nowe nazwy.
+  # Mapa katalogów 1:1 z wywołaniami copy_shared_skills.
+  local skills_dir=""
+  case "$id" in
+    cursor) skills_dir=".cursor/skills" ;;
+    claude) skills_dir=".claude/skills" ;;
+    codex) skills_dir=".codex/skills" ;;
+    vscode) skills_dir=".github/prompts" ;;
+    kiro) skills_dir=".kiro/agents" ;;
+    kilo) skills_dir=".kilocode/workflows" ;;
+    antigravity) skills_dir=".agents/skills" ;;
+    opencode) skills_dir=".opencode/commands/kit-ai" ;;
+  esac
+  if [[ -d "$TARGET/$skills_dir" ]]; then
+    "$PYTHON_BIN" "$KIT_ROOT/scripts/install_shared_skills.py" prune-renamed "$id" "$TARGET/$skills_dir" "$TARGET"
+    rmdir "$TARGET/$skills_dir" 2>/dev/null && rmdir "$TARGET/$(dirname "$skills_dir")" 2>/dev/null || true
+  fi
   # Pozostałości starszych wersji kita, których dzisiejsza instalacja już nie kładzie.
   case "$id" in
     cursor|claude)
@@ -294,6 +367,13 @@ prune_client() {
       rmdir "$TARGET/.agents" 2>/dev/null || true
       ;;
   esac
+  # Płaskie komendy kita sprzątamy też dla odznaczonego klienta (#533), jak dla Claude.
+  if [[ "$id" == "claude" ]]; then
+    prune_legacy_claude_commands
+  fi
+  if [[ "$id" == "opencode" ]]; then
+    prune_legacy_opencode_commands
+  fi
   if [[ "$id" == "claude" && -f "$TARGET/.claude/settings.json" ]]; then
     "$PYTHON_BIN" "$KIT_ROOT/scripts/claude_settings.py" prune "$TARGET/.claude/settings.json"
   fi
@@ -318,179 +398,28 @@ prune_unselected_clients() {
 fill_mcp() {
   local src="$1" dest="$2" workspace_repl="${3:-}"
   mkdir -p "$(dirname "$dest")"
-  FROM_SRC="$FROM_SRC" LANGUAGE="$LANGUAGE" \
+  KIT_ROOT="$KIT_ROOT" FROM_SRC="$FROM_SRC" LANGUAGE="$LANGUAGE" \
   CLIENTS_ARG="$CLIENTS_ARG" \
   WORKSPACE_REPL="$workspace_repl" SRC="$src" DEST="$dest" "$PYTHON_BIN" - <<'PY'
-from __future__ import annotations
-
-import json
 import os
-import re
+import sys
 from pathlib import Path
 
-src = Path(os.environ["SRC"])
-dest = Path(os.environ["DEST"])
-text = src.read_text(encoding="utf-8")
-text = text.replace(
-    "git+https://github.com/radthenone/ai-instruction-kit-mcp.git",
-    os.environ["FROM_SRC"],
+src_dir = Path(os.environ["KIT_ROOT"]) / "src"
+if src_dir.is_dir():
+    sys.path.insert(0, str(src_dir))
+from guides.bootstrap import sync_mcp_file
+
+warning = sync_mcp_file(
+    Path(os.environ["SRC"]),
+    Path(os.environ["DEST"]),
+    from_src=os.environ["FROM_SRC"],
+    language=os.environ["LANGUAGE"],
+    clients_arg=os.environ["CLIENTS_ARG"],
+    workspace_repl=os.environ.get("WORKSPACE_REPL", ""),
 )
-text = re.sub(
-    r'("--language",\s*")[^"]*(")',
-    rf'\g<1>{os.environ["LANGUAGE"]}\2',
-    text,
-)
-text = re.sub(
-    r'("--clients",\s*")[^"]*(")',
-    rf'\g<1>{os.environ["CLIENTS_ARG"]}\2',
-    text,
-)
-text = re.sub(
-    r'("--workspace",\s*")[^"]*(")',
-    lambda m: m.group(0)
-    if not os.environ.get("WORKSPACE_REPL")
-    else f'{m.group(1)}{os.environ["WORKSPACE_REPL"]}{m.group(2)}',
-    text,
-)
-if os.environ.get("WORKSPACE_REPL"):
-    # Codex placeholder path
-    text = text.replace("/ABSOLUTNA/SCIEZKA/DO/PROJEKTU", os.environ["WORKSPACE_REPL"])
-
-# Zrodlo lokalne: `uv run --project`, nie `uvx --from`.
-#
-# `uvx --from <katalog>` nie czyta kita z tego katalogu w czasie dzialania. uv buduje
-# kolo, w ktorym `manifest.yaml` i `modules/` laduja jako `guides/_data`
-# (force-include w pyproject.toml), i cache'uje je pod WERSJE pakietu. Wersja nie rosnie
-# przy zwyklej edycji modulu ani kodu serwera, wiec klient dostaje kopie sprzed builda —
-# poprawiasz modul, restartujesz IDE, a `get_bundle` zwraca stara tresc. Bez bledu.
-# Do tego `find_kit_root` woli `_data` od repo, wiec `check_kit_status` traci historie
-# gita i nie ma czego porownac ze stampem.
-#
-# `uv run --project <katalog>` instaluje pakiet z ukladem `src/` jako editable: `_data`
-# w ogole nie powstaje, kod i moduly czytane sa wprost z klonu. Jedna zmiana naprawia
-# jednoczesnie zamrozone moduly i zamrozony kod serwera. `--project` (w odroznieniu od
-# `--directory`) nie zmienia katalogu roboczego procesu serwera.
-#
-# `--kit-root` dokladamy mimo to — nie jest juz konieczny, ale nazywa klon wprost, wiec
-# konfiguracja mowi wprost, skad kit jest czytany, zamiast polegac na wnioskowaniu.
-#
-# Przy zrodle zdalnym (`git+https://…`) nic nie zmieniamy: klonu nie ma, `uvx` jest
-# poprawnym wyborem, a `_data` z kola to jedyna i aktualna kopia.
-from_src = os.environ["FROM_SRC"]
-if Path(from_src).is_dir():
-    # `uvx` występuje w szablonie raz — jako komenda (JSON `"command": "uvx"`,
-    # TOML `command = "uvx"`, opencode jako pierwszy element tablicy `command`).
-    text = text.replace('"uvx"', '"uv"', 1)
-    # `--from X` i `run --project X` znaczą to samo dla obu poleceń: "weź pakiet stąd".
-    text = re.sub(
-        r'"--from",(\s*)"' + re.escape(from_src) + r'"',
-        lambda m: f'"run", "--project",{m.group(1)}"{from_src}"',
-        text,
-        count=1,
-    )
-    if "--kit-root" not in text:
-        # Wciecie i styl (JSON vs TOML, spacje po przecinku) biora sie z dopasowanej
-        # linii, wiec wynik wyglada jak reszta pliku, ktorykolwiek klient go dostaje.
-        text = re.sub(
-            r'(^([ \t]*)"--clients",[^\n]*\n)',
-            lambda m: f'{m.group(1)}{m.group(2)}"--kit-root", "{from_src}",\n',
-            text,
-            count=1,
-            flags=re.MULTILINE,
-        )
-
-# Istniejący plik należy do użytkownika (własne serwery, modele, providerzy) i jest
-# w .gitignore, więc nadpisanie go ginie bez śladu. Podmieniamy tylko wpis kita
-# `project-guides`, resztę zostawiamy. Pliku, którego nie umiemy sparsować (JSONC
-# z komentarzami, uszkodzony JSON/TOML), nie scalamy: oryginał idzie do `.bak`.
-KIT_SERVER = "project-guides"
-
-
-def merge_json(old_text: str) -> str:
-    old = json.loads(old_text)
-    new = json.loads(text)
-    key = next(k for k in ("mcpServers", "servers", "mcp") if k in new)
-    if not isinstance(old, dict) or not isinstance(old.get(key, {}), dict):
-        raise ValueError(f"`{key}` nie jest obiektem")
-    merged = json.loads(json.dumps(old))
-    for k, v in new.items():
-        if k != key:
-            merged.setdefault(k, v)
-    merged.setdefault(key, {})[KIT_SERVER] = new[key][KIT_SERVER]
-    if merged == old:
-        return old_text
-    return json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
-
-
-TOML_HEADER = re.compile(r"^\s*\[\[?\s*([^\]]+?)\s*\]\]?\s*(#.*)?$")
-
-
-def toml_kit_span(lines: list[str]) -> tuple[int, int] | None:
-    """Zakres linii tabeli `[mcp_servers.project-guides]` (z podtabelami) albo None."""
-    start = None
-    end = len(lines)
-    for i, line in enumerate(lines):
-        m = TOML_HEADER.match(line)
-        if not m:
-            continue
-        name = re.sub(r"""\s*\.\s*""", ".", m.group(1)).replace('"', "").replace("'", "")
-        is_kit = name == f"mcp_servers.{KIT_SERVER}" or name.startswith(f"mcp_servers.{KIT_SERVER}.")
-        if start is None and is_kit:
-            start = i
-        elif start is not None and not is_kit:
-            end = i
-            break
-    if start is None:
-        return None
-    # Komentarze i puste linie tuż przed następną tabelą należą do niej, nie do kita.
-    while end > start + 1 and (not lines[end - 1].strip() or lines[end - 1].lstrip().startswith("#")):
-        end -= 1
-    return start, end
-
-
-def merge_toml(old_text: str) -> str:
-    # ponytail: tekstowa podmiana tabeli; wpis kita zapisany inaczej (dotted key, inline
-    # table) da duplikat — łapie go walidacja wyniku niżej, na Pythonie < 3.11 nie ma
-    # `tomllib`, więc wtedy bez walidacji.
-    try:
-        import tomllib
-    except ImportError:
-        tomllib = None
-    if tomllib:
-        tomllib.loads(old_text)
-    new_lines = text.splitlines(keepends=True)
-    s, e = toml_kit_span(new_lines)
-    kit_block = new_lines[s:e]
-    old_lines = old_text.splitlines(keepends=True)
-    span = toml_kit_span(old_lines)
-    if span is None:
-        if old_lines and not old_lines[-1].endswith("\n"):
-            old_lines[-1] += "\n"
-        sep = ["\n"] if old_lines and old_lines[-1].strip() else []
-        merged = old_lines + sep + kit_block
-    else:
-        merged = old_lines[: span[0]] + kit_block + old_lines[span[1] :]
-    result = "".join(merged)
-    if tomllib:
-        tomllib.loads(result)
-    return result
-
-
-if dest.is_file():
-    old_text = dest.read_text(encoding="utf-8")
-    try:
-        text = merge_toml(old_text) if dest.suffix == ".toml" else merge_json(old_text)
-    except Exception as exc:
-        backup = dest.with_name(dest.name + ".bak")
-        backup.write_text(old_text, encoding="utf-8", newline="\n")
-        print(
-            f"  ! {dest.name}: nie da się scalić ({exc.__class__.__name__}) — oryginał w "
-            f"{backup.name}, przenieś swoje wpisy ręcznie"
-        )
-    else:
-        if text == old_text:
-            raise SystemExit(0)
-dest.write_text(text, encoding="utf-8", newline="\n")
+if warning:
+    print(warning)
 PY
 }
 
@@ -530,72 +459,30 @@ sync_gitignore_section() {
   local template="$KIT_ROOT/templates/gitignore-kit.txt"
   [[ -f "$template" ]] || return 0
 
-  BEGIN_MARK="$GITIGNORE_BEGIN" END_MARK="$GITIGNORE_END" \
-  SHARED_SKILLS="$SHARED_SKILLS" CURSOR_SKILLS="$KIT_ROOT/templates/cursor/skills" \
+  KIT_ROOT="$KIT_ROOT" BEGIN_MARK="$GITIGNORE_BEGIN" END_MARK="$GITIGNORE_END" \
+  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" CURSOR_SKILLS="$KIT_ROOT/templates/cursor/skills" \
   MACHINE_FILES="$(printf '%s\n' "${MACHINE_FILES[@]#/}")" \
   TEMPLATE="$template" DEST="$target_file" "$PYTHON_BIN" - <<'PY'
 import os
+import sys
 from pathlib import Path
 
-begin = os.environ["BEGIN_MARK"]
-end = os.environ["END_MARK"]
-dest = Path(os.environ["DEST"])
-body = Path(os.environ["TEMPLATE"]).read_text(encoding="utf-8").strip("\n")
+src_dir = Path(os.environ["KIT_ROOT"]) / "src"
+if src_dir.is_dir():
+    sys.path.insert(0, str(src_dir))
+from guides.bootstrap import sync_gitignore_file
 
-
-def skill_allow(dest_prefix: str, *source_dirs: str) -> str:
-    """Wyjątki `!` dla skilli kita — po nazwie, żeby nie wciągnąć cudzych.
-
-    Katalog skilli u konsumenta miesza dwa źródła: te z kita (pliki) i dowiązania do
-    `.agents/skills/` z `npx skills add` (ignorowane). Wersjonujemy tylko pierwsze.
-    """
-    names: list[str] = []
-    for source in source_dirs:
-        root = Path(source)
-        if not root.is_dir():
-            continue
-        names.extend(sorted(p.name for p in root.iterdir() if p.is_dir()))
-    lines: list[str] = []
-    for name in sorted(set(names)):
-        lines.append(f"!{dest_prefix}/{name}/")
-        lines.append(f"!{dest_prefix}/{name}/**")
-    return "\n".join(lines) if lines else f"# (kit nie dostarcza skilli dla {dest_prefix})"
-
-
-shared = os.environ["SHARED_SKILLS"]
-body = body.replace("@KIT_SKILLS_CLAUDE@", skill_allow(".claude/skills", shared))
-body = body.replace(
-    "@KIT_SKILLS_CURSOR@",
-    skill_allow(".cursor/skills", shared, os.environ["CURSOR_SKILLS"]),
+action = sync_gitignore_file(
+    dest=Path(os.environ["DEST"]),
+    template_path=Path(os.environ["TEMPLATE"]),
+    shared_skills_dir=os.environ["SHARED_SKILLS"],
+    shared_agents_dir=os.environ["SHARED_AGENTS"],
+    cursor_skills_dir=os.environ["CURSOR_SKILLS"],
+    machine_files=os.environ["MACHINE_FILES"].splitlines(),
+    begin=os.environ["BEGIN_MARK"],
+    end=os.environ["END_MARK"],
 )
-# Wiodący `/` doklejamy dopiero tutaj: w env Git Bash (MSYS) zamieniłby pierwszą
-# linię `/.mcp.json` na `C:/Program Files/Git/.mcp.json`.
-# Do tego `.bak`, które `fill_mcp` zostawia przy nieparsowalnym konfigu — ta sama treść,
-# często z tokenami w `env` serwerów MCP.
-machine_files = "\n".join(
-    f"/{line}\n/{line}.bak" if line.endswith((".json", ".toml")) and "kit-bootstrap" not in line
-    else "/" + line
-    for line in os.environ["MACHINE_FILES"].splitlines()
-)
-body = body.replace("@KIT_MACHINE_FILES@", machine_files)
-
-section = f"{begin}\n{body}\n{end}\n"
-
-existing = dest.read_text(encoding="utf-8") if dest.is_file() else ""
-
-if begin in existing and end in existing:
-    head, _, rest = existing.partition(begin)
-    _, _, tail = rest.partition(end)
-    updated = f"{head}{section}{tail.lstrip(chr(10))}"
-    action = "zaktualizowano"
-else:
-    prefix = existing if not existing or existing.endswith("\n") else existing + "\n"
-    separator = "\n" if prefix.strip() else ""
-    updated = f"{prefix}{separator}{section}"
-    action = "dodano"
-
-if updated != existing:
-    dest.write_text(updated, encoding="utf-8", newline="\n")
+if action:
     print(f"  + .gitignore ({action} sekcję instruction-kit)")
 PY
 }
@@ -619,29 +506,19 @@ warn_tracked_machine_files() {
 # Bez PyYAML (bootstrap leci na systemowym Pythonie) — Profil ma płaskie klucze Tierów.
 # Legacy `stacks:` liczy się do Tierów tak jak w resolverze (`_filled_tiers`).
 profile_tiers() {
-  "$PYTHON_BIN" - "$TARGET/.ai/project.profile.yaml" <<'PY'
-import re
+  KIT_ROOT="$KIT_ROOT" "$PYTHON_BIN" - "$TARGET/.ai/project.profile.yaml" <<'PY'
+import os
 import sys
 from pathlib import Path
 
+src_dir = Path(os.environ["KIT_ROOT"]) / "src"
+if src_dir.is_dir():
+    sys.path.insert(0, str(src_dir))
+from guides.bootstrap import detect_profile_tiers
+
 path = Path(sys.argv[1])
-text = path.read_text(encoding="utf-8") if path.is_file() else ""
-empty = {"", "none", "null", "~", "false", "0", "no"}
-filled = set()
-for tier in ("backend", "web", "mobile"):
-    match = re.search(rf"^{tier}:[ \t]*['\"]?([^'\"\s#]*)", text, re.MULTILINE)
-    if match and match.group(1).lower() not in empty:
-        filled.add(tier)
-legacy = re.search(r"^stacks:[ \t]*\n((?:[ \t]+\S.*\n?)*)", text, re.MULTILINE)
-for name, value in re.findall(r"^[ \t]+([\w-]+):[ \t]*(.*)$", legacy.group(1) if legacy else "", re.MULTILINE):
-    if value.strip().strip("'\"").lower() in empty:
-        continue
-    if name == "django-drf":
-        filled.add("backend")
-    elif name == "expo-router":
-        filled.update({"web", "mobile"})
-tags = (["backend"] if "backend" in filled else []) + (["client"] if filled & {"web", "mobile"} else [])
-print(" ".join(tags))
+profile_text = path.read_text(encoding="utf-8") if path.is_file() else ""
+print(" ".join(detect_profile_tiers(profile_text)))
 PY
 }
 
@@ -653,48 +530,29 @@ PY
 # agentów (do sprzątnięcia z poprzedniego Bootstrapu).
 stage_shared_agents() {
   local dest="$1"
-  SRC="$SHARED_AGENTS" DEST="$dest" TIERS="$PROFILE_TIERS" HEADLESS="$HEADLESS" \
+  KIT_ROOT="$KIT_ROOT" SRC="$SHARED_AGENTS" DEST="$dest" TIERS="$PROFILE_TIERS" HEADLESS="$HEADLESS" \
     CLIENTS="${CLIENTS_LIST[*]}" "$PYTHON_BIN" - <<'PY'
 import os
-import re
+import sys
 from pathlib import Path
 
-chosen = set(os.environ["TIERS"].split())
-clients = set(os.environ["CLIENTS"].split())
-BLOCK = re.compile(r"<!-- clients: ([\w ,-]+) -->\n(.*?)<!-- /clients -->\n?", re.DOTALL)
+src_dir = Path(os.environ["KIT_ROOT"]) / "src"
+if src_dir.is_dir():
+    sys.path.insert(0, str(src_dir))
+from guides.bootstrap import stage_shared_agents
 
-
-def gate(match: re.Match) -> str:
-    names = {name.strip() for name in match.group(1).split(",")}
-    return match.group(2) if names & clients else ""
-
-
-dest = Path(os.environ["DEST"])
-for src in sorted(Path(os.environ["SRC"]).glob("*.md")):
-    # /headless ma sens dopiero przy dwóch klientach z trybem headless (#169).
-    if src.stem == "headless" and os.environ["HEADLESS"] != "1":
-        print(src.stem)
-        continue
-    lines = src.read_text(encoding="utf-8").splitlines(keepends=True)
-    end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
-    tier = next(
-        (line.partition(":")[2].strip() for line in lines[1:end] if line.startswith("tier:")),
-        None,
+try:
+    skipped = stage_shared_agents(
+        src_dir=Path(os.environ["SRC"]),
+        dest_dir=Path(os.environ["DEST"]),
+        tiers=set(os.environ["TIERS"].split()),
+        clients=set(os.environ["CLIENTS"].split()),
+        headless_enabled=os.environ["HEADLESS"] == "1",
     )
-    if tier and tier not in chosen:
-        print(src.stem)
-        continue
-    # `model-tier:` czyta tylko model_tiers.py, `classification:` guides.agent_classes
-    # (oba z template) — klienci ich nie znają.
-    kept = [
-        line for i, line in enumerate(lines)
-        if not (0 < i < end and line.startswith(("tier:", "model-tier:", "classification:")))
-    ]
-    text = BLOCK.sub(gate, "".join(kept))
-    # Literówka w znaczniku nie może po cichu wypuścić treści bloku do innych klientów.
-    if "<!-- clients" in text or "<!-- /clients" in text:
-        raise SystemExit(f"{src.name}: niedomknięty albo zagnieżdżony blok <!-- clients: … -->")
-    (dest / src.name).write_text(text, encoding="utf-8", newline="\n")
+except ValueError as exc:
+    raise SystemExit(str(exc)) from exc
+for name in skipped:
+    print(name)
 PY
 }
 
@@ -706,7 +564,7 @@ install_design_handoff() {
   if [[ " ${CLIENTS_LIST[*]} " == *" claude "* ]]; then
     if [[ " $PROFILE_TIERS " == *" client "* ]]; then
       mkdir -p "$TARGET/docs/agents"
-      cp "$KIT_ROOT/templates/shared/docs/design-handoff.md" "$TARGET/$DESIGN_HANDOFF"
+      copy_prefixed shared "$KIT_ROOT/templates/shared/docs/design-handoff.md" "$TARGET/$DESIGN_HANDOFF"
       echo "  + $DESIGN_HANDOFF (sesja designu: Claude Code)"
     else
       kit_rm "$DESIGN_HANDOFF"
@@ -716,7 +574,7 @@ install_design_handoff() {
   fi
 }
 
-# /headless (#169): wrapper wspólny dla hostów + `@KIT_HOST@` w pliku agenta każdego
+# /kit-ai:headless (#169): wrapper wspólny dla hostów + `@KIT_HOST@` w pliku agenta każdego
 # klienta, żeby wrapper wiedział, kto woła (wykonawca != host). Wykonawcy = klienci
 # z trybem headless i guardami kita — ta sama lista co EXECUTORS w headless.mjs.
 HEADLESS_EXECUTORS="claude opencode antigravity"
@@ -732,10 +590,15 @@ headless_enabled() {
 
 install_worktree() {
   mkdir -p "$TARGET/.ai"
-  cp "$KIT_ROOT/templates/shared/worktree/worktree.mjs" "$TARGET/.ai/worktree.mjs"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/worktree/worktree.mjs" "$TARGET/.ai/worktree.mjs"
   chmod +x "$TARGET/.ai/worktree.mjs" 2>/dev/null || true
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_worktree.py" \
     "$TARGET" "$TARGET/.ai/project.profile.yaml" || echo "  ! worktree.json nie wyrenderowany" >&2
+}
+
+install_integrations() {
+  PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
+    "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || echo "  ! błąd renderowania integracji" >&2
 }
 
 install_headless() {
@@ -744,17 +607,17 @@ install_headless() {
     kit_rm .ai/headless.mjs
     return 0
   fi
-  cp "$KIT_ROOT/templates/shared/headless/headless.mjs" "$TARGET/.ai/headless.mjs"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/headless/headless.mjs" "$TARGET/.ai/headless.mjs"
   for c in "${CLIENTS_LIST[@]}"; do
     case "$c" in
       cursor) set -- .cursor/agents/headless.md ;;
-      claude) set -- .claude/agents/headless.md .claude/commands/headless.md ;;
+      claude) set -- .claude/agents/headless.md .claude/skills/kit-ai/skills/headless/SKILL.md ;;
       codex) set -- .codex/skills/headless/SKILL.md ;;
       vscode) set -- .github/prompts/headless.prompt.md ;;
       kiro) set -- .kiro/agents/headless.md ;;
       kilo) set -- .kilocode/workflows/headless.md ;;
       antigravity) set -- .agents/skills/headless/SKILL.md ;;
-      opencode) set -- .opencode/command/headless.md ;;
+      opencode) set -- .opencode/commands/kit-ai/headless.md ;;
     esac
     for rel in "$@"; do
       [[ -f "$TARGET/$rel" ]] || continue
@@ -762,31 +625,74 @@ install_headless() {
       sed "s/@KIT_HOST@/$c/g" "$TARGET/$rel" > "$TARGET/$rel.tmp" && mv "$TARGET/$rel.tmp" "$TARGET/$rel"
     done
   done
-  echo "  + .ai/headless.mjs (/headless — wykonawcy: $HEADLESS_EXECUTORS)"
+  echo "  + .ai/headless.mjs (/kit-ai:headless — wykonawcy: $HEADLESS_EXECUTORS)"
 }
 
-# Watchdog nocy /night-run (#249): skrypt odpalany przez Bash w tle — tylko z klientem claude
+# Watchdog nocy /kit-ai:night-run (#249): skrypt odpalany przez Bash w tle — tylko z klientem claude
 # (tam działa `run_in_background`). Bez claude albo z --skip-agents: usuwany przy reloadzie.
 install_night_run_watchdog() {
   if ! client_enabled claude || [[ "$SKIP_AGENTS" -ne 0 ]]; then
     kit_rm .ai/night-run-watchdog.sh
     return 0
   fi
-  cp "$KIT_ROOT/templates/shared/night-run/watchdog.sh" "$TARGET/.ai/night-run-watchdog.sh"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/watchdog.sh" "$TARGET/.ai/night-run-watchdog.sh"
   chmod +x "$TARGET/.ai/night-run-watchdog.sh"
-  echo "  + .ai/night-run-watchdog.sh (watchdog /night-run)"
+  echo "  + .ai/night-run-watchdog.sh (watchdog /kit-ai:night-run)"
+}
+
+# Karta transportu T3 Code dla /kit-ai:night-run (#474) — instalowana jako .ai/night-run-t3.md
+# tylko gdy Profil ma `t3code` w `integrations:` (#514). Bez agentów (--skip-agents) albo bez
+# `t3code` karta jest usuwana przy reloadzie. Profil nieczytelny, niejednoznaczny lub bez PyYAML: stan karty bez zmian.
+install_night_run_t3() {
+  local rc=0
+  if [[ "$SKIP_AGENTS" -ne 0 ]]; then
+    kit_rm .ai/night-run-t3.md
+    return 0
+  fi
+  PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
+    --has t3code "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || rc=$?
+  case "$rc" in
+    0) ;;
+    3) kit_rm .ai/night-run-t3.md; return 0 ;;
+    2) return 0 ;;  # Profil nieczytelny, niejednoznaczny lub bez PyYAML: karta bez zmian (ostrzeżenie wypisał Python)
+    *) echo "  ! nie ustalono t3code (kod $rc) — karta T3 bez zmian" >&2; return 0 ;;
+  esac
+  copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/t3.md" "$TARGET/.ai/night-run-t3.md"
+  echo "  + .ai/night-run-t3.md (karta transportu T3 /kit-ai:night-run)"
+}
+
+# Usuwa katalog skilla kita, gdy zawiera samo SKILL.md. Drugi argument 1 = agent wyłączony Tierem:
+# przy dodatkowych plikach usuwa tylko SKILL.md (komenda znika z pluginu), zasoby zostają z komunikatem.
+prune_kit_skill_dir() {
+  local dir="$1" drop_skill_md="${2:-0}"
+  [[ -d "$dir" ]] || return 0
+  # Dowiązanie to cudzy skill; find go nie przejdzie, a rm -rf skasowałby sam link.
+  if [[ -L "$dir" ]]; then
+    echo "  ! $dir zostaje: dowiązanie"
+    return 0
+  fi
+  if [[ -z "$(find "$dir" -mindepth 1 ! -name SKILL.md)" ]]; then
+    rm -rf "$dir"
+    echo "  - $dir (usunięto)"
+  elif [[ "$drop_skill_md" == 1 && -f "$dir/SKILL.md" ]]; then
+    rm -f "$dir/SKILL.md"
+    echo "  - $dir/SKILL.md (usunięto, zasoby zostają)"
+  else
+    echo "  ! $dir zostaje: ma pliki spoza SKILL.md"
+  fi
 }
 
 # Pliki agentów pominiętych przez Tier — po nazwie, we wszystkich formatach klientów
-# (mapa 1:1 z copy_shared_agents / copy_claude_commands / install_codex_agents /
-# render_agent_commands). Tier zmieniony na `none` = agenci znikają przy reload.
+# (mapa 1:1 z copy_shared_agents / render_agent_commands / install_codex_agents).
+# Tier zmieniony na `none` = agenci znikają przy reload.
 prune_tier_agents() {
   local name
   for name in $SKIPPED_AGENTS; do
-    rm -f "$TARGET/.claude/agents/$name.md" "$TARGET/.claude/commands/$name.md" \
+    rm -f "$TARGET/.claude/agents/$name.md" \
       "$TARGET/.cursor/agents/$name.md" "$TARGET/.kiro/agents/$name.md" \
       "$TARGET/.github/prompts/$name.prompt.md" "$TARGET/.kilocode/workflows/$name.md" \
-      "$TARGET/.agents/workflows/$name.md" "$TARGET/.opencode/command/$name.md"
+      "$TARGET/.agents/workflows/$name.md" "$TARGET/.opencode/commands/kit-ai/$name.md"
+    prune_kit_skill_dir "$TARGET/.claude/skills/kit-ai/skills/$name" 1
     rm -rf "$TARGET/.codex/skills/$name" "$TARGET/.agents/skills/$name"
   done
 }
@@ -813,15 +719,15 @@ bugbot_pristine() {
   CHECK_ONLY=1 copy_bugbot_md "$1" >/dev/null
 }
 
-# `model:` z Profilu (`models.<klient>.<tier>`) dla agentów kita w danym tierze (#168).
-# Bez mapowania pliki zostają jak z template — klient dziedziczy model sesji.
+# `model:` i `effort:` z `targets.claude.<tier>` Profilu dla agentów kita (#168, ADR-0018).
+# Bez wpisu pliki zostają jak z template — agent dziedziczy model sesji.
 apply_model_tiers() {
   [[ "$SKIP_AGENTS" -eq 0 ]] || return 0
   "$PYTHON_BIN" "$KIT_ROOT/scripts/model_tiers.py" apply "$1" "$TARGET/.ai/project.profile.yaml" "$2"
 }
 
 copy_shared_agents() {
-  local dest_dir="$1"
+  local dest_dir="$1" target="$2"
   if [[ "$SKIP_AGENTS" -ne 0 ]]; then
     return 0
   fi
@@ -830,7 +736,15 @@ copy_shared_agents() {
     exit 1
   fi
   mkdir -p "$dest_dir"
-  cp "$SHARED_AGENTS/"*.md "$dest_dir/"
+  local src dest
+  for src in "$SHARED_AGENTS/"*.md; do
+    dest="$dest_dir/$(basename "$src")"
+    copy_prefixed "$target" "$src" "$dest"
+    # Kopie Claude: opis cytowany, bo " #" i ": " w nim ucinają albo psują YAML (#547).
+    if [[ "$target" == claude ]]; then
+      "$PYTHON_BIN" "$KIT_ROOT/scripts/quote_agent_description.py" "$dest"
+    fi
+  done
   echo "  + $dest_dir (shared agents)"
 }
 
@@ -926,7 +840,7 @@ install_matt_contract() {
   "$PYTHON_BIN" "$KIT_ROOT/scripts/matt_contract.py" "$TARGET" "$KIT_ROOT"
 }
 
-# BUGBOT.md w root — niezależnie od --clients, bo /review-bugbot (manualny odpowiednik)
+# BUGBOT.md w root — niezależnie od --clients, bo /kit-ai:review-bugbot (manualny odpowiednik)
 # ma działać dla WSZYSTKICH klientów (Claude, Codex, VS Code…), nie tylko Cursor.
 # .cursor/BUGBOT.md (install_cursor) zostaje osobno — to dla natywnej usługi Cursor
 # BugBot, która czyta z tamtej ścieżki; ta funkcja to nie duplikat, to inny konsument.
@@ -935,7 +849,7 @@ install_bugbot_md_once() {
   [[ -f "$TARGET/BUGBOT.md" ]] && existed=1
   copy_bugbot_md "$TARGET/BUGBOT.md"
   if [[ "$existed" -eq 0 ]]; then
-    echo "  + BUGBOT.md (root — dla /review-bugbot wszystkich klientów)"
+    echo "  + BUGBOT.md (root — dla /kit-ai:review-bugbot wszystkich klientów)"
   fi
 }
 
@@ -943,16 +857,17 @@ install_bugbot_md_once() {
 # hooków wybranego klienta. Kontrakt tlumaczy invoke-hook.js, wiec pliki sa te same.
 install_guards() {
   local dest="$1"
+  local target_client="${2:-shared}"
   mkdir -p "$dest"
   # Guards v1 (gate-*) kasowane po nazwie — reinstalacja na Workspace sprzed v2
   # ma zostawic wylacznie nowy zestaw.
   rm -f "$dest/gate-destructive.sh" "$dest/gate-push.sh" "$dest/gate-file-writes.mjs"
-  cp "$SHARED_GUARDS/git-guard.mjs" "$dest/git-guard.mjs"
-  cp "$SHARED_GUARDS/sensitive-files-guard.mjs" "$dest/sensitive-files-guard.mjs"
-  cp "$SHARED_GUARDS/server-guard.mjs" "$dest/server-guard.mjs"
+  copy_prefixed "$target_client" "$SHARED_GUARDS/git-guard.mjs" "$dest/git-guard.mjs"
+  copy_prefixed "$target_client" "$SHARED_GUARDS/sensitive-files-guard.mjs" "$dest/sensitive-files-guard.mjs"
+  copy_prefixed "$target_client" "$SHARED_GUARDS/server-guard.mjs" "$dest/server-guard.mjs"
   # Wspólna detekcja hosta importowana przez server-guard i language-reminder (ADR-0011).
-  cp "$SHARED_GUARDS/host-profile.mjs" "$dest/host-profile.mjs"
-  cp "$SHARED_GUARDS/invoke-hook.js" "$dest/invoke-hook.js"
+  copy_prefixed "$target_client" "$SHARED_GUARDS/host-profile.mjs" "$dest/host-profile.mjs"
+  copy_prefixed "$target_client" "$SHARED_GUARDS/invoke-hook.js" "$dest/invoke-hook.js"
   # Lista deny kita + rozwinięte wrappery (Taskfile / package.json / turbo) + sekcja
   # `server:` z Profilu → server-guard.json obok guarda. Guard bez reloadu działa
   # na starej liście wrapperów. Render nigdy nie wywala bootstrapu (ADR-0004).
@@ -966,15 +881,15 @@ install_cursor() {
   echo "  + .cursor/mcp.json"
 
   cp "$KIT_ROOT/templates/cursor/hooks.json" "$TARGET/.cursor/hooks.json"
-  install_guards "$TARGET/.cursor/hooks"
+  install_guards "$TARGET/.cursor/hooks" cursor
   echo "  + .cursor/hooks.json (node invoke-hook → guardy .mjs)"
 
-  cp "$KIT_ROOT/templates/cursor/rules/use-guides.mdc" "$TARGET/.cursor/rules/use-guides.mdc"
-  cp "$KIT_ROOT/templates/cursor/rules/code-review.mdc" "$TARGET/.cursor/rules/code-review.mdc"
-  cp "$KIT_ROOT/templates/cursor/rules/git-branch-pr.mdc" "$TARGET/.cursor/rules/git-branch-pr.mdc"
+  copy_prefixed cursor "$KIT_ROOT/templates/cursor/rules/use-guides.mdc" "$TARGET/.cursor/rules/use-guides.mdc"
+  copy_prefixed cursor "$KIT_ROOT/templates/cursor/rules/code-review.mdc" "$TARGET/.cursor/rules/code-review.mdc"
+  copy_prefixed cursor "$KIT_ROOT/templates/cursor/rules/git-branch-pr.mdc" "$TARGET/.cursor/rules/git-branch-pr.mdc"
   copy_bugbot_md "$TARGET/.cursor/BUGBOT.md" ".cursor/BUGBOT.md"
 
-  copy_shared_agents "$TARGET/.cursor/agents"
+  copy_shared_agents "$TARGET/.cursor/agents" cursor
 
   if [[ -d "$KIT_ROOT/templates/cursor/skills" ]]; then
     mkdir -p "$TARGET/.cursor/skills"
@@ -985,63 +900,22 @@ install_cursor() {
   copy_shared_skills cursor "$TARGET/.cursor/skills"
 }
 
-copy_claude_commands() {
-  local dest_dir="$1"
-  if [[ "$SKIP_AGENTS" -ne 0 ]]; then
-    return 0
-  fi
-  if [[ ! -d "$SHARED_AGENTS" ]]; then
-    echo "Brak $SHARED_AGENTS — nie skopiowano komend" >&2
-    exit 1
-  fi
-  mkdir -p "$dest_dir"
-  # Claude Code custom slash commands: bez literalnego $ARGUMENTS w treści, tekst po
-  # `/nazwa ...` jest ignorowany (nie trafia do Claude). Wstrzykujemy go tu — tylko
-  # w kopii dla Claude, źródło w shared/agents zostaje nietknięte (Cursor ma inny mechanizm).
-  SHARED_AGENTS="$SHARED_AGENTS" DEST_DIR="$dest_dir" "$PYTHON_BIN" - <<'PY'
-import os
-from pathlib import Path
-
-src_dir = Path(os.environ["SHARED_AGENTS"])
-dest_dir = Path(os.environ["DEST_DIR"])
-
-for src in sorted(src_dir.glob("*.md")):
-    lines = src.read_text(encoding="utf-8").splitlines(keepends=True)
-    assert lines[0].strip() == "---", f"{src}: brak frontmatter"
-    end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
-    # `name:`/`readonly:` to pola formatu subagentów — command frontmatter ich nie zna.
-    fm_lines = [
-        l for l in lines[1:end]
-        if not l.startswith("name:") and not l.startswith("readonly:")
-    ]
-    body = lines[end + 1:]
-    while body and body[0].strip() == "":
-        body.pop(0)
-
-    out = "---\n" + "".join(fm_lines) + "argument-hint: [args]\n---\n\n"
-    out += "Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS\n\n"
-    out += "".join(body)
-    (dest_dir / src.name).write_text(out, encoding="utf-8", newline="\n")
-PY
-  echo "  + $dest_dir (Claude slash commands, \$ARGUMENTS wired)"
-}
-
 install_claude() {
   fill_mcp "$KIT_ROOT/templates/claude/mcp.json" "$TARGET/.mcp.json"
   echo "  + .mcp.json (Claude Code)"
 
-  install_guards "$TARGET/.claude/hooks"
+  install_guards "$TARGET/.claude/hooks" claude
   # Tylko Claude Code: Cursor nie ma narzedzia Bash w tym sensie (bash-guard),
   # nie zwraca kontekstu z afterFileEdit (linters-guard) ani nie ma SessionStart.
-  cp "$SHARED_GUARDS/bash-guard.mjs" "$TARGET/.claude/hooks/bash-guard.mjs"
-  cp "$SHARED_GUARDS/linters-guard.mjs" "$TARGET/.claude/hooks/linters-guard.mjs"
-  cp "$SHARED_GUARDS/rtk-check.mjs" "$TARGET/.claude/hooks/rtk-check.mjs"
+  copy_prefixed claude "$SHARED_GUARDS/bash-guard.mjs" "$TARGET/.claude/hooks/bash-guard.mjs"
+  copy_prefixed claude "$SHARED_GUARDS/linters-guard.mjs" "$TARGET/.claude/hooks/linters-guard.mjs"
+  copy_prefixed claude "$SHARED_GUARDS/rtk-check.mjs" "$TARGET/.claude/hooks/rtk-check.mjs"
   # Przypomnienie o otwartej partii doctora (#269) — SessionStart, też Codex i Copilot.
-  cp "$SHARED_GUARDS/kit-doctor-reminder.mjs" "$TARGET/.claude/hooks/kit-doctor-reminder.mjs"
+  copy_prefixed claude "$SHARED_GUARDS/kit-doctor-reminder.mjs" "$TARGET/.claude/hooks/kit-doctor-reminder.mjs"
   # Skaner sesji po jej zakończeniu (#371): SessionEnd, tylko Claude Code.
-  cp "$SHARED_GUARDS/retro-session-end.mjs" "$TARGET/.claude/hooks/retro-session-end.mjs"
+  copy_prefixed claude "$SHARED_GUARDS/retro-session-end.mjs" "$TARGET/.claude/hooks/retro-session-end.mjs"
   # Blokada narzędzi zdalnej sesji dla subagentów (#403): przestrzeń istnieje tylko w Claude Code.
-  cp "$SHARED_GUARDS/subagent-remote-guard.mjs" "$TARGET/.claude/hooks/subagent-remote-guard.mjs"
+  copy_prefixed claude "$SHARED_GUARDS/subagent-remote-guard.mjs" "$TARGET/.claude/hooks/subagent-remote-guard.mjs"
   # Przypomnienie języka (#248, #356): hook UserPromptSubmit dla każdego języka (ADR 0010).
   cp "$KIT_ROOT/templates/claude/language-reminder.mjs" "$TARGET/.claude/hooks/language-reminder.mjs"
   SETTINGS_TEMPLATE="$(mktemp)"
@@ -1061,9 +935,14 @@ print(json.dumps(t))' "$KIT_ROOT/templates/claude/settings.json" "$KIT_ROOT/temp
   fi
   echo "  + .claude/hooks/ + wpisy hookow kita w .claude/settings.json"
 
-  copy_shared_agents "$TARGET/.claude/agents"
+  copy_shared_agents "$TARGET/.claude/agents" claude
   apply_model_tiers claude "$TARGET/.claude/agents"
-  copy_claude_commands "$TARGET/.claude/commands"
+  if [[ "$SKIP_AGENTS" -eq 0 ]]; then
+    # Komendy od #526 to plugin skills-dir: `.claude/skills/kit-ai/` + `/kit-ai:<nazwa>`.
+    # Stare płaskie `.claude/commands/*.md` z poprzednich wersji kita znikają przy reloadzie.
+    prune_legacy_claude_commands
+    render_agent_commands claude "$TARGET/.claude/skills/kit-ai"
+  fi
   copy_shared_skills claude "$TARGET/.claude/skills"
 }
 
@@ -1072,7 +951,7 @@ print(json.dumps(t))' "$KIT_ROOT/templates/claude/settings.json" "$KIT_ROOT/temp
 # to katalog skilla z SKILL.md. Curated TOML-e z templates/codex/agents/ są
 # przestarzałe — źródłem prawdy pozostaje templates/shared/agents/.
 install_codex_agents() {
-  "$PYTHON_BIN" "$KIT_ROOT/scripts/install_agent_skills.py" "$SHARED_AGENTS" "$TARGET/.codex/skills"
+  "$PYTHON_BIN" "$KIT_ROOT/scripts/install_agent_skills.py" "$SHARED_AGENTS" "$TARGET/.codex/skills" codex
   echo "  + .codex/skills/ (agenty jako natywne skille Codexa)"
 }
 
@@ -1082,8 +961,8 @@ install_codex() {
   # Guardy kita (git-guard, sensitive-files-guard, server-guard) przed każdym
   # narzędziem Codexa — PreToolUse woła invoke-hook.js --to codex, deny działa
   # tak samo jak w Claude Code.
-  install_guards "$TARGET/.codex/hooks"
-  cp "$SHARED_GUARDS/kit-doctor-reminder.mjs" "$TARGET/.codex/hooks/kit-doctor-reminder.mjs"
+  install_guards "$TARGET/.codex/hooks" codex
+  copy_prefixed codex "$SHARED_GUARDS/kit-doctor-reminder.mjs" "$TARGET/.codex/hooks/kit-doctor-reminder.mjs"
   cp "$KIT_ROOT/templates/codex/hooks.json" "$TARGET/.codex/hooks.json"
   echo "  + .codex/hooks/ + .codex/hooks.json (guardy kita PreToolUse, przypomnienie doctora SessionStart)"
   if [[ "$SKIP_AGENTS" -eq 0 ]]; then
@@ -1104,6 +983,16 @@ render_agent_commands() {
     echo "Brak $SHARED_AGENTS — nie wyrenderowano komend ($fmt)" >&2
     exit 1
   fi
+  if [[ "$fmt" == "claude" && -d "$dest_dir/skills" ]]; then
+    local orphan_dir orphan_name
+    for orphan_dir in "$dest_dir/skills"/*; do
+      [[ -d "$orphan_dir" ]] || continue
+      orphan_name="$(basename "$orphan_dir")"
+      if [[ ! -f "$ALL_AGENTS/$orphan_name.md" ]]; then
+        prune_kit_skill_dir "$orphan_dir"
+      fi
+    done
+  fi
   "$PYTHON_BIN" "$KIT_ROOT/scripts/render_agent_commands.py" "$fmt" "$SHARED_AGENTS" "$dest_dir"
   echo "  + $dest_dir ($fmt slash commands)"
 }
@@ -1113,7 +1002,7 @@ install_vscode() {
   fill_mcp "$KIT_ROOT/templates/vscode/mcp.json" "$TARGET/.vscode/mcp.json"
   echo "  + .vscode/mcp.json"
   if [[ -f "$KIT_ROOT/templates/vscode/github/copilot-instructions.md" ]]; then
-    cp "$KIT_ROOT/templates/vscode/github/copilot-instructions.md" \
+    copy_prefixed vscode "$KIT_ROOT/templates/vscode/github/copilot-instructions.md" \
       "$TARGET/.github/copilot-instructions.md"
     echo "  + .github/copilot-instructions.md"
   fi
@@ -1121,8 +1010,8 @@ install_vscode() {
   # `.github/hooks/*.json`): PreToolUse woła invoke-hook.js --to copilot, deny działa
   # jak w Claude Code. bash-guard/linters-guard/rtk-check zostają wyłącznie dla Claude
   # Code — Copilot ma jedno narzędzie powłoki, więc nie ma czego rozdzielać.
-  install_guards "$TARGET/.github/hooks"
-  cp "$SHARED_GUARDS/kit-doctor-reminder.mjs" "$TARGET/.github/hooks/kit-doctor-reminder.mjs"
+  install_guards "$TARGET/.github/hooks" vscode
+  copy_prefixed vscode "$SHARED_GUARDS/kit-doctor-reminder.mjs" "$TARGET/.github/hooks/kit-doctor-reminder.mjs"
   cp "$KIT_ROOT/templates/vscode/github/hooks/kit-guards.json" \
     "$TARGET/.github/hooks/kit-guards.json"
   echo "  + .github/hooks/ + .github/hooks/kit-guards.json (guardy kita PreToolUse, przypomnienie doctora SessionStart)"
@@ -1144,10 +1033,10 @@ install_kiro() {
   fill_mcp "$KIT_ROOT/templates/kiro/settings/mcp.json" "$TARGET/.kiro/settings/mcp.json"
   echo "  + .kiro/settings/mcp.json"
   if [[ -f "$KIT_ROOT/templates/kiro/steering/instruction-kit.md" ]]; then
-    cp "$KIT_ROOT/templates/kiro/steering/instruction-kit.md" \
+    copy_prefixed kiro "$KIT_ROOT/templates/kiro/steering/instruction-kit.md" \
       "$TARGET/.kiro/steering/instruction-kit.md"
   fi
-  copy_shared_agents "$TARGET/.kiro/agents"
+  copy_shared_agents "$TARGET/.kiro/agents" kiro
   copy_shared_skills kiro "$TARGET/.kiro/agents"
 }
 
@@ -1166,13 +1055,13 @@ install_antigravity() {
   # Guardy kita przed każdym narzędziem Antigravity: workspace'owy `.agents/hooks.json`
   # (nazwany hook `kit-guards`, PreToolUse) woła invoke-hook.js --to antigravity.
   # Plik dzielimy z użytkownikiem — scalamy wyłącznie klucz kita (`kit-guards`).
-  install_guards "$TARGET/.agents/hooks"
+  install_guards "$TARGET/.agents/hooks" antigravity
   "$PYTHON_BIN" "$KIT_ROOT/scripts/antigravity_hooks.py" install \
     "$TARGET/.agents/hooks.json" "$KIT_ROOT/templates/antigravity/hooks.json"
   echo "  + .agents/hooks/ + .agents/hooks.json (guardy kita, PreToolUse)"
   if [[ "$SKIP_AGENTS" -eq 0 ]]; then
     # agy (Antigravity CLI) nie zna workflow — tylko skille .agents/skills/<nazwa>/SKILL.md.
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/install_agent_skills.py" "$SHARED_AGENTS" "$TARGET/.agents/skills"
+    "$PYTHON_BIN" "$KIT_ROOT/scripts/install_agent_skills.py" "$SHARED_AGENTS" "$TARGET/.agents/skills" antigravity
     echo "  + .agents/skills/ (agenty jako skille Antigravity)"
     # Workflow ze starszych wersji kita — po nazwie, cudze zostają.
     for name in "$ALL_AGENTS"/*.md; do
@@ -1188,52 +1077,20 @@ install_antigravity() {
 # `opencode.jsonc`, ostatni z `model` wygrywa. Własny `model` projektu wygrywa; brak
 # configu, pola albo nieczytelny plik = brak pola, bez błędu.
 inherit_opencode_model() {
-  DEST="$TARGET/opencode.json" "$PYTHON_BIN" - <<'PY'
-import json
+  KIT_ROOT="$KIT_ROOT" DEST="$TARGET/opencode.json" "$PYTHON_BIN" - <<'PY'
 import os
-import re
+import sys
 from pathlib import Path
 
-dest = Path(os.environ["DEST"])
-STRING = r'("(?:\\.|[^"\\])*")'
+src_dir = Path(os.environ["KIT_ROOT"]) / "src"
+if src_dir.is_dir():
+    sys.path.insert(0, str(src_dir))
+from guides.bootstrap import inherit_opencode_model
 
-
-def load_jsonc(text: str):
-    # Komentarze `//` i `/* */` oraz przecinki końcowe — poza stringami.
-    text = re.sub(STRING + r"|//[^\n]*|/\*.*?\*/", lambda m: m.group(1) or "", text, flags=re.S)
-    text = re.sub(STRING + r"|,(\s*[}\]])", lambda m: m.group(1) or m.group(2), text)
-    return json.loads(text)
-
-
-try:
-    text = dest.read_text(encoding="utf-8")
-    project = json.loads(text)
-except (OSError, ValueError):
-    raise SystemExit(0)
-if not isinstance(project, dict) or "model" in project:
-    raise SystemExit(0)
-config_dir = Path(os.environ.get("XDG_CONFIG_HOME") or Path.home() / ".config") / "opencode"
-model, source = None, None
-for name in ("config.json", "opencode.json", "opencode.jsonc"):
-    try:
-        value = load_jsonc((config_dir / name).read_text(encoding="utf-8-sig")).get("model")
-    except (OSError, ValueError, AttributeError):
-        continue
-    if isinstance(value, str) and value:
-        model, source = value, config_dir / name
-if model is None:
-    raise SystemExit(0)
-# Wstawka zamiast json.dumps — układ pliku z fill_mcp (tablice w linii) zostaje.
-line = f'  "model": {json.dumps(model, ensure_ascii=False)},\n'
-updated = re.sub(r"\A\{[ \t]*\n", lambda m: m.group(0) + line, text, count=1)
-try:
-    ok = json.loads(updated).get("model") == model
-except ValueError:
-    ok = False
-if not ok:
-    updated = json.dumps({"model": model, **project}, indent=2, ensure_ascii=False) + "\n"
-dest.write_text(updated, encoding="utf-8", newline="\n")
-print(f"  + opencode.json: model {model} (z {source})")
+inherited = inherit_opencode_model(Path(os.environ["DEST"]))
+if inherited is not None:
+    model, source = inherited
+    print(f"  + opencode.json: model {model} (z {source})")
 PY
 }
 
@@ -1242,18 +1099,22 @@ install_opencode() {
   fill_mcp "$KIT_ROOT/templates/opencode/opencode.json" "$TARGET/opencode.json" "$WORKSPACE_PATH"
   echo "  + opencode.json"
   inherit_opencode_model
-  render_agent_commands opencode "$TARGET/.opencode/command"
-  apply_model_tiers opencode "$TARGET/.opencode/command"
-  copy_shared_skills opencode "$TARGET/.opencode/command"
-  # /goal i /loop jak w Claude Code: komendy + plugin, który po session.execution.succeeded
-  # wznawia turę (sam markdown kończy się z końcem tury).
-  mkdir -p "$TARGET/.opencode/command" "$TARGET/.opencode/plugins"
-  cp "$KIT_ROOT/templates/opencode/command/"*.md "$TARGET/.opencode/command/"
+  if [[ "$SKIP_AGENTS" -eq 0 ]]; then
+    # Komendy kitu od #527 to plugin commands-dir: `.opencode/commands/kit-ai/` +
+    # `/kit-ai:<nazwa>`. Stare `.opencode/command/<nazwa>.md` z poprzednich wersji znikają.
+    prune_legacy_opencode_commands
+  fi
+  render_agent_commands opencode "$TARGET/.opencode/commands/kit-ai"
+  apply_model_tiers opencode "$TARGET/.opencode/commands/kit-ai"
+  copy_shared_skills opencode "$TARGET/.opencode/commands/kit-ai"
+  # /kit-ai/goal i /kit-ai/loop (#567) — pętlę prowadzi plugin kit-loop.js, który rozpoznaje te formy.
+  mkdir -p "$TARGET/.opencode/commands/kit-ai" "$TARGET/.opencode/plugins"
+  cp "$KIT_ROOT/templates/opencode/commands/kit-ai/"*.md "$TARGET/.opencode/commands/kit-ai/"
   cp "$KIT_ROOT/templates/opencode/plugins/kit-loop.js" "$TARGET/.opencode/plugins/kit-loop.js"
-  echo "  + .opencode/command/{goal,loop}.md + .opencode/plugins/kit-loop.js"
+  echo "  + .opencode/commands/kit-ai/ (komendy kitu, w tym goal i loop) + .opencode/plugins/kit-loop.js"
   # Guardy kita (git-guard, sensitive-files-guard) przed każdym narzędziem — plugin woła
   # adapter `invoke-hook.js --to opencode`, deny działa także przy `allow` w permission.
-  install_guards "$TARGET/.opencode/hooks"
+  install_guards "$TARGET/.opencode/hooks" opencode
   cp "$KIT_ROOT/templates/opencode/plugins/kit-guards.js" "$TARGET/.opencode/plugins/kit-guards.js"
   echo "  + .opencode/plugins/kit-guards.js + .opencode/hooks/ (guardy kita)"
 }
@@ -1261,21 +1122,30 @@ install_opencode() {
 install_plugins() {
   echo ""
   echo "== --with-plugins =="
-  if command -v npx >/dev/null 2>&1; then
+  # Kreator `npx skills add` jest interaktywny — bez terminala zawiesiłby bootstrap.
+  if command -v npx >/dev/null 2>&1 && [[ -t 0 ]]; then
     echo "  -> mattpocock/skills (npx skills@latest add mattpocock/skills)"
     (cd "$TARGET" && npx --yes skills@latest add mattpocock/skills) || \
       echo "  ! npx skills add nie powiodło się — doinstaluj ręcznie w $TARGET" >&2
+    echo "  -> alibaba/open-code-review (npx skills@latest add alibaba/open-code-review; w kreatorze wybierz Global)"
+    (cd "$TARGET" && npx --yes skills@latest add alibaba/open-code-review) || \
+      echo "  ! npx skills add open-code-review nie powiodło się — doinstaluj ręcznie w $TARGET" >&2
   else
-    echo "  ! brak npx w PATH — pomiń mattpocock/skills albo zainstaluj Node.js, potem ręcznie:" >&2
+    echo "  ! brak npx w PATH albo terminala (kreator npx skills jest interaktywny) — doinstaluj ręcznie:" >&2
     echo "      cd $TARGET && npx skills@latest add mattpocock/skills" >&2
+    echo "      cd $TARGET && npx skills@latest add alibaba/open-code-review" >&2
   fi
   cat <<'EOF'
   -> Superpowers (Claude Code plugin marketplace) — bez CLI, ręcznie w Claude Code:
        /plugin marketplace add obra/superpowers-marketplace
        /plugin install superpowers@superpowers-marketplace
   -> Autopilot (Cursor) — ręcznie w Cursor: Settings → Extensions/Skills → Autopilot.
-  Te trzy to zewnętrzne ekosystemy pluginów (Claude/Cursor), nie ten kit — zob. README
-  "Skills / pluginy zewnętrzne".
+  -> open-code-review: CLI `ocr` (domyślny review nocy /open-code-review-delegate, provider LLM tylko dla trybu natywnego /open-code-review), ręcznie:
+       npm install -g @alibaba-group/open-code-review
+       ocr config provider      # opcjonalnie, tylko dla trybu natywnego
+       ocr llm test             # opcjonalnie, tylko dla trybu natywnego
+  Wszystko powyżej to zewnętrzne narzędzia, nie ten kit — zob. dokumentację kita
+  „Narzędzia zewnętrzne”.
 EOF
 }
 
@@ -1339,7 +1209,10 @@ remove_kit() {
   kit_rm .ai/worktree.json
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_worktree.py" \
     --remove-hook "$TARGET" || true
+  PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
+    --remove "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || true
   kit_rm .ai/night-run-watchdog.sh
+  kit_rm .ai/night-run-t3.md
   kit_rm "$DESIGN_HANDOFF"
   echo ""
   echo "Gotowe. Zostały: .ai/project.md, CONTEXT.md, docs/adr/ i pliki zmienione przez Ciebie."
@@ -1358,10 +1231,15 @@ echo "  from=$FROM_SRC"
 mkdir -p "$TARGET/.ai"
 # Profil przed wszystkim innym — z niego biorą się Tiery (agenci, BUGBOT.md).
 if [[ ! -f "$TARGET/.ai/project.profile.yaml" ]]; then
+  TMP_PROFILE="$(mktemp)"
+  trap 'rm -f "$TMP_PROFILE"' EXIT
+  copy_prefixed shared "$KIT_ROOT/templates/project.profile.yaml" "$TMP_PROFILE"
   sed -e "s/^name: my-project$/name: $(basename "$TARGET")/" \
     -e "s/^language: .*/language: $LANGUAGE/" \
     -e "s/^clients: .*/clients: $CLIENTS_ARG/" \
-    "$KIT_ROOT/templates/project.profile.yaml" > "$TARGET/.ai/project.profile.yaml"
+    "$TMP_PROFILE" > "$TARGET/.ai/project.profile.yaml"
+  rm -f "$TMP_PROFILE"
+  trap - EXIT
   echo "  + .ai/project.profile.yaml (Tiery: backend/web/mobile = none — wybierz Stacki)"
 fi
 
@@ -1413,11 +1291,12 @@ done
 
 install_headless
 install_night_run_watchdog
+install_night_run_t3
 install_design_handoff
 
 if [[ "$WITH_OVERLAY" -eq 1 ]]; then
   if [[ ! -f "$TARGET/.ai/project.md" ]]; then
-    cp "$KIT_ROOT/templates/project.md" "$TARGET/.ai/project.md"
+    copy_prefixed shared "$KIT_ROOT/templates/project.md" "$TARGET/.ai/project.md"
     echo "  + .ai/project.md"
   fi
 fi
@@ -1466,13 +1345,14 @@ JSON
 echo "  + .ai/.kit-bootstrap.json (stamp dla check_kit_status)"
 
 install_worktree
+install_integrations
 
 warn_tracked_machine_files
 
 echo ""
 echo "Gotowe. Zrestartuj IDE w $TARGET."
 echo "Clients: ${CLIENTS_ARG}"
-echo "Slash: /git-start, /git-check, /git-commit, /git-end, /review-*, /subagent-*, /teacher-*"
+echo "Slash: /kit-ai:git-start, /kit-ai:git-check, /kit-ai:git-commit, /kit-ai:git-end, /kit-ai:review-*, /kit-ai:subagent-*, /kit-ai:teacher-*"
 if client_enabled cursor; then
   echo "Slash (Cursor): /compact (= Summarize; nie dla Claude/Codex)"
 fi

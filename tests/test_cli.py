@@ -52,7 +52,7 @@ class TestInstall(_BootstrapTestCase):
 
             self.assertIn('"mcpServers"', out)
             self.assertIn("claude: .mcp.json", out)
-            self.assertIn("/kit-project-begin", out)
+            self.assertIn("/kit-ai:kit-project-begin", out)
             # #122: brak hooka pre-push, Superpowers z settings.json, blok „Dalej”.
             self.assertFalse((app / "git-hooks").exists())
             settings = json.loads((app / ".claude" / "settings.json").read_text(encoding="utf-8"))
@@ -136,7 +136,7 @@ class TestReload(_BootstrapTestCase):
                 encoding="utf-8",
             )
             (app / ".mcp.json").write_text(
-                '{"mcpServers": {"project-guides": {"args": ["--preset", "_base"]}}}\n', encoding="utf-8"
+                '{"mcpServers": {"kit-ai-mcp": {"args": ["--preset", "_base"]}}}\n', encoding="utf-8"
             )
 
             code, out = _quiet_main("reload", str(app))
@@ -147,7 +147,7 @@ class TestReload(_BootstrapTestCase):
             self.assertEqual(profile["language"], "en")
             self.assertEqual(profile["clients"], "claude")
             self.assertEqual(profile["backend"], "none")
-            args = json.loads((app / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["project-guides"]["args"]
+            args = json.loads((app / ".mcp.json").read_text(encoding="utf-8"))["mcpServers"]["kit-ai-mcp"]["args"]
             self.assertNotIn("--preset", args)
             self.assertEqual(args[args.index("--language") + 1], "en")
             stamp = json.loads((app / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8"))
@@ -337,10 +337,11 @@ class TestPruneAndRemove(_BootstrapTestCase):
                 self.assertEqual((app / rel).read_text(encoding="utf-8"), text, rel)
             for rel in (
                 ".claude/agents/git-start.md",
-                ".claude/commands/git-start.md",
                 ".claude/hooks/git-guard.mjs",
                 ".claude/skills",
+                ".claude/skills/kit-ai",
                 ".opencode/command",
+                ".opencode/commands",
                 ".opencode/plugins",
                 "opencode.json",
                 ".codex/skills/git-start",
@@ -540,7 +541,7 @@ class TestWorkspaceSettings(unittest.TestCase):
         """Stamp jest w .gitignore — świeży klon / worktree ma tylko zacommitowane pliki kita."""
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp)
-            for rel in (".claude/agents/git-start.md", ".opencode/command/git-start.md"):
+            for rel in (".claude/agents/git-start.md", ".opencode/commands/kit-ai/git-start.md"):
                 (app / rel).parent.mkdir(parents=True)
                 (app / rel).write_text("---\n", encoding="utf-8")
 

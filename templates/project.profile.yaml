@@ -17,11 +17,16 @@ codegen: orval
 # Dopisz tylko klientów, którzy mają serwer codegraph, np. [claude, codex].
 codegraph_clients: []
 
+# Integracje z zewnętrznymi narzędziami (#459). Pusta lista = brak integracji.
+# Dostępne na start: orca (orca.yaml), coderabbit (.coderabbit.yaml).
+integrations: []
+
 # Server guard (VPS) — twarda blokada ciężkich komend tylko na słabym hoście
 # serwerowym (decyzja w runtime, normalnie nic nie ustawiasz). Brak sekcji
 # = `guard: auto`, sama lista kita + rozwinięte wrappery. Po zmianie Taskfile
 # albo `package.json` uruchom `kit-ai reload` (guard bez reloadu działa na starej
-# liście wrapperów). Szczegóły: README „Server guard (VPS)”.
+# liście wrapperów). Szczegóły:
+# dokumentacja kita „Server guard” (https://github.com/radthenone/ai-instruction-kit-mcp/blob/dev/website/docs/hosty/server-guard.md).
 # server:
 #   guard: auto        # auto (domyślnie) | off
 #   deny:              # dodatki projektu, których automat nie wykryje
@@ -29,16 +34,37 @@ codegraph_clients: []
 #   allow:             # wyjątki projektu (allow projektu > deny projektu > lista kita)
 #     - "task lints:backend:ruff:check"
 
-# Model per tier agenta (light / standard / heavy) i klient — README „Model tiers”.
+# Modele agentów i zadań T3 — dokumentacja kita „Modele agentów” (https://github.com/radthenone/ai-instruction-kit-mcp/blob/dev/website/docs/konfiguracja/modele-agentow.md). Jedyne miejsce wyboru modelu (ADR-0018).
 # Bez tego bloku agenci jadą na modelu sesji. Blok `agents:` dopisuje reload.
-# models:
+# Stare `models:` i `t3.targets` są błędem reloadu — przenieś je przez `@KIT_CMD_PREFIX@kit-project-edit`.
+# targets:
 #   claude:
-#     light: haiku
+#     light:
+#       providerInstanceId: claudeAgent
+#       model: claude-haiku-5-5
+#       options: [{ id: effort, value: low }]
+#     takeover:                  # brak wpisu = kopia standard
+#       providerInstanceId: claudeAgent
+#       model: claude-sonnet-5-5
+#   codex:
+#     standard:
+#       providerInstanceId: codex
+#       model: <id modelu z listy providera>
+#       options: [{ id: reasoningEffort, value: medium }]
+
+# Clean Slate w @KIT_CMD_PREFIX@night-run (#502, #546) — model świeżego subagenta, gdy cel ma clean-slate: on.
+# Profil wskazuje model jako wpis target (ref target: <klient>.<tier> z opcjonalnymi opcjami/modelem
+# albo pełny wpis providerInstanceId, model, options). Brak sekcji = model ticketu jak dotąd.
+# night-run:
+#   clean-slate:
+#     target: claude.heavy
+#     options: [{ id: effort, value: high }]
 
 # Git worktree (.ai/worktree.mjs) — konfiguracja Managed Worktree kita (ADR-0014).
 # Worktree jest opcjonalny. Brak sekcji = domyślne kopiowanie plików maszynowych
 # (konfiguracje MCP, .env itp.) i automatyczny overlay venv. Zapisz w Profilu tylko
-# na życzenie użytkownika. Szczegóły: README „Git worktree (.ai/worktree.mjs)”.
+# na życzenie użytkownika. Szczegóły:
+# dokumentacja kita „Managed Worktree” (https://github.com/radthenone/ai-instruction-kit-mcp/blob/dev/website/docs/koncepcja/managed-worktree.md).
 # worktree:
 #   # Dodatkowe pliki ignorowane przez git do skopiowania (poza .env i plikami MCP)
 #   copy:

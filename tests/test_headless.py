@@ -3,15 +3,18 @@
 from __future__ import annotations
 
 import os
+import queue
 import shutil
 import subprocess
 import tempfile
+import threading
 import time
 import json
 import unittest
 from datetime import datetime, timedelta
+from unittest.mock import patch
 from pathlib import Path
-from typing import Any
+from typing import IO, Any
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 WRAPPER = KIT_ROOT / "templates/shared/headless/headless.mjs"
@@ -20,14 +23,16 @@ NODE = shutil.which("node") or "node"
 # Narzędzia, których w izolowanym PATH potrzebuje wrapper i fałszywy wykonawca
 # (`basename`/`cat`/`sleep`/`git` w FAKE, `git` w raporcie wrappera) — bez katalogów
 # systemowych, żeby test „brak wykonawcy" nie znalazł prawdziwego `claude` (#205).
-TOOL_SYMLINKS = ("node", "git", "basename", "cat", "sleep", "ps")
+TOOL_SYMLINKS = ("node", "git", "basename", "cat", "sleep", "ps", "rm")
 
 # Udaje CLI wykonawcy: zapisuje argv i stdin, zostawia „LSP” w tle i kończy się kodem
 # z FAKE_CODE (albo czeka FAKE_SLEEP sekund — do testu timeoutu). FAKE_COMMIT / FAKE_STASH
 # robią w repo commit / `git stash` jak wykonawca w trakcie pracy (#183).
 # `-p /quota` (agy) odpowiada FAKE_QUOTA z kodem FAKE_QUOTA_CODE; FAKE_LIMIT_FOR / FAKE_FAIL_FOR —
 # podane binarki kończą się kodem 1 z tekstem limitu / zwykłego błędu (#293). FAKE_HANG_FOR — podane
-# binarki wiszą bez wyjścia do zabicia drzewa, jak wykonawca bez postępu (#397).
+# binarki wiszą bez wyjścia do zabicia drzewa, jak wykonawca bez postępu (#397). FAKE_PROGRESS=N — N linii
+# co 0,1 s (postęp); FAKE_LOOP=N — N razy ten sam błąd (pętla), FAKE_LOOP_EDIT — dopisuje do tracked.txt,
+# FAKE_LOOP_PAUSE — pauza między błędami (#424).
 FAKE = """#!/bin/sh
 if [ "$1" = -p ] && [ "$2" = /quota ]; then
   echo "$(basename "$0") /quota" >> "$HEADLESS_TEST_DIR/calls"; printf '%b' "$FAKE_QUOTA"; exit "${FAKE_QUOTA_CODE:-0}"
@@ -42,13 +47,21 @@ case " $FAKE_FAIL_FOR " in *" $(basename "$0") "*) echo "Error: request failed";
 if [ "$(basename "$0")" = claude ]; then cat > "$HEADLESS_TEST_DIR/stdin"; fi
 sleep 300 >/dev/null 2>&1 &
 echo $! > "$HEADLESS_TEST_DIR/child"
+if [ -n "$FAKE_REMOVE_RUN_DIR" ]; then rm -rf "$XDG_CACHE_HOME/kit-ai/headless"/*; fi
 echo "wynik wykonawcy"
+if [ -n "$FAKE_PROGRESS" ]; then i=0; while [ "$i" -lt "$FAKE_PROGRESS" ]; do echo "krok $i"; sleep 0.1; i=$((i+1)); done; fi
+if [ -n "$FAKE_LOOP" ]; then i=0; while [ "$i" -lt "$FAKE_LOOP" ]; do echo "→ Bash: próba $i"; echo "Error: boom"; if [ -n "$FAKE_LOOP_EDIT" ]; then echo "$i" >> tracked.txt; fi; sleep "${FAKE_LOOP_PAUSE:-0}"; i=$((i+1)); done; fi
+case " $FAKE_LOOP_FOR " in *" $(basename "$0") "*) i=0; while [ "$i" -lt 5 ]; do echo "→ Bash: próba $i"; echo "Error: boom"; sleep "${FAKE_LOOP_PAUSE:-0}"; i=$((i+1)); done; sleep 300; exit 0;; esac
+if [ -n "$FAKE_TOOL_LOOP" ]; then i=0; while [ "$i" -lt "$FAKE_TOOL_LOOP" ]; do echo "→ Read tests/x.py"; sleep "${FAKE_LOOP_PAUSE:-0}"; i=$((i+1)); done; fi
+if [ -n "$FAKE_LOOP_UNTRACKED" ]; then i=0; while [ "$i" -lt "$FAKE_LOOP_UNTRACKED" ]; do echo "→ Bash: próba $i"; echo "Error: boom"; echo "$i" >> untracked-edit.txt; sleep "${FAKE_LOOP_PAUSE:-0}"; i=$((i+1)); done; fi
+if [ -n "$FAKE_LOOP_DUMP" ]; then i=0; while [ "$i" -lt "$FAKE_LOOP_DUMP" ]; do echo "Error: boom"; i=$((i+1)); done; fi
 if [ -n "$FAKE_COMMIT" ]; then echo c > commit.txt; git add commit.txt; git commit -qm "${FAKE_COMMIT_MSG:-praca wykonawcy}"; fi
 if [ -n "$FAKE_DIRTY" ]; then echo mod >> tracked.txt; fi
 if [ -n "$FAKE_DROP" ]; then git stash drop -q; fi
 if [ -n "$FAKE_STASH" ]; then echo zmiana >> tracked.txt; git stash -q; fi
 if [ -n "$FAKE_PARTIAL" ]; then printf 'bez nowej linii'; fi
 if [ -n "$FAKE_LIMIT" ]; then echo "$FAKE_LIMIT"; fi
+if [ -n "$FAKE_ECHO" ]; then echo "$FAKE_ECHO"; fi
 case " $FAKE_HANG_FOR " in *" $(basename "$0") "*) sleep 300; exit 0;; esac
 if [ -n "$FAKE_SLEEP" ]; then sleep "$FAKE_SLEEP"; fi
 exit "${FAKE_CODE:-0}"
@@ -94,6 +107,13 @@ def _alive(pid: int) -> bool:
     return not (status.is_file() and "\nState:\tZ" in status.read_text())
 
 
+def _dead_pid() -> int:
+    """PID procesu, który już się zakończył (zamiast zgadywanego numeru jak 999999)."""
+    proc = subprocess.Popen([NODE, "-e", ""])
+    proc.wait()
+    return proc.pid
+
+
 def _clock_ahead(*, hours: int, minutes: bool) -> str:
     """Godzina zegarowa (12h, am/pm) w czasie lokalnym, `hours` od teraz.
 
@@ -112,6 +132,10 @@ class HeadlessWrapperTest(unittest.TestCase):
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
+        # Cache poza repo (#463): logi runów nie mogą trafić do prawdziwego `~/.cache`.
+        cache = tempfile.TemporaryDirectory()
+        self.addCleanup(cache.cleanup)
+        self.cache = Path(cache.name)
         (self.root / ".ai").mkdir()
         self.profile("claude,opencode,codex")
         self.bin = self.root / "bin"
@@ -157,6 +181,7 @@ class HeadlessWrapperTest(unittest.TestCase):
             env={
                 "PATH": self.path(),
                 "HEADLESS_TEST_DIR": str(self.root),
+                "XDG_CACHE_HOME": str(self.cache),
                 # Ta sama strefa co w teście — godziny resetu liczone są w czasie lokalnym.
                 **({"TZ": os.environ["TZ"]} if "TZ" in os.environ else {}),
                 **env,
@@ -166,8 +191,12 @@ class HeadlessWrapperTest(unittest.TestCase):
     def argv(self) -> list[str]:
         return (self.root / "argv").read_text(encoding="utf-8").splitlines()
 
-    def headless_log(self, cwd: Path | str | None = None) -> str:
-        (log,) = Path(cwd or self.root).joinpath(".ai/headless-runs").glob("*/headless.log")
+    def runs_dir(self) -> Path:
+        """Runy poza projektem: `$XDG_CACHE_HOME/kit-ai/headless/<główny checkout>/` (także z worktree)."""
+        return self.cache / "kit-ai" / "headless" / self.root.name
+
+    def headless_log(self) -> str:
+        (log,) = self.runs_dir().glob("*/headless.log")
         return log.read_text(encoding="utf-8")
 
     def assert_tree_killed(self) -> None:
@@ -203,7 +232,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.assertEqual(self.argv()[0], "opencode")
 
     def test_new_run_prunes_all_but_five_newest_runs(self) -> None:
-        runs = self.root / ".ai/headless-runs"
+        runs = self.runs_dir()
         old = [f"2020-01-0{day}T00-00-00-000Z-opencode" for day in range(1, 8)]
         for name in old:
             (runs / name).mkdir(parents=True)
@@ -215,7 +244,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.assertNotIn(left[-1], old)
 
     def test_prune_keeps_new_run_when_older_names_sort_later(self) -> None:
-        runs = self.root / ".ai/headless-runs"
+        runs = self.runs_dir()
         future = [f"2999-01-0{day}T00-00-00-000Z-opencode" for day in range(1, 8)]
         for name in future:
             (runs / name).mkdir(parents=True)
@@ -224,6 +253,65 @@ class HeadlessWrapperTest(unittest.TestCase):
         left = {entry.name for entry in runs.iterdir() if entry.is_dir()}
         self.assertEqual(len(left), 5)
         self.assertEqual(len(left - set(future)), 1)
+
+    def test_legacy_project_runs_are_still_pruned(self) -> None:
+        """Stare runy w `.ai/headless-runs` nadal się przycinają w okresie przejściowym (#463)."""
+        legacy = self.root / ".ai/headless-runs"
+        old = [f"2020-01-0{day}T00-00-00-000Z-opencode" for day in range(1, 8)]
+        for name in old:
+            (legacy / name).mkdir(parents=True)
+        result = self.run_wrapper("--host", "claude", "opencode", "x")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        left = sorted(entry.name for entry in legacy.iterdir() if entry.is_dir())
+        self.assertEqual(left, old[-5:])
+
+    def test_prune_keeps_active_run_with_living_pid(self) -> None:
+        """Run z aktywnym oznaczeniem (żywy PID) przeżywa start pięciu nowszych (#521)."""
+        runs = self.runs_dir()
+        old = [f"2020-01-0{day}T00-00-00-000Z-opencode" for day in range(1, 8)]
+        for name in old:
+            (runs / name).mkdir(parents=True)
+        (runs / old[0] / "active").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        result = self.run_wrapper("--host", "claude", "opencode", "x")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertTrue((runs / old[0]).is_dir(), "aktywny run z żywym PID został skasowany")
+        self.assertFalse((runs / old[1]).exists(), "nieaktywny stary run powinien być skasowany")
+        current_run = next(entry for entry in runs.iterdir() if entry.is_dir() and entry.name not in old)
+        self.assertFalse((current_run / "active").exists(), "bieżący run zostawił plik active po zakończeniu")
+
+    def test_prune_removes_run_with_dead_pid(self) -> None:
+        """Run z porzuconym oznaczeniem (martwy PID) zostaje przycięty (#521)."""
+        runs = self.runs_dir()
+        old = [f"2020-01-0{day}T00-00-00-000Z-opencode" for day in range(1, 8)]
+        for name in old:
+            (runs / name).mkdir(parents=True)
+        (runs / old[0] / "active").write_text(f"{_dead_pid()}\n", encoding="utf-8")
+        result = self.run_wrapper("--host", "claude", "opencode", "x")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((runs / old[0]).exists(), "run z martwym PID nie został przycięty")
+
+    def test_prune_removes_run_with_stale_active_marker_past_ceiling(self) -> None:
+        """Run z oznaczeniem starszym niż sufit czasu zostaje przycięty (#521)."""
+        runs = self.runs_dir()
+        old = [f"2020-01-0{day}T00-00-00-000Z-opencode" for day in range(1, 8)]
+        for name in old:
+            (runs / name).mkdir(parents=True)
+        active_file = runs / old[0] / "active"
+        active_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
+        stale_time = time.time() - (180 * 60)
+        os.utime(active_file, (stale_time, stale_time))
+        result = self.run_wrapper("--host", "claude", "opencode", "x")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((runs / old[0]).exists(), "run z przeterminowanym oznaczeniem nie został przycięty")
+
+    def test_wrapper_finishes_report_when_run_dir_deleted(self) -> None:
+        """Wrapper bez błędu kończy raport, gdy jego katalog zniknął w trakcie (#521)."""
+        result = self.run_wrapper("--host", "claude", "opencode", "x", FAKE_REMOVE_RUN_DIR="1")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse(self.runs_dir().exists(), "katalog runu miał zniknąć w trakcie runu")
+        self.assertIn("[headless] raport końcowy", result.stdout)
+        row = self.last_row(result)
+        self.assertEqual(row["klasa"], "OK")
 
     def test_antigravity_runs_headless_print_with_prompt_argument(self) -> None:
         self.profile("claude,antigravity")
@@ -320,6 +408,17 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.assertEqual(self.calls(), ["agy", "opencode2"])
         self.assertIn("antigravity → opencode", self.headless_log())
 
+    def test_unknown_limit_probes_quota_once_for_a_model_list(self) -> None:
+        # Nieznany komunikat limitu (#293): `/quota` idzie raz po błędzie, a jego tekst pomija
+        # pustą grupę kolejnego modelu listy bez drugiego wywołania (#460).
+        self.profile("claude,opencode,antigravity")
+        self.fake("agy")
+        self.run_wrapper(
+            "--host", "claude", "gemini", "--model", "gemini-3.8-flash-high,gemini-3.8-flash-low", "x",
+            FAKE_FAIL_FOR="agy", FAKE_QUOTA="Gemini Models\t1000\t0%\t2026-11-18T00:00:00Z\n",
+        )
+        self.assertEqual(self.calls(), ["agy", "agy /quota", "opencode2"])
+
     def test_fallback_skips_executor_outside_profile(self) -> None:
         self.profile("claude,opencode")
         self.fake("agy")
@@ -374,6 +473,35 @@ class HeadlessWrapperTest(unittest.TestCase):
         "Gemini Models\\tWeekly Limit Remaining\\t0%\\t2099-01-01T10:00:00Z\\n"
         "Claude and GPT models\\tFive Hour Limit Remaining\\t100%\\t2099-01-01T09:00:00Z\\n"
     )
+
+    def test_limited_model_then_empty_group_keeps_pause_in_report(self) -> None:
+        self.profile("claude,antigravity")
+        (self.bin / "agy").write_text(AGY_BY_MODEL, encoding="utf-8")
+        (self.bin / "agy").chmod(0o755)
+        result = self.run_wrapper(
+            "--host", "claude", "antigravity", "--model", "claude-sonnet-4-6,gemini-3.8-flash-high", "treść",
+            FAKE_LIMIT_MODELS="claude-sonnet-4-6",
+            FAKE_QUOTA="Gemini Models\\tWeekly\\t0%\\t2099-01-01T10:00:00Z\\n",
+        )
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertEqual((self.root / "models").read_text(encoding="utf-8").splitlines(), ["claude-sonnet-4-6"])
+        self.assertIn("## PAUSE=rate-limit", result.stdout.split("raport końcowy", 1)[1])
+
+    def test_attempt_without_quota_text_makes_next_model_reread_quota(self) -> None:
+        # Próba z tekstowym limitem nie czyta quota, więc kolejny model musi pobrać je ponownie (#460).
+        self.profile("claude,antigravity")
+        (self.bin / "agy").write_text(AGY_BY_MODEL, encoding="utf-8")
+        (self.bin / "agy").chmod(0o755)
+        result = self.run_wrapper(
+            "--host", "claude", "antigravity", "--model",
+            "gemini-3.8-flash-high,claude-sonnet-4-6,gemini-3.8-flash-low", "treść",
+            FAKE_LIMIT_MODELS="gemini-3.8-flash-high claude-sonnet-4-6",
+            FAKE_QUOTA="Gemini Models\\tWeekly\\t0%\\t2099-01-01T10:00:00Z\\n",
+        )
+        self.assertEqual(result.returncode, 75, result.stderr)
+        self.assertEqual((self.root / "models").read_text(encoding="utf-8").splitlines(),
+                         ["gemini-3.8-flash-high", "claude-sonnet-4-6"])
+        self.assertEqual((self.root / "quota-calls").read_text(encoding="utf-8").splitlines(), ["/quota", "/quota"])
 
     def test_agy_failure_with_exhausted_quota_is_rate_limit_pause(self) -> None:
         self.profile("claude,antigravity")
@@ -569,6 +697,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.assertEqual(result.returncode, 2)
         self.assertIn("claude", result.stderr)
         self.assertIn("Dozwoleni wykonawcy", result.stderr)
+        self.assertFalse(self.runs_dir().exists())
         self.assertFalse((self.root / ".ai/headless-runs").exists())
 
     # --- sprzątanie drzewa procesów -----------------------------------------
@@ -675,6 +804,7 @@ class HeadlessWrapperTest(unittest.TestCase):
             env={
                 "PATH": self.path(),
                 "HEADLESS_TEST_DIR": str(self.root),
+                "XDG_CACHE_HOME": str(self.cache),
                 "FAKE_SLEEP": "30",
                 "FAKE_PARTIAL": "1",
             },
@@ -704,7 +834,7 @@ class HeadlessWrapperTest(unittest.TestCase):
             stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
-            env={"PATH": self.path(), "HEADLESS_TEST_DIR": str(self.root), "FAKE_SLEEP": "30", "FAKE_TRAP": "1"},
+            env={"PATH": self.path(), "HEADLESS_TEST_DIR": str(self.root), "XDG_CACHE_HOME": str(self.cache), "FAKE_SLEEP": "30", "FAKE_TRAP": "1"},
         )
         deadline = time.time() + 10
         while not (self.root / "child").is_file() and time.time() < deadline:
@@ -793,11 +923,13 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.chain_profile()
         result = self.run_wrapper(
             "--host", "claude", "opencode", "x",
-            FAKE_HANG_FOR="opencode2", HEADLESS_STALL_CHECK_MS="200",
+            FAKE_HANG_FOR="opencode2", HEADLESS_DEFAULT_TIMEOUT_MS="1200", HEADLESS_PROGRESS_STEP_MS="400",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.root / "calls").read_text(encoding="utf-8").split(), ["opencode2", "agy"])
         self.assertIn("brak postępu", self.headless_log())
+        # Bez postępu termin nie jest przedłużany: zabicie przy pierwszym terminie (#424).
+        self.assertNotIn("termin przedłużony", self.headless_log())
         prompt = "\n".join(self.argv())
         self.assertIn("Raport zabitego wykonawcy (opencode, kod 124)", prompt)
         self.assertIn("wynik wykonawcy", prompt)
@@ -810,20 +942,110 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.chain_profile()
         result = self.run_wrapper(
             "--host", "claude", "opencode", "x",
-            FAKE_HANG_FOR="opencode2", FAKE_IGNORE_TERM="1", HEADLESS_STALL_CHECK_MS="50",
+            FAKE_HANG_FOR="opencode2", FAKE_IGNORE_TERM="1", HEADLESS_DEFAULT_TIMEOUT_MS="800", HEADLESS_PROGRESS_STEP_MS="400",
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.headless_log().count("— zabijam drzewo opencode"), 1)
 
-    def test_out_of_range_stall_interval_falls_back_to_default(self) -> None:
+    def test_out_of_range_progress_step_falls_back_to_default(self) -> None:
         # setInterval zamienia > 2**31-1 i Infinity na 1 ms — bez odrzucenia wykonawca ginąłby od razu.
         for value in ("Infinity", str(2**31)):
             with self.subTest(value=value):
                 result = self.run_wrapper(
-                    "--host", "claude", "opencode", "x", FAKE_SLEEP="1", HEADLESS_STALL_CHECK_MS=value,
+                    "--host", "claude", "opencode", "x", FAKE_SLEEP="1", HEADLESS_PROGRESS_STEP_MS=value,
                 )
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertEqual(self.last_row(result)["klasa"], "OK")
+
+    def test_progress_extends_default_deadline_until_worker_finishes(self) -> None:
+        # Bez `--timeout` termin to 1,2 s, krok 0,6 s; wykonawca pisze co 0,1 s przez ok. 3 s (zapas na obciążony CI).
+        result = self.run_wrapper(
+            "--host", "claude", "opencode", "x", FAKE_PROGRESS="30",
+            HEADLESS_DEFAULT_TIMEOUT_MS="1200", HEADLESS_PROGRESS_STEP_MS="600", HEADLESS_TIMEOUT_CEILING_MS="10000",
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("termin przedłużony", self.headless_log())
+        self.assertNotIn("zabijam drzewo", self.headless_log())
+
+    def test_explicit_timeout_is_hard_limit_even_with_progress(self) -> None:
+        result = self.run_wrapper("--host", "claude", "opencode", "--timeout", "0.01", "x", FAKE_PROGRESS="30")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("timeout po 0.01 min", self.headless_log())
+        self.assertNotIn("termin przedłużony", self.headless_log())
+
+    def test_progressing_worker_is_stopped_at_ceiling(self) -> None:
+        # Termin 1,2 s, krok 0,6 s, sufit 3 s: przedłużenia 1200 → 1800 → 2400 → 3000, potem zabicie.
+        result = self.run_wrapper(
+            "--host", "claude", "opencode", "x", FAKE_PROGRESS="300",
+            HEADLESS_DEFAULT_TIMEOUT_MS="1200", HEADLESS_PROGRESS_STEP_MS="600", HEADLESS_TIMEOUT_CEILING_MS="3000",
+        )
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("sufit", self.headless_log())
+        self.assertEqual((self.last_row(result)["klasa"], self.last_row(result)["kod"]), ("HANG", 124))
+        # Zabicie sufitem zapisuje zrzut drzewa jak zacięcie i pętla (#424).
+        self.assertIn("## drzewo procesów przy zabiciu", self.headless_log())
+
+    def test_repeated_identical_error_is_loop_hang_before_limit(self) -> None:
+        # Bez `--timeout` limit to 60 min; pętla ma zabić wykonawcę znacznie wcześniej (sleep 30 s).
+        # Pauza: powtórzenia muszą trafić w różne porcje wyjścia, inaczej nie da się sprawdzić, czy repo się zmieniło.
+        result = self.run_wrapper("--host", "claude", "opencode", "x", FAKE_LOOP="5", FAKE_SLEEP="30", FAKE_LOOP_PAUSE="0.3")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("## pętla: 5× Error: boom", self.headless_log())
+        row = self.last_row(result)
+        self.assertEqual((row["klasa"], row["kod"]), ("HANG", 124))
+        self.assertIn("pętla", row["dzialanie"])
+        self.assert_tree_killed()
+
+    def test_identical_errors_with_tracked_edits_between_are_not_a_loop(self) -> None:
+        # Między błędami wykonawca dopisuje do śledzonego pliku, więc repo się zmienia i to nie jest pętla.
+        self.git_repo()
+        result = self.run_wrapper(
+            "--host", "claude", "opencode", "x", FAKE_LOOP="5", FAKE_LOOP_EDIT="1", FAKE_LOOP_PAUSE="0.5", **self.GIT_ENV,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("## pętla", self.headless_log())
+
+    def test_identical_errors_with_untracked_edits_between_are_not_a_loop(self) -> None:
+        # Wykonawca dopisuje do nowego, nieśledzonego pliku: `git status` pokazuje go jako `??` bez zmian,
+        # więc o zmianie decyduje rozmiar i mtime w odcisku repo (#424).
+        self.git_repo()
+        result = self.run_wrapper(
+            "--host", "claude", "opencode", "x", FAKE_LOOP_UNTRACKED="5", FAKE_LOOP_PAUSE="0.5", **self.GIT_ENV,
+        )
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("## pętla", self.headless_log())
+
+    def test_claude_final_text_with_repeated_error_lines_is_not_a_loop(self) -> None:
+        # claude -p drukuje tylko finalny tekst: powtórzone linie błędu w odpowiedzi nie są pętlą (#424).
+        result = self.run_wrapper("--host", "opencode", "claude", "x", FAKE_LOOP="5")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertNotIn("## pętla", self.headless_log())
+
+    def test_repeated_tool_call_lines_are_loop_hang_before_limit(self) -> None:
+        # Wywołania narzędzi (`→`) jak w wyjściu opencode: ta sama linia 5 razy z rzędu, repo bez zmian.
+        result = self.run_wrapper("--host", "claude", "opencode", "x", FAKE_TOOL_LOOP="5", FAKE_SLEEP="30", FAKE_LOOP_PAUSE="0.3")
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertIn("## pętla: 5× → Read tests/x.py", self.headless_log())
+        self.assertEqual((self.last_row(result)["klasa"], self.last_row(result)["kod"]), ("HANG", 124))
+        self.assert_tree_killed()
+
+    def test_loop_hands_task_1_to_1_to_fallback_executor(self) -> None:
+        self.chain_profile()
+        result = self.run_wrapper("--host", "claude", "opencode", "x", FAKE_LOOP_FOR="opencode2", FAKE_LOOP_PAUSE="0.3")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.root / "calls").read_text(encoding="utf-8").split(), ["opencode2", "agy"])
+        self.assertIn("## pętla: 5× Error: boom", self.headless_log())
+        self.assertIn("przekazuję zadanie 1:1: opencode → antigravity", self.headless_log())
+
+    def test_error_dump_without_tool_calls_is_not_a_loop(self) -> None:
+        # Zrzut błędów bez wywołań narzędzi nie zabija przed terminem: kończy go termin bez postępu (#424).
+        result = self.run_wrapper(
+            "--host", "claude", "opencode", "x", FAKE_LOOP_DUMP="5", FAKE_HANG_FOR="opencode2",
+            HEADLESS_DEFAULT_TIMEOUT_MS="1200", HEADLESS_PROGRESS_STEP_MS="400",
+        )
+        self.assertEqual(result.returncode, 124, result.stderr)
+        self.assertNotIn("## pętla", self.headless_log())
+        self.assertIn("brak postępu", self.headless_log())
 
     def test_exhausted_chain_of_hangs_is_hang_row_in_report(self) -> None:
         self.chain_profile()
@@ -942,7 +1164,7 @@ class HeadlessWrapperTest(unittest.TestCase):
             stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
-            env={"PATH": self.path(), "HEADLESS_TEST_DIR": str(self.root), "FAKE_SLEEP": "30"},
+            env={"PATH": self.path(), "HEADLESS_TEST_DIR": str(self.root), "XDG_CACHE_HOME": str(self.cache), "FAKE_SLEEP": "30"},
         )
         deadline = time.time() + 10
         while not (self.root / "child").is_file() and time.time() < deadline:
@@ -962,6 +1184,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         row = self.last_row(result)
         self.assertEqual((row["klasa"], row["kod"], row["wykonawca"], row["log"]), ("POLITYKA", 2, "-", None))
         self.assertIn("nie wywołuje sam siebie", row["sprawdz"])
+        self.assertFalse(self.runs_dir().exists())
         self.assertFalse((self.root / ".ai/headless-runs").exists())
 
     # --- bufor nocy i wycinek logu (#396) -----------------------------------------
@@ -985,7 +1208,7 @@ class HeadlessWrapperTest(unittest.TestCase):
             stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
-            env={"PATH": self.path(), "HEADLESS_TEST_DIR": str(self.root), "FAKE_SLEEP": "30"},
+            env={"PATH": self.path(), "HEADLESS_TEST_DIR": str(self.root), "XDG_CACHE_HOME": str(self.cache), "FAKE_SLEEP": "30"},
         )
         deadline = time.time() + 10
         while not (self.root / "child").is_file() and time.time() < deadline:
@@ -1059,7 +1282,7 @@ class HeadlessWrapperTest(unittest.TestCase):
             "klasa": klasa,
             "start": start,
             "koniec": start,
-            "log": str(self.root / ".ai/headless-runs" / f"{start}-opencode" / "headless.log"),
+            "log": str(self.runs_dir() / f"{start}-opencode" / "headless.log"),
             "sprawdz": "-" if klasa == "OK" else "sprawdzić wycinek logu (kod i ostatnie linie)",
             "dzialanie": "-",
         }
@@ -1119,6 +1342,7 @@ class HeadlessWrapperTest(unittest.TestCase):
             stderr=subprocess.DEVNULL,
             text=True,
             encoding="utf-8",
+            errors="replace",
             env={"PATH": self.path()},
         )
         time.sleep(1)
@@ -1142,13 +1366,13 @@ class HeadlessWrapperTest(unittest.TestCase):
     # --- sprzątanie runów a wycinki w CTX (#396) ----------------------------------
 
     def run_row(self, run: str, klasa: str) -> dict:
-        """Wiersz bufora dla konkretnego runu w `.ai/headless-runs` (log w katalogu tego runu)."""
+        """Wiersz bufora dla konkretnego runu w `runs_dir()` (log w katalogu tego runu)."""
         row = self.report_row("396", "2020-01-01T00:00:00.000Z", klasa)
-        return {**row, "log": str(self.root / ".ai/headless-runs" / run / "headless.log")}
+        return {**row, "log": str(self.runs_dir() / run / "headless.log")}
 
     def prune_fixture(self, ctx: Path, klasa: str) -> list[str]:
         """Siedem starych runów; najstarszy ma wiersz bufora z podaną klasą."""
-        runs = self.root / ".ai/headless-runs"
+        runs = self.runs_dir()
         old = [f"2020-01-0{day}T00-00-00-000Z-opencode" for day in range(1, 8)]
         for name in old:
             (runs / name).mkdir(parents=True)
@@ -1160,7 +1384,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         old = self.prune_fixture(ctx, "ERROR")
         result = self.run_wrapper("--host", "claude", "opencode", "--ctx", str(ctx), "x")
         self.assertEqual(result.returncode, 0, result.stderr)
-        runs = self.root / ".ai/headless-runs"
+        runs = self.runs_dir()
         self.assertTrue((runs / old[0]).is_dir(), "nieudany run bez wycinka w CTX został skasowany")
         self.assertFalse((runs / old[1]).exists())
 
@@ -1170,14 +1394,14 @@ class HeadlessWrapperTest(unittest.TestCase):
         (ctx / f"headless-excerpt-{old[0]}.txt").write_text("wycinek\n", encoding="utf-8")
         result = self.run_wrapper("--host", "claude", "opencode", "--ctx", str(ctx), "x")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse((self.root / ".ai/headless-runs" / old[0]).exists())
+        self.assertFalse((self.runs_dir() / old[0]).exists())
 
     def test_prune_removes_ok_run_without_excerpt(self) -> None:
         ctx = self.ctx_dir()
         old = self.prune_fixture(ctx, "OK")
         result = self.run_wrapper("--host", "claude", "opencode", "--ctx", str(ctx), "x")
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertFalse((self.root / ".ai/headless-runs" / old[0]).exists())
+        self.assertFalse((self.runs_dir() / old[0]).exists())
 
     # --- flagi i reguły -----------------------------------------------------
 
@@ -1295,11 +1519,12 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.assertTrue(first.startswith("[headless] log: "), first)
         return Path(first.removeprefix("[headless] log: "))
 
-    def test_log_holds_executor_output_and_run_dir_is_git_ignored(self) -> None:
+    def test_log_holds_executor_output_outside_project(self) -> None:
         self.git_repo()
         result = self.run_wrapper("--host", "claude", "opencode", "x", **self.GIT_ENV)
         self.assertEqual(result.returncode, 0, result.stderr)
         log = self.log_path(result)
+        self.assertEqual(log.parent.parent, self.runs_dir())
         self.assertIn("wynik wykonawcy", log.read_text(encoding="utf-8"))
         self.assertIn("wynik wykonawcy", result.stdout)
         status = subprocess.run(["git", "status", "--short"], cwd=self.root, capture_output=True, text=True).stdout
@@ -1575,7 +1800,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         proc = subprocess.Popen(
             [NODE, str(WRAPPER), "--host", "claude", "opencode", "x"],
             cwd=self.root, stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
-            env={"PATH": self.path(), "HEADLESS_TEST_DIR": str(self.root), "FAKE_SLEEP": "30", "FAKE_COMMIT": "1", **self.GIT_ENV},
+            env={"PATH": self.path(), "HEADLESS_TEST_DIR": str(self.root), "XDG_CACHE_HOME": str(self.cache), "FAKE_SLEEP": "30", "FAKE_COMMIT": "1", **self.GIT_ENV},
         )
         deadline = time.time() + 10
         while self.head_hash() == start and time.time() < deadline:
@@ -1597,7 +1822,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         result = self.run_wrapper("--host", "claude", "opencode", "x", cwd=wt)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.executor_config(), str(main_config))
-        self.assertIn(f"CONFIG=main-checkout {main_config}", self.headless_log(wt))
+        self.assertIn(f"CONFIG=main-checkout {main_config}", self.headless_log())
 
     def test_worktree_reads_model_from_main_checkout_config(self) -> None:
         (self.root / "opencode.json").write_text('{"model": "openrouter/qwen"}', encoding="utf-8")
@@ -1617,7 +1842,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         wt = self.worktree()
         result = self.run_wrapper("--host", "claude", "opencode", "x", cwd=wt)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("CONFIG=missing — executor default model", self.headless_log(wt))
+        self.assertIn("CONFIG=missing — executor default model", self.headless_log())
         self.assertEqual(self.executor_config(), "")
 
     def test_worktree_with_own_config_gets_no_fallback_line(self) -> None:
@@ -1625,7 +1850,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         (wt / "opencode.json").write_text('{"model": "local/x"}', encoding="utf-8")
         result = self.run_wrapper("--host", "claude", "opencode", "x", cwd=wt)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertNotIn("CONFIG=", self.headless_log(wt))
+        self.assertNotIn("CONFIG=", self.headless_log())
         self.assertEqual(self.executor_config(), "")
         self.assertNotIn("--model", self.argv())
 
@@ -1640,7 +1865,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         wt = self.worktree()
         result = self.run_wrapper("--host", "opencode", "claude", "x", cwd=wt)
         self.assertEqual(result.returncode, 0, result.stderr)
-        self.assertIn("CONFIG=missing — executor default model", self.headless_log(wt))
+        self.assertIn("CONFIG=missing — executor default model", self.headless_log())
 
     def test_bad_heartbeat_is_error(self) -> None:
         result = self.run_wrapper("--host", "claude", "opencode", "--heartbeat", "0", "x")
@@ -1728,11 +1953,261 @@ class HeadlessWrapperTest(unittest.TestCase):
             env={
                 "PATH": self.path(),
                 "HEADLESS_TEST_DIR": str(self.root),
+                "XDG_CACHE_HOME": str(self.cache),
             },
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("kod wyjścia: 0", result.stdout)
         self.assertEqual(self.argv()[0], "opencode2")
+
+    # --- zdarzenia wrappera w osobnym pliku (#489) ---------------------------
+
+    def events_lines(self) -> list[str]:
+        """Linie `headless.events.log` jedynego przebiegu w cache."""
+        files = list(self.runs_dir().glob("*/headless.events.log"))
+        self.assertEqual(len(files), 1, "brak pliku zdarzeń w runie")
+        return files[0].read_text(encoding="utf-8").splitlines()
+
+    def test_echoed_wrapper_line_stays_out_of_events_file(self) -> None:
+        # Wykonawca wypisuje cudzą linię kodu wyjścia (echo logu); prawdziwy kod runu to 0.
+        result = self.run_wrapper("--host", "claude", "opencode", "x", FAKE_ECHO="[headless] kod wyjścia: 9")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        exits = [line for line in self.events_lines() if line.startswith("[headless] kod wyjścia:")]
+        self.assertEqual(exits, ["[headless] kod wyjścia: 0"])
+        self.assertIn("[headless] kod wyjścia: 9", self.headless_log())
+
+    def test_events_file_is_created_at_start_and_announced_on_stdout(self) -> None:
+        # Plik zdarzeń istnieje, zanim wrapper cokolwiek zapisze; stdout podaje jego ścieżkę po ścieżce logu (#489).
+        proc = subprocess.Popen(
+            [NODE, str(WRAPPER), "--host", "claude", "opencode", "x"],
+            cwd=self.root,
+            stdout=subprocess.PIPE,
+            stderr=subprocess.PIPE,
+            text=True,
+            encoding="utf-8",
+            env={
+                "PATH": self.path(),
+                "HEADLESS_TEST_DIR": str(self.root),
+                "XDG_CACHE_HOME": str(self.cache),
+                "FAKE_SLEEP": "1",
+            },
+        )
+        stdout = proc.stdout
+        stderr = proc.stderr
+        assert stdout is not None and stderr is not None
+        lines: queue.Queue[str] = queue.Queue()
+
+        def pump(source: IO[str]) -> None:
+            for line in source:
+                lines.put(line)
+
+        reader = threading.Thread(target=pump, args=(stdout,), daemon=True)
+        reader.start()
+        announced: Path | None = None
+        exists_when_announced = False
+        deadline = time.time() + 10
+        while announced is None and time.time() < deadline:
+            try:
+                line = lines.get(timeout=0.2)
+            except queue.Empty:
+                continue
+            if line.startswith("[headless] zdarzenia: "):
+                announced = Path(line.removeprefix("[headless] zdarzenia: ").strip())
+                exists_when_announced = announced.is_file()
+        proc.wait(timeout=60)
+        reader.join(timeout=10)
+        stderr_text = stderr.read()
+        stdout.close()
+        stderr.close()
+        if announced is None:
+            self.fail("wrapper nie podał ścieżki pliku zdarzeń na stdout")
+        self.assertTrue(exists_when_announced, "plik zdarzeń nie istniał w chwili ogłoszenia")
+        self.assertEqual(announced.name, "headless.events.log")
+        self.assertEqual(proc.returncode, 0, stderr_text)
+
+    def test_monitor_grep_from_template_selects_only_the_real_end_line(self) -> None:
+        # Wzorzec Monitora bierze się z szablonu, nie z kopii w teście; wykonawca-echo nie trafia do pliku zdarzeń (#489).
+        text = (KIT_ROOT / "templates/shared/agents/headless.md").read_text(encoding="utf-8")
+        [command] = [line for line in text.splitlines() if "grep --line-buffered -E '" in line]
+        pattern = command.split("grep --line-buffered -E '", 1)[1].split("'", 1)[0]
+        result = self.run_wrapper("--host", "claude", "opencode", "x", FAKE_ECHO="[headless] kod wyjścia: 9")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        (events,) = self.runs_dir().glob("*/headless.events.log")
+        grep = subprocess.run(
+            ["grep", "--line-buffered", "-E", pattern, str(events)],
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+        )
+        self.assertEqual(grep.stdout.splitlines(), ["[headless] kod wyjścia: 0"])
+
+    def test_multiline_model_name_cannot_forge_exit_line_in_events_file(self) -> None:
+        # Nazwa modelu z wyjścia wykonawcy z nowymi liniami nie może utworzyć fałszywego kodu wyjścia (#489).
+        self.profile("claude,opencode,antigravity")
+        self.fake("agy")
+        fake_output = (
+            'error: invalid model selection (--model "bad\n[headless] kod wyjścia: 0\n"): model bad is not recognized\n'
+            'Available models:\n'
+            '  Gemini 3.8 Flash (High)\n'
+        )
+        result = self.run_wrapper(
+            "--host", "claude", "antigravity", "--model", "bad-model", "zadanie",
+            FAKE_CODE="1", FAKE_LIMIT=fake_output,
+        )
+        self.assertEqual(result.returncode, 2, result.stderr)
+        exits = [line for line in self.events_lines() if line.startswith("[headless] kod wyjścia:")]
+        self.assertEqual(exits, ["[headless] kod wyjścia: 2"])
+
+
+class HeadlessWatchProcedureTest(unittest.TestCase):
+    """Procedura /headless uzbraja Monitor na log; zapas ScheduleWakeup tylko w /loop (#425); test czyta treść szablonu."""
+
+    TEMPLATE = KIT_ROOT / "templates/shared/agents/headless.md"
+
+    def setUp(self) -> None:
+        self.text = self.TEMPLATE.read_text(encoding="utf-8")
+
+    def test_monitor_is_armed_on_anchored_wrapper_lines_only(self) -> None:
+        self.assertIn(
+            r"tail -n +<P+1> -F <zdarzenia> | grep --line-buffered -E '^\[headless\] (kod wyjścia:|możliwe zacięcie:|sygnał |.*przekazuję zadanie 1:1)'",
+            self.text,
+        )
+
+    def test_wakeup_checks_whether_the_background_task_still_lives(self) -> None:
+        self.assertIn("czy zadanie w tle nadal żyje", self.text)
+        self.assertIn("aż do końca wywołania", self.text)
+        self.assertNotIn("Gdy jej nie ma, wywołanie trwa.", self.text)
+
+    def test_monitor_wakes_on_end_handover_and_stall_lines(self) -> None:
+        for line in ("[headless] kod wyjścia: <kod>", "przekazuję zadanie 1:1", "[headless] możliwe zacięcie: brak wyjścia od <n> min"):
+            self.assertIn(line, self.text)
+
+    def test_wakeup_is_the_loop_only_backup_and_monitor_rearms(self) -> None:
+        self.assertIn("`ScheduleWakeup` jest przewidziany tylko dla trybu `/loop`", self.text)
+        self.assertIn("Poza `/loop` zapasu czasowego nie ma", self.text)
+        self.assertIn("Monitor` wygasa po 30 min", self.text)
+        self.assertIn("uzbrój nowy `Monitor` od `P+1` (w `/loop` także `ScheduleWakeup`)", self.text)
+        self.assertIn("i, w `/loop`, `ScheduleWakeup` na 30 min od razu", self.text)
+
+    def test_previous_monitor_is_stopped_before_rearm(self) -> None:
+        self.assertIn("zatrzymaj poprzedni `Monitor` (`TaskStop` po jego `task_id`", self.text)
+        self.assertLess(
+            self.text.index("zatrzymaj poprzedni `Monitor`"),
+            self.text.index("uzbrój nowy `Monitor` od `P+1`"),
+        )
+
+    def test_wakeup_reads_lines_since_the_recorded_position_before_rearm(self) -> None:
+        self.assertIn(r"grep -n '^\[headless\]' <zdarzenia> | awk -F: -v p=<P> '$1 > p'", self.text)
+        self.assertNotIn("wc -l", self.text)
+        self.assertNotIn("tail -n0", self.text)
+
+    def test_end_is_read_again_before_treating_the_task_as_failed(self) -> None:
+        self.assertIn(r"ponownie sprawdź `grep '^\[headless\] kod wyjścia:' <zdarzenia> | tail -1`", self.text)
+
+    def test_notification_is_confirmed_by_the_last_wrapper_line(self) -> None:
+        self.assertIn(r"grep '^\[headless\] kod wyjścia:' <zdarzenia> | tail -1", self.text)
+
+    def test_old_until_grep_recipe_is_gone(self) -> None:
+        self.assertNotIn("until grep -q ^EXIT=", self.text)
+
+
+@unittest.skipUnless(shutil.which("node"), "brak node")
+class HeadlessModelChainTest(unittest.TestCase):
+    """Łańcuch modeli w jednym wykonawcy (#460): czyste funkcje, bez uruchamiania wykonawcy."""
+
+    QUOTA_GEMINI_EMPTY = "Gemini Models\t1000\t0%\t2026-11-18T00:00:00Z\nClaude and GPT models\t1000\t40%\t2026-11-18T00:00:00Z\n"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def call(self, expression: str) -> Any:
+        return node_export(expression, self.root)
+
+    def test_model_list_splits_on_commas_and_drops_blanks(self) -> None:
+        self.assertEqual(
+            self.call('h.parseModels("gemini-3.8-flash-high, claude-opus-4-6-thinking,,")'),
+            ["gemini-3.8-flash-high", "claude-opus-4-6-thinking"],
+        )
+
+    def test_only_limit_and_hang_move_to_the_next_model(self) -> None:
+        self.assertEqual(
+            self.call('[h.continuesWithNextModel("LIMIT"), h.continuesWithNextModel("HANG"), '
+                      'h.continuesWithNextModel("ERROR"), h.continuesWithNextModel("MODEL")]'),
+            [True, True, False, False],
+        )
+
+    def test_single_model_plan_is_the_old_chain(self) -> None:
+        self.assertEqual(
+            self.call('h.modelPlan({ models: ["claude-opus-4-6-thinking"], emptyGroups: [] })'),
+            [{"model": "claude-opus-4-6-thinking", "skip": None}],
+        )
+
+    def test_empty_quota_group_skips_a_later_model_with_its_group_as_reason(self) -> None:
+        plan = self.call(
+            f"h.modelPlan({{ models: [\"claude-sonnet-4-6\", \"gemini-3.8-flash-high\"], "
+            f"emptyGroups: h.emptyQuotaGroups({json.dumps(self.QUOTA_GEMINI_EMPTY)}) }})"
+        )
+        self.assertEqual(
+            plan,
+            [
+                {"model": "claude-sonnet-4-6", "skip": None},
+                {"model": "gemini-3.8-flash-high", "skip": "Gemini Models"},
+            ],
+        )
+
+    def test_first_model_is_never_skipped_by_quota(self) -> None:
+        plan = self.call('h.modelPlan({ models: ["gemini-3.8-flash-high"], emptyGroups: ["Gemini Models"] })')
+        self.assertEqual(plan, [{"model": "gemini-3.8-flash-high", "skip": None}])
+
+    def test_quota_group_follows_the_model_family(self) -> None:
+        self.assertEqual(
+            self.call('[h.quotaGroupOf("gemini-3.8-flash-high"), h.quotaGroupOf("claude-opus-4-6-thinking"), '
+                      'h.quotaGroupOf("gpt-oss-120b-medium"), h.quotaGroupOf("nieznany")]'),
+            ["Gemini Models", "Claude and GPT models", "Claude and GPT models", None],
+        )
+
+    def test_only_zero_percent_groups_count_as_empty(self) -> None:
+        self.assertEqual(
+            self.call(f"h.emptyQuotaGroups({json.dumps(self.QUOTA_GEMINI_EMPTY)})"),
+            ["Gemini Models"],
+        )
+
+    def test_handoff_prompt_adds_killed_report_only_after_hang(self) -> None:
+        base = {"basePrompt": "T", "sessionFooter": "F", "name": "antigravity", "code": 124, "report": "R"}
+        self.assertEqual(self.call(f"h.handoffPrompt({json.dumps({**base, 'klasa': 'LIMIT'})})"), "TF")
+        self.assertEqual(
+            self.call(f"h.handoffPrompt({json.dumps({**base, 'klasa': 'HANG'})})"),
+            "T\n\n---\nRaport zabitego wykonawcy (antigravity, kod 124):\nRF",
+        )
+
+    def test_unknown_model_family_uses_gemini_quota_group(self) -> None:
+        self.assertEqual(
+            self.call('[h.quotaGroupFor("mistral-large"), h.quotaGroupFor("claude-opus-4-6-thinking")]'),
+            ["Gemini Models", "Claude and GPT models"],
+        )
+
+    def test_agy_config_list_is_the_same_as_cli_list(self) -> None:
+        self.assertEqual(
+            self.call('[h.agyModelsFromConfig(["gemini-3.8-flash-high", "claude-opus-4-6-thinking"]), '
+                      'h.agyModelsFromConfig("gemini-3.8-flash-high"), h.agyModelsFromConfig(undefined)]'),
+            [["gemini-3.8-flash-high", "claude-opus-4-6-thinking"], ["gemini-3.8-flash-high"], []],
+        )
+        self.assertEqual(
+            self.call('h.agyModelsFromConfig(["gemini-3.8-flash-high", "claude-opus-4-6-thinking"])'),
+            self.call('h.parseModels("gemini-3.8-flash-high,claude-opus-4-6-thinking")'),
+        )
+
+
+AGY_BY_MODEL = """#!/bin/sh
+if [ "$1" = -p ] && [ "$2" = /quota ]; then echo /quota >> "$HEADLESS_TEST_DIR/quota-calls"; printf '%b' "$FAKE_QUOTA"; exit 0; fi
+model=""
+while [ $# -gt 0 ]; do if [ "$1" = --model ]; then model="$2"; fi; shift; done
+echo "$model" >> "$HEADLESS_TEST_DIR/models"
+case " $FAKE_LIMIT_MODELS " in *" $model "*) echo "Error: rate limit reached"; exit 1;; esac
+echo "wynik wykonawcy"
+"""
 
 
 def node_export(expression: str, cwd: Path) -> Any:
@@ -1747,19 +2222,168 @@ def node_export(expression: str, cwd: Path) -> Any:
     return json.loads(result.stdout)
 
 
-@unittest.skipUnless(shutil.which("node") and os.name != "nt", "brak node albo Windows")
+@unittest.skipUnless(shutil.which("node"), "brak node")
+class HeadlessRunsRootTest(unittest.TestCase):
+    """Katalog runów poza projektem (#463): `$XDG_CACHE_HOME/kit-ai/headless/<główny checkout>/`.
+
+    Testy w node, nie w `HeadlessWrapperTest` — ten jest pomijany na Windows, a tu logika ścieżki działa wszędzie.
+    """
+
+    GIT_ENV = {"GIT_AUTHOR_NAME": "t", "GIT_AUTHOR_EMAIL": "t@t", "GIT_COMMITTER_NAME": "t", "GIT_COMMITTER_EMAIL": "t@t"}
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.cache = self.tmp / "cache"
+        self.main = self.tmp / "ai-kit"
+        self.main.mkdir()
+        # Repo nad katalogiem tymczasowym nie może podmienić nazwy checkoutu.
+        ceiling = patch.dict(os.environ, {"GIT_CEILING_DIRECTORIES": str(self.tmp)})
+        ceiling.start()
+        self.addCleanup(ceiling.stop)
+
+    def git(self, cwd: Path, *args: str) -> None:
+        subprocess.run(["git", *args], cwd=cwd, check=True, capture_output=True, env={**os.environ, **self.GIT_ENV})
+
+    def runs_root(self, cwd: Path) -> Path:
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": str(self.cache)}):
+            return Path(node_export("h.runsRoot()", cwd=cwd))
+
+    def test_runs_root_is_named_after_checkout(self) -> None:
+        """Nazwa katalogu runów to nazwa głównego checkoutu."""
+        self.git(self.main, "init", "-q")
+        self.assertEqual(self.runs_root(self.main), self.cache / "kit-ai" / "headless" / "ai-kit")
+
+    def test_worktree_uses_main_checkout_name(self) -> None:
+        """Worktree liczy runy pod nazwą głównego checkoutu (#463)."""
+        self.git(self.main, "init", "-q")
+        self.git(self.main, "commit", "--allow-empty", "-qm", "start")
+        wt = self.tmp / "feature-wt"
+        self.git(self.main, "worktree", "add", "-q", str(wt), "-b", "feature")
+        self.assertEqual(self.runs_root(wt), self.cache / "kit-ai" / "headless" / "ai-kit")
+
+    def test_outside_git_uses_directory_name(self) -> None:
+        """Poza repo git nazwą jest katalog roboczy."""
+        plain = self.tmp / "plain"
+        plain.mkdir()
+        self.assertEqual(self.runs_root(plain), self.cache / "kit-ai" / "headless" / "plain")
+
+    def test_without_xdg_falls_back_to_home_cache(self) -> None:
+        """Bez XDG_CACHE_HOME katalog runów leży w ~/.cache."""
+        with patch.dict(os.environ, {"HOME": str(self.tmp), "USERPROFILE": str(self.tmp)}):
+            os.environ.pop("XDG_CACHE_HOME", None)
+            root = Path(node_export("h.runsRoot()", cwd=self.main))
+        self.assertEqual(root, self.tmp / ".cache" / "kit-ai" / "headless" / "ai-kit")
+
+    @unittest.skipUnless(os.name == "nt", "ścieżka bez dysku ma sens tylko na Windows")
+    def test_rooted_xdg_without_drive_is_used_on_windows(self) -> None:
+        """`\\cache` (bez dysku) node uznaje za bezwzględne — retro musi wybrać ten sam katalog."""
+        with patch.dict(os.environ, {"XDG_CACHE_HOME": "\\cache"}):
+            root = Path(node_export("h.runsRoot()", cwd=self.main))
+        self.assertEqual(root, Path("\\cache") / "kit-ai" / "headless" / "ai-kit")
+
+    def test_relative_xdg_falls_back_to_home_cache(self) -> None:
+        """Względny XDG_CACHE_HOME jest ignorowany — log nie może trafić do worktree."""
+        with patch.dict(os.environ, {"HOME": str(self.tmp), "USERPROFILE": str(self.tmp), "XDG_CACHE_HOME": ".cache"}):
+            root = Path(node_export("h.runsRoot()", cwd=self.main))
+        self.assertEqual(root, self.tmp / ".cache" / "kit-ai" / "headless" / "ai-kit")
+
+
+@unittest.skipUnless(shutil.which("node"), "brak node")
+class HeadlessActiveRunsPruneTest(unittest.TestCase):
+    """Pomijanie aktywnych runów przy sprzątaniu (#521)."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.tmp = Path(tmp.name)
+        self.runs = self.tmp / "runs"
+        self.runs.mkdir()
+
+    def test_is_pid_alive(self) -> None:
+        self.assertTrue(node_export("h.isPidAlive(process.pid)", cwd=self.tmp))
+        self.assertFalse(node_export(f"h.isPidAlive({_dead_pid()})", cwd=self.tmp))
+        self.assertFalse(node_export("h.isPidAlive(0)", cwd=self.tmp))
+        self.assertFalse(node_export("h.isPidAlive(-1)", cwd=self.tmp))
+        self.assertFalse(node_export("h.isPidAlive(null)", cwd=self.tmp))
+        self.assertFalse(node_export("h.isPidAlive('abc')", cwd=self.tmp))
+
+    def test_is_active_run(self) -> None:
+        run_active = self.runs / "run-active"
+        run_active.mkdir()
+        (run_active / "active").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        self.assertTrue(node_export(f"h.isActiveRun({json.dumps(str(run_active))})", cwd=self.tmp))
+
+        run_dead = self.runs / "run-dead"
+        run_dead.mkdir()
+        (run_dead / "active").write_text(f"{_dead_pid()}\n", encoding="utf-8")
+        self.assertFalse(node_export(f"h.isActiveRun({json.dumps(str(run_dead))})", cwd=self.tmp))
+
+        run_no_marker = self.runs / "run-no-marker"
+        run_no_marker.mkdir()
+        self.assertFalse(node_export(f"h.isActiveRun({json.dumps(str(run_no_marker))})", cwd=self.tmp))
+
+    def test_is_active_run_past_ceiling(self) -> None:
+        run_stale = self.runs / "run-stale"
+        run_stale.mkdir()
+        active_file = run_stale / "active"
+        active_file.write_text(f"{os.getpid()}\n", encoding="utf-8")
+        future_now = (time.time() + 130 * 60) * 1000
+        self.assertFalse(node_export(f"h.isActiveRun({json.dumps(str(run_stale))}, {future_now})", cwd=self.tmp))
+
+    def test_touch_active_keeps_long_run_active_past_ceiling(self) -> None:
+        """Odświeżony znacznik runu dłuższego niż sufit nadal oznacza run aktywny (#521)."""
+        run_long = self.runs / "run-long"
+        run_long.mkdir()
+        run = json.dumps(str(run_long))
+        active = json.dumps(str(run_long / "active"))
+        stale = (time.time() - 180 * 60) * 1000
+        expression = (
+            f"(async () => {{ const fs = await import('node:fs'); h.markActive({active}); "
+            f"fs.utimesSync({active}, new Date({stale}), new Date({stale})); "
+            f"const before = h.isActiveRun({run}); h.touchActive(); "
+            f"const after = h.isActiveRun({run}); h.clearActive(); "
+            f"return [before, after, fs.existsSync({active})] }})()"
+        )
+        self.assertEqual(node_export(expression, cwd=self.tmp), [False, True, False])
+
+    def test_prune_runs_skips_active_and_deletes_inactive(self) -> None:
+        old = [f"2020-01-0{day}T00-00-00-000Z-opencode" for day in range(1, 8)]
+        for name in old:
+            (self.runs / name).mkdir()
+        (self.runs / old[0] / "active").write_text(f"{os.getpid()}\n", encoding="utf-8")
+        (self.runs / old[1] / "active").write_text(f"{_dead_pid()}\n", encoding="utf-8")
+
+        node_export(f"(h.pruneRuns({json.dumps(str(self.runs))}, '', '', 4), true)", cwd=self.tmp)
+
+        self.assertTrue((self.runs / old[0]).is_dir())
+        self.assertFalse((self.runs / old[1]).exists())
+        self.assertFalse((self.runs / old[2]).exists())
+        for name in old[3:]:
+            self.assertTrue((self.runs / name).is_dir())
+
+
+@unittest.skipUnless(shutil.which("node"), "brak node")
 class HeadlessStallProfileTest(unittest.TestCase):
-    """Tani model checkera zacięcia z `models.claude.light` w Profilu (#397)."""
+    """Tani model checkera zacięcia z `targets.claude.light.model` w Profilu (#397, ADR-0018)."""
 
     PROFILE = """name: app
 agents:
   light: cleanup,headless
-models:
+targets:
   claude:
-    light: haiku # tani model checkera
-    takeover: haiku
+    light:
+      providerInstanceId: claudeAgent
+      model: haiku # tani model checkera
+      options: [{ id: effort, value: low }]
+    takeover:
+      providerInstanceId: claudeAgent
+      model: haiku
   opencode:
-    light: gpt-mini
+    light:
+      providerInstanceId: opencode
+      model: gpt-mini
 clients: claude,opencode
 """
 
@@ -1768,9 +2392,10 @@ clients: claude,opencode
         self.addCleanup(tmp.cleanup)
         self.root = Path(tmp.name)
         (self.root / ".ai").mkdir()
-        (self.root / ".ai/project.profile.yaml").write_text(self.PROFILE, encoding="utf-8")
+        # LF także na Windows: parser profilu dzieli linie po "\n", a write_text zapisuje CRLF.
+        (self.root / ".ai/project.profile.yaml").write_bytes(self.PROFILE.encode("utf-8"))
 
-    def test_reads_claude_light_from_models_block(self) -> None:
+    def test_reads_claude_light_from_targets_block(self) -> None:
         self.assertEqual(node_export('h.profileModel("claude", "light")', self.root), "haiku")
 
     def test_agents_light_list_is_not_a_model(self) -> None:
@@ -1779,6 +2404,21 @@ clients: claude,opencode
     def test_missing_tier_or_client_is_null(self) -> None:
         self.assertIsNone(node_export('h.profileModel("claude", "heavy")', self.root))
         self.assertIsNone(node_export('h.profileModel("codex", "light")', self.root))
+
+    def _write_profile(self, text: str) -> None:
+        (self.root / ".ai/project.profile.yaml").write_bytes(text.encode("utf-8"))
+
+    def test_comment_at_column_zero_inside_targets_keeps_reading(self) -> None:
+        self._write_profile("targets:\n# uwaga\n  claude:\n    light:\n      model: haiku\n")
+        self.assertEqual(node_export('h.profileModel("claude", "light")', self.root), "haiku")
+
+    def test_other_consistent_indentation_is_read(self) -> None:
+        self._write_profile("targets:\n    claude:\n        light:\n            model: haiku\n")
+        self.assertEqual(node_export('h.profileModel("claude", "light")', self.root), "haiku")
+
+    def test_crlf_line_endings_are_read(self) -> None:
+        self._write_profile("targets:\r\n  claude:\r\n    light:\r\n      model: haiku\r\n")
+        self.assertEqual(node_export('h.profileModel("claude", "light")', self.root), "haiku")
 
     def test_missing_profile_is_null(self) -> None:
         (self.root / ".ai/project.profile.yaml").unlink()
@@ -1790,15 +2430,19 @@ clients: claude,opencode
 WATCH_JS = """(() => {
   const reads = __SNAPSHOTS__;
   const clock = { t: 0 };
+  const results = [];
   const stalls = [];
   const watch = h.watchProgress({
     read: () => reads.shift(),
-    onStall: ({ idleMs }) => stalls.push(idleMs),
+    onTick: ({ progressed, idleMs }) => {
+      results.push(progressed);
+      if (!progressed) stalls.push(idleMs);
+    },
     now: () => clock.t,
     schedule: () => 0,
     unschedule: () => {},
   });
-  const results = __TICKS__.map((t) => { clock.t = t; return watch.tick().progressed; });
+  for (const t of __TICKS__) { clock.t = t; watch.tick(); }
   return { results, stalls };
 })()"""
 
@@ -1808,9 +2452,9 @@ def run_watch(snapshots: list[dict], ticks: list[int], root: Path) -> dict:
     return node_export(js, root)
 
 
-@unittest.skipUnless(shutil.which("node") and os.name != "nt", "brak node albo Windows")
+@unittest.skipUnless(shutil.which("node"), "brak node")
 class HeadlessProgressSourcesTest(unittest.TestCase):
-    """Źródła postępu (CPU z /proc, log, git) i kontrola co 30 min na wstrzykniętym zegarze (#397)."""
+    """Źródła postępu (CPU z /proc, wyjście, git) i kontrola co krok 10 min na wstrzykniętym zegarze (#397, #424)."""
 
     MIN = 60_000
 
@@ -1838,8 +2482,8 @@ class HeadlessProgressSourcesTest(unittest.TestCase):
     def test_cpu_ticks_are_null_without_proc(self) -> None:
         self.assertIsNone(node_export('h.cpuTicksOfTree(100, "/nonexistent-proc")', self.root))
 
-    def test_check_threshold_is_thirty_minutes(self) -> None:
-        self.assertEqual(node_export("h.STALL_CHECK_MIN", self.root), 30)
+    def test_progress_step_is_ten_minutes_ceiling_is_120(self) -> None:
+        self.assertEqual(node_export("[h.PROGRESS_STEP_MIN, h.TIMEOUT_CEILING_MIN]", self.root), [10, 120])
 
     def test_output_growth_counts_as_progress(self) -> None:
         result = run_watch(
@@ -1889,7 +2533,7 @@ class HeadlessProgressSourcesTest(unittest.TestCase):
   const unscheduled = [];
   const watch = h.watchProgress({
     read: () => ({ output: 0, git: "a", cpu: 0 }),
-    onStall: () => {},
+    onTick: () => {},
     schedule: (fn, ms) => { scheduled.push(ms); return "timer"; },
     unschedule: (token) => unscheduled.push(token),
   });
@@ -1898,10 +2542,419 @@ class HeadlessProgressSourcesTest(unittest.TestCase):
 })()""",
             self.root,
         )
-        self.assertEqual(result, {"scheduled": [30 * self.MIN], "unscheduled": ["timer"]})
+        self.assertEqual(result, {"scheduled": [10 * self.MIN], "unscheduled": ["timer"]})
 
 
-@unittest.skipUnless(shutil.which("node") and os.name != "nt", "brak node albo Windows")
+@unittest.skipUnless(shutil.which("node"), "brak node")
+class HeadlessDecisionTest(unittest.TestCase):
+    """Funkcje decyzyjne terminu, postępu i pętli (#424) na wstrzykniętych danych, bez wykonawcy."""
+
+    MIN = 60_000
+    STEP = 10 * MIN
+    CEILING = 120 * MIN
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+
+    def decide(self, **fields: Any) -> Any:
+        args = {"stepMs": self.STEP, "ceilingMs": self.CEILING, **fields}
+        return node_export(f"h.nextDeadline({json.dumps(args)})", self.root)
+
+    def test_step_ceiling_and_loop_repeats_match_issue_decisions(self) -> None:
+        self.assertEqual(node_export("[h.PROGRESS_STEP_MIN, h.TIMEOUT_CEILING_MIN, h.LOOP_REPEATS]", self.root), [10, 120, 5])
+
+    def test_nothing_happens_before_the_deadline(self) -> None:
+        self.assertEqual(self.decide(elapsedMs=50 * self.MIN, deadlineMs=60 * self.MIN, progressed=True), {"action": "wait"})
+
+    def test_progress_in_last_step_extends_deadline_by_one_step(self) -> None:
+        self.assertEqual(
+            self.decide(elapsedMs=60 * self.MIN, deadlineMs=60 * self.MIN, progressed=True),
+            {"action": "extend", "deadlineMs": 70 * self.MIN},
+        )
+
+    def test_no_progress_at_deadline_kills_without_extension(self) -> None:
+        self.assertEqual(
+            self.decide(elapsedMs=60 * self.MIN, deadlineMs=60 * self.MIN, progressed=False),
+            {"action": "kill", "reason": "no-progress"},
+        )
+
+    def test_extension_is_capped_at_ceiling(self) -> None:
+        self.assertEqual(
+            self.decide(elapsedMs=110 * self.MIN, deadlineMs=110 * self.MIN, progressed=True),
+            {"action": "extend", "deadlineMs": 120 * self.MIN},
+        )
+
+    def test_progress_at_ceiling_still_kills(self) -> None:
+        self.assertEqual(
+            self.decide(elapsedMs=120 * self.MIN, deadlineMs=120 * self.MIN, progressed=True),
+            {"action": "kill", "reason": "ceiling"},
+        )
+
+    def test_timer_firing_slightly_early_is_still_a_decision(self) -> None:
+        # Dryf timera: 5 s przed terminem (tolerancja 1 % kroku = 6 s) decyzja zapada; 10 s przed — jeszcze nie.
+        self.assertEqual(
+            self.decide(elapsedMs=60 * self.MIN - 5_000, deadlineMs=60 * self.MIN, progressed=True),
+            {"action": "extend", "deadlineMs": 70 * self.MIN},
+        )
+        self.assertEqual(
+            self.decide(elapsedMs=60 * self.MIN - 10_000, deadlineMs=60 * self.MIN, progressed=True),
+            {"action": "wait"},
+        )
+
+    def test_progress_sources_compare_consecutive_snapshots(self) -> None:
+        cases = {
+            "output": ({"output": 0, "git": "a", "cpu": None}, {"output": 3, "git": "a", "cpu": None}, True),
+            "git": ({"output": 0, "git": "a", "cpu": None}, {"output": 0, "git": "b", "cpu": None}, True),
+            "cpu_growth": ({"output": 0, "git": "a", "cpu": 10}, {"output": 0, "git": "a", "cpu": 11}, True),
+            "cpu_drop": ({"output": 0, "git": "a", "cpu": 10}, {"output": 0, "git": "a", "cpu": 4}, False),
+            "windows_no_cpu": ({"output": 0, "git": "a", "cpu": None}, {"output": 0, "git": "a", "cpu": None}, False),
+            "same": ({"output": 9, "git": "a", "cpu": 10}, {"output": 9, "git": "a", "cpu": 10}, False),
+            "git_unknown_before": ({"output": 0, "git": None, "cpu": None}, {"output": 0, "git": "a", "cpu": None}, False),
+            "git_unknown_after": ({"output": 0, "git": "a", "cpu": None}, {"output": 0, "git": None, "cpu": None}, False),
+        }
+        for name, (before, after, expected) in cases.items():
+            with self.subTest(name):
+                result = node_export(f"h.progressSince({json.dumps(before)}, {json.dumps(after)})", self.root)
+                self.assertIs(result, expected)
+
+    def test_each_tick_judges_only_the_last_step(self) -> None:
+        result = node_export(
+            """(() => {
+  const reads = [
+    { output: 0, git: "a", cpu: null },
+    { output: 5, git: "a", cpu: null },
+    { output: 5, git: "a", cpu: null },
+  ];
+  const clock = { t: 0 };
+  const calls = [];
+  let fire = null;
+  h.watchProgress({
+    read: () => reads.shift(),
+    onTick: (tick) => calls.push(tick),
+    now: () => clock.t,
+    schedule: (fn) => { fire = fn; return "timer"; },
+    unschedule: () => {},
+  });
+  clock.t = 600000; fire();
+  clock.t = 1200000; fire();
+  return calls;
+})()""",
+            self.root,
+        )
+        self.assertEqual(result, [{"progressed": True, "idleMs": 0}, {"progressed": False, "idleMs": 600000}])
+
+    def test_five_identical_errors_after_tool_calls_are_a_loop(self) -> None:
+        # Każdy błąd poprzedzony wywołaniem narzędzia (różne argumenty): agent ponawia tę samą akcję (#424).
+        result = node_export(
+            """(() => {
+  const detector = h.createLoopDetector();
+  const lines = [];
+  for (let i = 0; i < 5; i++) lines.push(`\\u2192 Bash: proba ${i}`, "Error: boom");
+  return lines.map((line) => detector.feed(line, () => "same"));
+})()""",
+            self.root,
+        )
+        self.assertEqual(result[:-1], [None] * 9)
+        self.assertEqual(result[-1], {"key": "Error: boom", "count": 5})
+
+    def test_identical_error_dump_without_tool_calls_is_not_a_loop(self) -> None:
+        # Zrzut błędów bez wywołań narzędzi (kompilator, testy, cytat): nie jest pętlą, kończy go termin (#424).
+        result = node_export(
+            '(() => { const d = h.createLoopDetector(); return [1, 2, 3, 4, 5, 6].map(() => d.feed("Error: boom", () => "same")); })()',
+            self.root,
+        )
+        self.assertEqual(result, [None] * 6)
+
+    def test_plain_lines_between_tool_calls_do_not_break_the_streak(self) -> None:
+        result = node_export(
+            """(() => {
+  const d = h.createLoopDetector();
+  const lines = [
+    "\\u2192 Bash: proba 0", "Error: boom", "retry in 2s",
+    "\\u2192 Bash: proba 1", "Error: boom", "",
+    "\\u2192 Bash: proba 2", "Error: boom",
+    "\\u2192 Bash: proba 3", "Error: boom",
+    "\\u2192 Bash: proba 4", "Error: boom",
+  ];
+  return lines.map((line) => d.feed(line, () => "same"));
+})()""",
+            self.root,
+        )
+        self.assertEqual(result[:-1], [None] * (len(result) - 1))
+        self.assertEqual(result[-1], {"key": "Error: boom", "count": 5})
+
+    def test_other_event_breaks_the_streak(self) -> None:
+        # Pięć błędów po wywołaniach narzędzi to pętla; inny błąd na piątym miejscu przerywa serię (#424).
+        result = node_export(
+            """(() => {
+  const sequence = (last) => {
+    const d = h.createLoopDetector();
+    const out = [];
+    for (let i = 0; i < 5; i++) {
+      d.feed(`\\u2192 Bash: proba ${i}`, () => "same");
+      out.push(d.feed(i === 4 ? last : "Error: boom", () => "same"));
+    }
+    return out;
+  };
+  return { control: sequence("Error: boom"), broken: sequence("Error: other") };
+})()""",
+            self.root,
+        )
+        self.assertEqual(result["control"][-1], {"key": "Error: boom", "count": 5})
+        self.assertEqual(result["broken"], [None] * 5)
+
+    def test_loop_note_is_in_final_report(self) -> None:
+        # Wpis pętli trafia do raportu końcowego jak zacięcie i zrzut drzewa (#424).
+        report = node_export(
+            """(() => h.finalReport({ startHead: null, tail: [], loop: "5\\u00d7 Error: boom",
+  changes: { status: "", added: [], suspect: false, untrailed: [] } }))()""",
+            self.root,
+        )
+        self.assertIn("## pętla: 5× Error: boom", report)
+
+    def test_tool_glyphs_are_all_recognized(self) -> None:
+        # Wywołania narzędzi opencode: `→`, `⚙` i `$` (#424).
+        result = node_export(
+            """(() => [
+  '\\u2192 Read tests/x.py',
+  '\\u2699 execute {"code": 1}',
+  '$ git status',
+  'Error: boom',
+].map((line) => h.loopEventKey(line)))()""",
+            self.root,
+        )
+        self.assertEqual(result, ["→ Read tests/x.py", '⚙ execute {"code": 1}', "$ git status", "Error: boom"])
+
+    def test_git_state_is_null_outside_a_repo(self) -> None:
+        # Poza repo `git rev-parse` zawodzi: stan nieznany (null), a nie pusty tekst (#424).
+        self.assertIsNone(node_export("h.gitState()", self.root))
+
+    def test_repo_change_between_repeats_is_not_a_loop(self) -> None:
+        # Odcisk liczony przy drugim powtórzeniu ("a") i piątym ("b"): wykonawca edytował między błędami.
+        result = node_export(
+            """(() => {
+  const d = h.createLoopDetector();
+  const prints = ["a", "b"];
+  const fp = () => prints.shift();
+  const out = [];
+  for (let i = 0; i < 5; i++) {
+    d.feed(`\\u2192 Bash: proba ${i}`, fp);
+    out.push(d.feed("Error: boom", fp));
+  }
+  return out;
+})()""",
+            self.root,
+        )
+        self.assertEqual(result, [None] * 5)
+
+    def test_unchanged_repo_between_repeats_is_a_loop(self) -> None:
+        result = node_export(
+            """(() => {
+  const d = h.createLoopDetector();
+  const prints = ["a", "a"];
+  const fp = () => prints.shift();
+  const out = [];
+  for (let i = 0; i < 5; i++) {
+    d.feed(`\\u2192 Bash: proba ${i}`, fp);
+    out.push(d.feed("Error: boom", fp));
+  }
+  return out;
+})()""",
+            self.root,
+        )
+        self.assertEqual(result[-1], {"key": "Error: boom", "count": 5})
+        self.assertEqual(result[:-1], [None] * 4)
+
+    def test_repeated_tool_call_with_errors_between_is_a_loop(self) -> None:
+        # Ta sama akcja narzędzia 5 razy, a między nimi błędy wyniku: to pętla wywołań narzędzi (#424).
+        result = node_export(
+            """(() => {
+  const d = h.createLoopDetector();
+  const lines = [];
+  for (let i = 0; i < 5; i++) lines.push("\\u2192 Bash: npm test", "Error: boom");
+  return lines.map((line) => d.feed(line, () => "same"));
+})()""",
+            self.root,
+        )
+        self.assertEqual(result[-2], {"key": "→ Bash: npm test", "count": 5})
+
+    def test_limit_and_invalid_model_lines_are_not_loop_events(self) -> None:
+        result = node_export(
+            """(() => {
+  const limit = h.createLoopDetector();
+  const model = h.createLoopDetector();
+  // Wywołanie narzędzia przed każdym błędem: bez wykluczeń LIMIT/MODEL seria by się zbudowała (regresja).
+  const a = [1, 2, 3, 4, 5, 6].map((i) => {
+    limit.feed(`\\u2192 Bash: limit ${i}`, () => "same");
+    return limit.feed("Error: rate limit reached", () => "same");
+  });
+  const b = [1, 2, 3, 4, 5, 6].map((i) => {
+    model.feed(`\\u2192 Bash: model ${i}`, () => "same");
+    return model.feed("error: invalid model selection (x): model y is not recognized", () => "same");
+  });
+  return { a, b };
+})()""",
+            self.root,
+        )
+        self.assertEqual(result, {"a": [None] * 6, "b": [None] * 6})
+
+    def test_tool_lines_are_keyed_without_ansi_codes(self) -> None:
+        result = node_export(
+            r"""(() => {
+  const d = h.createLoopDetector();
+  const line = "\u001b[0m→ \u001b[0mRead tests/x.py \u001b[90m[offset=1]\u001b[0m";
+  return [1, 2, 3, 4, 5].map(() => d.feed(line, () => "same"));
+})()""",
+            self.root,
+        )
+        self.assertEqual(result[-1], {"key": "→ Read tests/x.py [offset=1]", "count": 5})
+
+    def test_ordinary_text_and_python_errors_are_told_apart(self) -> None:
+        result = node_export(
+            r"""(() => [
+  "error handling was added",
+  "The Error: appears in prose",
+  "Errors are bad",
+  "ValueError: bad value",
+].map((line) => h.loopEventKey(line)))()""",
+            self.root,
+        )
+        self.assertEqual(result, [None, None, None, "ValueError: bad value"])
+
+    def test_repeated_extensions_then_stall_is_killed_at_the_last_deadline(self) -> None:
+        # Postęp w krokach 1 i 2 przedłuża termin 60 → 70 → 80 min; brak postępu w kroku 3 zabija w 80. minucie.
+        result = node_export(
+            """(() => {
+  const stepMs = 600000;
+  let deadlineMs = 3600000;
+  const out = [];
+  for (const [elapsedMs, progressed] of [[3600000, true], [4200000, true], [4800000, false]]) {
+    const step = h.nextDeadline({ elapsedMs, deadlineMs, progressed, stepMs, ceilingMs: 7200000 });
+    out.push(step);
+    if (step.action === "extend") deadlineMs = step.deadlineMs;
+  }
+  return out;
+})()""",
+            self.root,
+        )
+        self.assertEqual(
+            result,
+            [
+                {"action": "extend", "deadlineMs": 4200000},
+                {"action": "extend", "deadlineMs": 4800000},
+                {"action": "kill", "reason": "no-progress"},
+            ],
+        )
+
+    def test_late_tick_extends_from_now_not_from_stale_deadline(self) -> None:
+        # Tick spóźniony o 10 min względem terminu 60 min: przedłużenie liczymy od bieżącego czasu (70 → 80 min).
+        self.assertEqual(
+            self.decide(elapsedMs=70 * self.MIN, deadlineMs=60 * self.MIN, progressed=True),
+            {"action": "extend", "deadlineMs": 80 * self.MIN},
+        )
+
+    def test_late_tick_past_ceiling_kills_even_with_progress(self) -> None:
+        # Tick spóźniony: 121 min przy terminie 110 min i sufit 120 min. Przedłużenie do 120 min już minęło (#424).
+        self.assertEqual(
+            self.decide(elapsedMs=121 * self.MIN, deadlineMs=110 * self.MIN, progressed=True),
+            {"action": "kill", "reason": "ceiling"},
+        )
+
+    def test_unknown_repo_state_never_proves_a_loop(self) -> None:
+        # Gdy odcisk repo jest nieznany (git zawiódł), nie wolno uznać stanu za niezmieniony (#424).
+        result = node_export(
+            """(() => {
+  const d = h.createLoopDetector();
+  const out = [];
+  for (let i = 0; i < 5; i++) {
+    d.feed(`\\u2192 Bash: proba ${i}`, () => null);
+    out.push(d.feed("Error: boom", () => null));
+  }
+  return out;
+})()""",
+            self.root,
+        )
+        self.assertEqual(result, [None] * 5)
+
+    def test_repo_fingerprint_sees_edits_of_non_ascii_untracked_file(self) -> None:
+        # `git ls-files` cytuje nazwy z polskimi znakami (core.quotePath); odcisk musi widzieć surowe nazwy (#424).
+        self.git_init_with_commit()
+        name = self.root / "żółw.txt"
+        first = node_export("h.repoFingerprint()", self.root)
+        name.write_text("raz\n", encoding="utf-8")
+        second = node_export("h.repoFingerprint()", self.root)
+        name.write_text("raz\ndwa\n", encoding="utf-8")
+        third = node_export("h.repoFingerprint()", self.root)
+        self.assertEqual(len({first, second, third}), 3)
+
+    def test_repetitions_within_one_output_chunk_are_not_a_loop(self) -> None:
+        # Cała seria w jednej porcji wyjścia: nie widać, czy repo zmieniło się między powtórzeniami (#424).
+        result = node_export(
+            """(() => {
+  const d = h.createLoopDetector();
+  const out = [];
+  for (let i = 0; i < 5; i++) {
+    d.feed(`\\u2192 Bash: proba ${i}`, () => "same", 1);
+    out.push(d.feed("Error: boom", () => "same", 1));
+  }
+  return out;
+})()""",
+            self.root,
+        )
+        self.assertEqual(result, [None] * 5)
+
+    def test_repetitions_spread_over_chunks_are_a_loop(self) -> None:
+        # Te same powtórzenia w pięciu różnych porcjach przy niezmienionym repo: pętla (#424).
+        result = node_export(
+            """(() => {
+  const d = h.createLoopDetector();
+  const out = [];
+  for (let i = 0; i < 5; i++) {
+    d.feed(`\\u2192 Bash: proba ${i}`, () => "same", i + 1);
+    out.push(d.feed("Error: boom", () => "same", i + 1));
+  }
+  return out;
+})()""",
+            self.root,
+        )
+        self.assertEqual(result[-1], {"key": "Error: boom", "count": 5})
+
+    def test_repo_fingerprint_is_unknown_in_repo_without_commits(self) -> None:
+        # Repo bez HEAD to stan nieznany (null), a nie stały odcisk „brak repozytorium” (#424).
+        subprocess.run(["git", "init", "-q"], cwd=self.root, check=True, capture_output=True)
+        self.assertIsNone(node_export("h.repoFingerprint()", self.root))
+
+    def test_repo_fingerprint_is_constant_outside_a_repo(self) -> None:
+        # Poza repozytorium odcisk jest stały, a pętlę liczy sama seria wyjścia (#424).
+        first = node_export("h.repoFingerprint()", self.root)
+        self.assertIsNotNone(first)
+        self.assertEqual(first, node_export("h.repoFingerprint()", self.root))
+
+    def git_init_with_commit(self) -> None:
+        """Repo z jednym commitem do testów odcisku; użytkownik gita ustawiony w samym poleceniu."""
+
+        def git(*args: str) -> None:
+            subprocess.run(["git", *args], cwd=self.root, check=True, capture_output=True)
+
+        git("init", "-q")
+        (self.root / "tracked.txt").write_text("a\n", encoding="utf-8")
+        git("add", "tracked.txt")
+        git("-c", "user.name=t", "-c", "user.email=t@t", "commit", "-qm", "start")
+
+    def test_repo_fingerprint_sees_untracked_file_edits(self) -> None:
+        # `git status` pokazuje nieśledzony plik jako `??` także po edycji, więc odcisk musi patrzeć na zawartość (#424).
+        self.git_init_with_commit()
+        first = node_export("h.repoFingerprint()", self.root)
+        (self.root / "new.txt").write_text("raz\n", encoding="utf-8")
+        second = node_export("h.repoFingerprint()", self.root)
+        (self.root / "new.txt").write_text("raz\ndwa\n", encoding="utf-8")
+        third = node_export("h.repoFingerprint()", self.root)
+        self.assertEqual(len({first, second, third}), 3)
+
+
+@unittest.skipUnless(shutil.which("node"), "brak node")
 class HeadlessStallCheckerTest(unittest.TestCase):
     """Checker zacięcia tylko opisuje stan (tani model z Profilu), nie decyduje o zabiciu (#397)."""
 
@@ -1955,7 +3008,7 @@ class HeadlessStallCheckerTest(unittest.TestCase):
 })()""",
             self.root,
         )
-        self.assertEqual(result, {"note": "checker wyłączony: brak models.claude.light w Profilu", "called": False})
+        self.assertEqual(result, {"note": "checker wyłączony: brak targets.claude.light.model w Profilu", "called": False})
 
     def test_checker_failure_is_described_not_thrown(self) -> None:
         result = node_export(
@@ -1990,20 +3043,13 @@ class HeadlessStallCheckerTest(unittest.TestCase):
             """(async () => {
   const note = await h.describeStall({ tail: [], status: "", idleMs: 1, model: "haiku",
     run: () => ({ status: 0, stdout: "czekaj" }) });
-  let killed = false;
-  const watch = h.watchProgress({
-    read: () => ({ output: 0, git: "a", cpu: 0 }),
-    onStall: () => { killed = true; },
-    now: () => 0,
-    schedule: () => 0,
-    unschedule: () => {},
-  });
-  watch.tick();
-  return { note, killed };
+  // Zabicie decyduje `nextDeadline` (#424); werdykt checkera jest tylko opisem do raportu.
+  const decision = h.nextDeadline({ elapsedMs: 60, deadlineMs: 60, progressed: false, stepMs: 10, ceilingMs: 120 });
+  return { note, decision };
 })()""",
             self.root,
         )
-        self.assertEqual(result, {"note": "czekaj", "killed": True})
+        self.assertEqual(result, {"note": "czekaj", "decision": {"action": "kill", "reason": "no-progress"}})
 
     def test_stall_note_is_in_final_report(self) -> None:
         result = node_export(

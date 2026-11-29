@@ -12,6 +12,7 @@ import yaml
 from guides.clients import expand_clients, format_clients_arg, normalize_client_id, parse_clients, parse_codegraph_clients
 from guides.manifest import BundleRule, Manifest, Mappings, load_manifest
 from guides.host_profile import VPS_LIGHTWEIGHT_MODULE, detect_host_profile
+from guides.integrations import parse_integrations
 
 CODEGEN_SLOT = "codegen"
 AUTH_SLOT = "auth"
@@ -383,6 +384,56 @@ def _demote_headings(text: str) -> str:
     )
 
 
+_CLIENT_COMMAND_FORMS: dict[str, tuple[str, str]] = {
+    "cursor": ("`/<komenda>`", "—"),
+    "claude": ("`/kit-ai:<komenda>`", "—"),
+    "codex": ("`$kit-ai:<komenda>`", "w T3: `/skill:kit-ai:<komenda>`"),
+    "vscode": ("`/<komenda>`", "odłożony (#522)"),
+    "kiro": ("`/<komenda>`", "—"),
+    "kilo": ("`/<komenda>`", "—"),
+    "antigravity": ("`/kit-ai:<komenda>`", "w T3: `/skill:kit-ai:<komenda>`"),
+    "opencode": ("`/kit-ai/<komenda>`", "—"),
+}
+
+
+def _render_command_mapping(client_ids: Sequence[str]) -> list[str]:
+    """
+    Zrenderuj tabelę mapowania neutralnych nazw komend kita na formy per klient (#532).
+
+    Args:
+        client_ids: Aktywne identyfikatory klientów z ``--clients``.
+
+    Returns:
+        list[str]: Wiersze sekcji Markdown lub pusta lista, gdy brak klientów.
+    """
+    rows = [
+        f"| `{cid}` | {form} | {notes} |"
+        for cid in client_ids
+        if (entry := _CLIENT_COMMAND_FORMS.get(cid)) is not None
+        for form, notes in (entry,)
+    ]
+    if not rows:
+        return []
+    return [
+        "",
+        "### Mapowanie komend kita",
+        "",
+        "Komendy kita w tym pliku i `BUGBOT.md` mają nazwy neutralne (np. `git-start`). Zewnętrzne skille (`/tdd`, `/grill-me`, `/goal`) bez zmian.",
+        "",
+        "| Klient | Wywołanie | Uwagi |",
+        "|---|---|---|",
+        *rows,
+    ]
+
+
+# Reguła dla PR-ów spoza `git-end` (np. utworzonych narzędziem T3), #578.
+CODERABBIT_TRIGGER_RULE_PL = (
+    "- **CodeRabbit:** PR utworzony poza `git-end`, a bot pisze `does not receive automatic reviews` "
+    "→ komentarz `@coderabbitai full review`, po każdym pushu poprawki `@coderabbitai review` "
+    "(reguły w `git-end`, krok 4: „Wyzwalacz review bota”)."
+)
+
+
 def render_project_brief(
     *,
     name: str,
@@ -398,6 +449,7 @@ def render_project_brief(
     codegraph_content: str | None = None,
     client: str | None = None,
     codegraph_clients: object = None,
+    integrations: Sequence[str] = (),
 ) -> str:
     """
     Zrenderuj brief projektu z Profilu i overlayu — jedno źródło dla pliku i MCP.
@@ -422,6 +474,8 @@ def render_project_brief(
         codegraph_content: Treść modułu ``core:tooling-codegraph`` albo ``None``;
             trafia do briefu tylko, gdy ``clients:`` obejmuje ``claude``
             (Cursor ma własną regułę ``.cursor/rules/codegraph.mdc``).
+        integrations: Znane integracje z Profilu; ``coderabbit`` dodaje regułę
+            wyzwalacza review bota dla PR-ów spoza ``git-end`` (#578).
 
     Returns:
         str: Treść bloku briefu (bez znaczników ``kit:brief``).
@@ -490,6 +544,8 @@ def render_project_brief(
             f"- **Komendy:** {commands_line}",
             f"- **Bundle:** {', '.join(f'`{bundle}`' for bundle in bundle_names)}",
             f"- **Moduły ({len(visible_modules)}):** {modules_line}",
+            *([CODERABBIT_TRIGGER_RULE_PL] if "coderabbit" in integrations else []),
+            *_render_command_mapping(client_ids),
             *codegraph_section,
         ]
     )
@@ -515,6 +571,8 @@ class ResolvedProfile:
     language_module_id: str
     unrecognised_decisions: tuple[tuple[str, str], ...]
     deprecated_aliases: tuple[tuple[str, str], ...]
+    integrations: tuple[str, ...] = ()
+    integration_warnings: tuple[str, ...] = ()
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -976,6 +1034,7 @@ def _build_bundle_content(
             continue
 
         body = info.path.read_text(encoding="utf-8").strip()
+        body = manifest.resolve_text(body, "shared")
         parts.append(f"<!-- module:{module_id} -->\n\n{body}")
 
     header = f"# Bundle: {bundle_name}\n\n"
@@ -1187,6 +1246,7 @@ def resolve_profile(
     overlay_content = _load_overlays(profile_data, resolved_workspace, extra_overlays)
     unknown_decisions = unrecognised_decisions(profile_data, manifest.mappings)
     deprecated_aliases = used_aliases(profile_data, manifest.mappings)
+    parsed_integrations = parse_integrations(profile_data.get("integrations"))
     lang_module = manifest.mappings.languages.module_for(language)
     project_name = str(profile_data.get("name", resolved_workspace.name))
     codegraph_content: str | None = None
@@ -1208,6 +1268,7 @@ def resolve_profile(
         codegraph_content=codegraph_content,
         client=client,
         codegraph_clients=profile_data.get("codegraph_clients"),
+        integrations=parsed_integrations.integrations,
     )
 
     index_lines = []
@@ -1253,6 +1314,14 @@ def resolve_profile(
             for alias, target in deprecated_aliases
         )
 
+    if parsed_integrations.integrations:
+        index_lines.extend(["", "## Integracje", ""])
+        index_lines.extend(f"- `{name}`" for name in parsed_integrations.integrations)
+
+    if parsed_integrations.warnings:
+        index_lines.extend(["", "## Ostrzeżenia integracji", ""])
+        index_lines.extend(f"- {w}" for w in parsed_integrations.warnings)
+
     if overlay_content:
         index_lines.extend(["", "## Overlay", "", "Projekt ma lokalny overlay — użyj `guides://overlay`."])
 
@@ -1273,4 +1342,6 @@ def resolve_profile(
         language_module_id=lang_module,
         unrecognised_decisions=unknown_decisions,
         deprecated_aliases=deprecated_aliases,
+        integrations=tuple(parsed_integrations.integrations),
+        integration_warnings=tuple(parsed_integrations.warnings),
     )

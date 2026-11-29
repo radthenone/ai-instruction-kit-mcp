@@ -1,13 +1,19 @@
 #!/usr/bin/env node
 /**
- * Wrapper `/headless` — uruchamia innego klienta kitu w trybie headless i sprząta po nim.
+ * Wrapper `@KIT_CMD_PREFIX@headless` — uruchamia innego klienta kitu w trybie headless i sprząta po nim.
  *
- *   node .ai/headless.mjs --host <klient> <wykonawca> [--model <id>] [--timeout <min>] [--heartbeat <min>] [--ctx <katalog>] [treść…]
+ *   node .ai/headless.mjs --host <klient> <wykonawca> [--model <id>[,<id>…]] [--timeout <min>] [--heartbeat <min>] [--ctx <katalog>] [treść…]
  *
  * Treść: argumenty po fladze albo (bez nich) stdin — słowo w słowo, plus stała stopka.
  * `--host` wstawia bootstrap w pliku agenta każdego klienta; wykonawca musi być w tabeli
  * EXECUTORS, w `clients:` Profilu i różny od hosta. Model: `--model` > projektowy config
  * wykonawcy (np. `model` w opencode.json) > domyślny model wykonawcy.
+ *
+ * Termin (#424): bez `--timeout` 60 min, przedłużany o 10 min, gdy w ostatnim kroku było wyjście, zmiana HEAD
+ * albo git status (na Windows bez CPU), do sufitu 120 min. Jawny `--timeout <min>` to twardy limit bez
+ * przedłużania. Pętla (to samo wywołanie narzędzia 5 razy z rzędu albo ten sam błąd po wywołaniu narzędzia,
+ * 5 razy, repo bez zmian; zrzut błędów bez wywołań narzędzi nie jest pętlą) zabija
+ * wykonawcę przed limitem jako HANG, a raport dostaje wpis `## pętla`.
  *
  * Po zakończeniu, błędzie albo timeoucie wrapper zabija całe drzewo procesów wykonawcy
  * (Unix: grupa procesów, Windows: `taskkill /T /F`) — razem z jego LSP i serwerami MCP.
@@ -16,8 +22,9 @@
  * dostawcy wykonawcy (nie błąd; linia `PAUSE=rate-limit reset=<ISO|brak>` w raporcie).
  * Pierwszeństwo: limit w ogonie wyjścia wygrywa też z timeoutem (75, nie 124).
  *
- * Wyjście wykonawcy idzie dalej i do logu w katalogu runu `.ai/headless-runs/<start>/`
- * (ścieżka w pierwszej linii). Co `--heartbeat` minut linia `[headless] ♥` ze stanem repo,
+ * Wyjście wykonawcy idzie dalej i do logu w katalogu runu `$XDG_CACHE_HOME/kit-ai/headless/<repo>/<start>/` (#463)
+ * (ścieżka w pierwszej linii, plik zdarzeń w drugiej). Linie wrappera (`[headless]`) idą też do `headless.events.log`
+ * obok logu (#489): Monitor i retro czytają ten plik, echo wykonawcy zostaje w logu. Co `--heartbeat` minut linia `[headless] ♥` ze stanem repo,
  * po 2 interwałach ciszy ostrzeżenie o zacięciu. Na końcu (także 124) raport: status, commity
  * od startu, nowe wpisy stasha, ostatnie linie wykonawcy. Liczy to Node — zero tokenów.
  *
@@ -28,9 +35,10 @@
  * bufor kasuje dopiero po wypisaniu.
  */
 import { execFile, spawn, spawnSync } from "node:child_process"
-import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, writeFileSync } from "node:fs"
-import { constants } from "node:os"
-import { basename, delimiter, dirname, join, resolve } from "node:path"
+import { createHash } from "node:crypto"
+import { appendFileSync, existsSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs"
+import { constants, homedir } from "node:os"
+import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
 const KNOWN_CLIENTS = ["cursor", "claude", "codex", "vscode", "kiro", "kilo", "antigravity", "opencode"]
@@ -128,7 +136,7 @@ const footer = (runDir, ticket, language) => `
 Zasady tej sesji (headless, bez użytkownika):${ticket ? `
 - Ticket #${ticket}: przeczytaj \`gh issue view ${ticket} --comments\` — to specyfikacja zadania.` : ""}
 - Katalog runu: ${runDir} — logi testów, skrypty i pliki robocze tylko tam, nie w repo.
-- Nie używaj \`git stash\`, \`git checkout\` ani \`git reset\`. Porównanie z bazą: \`node .ai/worktree.mjs add ${join(runDir, 'base')} --detach <ref> --plain\` (nie gołym \`git worktree add --detach\`), na końcu \`node .ai/worktree.mjs remove ${join(runDir, 'base')}\` (nie \`git worktree remove\`).
+- Nie używaj \`git stash\`, \`git checkout\` ani \`git reset\`. Porównanie z bazą: \`node .ai/worktree.mjs add '${join(runDir, 'base')}' --detach <ref> --plain\` (nie gołym \`git worktree add --detach\`), na końcu \`node .ai/worktree.mjs remove '${join(runDir, 'base')}'\` (nie \`git worktree remove\`).
 - Ticket z więcej niż 3 kryteriami akceptacji albo więcej niż jedną aplikacją/pakietem: najpierw plan 5–10 kroków.
 - Praca test-first: test czerwony → kod → test zielony → lokalny commit po każdym zielonym kroku.
 - Commity: temat ${topicLanguage(language)} (język \`${language}\` z Profilu), na końcu każdego commita trailer \`${COAUTHOR_TRAILER}\`.
@@ -145,14 +153,23 @@ Zasady tej sesji (headless, bez użytkownika):${ticket ? `
 ## Problemy
 <co nie wyszło albo „brak”>`
 
+// `agy -p /quota`: tekst z wierszami `<grupa>\t<limit>\t<procent>%\t<ISO reset>`; brak tekstu → null.
+const agyQuotaText = (bin) => {
+  const r = spawnSync(bin, ["-p", "/quota"], { encoding: "utf8", timeout: QUOTA_TIMEOUT_MS, windowsHide: true })
+  return r.status === 0 && r.stdout ? r.stdout : null
+}
+
 // Tabela wykonawców: klient → binarki (pierwsza znaleziona w PATH) i argumenty.
-// Nowy wykonawca = nowy wiersz; tylko klienci z guardami kita (patrz README /headless).
+// Nowy wykonawca = nowy wiersz; tylko klienci z guardami kita (patrz dokumentacja kita „Praca nocna i headless”).
 const EXECUTORS = {
   claude: {
     bins: ["claude"],
     // Treść przez stdin — bez limitu długości linii poleceń i bez cytowania.
     args: (model) => ["-p", "--permission-mode", "bypassPermissions", ...(model ? ["--model", model] : [])],
     stdin: true,
+    // `claude -p` drukuje tylko finalny tekst, bez wywołań narzędzi: powtórzone linie błędu w odpowiedzi
+    // dałyby fałszywy HANG przy niezmienionym repo, więc pętli tego wykonawcy nie wykrywamy (#424).
+    loopDetect: false,
   },
   opencode: {
     // `--standalone`: prywatny serwer jako proces potomny, nie usługa w tle — inaczej
@@ -183,18 +200,20 @@ const EXECUTORS = {
       return [
         "-p", prompt.startsWith("-") ? `\n${prompt}` : prompt,
         "--dangerously-skip-permissions",
-        "--model", model || cfg.model || "gemini-3.8-flash-medium",
+        "--model", model || agyModelsFromConfig(cfg.model)[0] || "gemini-3.8-flash-medium",
         ...(cfg.effort ? ["--effort", cfg.effort] : []),
       ]
     },
     stdin: false,
     // Komunikat limitu agy nieznany (#293), więc po błędzie pytamy wprost: `agy -p /quota` daje
     // wiersze `<grupa>\t<limit>\t<procent>%\t<ISO reset>`. Grupa `Gemini Models` na 0% = limit.
-    quota: (bin) => {
-      const r = spawnSync(bin, ["-p", "/quota"], { encoding: "utf8", timeout: QUOTA_TIMEOUT_MS, windowsHide: true })
-      if (r.status !== 0 || !r.stdout) return null
-      const empty = lines(r.stdout).map((l) => l.trimEnd().split("\t"))
-        .filter(([group, , left]) => group === "Gemini Models" && /^0+%$/.test(left?.trim() || ""))
+    // Tekst `/quota` do sprawdzenia pustych grup przed kolejnym modelem (#460).
+    quotaText: agyQuotaText,
+    // Grupa modelu na 0% po błędzie = limit tego modelu (osobne grupy Gemini oraz Claude i GPT).
+    quota: (bin, group, text = agyQuotaText(bin)) => {
+      if (!text || !group) return null
+      const empty = lines(text).map((l) => l.trimEnd().split("\t"))
+        .filter(([g, , left]) => g === group && /^0+%$/.test(left?.trim() || ""))
       if (!empty.length) return null
       const resets = empty.map(([, , , at]) => Date.parse(at)).filter((t) => !Number.isNaN(t))
       return { reset: resets.length ? new Date(Math.min(...resets)).toISOString() : null }
@@ -205,6 +224,56 @@ const EXECUTORS = {
 const EXECUTOR_ALIASES = { gemini: "antigravity" }
 // Zastępcy przy limicie, w tej kolejności, po wywołanym wykonawcy; po ostatnim przejmuje host.
 const FALLBACK_ORDER = ["opencode", "antigravity"]
+
+// Modele z `--model a,b` albo z listy w `.agents/agy.json`; puste pozycje odpadają.
+export function parseModels(text) {
+  return String(text ?? "").split(",").map((m) => m.trim()).filter(Boolean)
+}
+
+// `model` z `.agents/agy.json`: tekst (także po przecinkach) albo tablica; brak → [].
+export function agyModelsFromConfig(model) {
+  if (Array.isArray(model)) return model.map((m) => String(m).trim()).filter(Boolean)
+  return parseModels(model)
+}
+
+// Tylko limit (75) i HANG idą do kolejnego modelu tego samego wykonawcy; reszta do zastępcy.
+export function continuesWithNextModel(klasa) {
+  return klasa === "LIMIT" || klasa === "HANG"
+}
+
+// Grupa limitów agy dla modelu: Gemini osobno, Claude i GPT razem; nieznany model → null.
+export function quotaGroupOf(model) {
+  if (/^gemini/i.test(model)) return "Gemini Models"
+  if (/^(claude|gpt)/i.test(model)) return "Claude and GPT models"
+  return null
+}
+
+// Grupy z 0% w `agy -p /quota` (wiersze `<grupa>\t<limit>\t<procent>%\t<ISO reset>`).
+export function emptyQuotaGroups(text) {
+  return lines(text).map((l) => l.trimEnd().split("\t"))
+    .filter(([, , left]) => /^0+%$/.test(left?.trim() || ""))
+    .map(([group]) => group)
+}
+
+// Grupa limitu dla modelu; nieznana rodzina liczona jak dotąd, przez grupę Gemini.
+export function quotaGroupFor(model) {
+  return quotaGroupOf(model) ?? "Gemini Models"
+}
+
+// Treść dla zastępcy albo kolejnego modelu; po HANG dokleja raport zabitego wykonawcy (#397, #408).
+export function handoffPrompt({ basePrompt, sessionFooter, name, code, report, klasa }) {
+  return klasa === "HANG"
+    ? `${basePrompt}\n\n---\nRaport zabitego wykonawcy (${name}, kod ${code}):\n${report}${sessionFooter}`
+    : `${basePrompt}${sessionFooter}`
+}
+
+// Plan modeli jednego wykonawcy: pierwszy zawsze idzie; kolejny pomijany, gdy jego grupa quota jest pusta.
+export function modelPlan({ models, emptyGroups = [] }) {
+  return models.map((model, i) => {
+    const group = i > 0 ? quotaGroupOf(model) : null
+    return { model, skip: group && emptyGroups.includes(group) ? group : null }
+  })
+}
 
 function agyConfig() {
   const path = join(".agents", "agy.json")
@@ -229,6 +298,18 @@ function mainCheckout() {
   } catch {
     return null
   }
+}
+
+// Katalog runów poza projektem (#463): `$XDG_CACHE_HOME/kit-ai/headless/<repo>/`, fallback `~/.cache`.
+// `<repo>` to główny checkout także z linked worktree: `--git-common-dir` wskazuje `<główny>/.git`.
+// Surowa nazwa, bez `norm()` (ono zmienia wielkość liter na Windows), bo Python liczy tak samo.
+export function runsRoot() {
+  const commonDir = git("rev-parse", "--git-common-dir")
+  const repoDir = commonDir ? dirname(resolve(process.cwd(), commonDir)) : process.cwd()
+  // XDG: względna wartość jest ignorowana — inaczej log trafiłby do worktree i zniknął z nim.
+  const xdg = process.env.XDG_CACHE_HOME
+  const cache = xdg && isAbsolute(xdg) ? xdg : join(homedir(), ".cache")
+  return join(cache, "kit-ai", "headless", basename(repoDir))
 }
 
 // Config wykonawcy, którego w worktree nie ma: bierzemy plik z głównego checkoutu.
@@ -327,23 +408,26 @@ function profileText() {
   }
 }
 
-// `models.<klient>.<tier>` z Profilu (#397): tani model checkera zacięcia. Bez klucza albo pliku — null.
-// Klucze klienta na wcięciu 2, tier na 4; `agents: light:` to inna sekcja i nie jest modelem.
+// `targets.<klient>.<tier>.model` z Profilu (#397, ADR-0018): tani model checkera zacięcia. Bez wpisu albo pliku — null.
+// Liczy poziomy zagnieżdżenia, nie wartości wcięć: klient, tier i `model:` to kolejne poziomy pod `targets:`.
+// Komentarze i CRLF jak w `model_tiers.py`; `agents:` i `night-run:` to inne sekcje i nie są modelem.
 export function profileModel(client, tier, text = profileText()) {
-  let inModels = false
-  let inClient = false
+  const open = [] // otwarte klucze pod `targets:`: { indent, key }
+  let inTargets = false
   for (const raw of lines(text)) {
-    const line = raw.replace(/\s+#.*$/, "")
+    if (/^\s*#/.test(raw)) continue
+    const line = raw.replace(/\r$/, "").replace(/\s+#.*$/, "")
     if (/^\S/.test(line)) {
-      inModels = line.trimEnd() === "models:"
-      inClient = false
+      inTargets = line.trimEnd() === "targets:"
+      open.length = 0
       continue
     }
     const key = /^(\s+)([\w-]+):(?:[ \t]+(.*?))?[ \t]*$/.exec(line)
-    if (!inModels || !key) continue
-    if (key[1].length <= 2) {
-      inClient = key[2] === client
-    } else if (inClient && key[2] === tier) {
+    if (!inTargets || !key) continue
+    const indent = key[1].length
+    while (open.length && open[open.length - 1].indent >= indent) open.pop()
+    open.push({ indent, key: key[2] })
+    if (open.length === 3 && open[0].key === client && open[1].key === tier && key[2] === "model") {
       return key[3]?.replace(/^["']|["']$/g, "") || null
     }
   }
@@ -365,17 +449,51 @@ function failedRunsWithoutExcerpt(ctx) {
     .filter((name) => !existsSync(excerptFile(ctx, name))))
 }
 
+// Sprawdzenie, czy proces o danym PID żyje (Unix: kill -0, na Linux bez zombie; Windows: kill -0).
+export function isPidAlive(pid) {
+  if (!pid || typeof pid !== "number" || Number.isNaN(pid) || pid <= 0) return false
+  try {
+    process.kill(pid, 0)
+  } catch (err) {
+    return err.code === "EPERM"
+  }
+  if (process.platform === "linux") {
+    try {
+      const status = readFileSync(`/proc/${pid}/status`, "utf8")
+      if (/\nState:\s+Z/i.test(status)) return false
+    } catch {
+      // Błąd odczytu /proc nie dowodzi zakończenia: kill(pid, 0) się powiódł (#521).
+    }
+  }
+  return true
+}
+
+// Run aktywny (#521): plik `active` z żywym PID, nie starszy niż sufit czasu (`timeoutCeilingMs`).
+export function isActiveRun(runPath, now = Date.now()) {
+  const activeFile = join(runPath, "active")
+  try {
+    if (!existsSync(activeFile)) return false
+    const stat = statSync(activeFile)
+    if (now - stat.mtimeMs > timeoutCeilingMs()) return false
+    const pid = Number(readFileSync(activeFile, "utf8").trim())
+    return isPidAlive(pid)
+  } catch {
+    return false
+  }
+}
+
 // Nazwa runu zaczyna się od ISO-czasu, więc sort leksykograficzny = chronologiczny.
-// ponytail: >5 równoległych runów skasuje katalog żywego runu; lock per run, gdy to realne.
+// Aktywne runy z innych worktree (#521) zostają; porzucone (martwy PID lub wiek > sufit) przycinamy.
 // Bieżący run poza sortem: przy cofniętym zegarze też zostaje.
-function pruneRuns(runsDir, current, ctx) {
+// `kept`: ile starszych runów zostaje obok bieżącego (w katalogu bez bieżącego runu — pełne KEEP_RUNS).
+export function pruneRuns(runsDir, current, ctx, kept = KEEP_RUNS - 1) {
   const keep = failedRunsWithoutExcerpt(ctx)
   const runs = readdirSync(runsDir, { withFileTypes: true })
     .filter((entry) => entry.isDirectory() && entry.name !== current)
     .map((entry) => entry.name)
     .sort()
-  for (const name of runs.slice(0, -(KEEP_RUNS - 1))) {
-    if (keep.has(name)) continue
+  for (const name of runs.slice(0, Math.max(0, runs.length - kept))) {
+    if (keep.has(name) || isActiveRun(join(runsDir, name))) continue
     try {
       rmSync(join(runsDir, name), { recursive: true, force: true })
     } catch {
@@ -385,7 +503,7 @@ function pruneRuns(runsDir, current, ctx) {
 }
 
 function parse(argv) {
-  const opts = { host: "", executor: "", model: "", ctx: "", timeoutMin: DEFAULT_TIMEOUT_MIN, heartbeatMin: DEFAULT_HEARTBEAT_MIN, words: [] }
+  const opts = { host: "", executor: "", model: "", ctx: "", timeoutMin: DEFAULT_TIMEOUT_MIN, timeoutExplicit: false, heartbeatMin: DEFAULT_HEARTBEAT_MIN, words: [] }
   // Wartość flagi nie może być kolejną flagą — `--model --timeout 5` to błąd, nie model.
   const value = (i) => {
     const v = argv[i + 1]
@@ -398,6 +516,7 @@ function parse(argv) {
     else if (arg === "--model") opts.model = value(i++)
     else if (arg === "--timeout") {
       opts.timeoutMin = Number(value(i++))
+      opts.timeoutExplicit = true
       if (!(opts.timeoutMin > 0)) fail(`--timeout wymaga liczby minut > 0, dostał: ${argv[i]}`)
     } else if (arg === "--heartbeat") {
       opts.heartbeatMin = Number(value(i++))
@@ -503,23 +622,34 @@ function processSnapshot(childPid) {
 // `--no-optional-locks`: `status` z heartbeatu nie bierze index.lock, więc nie wywraca
 // commita wykonawcy. Limit 15 s — zawieszony git nie blokuje event loop ani `--timeout`.
 function git(...args) {
-  const r = spawnSync("git", ["--no-optional-locks", ...args], { encoding: "utf8", windowsHide: true, timeout: 15_000, killSignal: "SIGKILL" })
+  // `maxBuffer` z zapasem: diff repo przekraczający domyślny 1 MB nie może wyglądać jak brak gita.
+  const r = spawnSync("git", ["--no-optional-locks", ...args], { encoding: "utf8", windowsHide: true, timeout: 15_000, killSignal: "SIGKILL", maxBuffer: 64 * 1024 * 1024 })
   return r.status === 0 ? r.stdout.trimEnd() : null
 }
 
-// Stan gita jako źródło postępu: HEAD i git status (#397). Poza repo — pusty, stały tekst.
-const gitState = () => [git("rev-parse", "HEAD"), git("status", "--porcelain")].join("\n")
+// Stan gita jako źródło postępu: HEAD i git status (#397). Null, gdy git nie odpowiada (poza repo albo
+// przejściowy błąd): wtedy nie ma porównania, więc błąd gita nie daje fałszywego postępu.
+export const gitState = () => {
+  const head = git("rev-parse", "HEAD")
+  const status = git("status", "--porcelain")
+  return head === null || status === null ? null : `${head}\n${status}`
+}
 
 const lines = (text) => (text ? text.split("\n") : [])
 
-// Kontrola postępu co 30 min (#397): jeden próg dla całego wywołania.
-export const STALL_CHECK_MIN = 30
-// `HEADLESS_STALL_CHECK_MS` skraca interwał w testach integracyjnych (#408); produkcja bez zmiany.
-// Poza (0, 2^31-1] setInterval daje 1 ms — wtedy domyślny interwał zamiast natychmiastowego zabicia.
-const stallCheckMs = () => {
-  const ms = Number(process.env.HEADLESS_STALL_CHECK_MS)
-  return Number.isFinite(ms) && ms > 0 && ms <= 2 ** 31 - 1 ? ms : STALL_CHECK_MIN * 60_000
+// Termin i postęp (#424): krok 10 min (jak heartbeat), sufit 120 min, pętla po 5 zdarzeniach z rzędu.
+export const PROGRESS_STEP_MIN = 10
+export const TIMEOUT_CEILING_MIN = 120
+export const LOOP_REPEATS = 5
+// `HEADLESS_*_MS` skracają czas w testach integracyjnych (#408, #424); produkcja bez zmiany.
+// Poza (0, 2^31-1] timer daje 1 ms — wtedy wartość domyślna, nie natychmiastowe zabicie.
+const envMs = (name, fallbackMs) => {
+  const ms = Number(process.env[name])
+  return Number.isFinite(ms) && ms > 0 && ms <= 2 ** 31 - 1 ? ms : fallbackMs
 }
+const progressStepMs = () => envMs("HEADLESS_PROGRESS_STEP_MS", PROGRESS_STEP_MIN * 60_000)
+const timeoutCeilingMs = () => envMs("HEADLESS_TIMEOUT_CEILING_MS", TIMEOUT_CEILING_MIN * 60_000)
+const defaultTimeoutMs = () => envMs("HEADLESS_DEFAULT_TIMEOUT_MS", DEFAULT_TIMEOUT_MIN * 60_000)
 
 // Czas CPU (utime + stime, w tickach) procesu wykonawcy i jego potomków z /proc. Bez /proc
 // (macOS, Windows) — null: wtedy postęp liczą log i git. Rodzic liczymy z pola ppid, nie z grupy
@@ -556,13 +686,21 @@ export function cpuTicksOfTree(rootPid, proc = "/proc") {
   return total
 }
 
-// Kontrola postępu co `intervalMs` (#397). Postęp = wzrost bajtów wyjścia wykonawcy, zmiana HEAD
-// albo git status, wzrost CPU potomków (spadek to koniec procesu, nie praca). Brak postępu w oknie
-// → `onStall({ idleMs })`, czyli czas od ostatniej zmiany. Źródła, zegar i harmonogram są wstrzyknięte.
+// Postęp między dwiema próbkami: wzrost bajtów wyjścia, zmiana HEAD albo git status, wzrost CPU
+// potomków (spadek to koniec procesu, nie praca). Na Windows CPU jest `null` — liczą się wyjście i git.
+export function progressSince(previous, current) {
+  return current.output > previous.output
+    || (current.git != null && previous.git != null && current.git !== previous.git)
+    || (current.cpu ?? 0) > (previous.cpu ?? 0)
+}
+
+// Kontrola postępu co `intervalMs` (#424). Każdy krok porównuje z poprzednią próbką, więc okno decyzji
+// to dokładnie jeden krok — niezależnie od tego, kiedy wystrzelił timer. Decyzję podejmuje `onTick`
+// (zob. `nextDeadline`). Źródła, zegar i harmonogram są wstrzyknięte.
 export function watchProgress({
   read,
-  onStall,
-  intervalMs = STALL_CHECK_MIN * 60_000,
+  onTick,
+  intervalMs = PROGRESS_STEP_MIN * 60_000,
   now = Date.now,
   schedule = setInterval,
   unschedule = clearInterval,
@@ -571,20 +709,116 @@ export function watchProgress({
   let changedAt = now()
   const tick = () => {
     const current = read()
-    const progressed = current.output > previous.output
-      || current.git !== previous.git
-      || (current.cpu ?? 0) > (previous.cpu ?? 0)
+    const progressed = progressSince(previous, current)
     previous = current
     if (progressed) changedAt = now()
-    const idleMs = now() - changedAt
-    if (!progressed) onStall({ idleMs })
-    return { progressed, idleMs }
+    onTick({ progressed, idleMs: now() - changedAt })
   }
   const timer = schedule(tick, intervalMs)
   return { tick, stop: () => unschedule(timer) }
 }
 
-// Checker zacięcia (#397): tani model z `models.claude.light` tylko opisuje, co robi wykonawca.
+// Decyzja na kroku postępu (#424). Czas i termin w ms od startu, bez zegara i procesu — da się ją testować.
+// Tolerancja 1 % kroku: timer może wystrzelić o ułamek ms przed terminem, a wtedy nie wolno zabić
+// wykonawcy przedwcześnie. Termin jawny (`--timeout`) tu nie wchodzi — zwykły timer.
+export function nextDeadline({ elapsedMs, deadlineMs, progressed, stepMs, ceilingMs }) {
+  if (elapsedMs < deadlineMs - stepMs / 100) return { action: "wait" }
+  if (!progressed) return { action: "kill", reason: "no-progress" }
+  if (deadlineMs >= ceilingMs || elapsedMs >= ceilingMs) return { action: "kill", reason: "ceiling" }
+  // Od bieżącego czasu, gdy tick spóźnił się względem terminu: inaczej nowy termin mógłby być już przeterminowany.
+  return { action: "extend", deadlineMs: Math.min(Math.max(deadlineMs, elapsedMs) + stepMs, ceilingMs) }
+}
+
+// Zdarzenie wyjścia do wykrywania pętli (#424): błąd albo wywołanie narzędzia (opencode rysuje je jako
+// `→`, `⚙`, `$`). Limit i błędny model agy mają własne ścieżki (LIMIT, MODEL), więc nie są pętlą.
+const ANSI_ESCAPE = /\x1b\[[0-9;?]*[ -\/]*[@-~]/g
+const LOOP_ERROR_LINE = /^(?:ERROR|Error|error|FATAL|Fatal|fatal)\s*:|^Traceback \(most recent call last\)|^[A-Za-z_][\w.]*(?:Error|Exception)\b:/
+const LOOP_TOOL_LINE = /^(?:→|⚙|\$) \S/
+export function loopEventKey(line) {
+  const clean = line.replace(ANSI_ESCAPE, "").trim()
+  if (!clean || LIMIT_PATTERN.test(clean) || AGY_MODEL_ERROR.test(clean)) return null
+  return LOOP_ERROR_LINE.test(clean) || LOOP_TOOL_LINE.test(clean) ? clean : null
+}
+
+// Wykrywacz pętli (#424, po review): pętla to powtórzenie z rzędu przy niezmienionym repo, w dwóch wariantach:
+// (1) to samo wywołanie narzędzia (`→`, `⚙`, `$`) N razy z rzędu; zdarzenia błędu między nimi są pomijane;
+// (2) ten sam błąd N razy, z wywołaniem narzędzia przed każdym powtórzeniem (agent ponawia tę samą akcję).
+// Zrzut błędów bez wywołań narzędzi (kompilator, testy, cytat w odpowiedzi) nie jest pętlą; kończy go termin.
+// Odcisk repo (`fingerprint()`) liczymy od drugiego powtórzenia do N-tego: edycja między nimi = nie pętla.
+export function createLoopDetector({ repeats = LOOP_REPEATS } = {}) {
+  let tool = null
+  let error = null
+  let toolSinceError = false
+  // Liczy powtórzenie w serii; zwraca trafienie, `"reset"` (repo się zmieniło, seria zaczyna od nowa) albo null.
+  const count = (streak, key, fingerprint, chunk) => {
+    streak.count += 1
+    if (streak.count === 2) {
+      streak.fp = fingerprint()
+      streak.chunk = chunk
+    }
+    if (streak.count < repeats) return null
+    // Porównanie tylko z INNEJ porcji wyjścia niż baza. W tej samej porcji nie widać, czy repo zmieniło się
+    // między powtórzeniami, więc taka seria nie dowodzi pętli (#424).
+    if (chunk !== undefined && chunk === streak.chunk) return "reset"
+    const now = fingerprint()
+    // Stan nieznany (`null`) nigdy nie dowodzi, że repo się nie zmieniło.
+    return now !== null && now === streak.fp ? { key, count: streak.count } : "reset"
+  }
+  return {
+    feed(line, fingerprint, chunk) {
+      const key = loopEventKey(line)
+      if (key === null) return null
+      if (LOOP_TOOL_LINE.test(key)) {
+        toolSinceError = true
+        if (tool === null || tool.key !== key) {
+          tool = { key, count: 1, fp: null }
+          return null
+        }
+        const hit = count(tool, key, fingerprint, chunk)
+        if (hit === "reset") tool = { key, count: 1, fp: null }
+        return hit === "reset" ? null : hit
+      }
+      // Błąd wchodzi do serii tylko wtedy, gdy przed tym powtórzeniem było wywołanie narzędzia.
+      const continues = error !== null && error.key === key && toolSinceError
+      toolSinceError = false
+      if (!continues) {
+        error = { key, count: 1, fp: null }
+        return null
+      }
+      const hit = count(error, key, fingerprint, chunk)
+      if (hit === "reset") error = { key, count: 1, fp: null }
+      return hit === "reset" ? null : hit
+    },
+  }
+}
+
+// Odcisk stanu repo (#424): HEAD, `git status`, treść diffa i pliki nieśledzone (rozmiar i mtime). `git status`
+// pokazuje nieśledzony plik jako `??` także po jego edycji, dlatego same linie statusu nie wystarczą.
+// Poza repo (brak HEAD) odcisk jest stały, a pętlę liczy sama seria wyjścia. Gdy git w repo zawodzi, stan
+// jest nieznany (`null`): nie wolno go uznać za niezmieniony i zabić wykonawcy.
+export function repoFingerprint() {
+  const head = git("rev-parse", "HEAD")
+  if (head === null) {
+    // Brak repozytorium daje stały odcisk; repo bez HEAD albo błąd odczytu w repo to stan nieznany (null).
+    return git("rev-parse", "--git-dir") === null ? createHash("sha1").update("no-repo").digest("hex") : null
+  }
+  const status = git("status", "--porcelain")
+  const diff = git("diff", "HEAD")
+  // `-z`: nazwy idą surowe, bez cytowania (core.quotePath), więc `statSync` trafia w prawdziwy plik.
+  const untracked = git("ls-files", "--others", "--exclude-standard", "-z")
+  if (status === null || diff === null || untracked === null) return null
+  const files = untracked.split("\0").filter(Boolean).map((file) => {
+    try {
+      const stat = statSync(file)
+      return `${file}\0${stat.size}\0${stat.mtimeMs}`
+    } catch {
+      return `${file}\0missing`
+    }
+  })
+  return createHash("sha1").update([head, status, diff, ...files].join("\0")).digest("hex")
+}
+
+// Checker zacięcia (#397): tani model z `targets.claude.light.model` tylko opisuje, co robi wykonawca.
 // Nie decyduje o zabiciu — brak postępu zabija zawsze, a opis trafia do raportu.
 export const CHECKER_TIMEOUT_MS = 60_000
 export const CHECKER_LOG_LINES = 40
@@ -601,7 +835,7 @@ const runChecker = (args, input, { timeout }) => new Promise((done) => {
 })
 
 export async function describeStall({ tail, status, idleMs, model, run = runChecker }) {
-  if (!model) return "checker wyłączony: brak models.claude.light w Profilu"
+  if (!model) return "checker wyłączony: brak targets.claude.light.model w Profilu"
   const log = (Array.isArray(tail) ? tail : lines(tail)).slice(-CHECKER_LOG_LINES).join("\n")
   const prompt = [
     `Wykonawca headless nie dał postępu przez ${Math.round(idleMs / 60_000)} min (bez nowych bajtów wyjścia, zmiany HEAD i git status, wzrostu CPU).`,
@@ -624,6 +858,43 @@ export async function describeStall({ tail, status, idleMs, model, run = runChec
 // Klasy: OK, LIMIT (pauza), HANG (timeout albo sygnał), ERROR (kod ≠ 0 albo błąd wywołania),
 // MODEL (nieznany model agy), SUSPECT (exit 0 bez zmian), POLITYKA (wpis stasha, commit bez trailera albo odmowa wykonawcy).
 let call = null
+let activePath = null
+let activeTimer = null
+// Odświeżanie znacznika co minutę (#521): run dłuższy niż sufit (łańcuch wykonawców, jawny `--timeout`) zostaje aktywny.
+const ACTIVE_REFRESH_MS = 60_000
+
+// Odświeża mtime znacznika `active`; `isActiveRun` liczy wiek od ostatniego odświeżenia.
+export function touchActive(now = new Date()) {
+  if (!activePath) return
+  try {
+    utimesSync(activePath, now, now)
+  } catch {
+    // Katalog runu mógł zostać usunięty; odświeżanie best-effort.
+  }
+}
+
+// Zakłada znacznik `active` z PID wrappera i zegar odświeżania, który nie trzyma procesu przy życiu.
+export function markActive(path) {
+  activePath = path
+  writeFileSync(path, `${process.pid}\n`)
+  clearInterval(activeTimer)
+  activeTimer = setInterval(touchActive, ACTIVE_REFRESH_MS)
+  activeTimer.unref()
+}
+
+export function clearActive() {
+  clearInterval(activeTimer)
+  activeTimer = null
+  if (!activePath) return
+  try {
+    rmSync(activePath, { force: true })
+  } catch {
+    // Sprzątanie best-effort
+  }
+  activePath = null
+}
+
+process.on("exit", clearActive)
 const CHECK_HINT = {
   OK: "-",
   LIMIT: "wznowić po resecie z linii PAUSE",
@@ -705,6 +976,7 @@ function writeExcerpt(ctx, logPath) {
 // Wiersz jako ostatnia linia wyjścia; callback przed `exit` — stdout do potoku bywa asynchroniczny
 // (macOS, Windows).
 function exitWithRow(code, klasa = "ERROR", extra) {
+  clearActive()
   if (!call) process.exit(code)
   process.stdout.write(finishRow(code, klasa, extra), () => process.exit(code))
 }
@@ -799,13 +1071,26 @@ async function main() {
   // Zły `.agents/agy.json` ma wyjść od razu, nie po limicie pierwszego wykonawcy.
   if (chain.some((c) => c.name === "antigravity" && !c.why)) agyConfig()
 
-  // Katalog runu sam się ignoruje w gicie — log i pliki robocze wykonawcy nie brudzą statusu.
-  const runsDir = resolve(".ai", "headless-runs")
-  const runDir = join(runsDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${opts.executor}`)
-  mkdirSync(runDir, { recursive: true })
-  writeFileSync(join(runsDir, ".gitignore"), "*\n")
+  // Log poza projektem (#463): nie brudzi gita, a `worktree.mjs remove` go nie kasuje.
+  const runsDir = runsRoot()
+  mkdirSync(runsDir, { recursive: true })
+  // Katalog wspólny dla worktree: rezerwacja atomowa, przy kolizji w tej samej milisekundzie sufiks z PID.
+  let runDir = join(runsDir, `${new Date().toISOString().replace(/[:.]/g, "-")}-${opts.executor}`)
+  try {
+    mkdirSync(runDir)
+  } catch (err) {
+    if (err.code !== "EEXIST") throw err
+    runDir = `${runDir}-${process.pid}`
+    mkdirSync(runDir)
+  }
+  markActive(join(runDir, "active"))
   pruneRuns(runsDir, basename(runDir), call.ctx)
+  // Przejściowo (#463): stare runy w projekcie przycinamy jak dotąd, aż znikną.
+  if (existsSync(resolve(".ai", "headless-runs"))) pruneRuns(resolve(".ai", "headless-runs"), "", call.ctx, KEEP_RUNS)
   const logPath = join(runDir, "headless.log")
+  const eventsPath = join(runDir, "headless.events.log")
+  // Plik istnieje od startu: retro odróżnia nowy run (pusty plik) od starego (brak pliku) (#489).
+  appendFileSync(eventsPath, "")
   call.log = logPath
   const basePrompt = prompt
   const sessionFooter = footer(runDir, call.ticket, profileLanguage())
@@ -814,11 +1099,27 @@ async function main() {
   // Wszystko, co wrapper i wykonawca piszą, trafia też do logu.
   const log = (text, stream = process.stdout) => {
     stream.write(text)
-    appendFileSync(logPath, text)
+    try {
+      appendFileSync(logPath, text)
+    } catch {
+      // Katalog runu mógł zostać usunięty; błąd zapisu nie przerywa pracy wrappera (#521).
+    }
+  }
+  // Linie wrappera trafiają też do pliku zdarzeń (Monitor, retro); echo wykonawcy zostaje tylko w logu (#489).
+  // Wewnętrzne CR/LF w polach dynamicznych (np. nazwa modelu z wyjścia wykonawcy) kodujemy, żeby nie tworzyły osobnych zdarzeń.
+  const event = (text) => {
+    const line = text.replace(/\r/g, "\\r").replace(/\n(?!$)/g, "\\n")
+    log(line)
+    try {
+      appendFileSync(eventsPath, line)
+    } catch {
+      // Katalog runu mógł zostać usunięty (#521).
+    }
   }
   process.stdout.write(`[headless] log: ${logPath}\n`)
+  process.stdout.write(`[headless] zdarzenia: ${eventsPath}\n`)
   // Prompt nie trafia do logu — numer ticketu tak, żeby run dało się przypisać do issue.
-  if (call.ticket) log(`[headless] ticket #${call.ticket}\n`)
+  if (call.ticket) event(`[headless] ticket #${call.ticket}\n`)
 
   // Host, który zabija wrapper (koniec sesji, własny timeout), nie może zostawić wykonawcy
   // z uprawnieniami na edycje i bash.
@@ -831,7 +1132,7 @@ async function main() {
       const hadChild = !!current.child
       const killing = current.child ? killTree(current.child) : null
       const after = current.started ? ` po ${((Date.now() - current.started) / 1000).toFixed(1)} s od startu wykonawcy` : ""
-      log(`[headless] sygnał ${signal}${after} (wrapper pid ${process.pid}, ppid ${process.ppid})\n`)
+      event(`[headless] sygnał ${signal}${after} (wrapper pid ${process.pid}, ppid ${process.ppid})\n`)
       log(processSnapshot(current.child?.pid))
       await killing
       log(current.report())
@@ -840,35 +1141,66 @@ async function main() {
     })
   }
 
+  // `--model a,b` to lista modeli wywołanego wykonawcy (#460); pusta lista = domyślny model.
+  const cliModels = parseModels(opts.model)
   let code = null
   for (const [i, { name, executor, bin, needsShell, why }] of chain.entries()) {
     const next = chain.slice(i + 1).find((c) => !c.why)?.name
     if (why) {
-      log(`[headless] ${why}${next ? ` — przekazuję zadanie: ${name} → ${next}` : ""}\n`)
+      event(`[headless] ${why}${next ? ` — przekazuję zadanie: ${name} → ${next}` : ""}\n`)
       if (!next) break
       continue
     }
-    // `--model` dotyczy wykonawcy z wywołania; zastępca bierze swój domyślny model.
-    const outcome = await runOnce({ opts, name, executor, bin, needsShell, model: i === 0 ? opts.model : "", prompt, log, current, last: !next })
+    // Modele tego wykonawcy po kolei: wywołany dostaje `--model`, zastępca listę z agy.json albo domyślny.
+    // Limit i HANG idą do kolejnego modelu tego samego wykonawcy; dopiero koniec listy przekazuje zadanie dalej.
+    const listed = i === 0 && cliModels.length ? cliModels : name === "antigravity" ? agyModelsFromConfig(agyConfig().model) : []
+    const modelList = listed.length ? listed : [""]
+    let outcome = null
+    let pauseReported = false
+    let quotaText // ostatni `/quota` tej listy: pobrany po błędzie poprzedniego modelu albo przed kolejnym
+    for (const [m, model] of modelList.entries()) {
+      const lastModel = m === modelList.length - 1
+      // Grupa quota sprawdzana przed każdym kolejnym modelem; pierwszy zawsze idzie.
+      if (m > 0 && executor.quotaText && quotaText === undefined) quotaText = executor.quotaText(bin)
+      const emptyGroups = m > 0 && quotaText !== undefined ? emptyQuotaGroups(quotaText ?? "") : []
+      const step = modelPlan({ models: modelList, emptyGroups })[m]
+      if (step.skip) {
+        call.actions.push(`pominięto model ${model}: pusta grupa quota ${step.skip}`)
+        event(`[headless] pomijam model ${model}: pusta grupa quota ${step.skip}\n`)
+        continue
+      }
+      const t0 = Date.now()
+      pauseReported = !next && lastModel
+      outcome = await runOnce({ opts, name, executor, bin, needsShell, model, prompt, log, event, current, last: pauseReported })
+      // Odczyt sprzed tej próby już nie obowiązuje: bez nowego odczytu następny model pobierze quota sam (#460).
+      quotaText = outcome.quotaText
+      // Pojedynczy model zostaje jak dotąd; wiersz per model dotyczy tylko listy (#460, decyzja 3).
+      if (modelList.length > 1) call.actions.push(`model ${model || "domyślny"}: ${call.klasa} (${((Date.now() - t0) / 60000).toFixed(1)} min)`)
+      if (!continuesWithNextModel(call.klasa) || lastModel) break
+      event(`[headless] ${call.klasa} modelu ${model || "domyślnego"} — kolejny model ${name}\n`)
+      // Po HANG kolejny model dostaje raport zabitego, jak zastępca wykonawcy (#397, #408).
+      if (call.klasa === "HANG") prompt = handoffPrompt({ basePrompt, sessionFooter, name, code: outcome.code, report: outcome.report, klasa: call.klasa })
+    }
+    // Pierwszy model zawsze startuje, więc `outcome` istnieje.
     code = outcome.code
+    // PAUSE idzie do raportu tylko od ostatniego modelu listy; gdy później modele pominięto, dopisujemy ją tu.
+    if (!next && code === PAUSE_CODE && outcome.pause && !pauseReported) log(`## ${outcome.pause}\n`)
     // Zły model agy to błąd konfiguracji, nie wykonawcy: zastępca go nie naprawi, więc kończymy od razu.
     if (code === 0 || !next || call.klasa === "MODEL") {
-      if (code !== 0 && !next) for (const c of chain.slice(i + 1)) log(`[headless] brak zastępcy ${c.name}: ${c.why}\n`)
+      if (code !== 0 && !next) for (const c of chain.slice(i + 1)) event(`[headless] brak zastępcy ${c.name}: ${c.why}\n`)
       break
     }
     // Każdy błąd przekazuje zadanie 1:1 zastępcy: limit (75), HANG (timeout albo brak postępu), inny kod (#397).
     const reason = code === PAUSE_CODE ? `limit ${name}` : `${name} zakończony klasą ${call.klasa} (kod ${code})`
     call.actions.push(`przekazano 1:1: ${name} → ${next}`)
-    log(`[headless] ${reason} — przekazuję zadanie 1:1: ${name} → ${next}\n`)
+    event(`[headless] ${reason} — przekazuję zadanie 1:1: ${name} → ${next}\n`)
     // Zadanie 1:1; po zabiciu (HANG) plus raport zabitego wykonawcy (#397, #408).
-    prompt = call.klasa === "HANG"
-      ? `${basePrompt}\n\n---\nRaport zabitego wykonawcy (${name}, kod ${code}):\n${outcome.report}${sessionFooter}`
-      : `${basePrompt}${sessionFooter}`
+    prompt = handoffPrompt({ basePrompt, sessionFooter, name, code, report: outcome.report, klasa: call.klasa })
   }
   if (current.stopping) return
   // Sygnał w trakcie zapisu wiersza nie może dopisać drugiego.
   current.stopping = true
-  log(`[headless] kod wyjścia: ${code}\n`)
+  event(`[headless] kod wyjścia: ${code}\n`)
   exitWithRow(code, call.klasa ?? "ERROR")
 }
 
@@ -887,12 +1219,12 @@ function resolveBin(name) {
   return { name, executor, bin, needsShell, why }
 }
 
-async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, log, current, last }) {
+async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, log, event, current, last }) {
   // Fallback configu tylko w linked worktree; poza nim null i zachowanie bez zmian.
   const config = configFor(executor)
   const args = executor.args(model || config?.model || "", prompt)
   const shownArgs = args.map((a) => (a.includes(prompt) ? "<prompt>" : a))
-  log(`[headless] ${opts.host} → ${name}: ${bin} ${shownArgs.join(" ")} (timeout ${opts.timeoutMin} min)\n`)
+  event(`[headless] ${opts.host} → ${name}: ${bin} ${shownArgs.join(" ")} (timeout ${opts.timeoutMin} min)\n`)
 
   const startHead = git("rev-parse", "HEAD")
   // SUSPECT tylko przy czystym starcie — przy brudnym `status` nie odróżni dopisania do już zmienionego pliku.
@@ -921,8 +1253,28 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
   let stallReported = false
   // Ogon wyjścia (64 KB) — komunikat limitu rozpoznajemy dopiero po zakończeniu wykonawcy.
   let outputTail = ""
-  // Bajty wyjścia wykonawcy (bez heartbeatu wrappera) — źródło postępu kontroli co 30 min (#397).
+  // Bajty wyjścia wykonawcy (bez heartbeatu wrappera) — źródło postępu kontroli co krok (#424).
   let outBytes = 0
+  // Przyczyna zabicia drzewa (#424): pierwszy, kto zabija, ustala klasę HANG i wpis raportu.
+  // `timeout` — jawny `--timeout`; `no-progress` i `ceiling` — kontrola postępu; `loop` — wykrywacz pętli.
+  let killReason = null
+  let killIdleMs = 0
+  let loopNote = null
+  let stallNote = null
+  let stallTree = null
+  let stallDescribed = null
+  // Wykrywacz pętli tylko tam, gdzie wykonawca drukuje zdarzenia na bieżąco (#424, zob. EXECUTORS.claude).
+  const loops = executor.loopDetect === false ? null : createLoopDetector()
+  let fpMemo
+  let chunkNo = 0
+  const stopForLoop = (hit) => {
+    killReason = "loop"
+    loopNote = `${hit.count}× ${hit.key}`
+    stallTree = processSnapshot(child.pid)
+    event(`[headless] pętla: ${loopNote} — zabijam drzewo ${name}\n`)
+    log(stallTree)
+    killTree(child)
+  }
   const capture = (source, stream) => {
     source.setEncoding("utf8")
     partial.set(source, "")
@@ -936,6 +1288,18 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
       partial.set(source, parts.pop())
       tail.push(...parts.filter((l) => l.trim()))
       tail.splice(0, tail.length - TAIL_LINES)
+      // Wykrywacz pętli widzi tylko pełne linie. Odcisk repo liczymy co najwyżej raz na porcję wyjścia: każdy odcisk
+      // to kilka procesów git, które blokują pętlę zdarzeń, więc powtórzenia w jednej porcji nie mnożą kosztu.
+      if (loops) {
+        chunkNo += 1
+        fpMemo = undefined
+        const fingerprint = () => (fpMemo === undefined ? (fpMemo = repoFingerprint()) : fpMemo)
+        for (const line of parts) {
+          if (killReason !== null) break
+          const hit = loops.feed(line, fingerprint, chunkNo)
+          if (hit) stopForLoop(hit)
+        }
+      }
     })
   }
   capture(child.stdout, process.stdout)
@@ -950,6 +1314,7 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
     tail: fullTail(),
     config: config?.line,
     stall: stallNote,
+    loop: loopNote,
     tree: stallTree,
     changes: noteUntrailed(repoChanges({ startHead, startStash, checkNoChanges: false })),
   })
@@ -958,13 +1323,13 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
   const heartbeat = setInterval(() => {
     const status = git("status", "--short")
     const commits = startHead ? git("rev-list", "--count", `${startHead}..HEAD`) : null
-    log(`[headless] ♥ ${minutes(Date.now() - started)} min | pliki: ${status === null ? "?" : lines(status).length}`
+    event(`[headless] ♥ ${minutes(Date.now() - started)} min | pliki: ${status === null ? "?" : lines(status).length}`
       + ` | commity: ${commits ?? "?"} | ostatnio: ${lastLine() || "—"}\n`)
     const silent = Date.now() - lastOutput
     // Tylko ostrzeżenie — zabija kontrola postępu albo `--timeout`. Raz na okres ciszy, żeby host budził się raz.
     if (silent >= 2 * heartbeatMs && !stallReported) {
       stallReported = true
-      log(`[headless] możliwe zacięcie: brak wyjścia od ${minutes(silent)} min\n`)
+      event(`[headless] możliwe zacięcie: brak wyjścia od ${minutes(silent)} min\n`)
     }
   }, heartbeatMs)
   if (executor.stdin) {
@@ -976,32 +1341,50 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
   const poll = process.platform === "win32" ? setInterval(() => snapshotDescendants(child.pid), 5000) : undefined
   if (poll) snapshotDescendants(child.pid)
 
-  let timedOut = false
-  const timer = setTimeout(() => {
-    timedOut = true
+  // Termin jawny (`--timeout`) to twardy limit: zwykły timer, bez przedłużania. Bez flagi termin
+  // przedłuża kontrola postępu co krok; decyzję podejmuje `nextDeadline` (#424).
+  const explicit = opts.timeoutExplicit
+  const timer = explicit ? setTimeout(() => {
+    killReason ??= "timeout"
     killTree(child)
-  }, opts.timeoutMin * 60_000)
-  // Brak postępu przez STALL_CHECK_MIN min: zrzut drzewa i zabicie jak przy timeoucie, klasa HANG (#397).
-  // Najpierw zrzut i zabicie, potem opis checkera w tle; raport końcowy czeka na `stallDescribed`.
-  let stalled = false
-  let stallNote = null
-  let stallTree = null
-  let stallDescribed = null
-  const progress = watchProgress({
-    intervalMs: stallCheckMs(),
+  }, opts.timeoutMin * 60_000) : null
+  let deadlineMs = explicit ? opts.timeoutMin * 60_000 : defaultTimeoutMs()
+  const stepMs = progressStepMs()
+  const ceilingMs = timeoutCeilingMs()
+  const progress = explicit ? null : watchProgress({
+    intervalMs: stepMs,
     read: () => ({ output: outBytes, git: gitState(), cpu: cpuTicksOfTree(child.pid) }),
-    onStall: ({ idleMs }) => {
-      // Kolejny tick w trakcie umierania drzewa nie robi drugiego zrzutu ani checkera.
-      if (stalled) return
-      stalled = true
+    onTick: ({ progressed, idleMs }) => {
+      if (killReason !== null) return
+      const step = nextDeadline({ elapsedMs: Date.now() - started, deadlineMs, progressed, stepMs, ceilingMs })
+      if (step.action === "wait") return
+      if (step.action === "extend") {
+        deadlineMs = step.deadlineMs
+        event(`[headless] postęp w ostatnim kroku — termin przedłużony do ${minutes(deadlineMs)} min (sufit ${minutes(ceilingMs)} min)\n`)
+        return
+      }
+      killReason = step.reason
+      killIdleMs = idleMs
+      if (killReason === "ceiling") {
+        stallTree = processSnapshot(child.pid)
+        event(`[headless] sufit ${minutes(ceilingMs)} min — zabijam drzewo ${name}\n`)
+        log(stallTree)
+        killTree(child)
+        return
+      }
+      // Brak postępu w ostatnim kroku przy terminie: zrzut drzewa i zabicie, klasa HANG (#397).
+      // Najpierw zrzut i zabicie, potem opis checkera w tle; raport końcowy czeka na `stallDescribed`.
       const checkerInput = { tail: outputTail, status: git("status", "--short"), idleMs, model: profileModel("claude", "light") }
       stallTree = processSnapshot(child.pid)
-      log(`[headless] brak postępu przez ${minutes(idleMs)} min — zabijam drzewo ${name}\n`)
+      event(`[headless] brak postępu przez ${minutes(idleMs)} min — zabijam drzewo ${name}\n`)
       log(stallTree)
       killTree(child)
       stallDescribed = describeStall(checkerInput).then((note) => {
         stallNote = note
-        log(`[headless] zacięcie: ${note}\n`)
+        event(`[headless] zacięcie: ${note}\n`)
+      }).catch((err) => {
+        // Błąd checkera nie może przerwać runOnce przed raportem końcowym i wierszem wywołania.
+        stallNote = `checker niedostępny: ${err?.message ?? err}`
       })
     },
   })
@@ -1019,7 +1402,7 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
     clearTimeout(timer)
     clearInterval(poll)
     clearInterval(heartbeat)
-    progress.stop()
+    progress?.stop()
     await killTree(child)
   }
   if (current.stopping) await new Promise(() => {})
@@ -1027,13 +1410,15 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
   // `closed` złapany od startu — `close` mógł już przyjść przed `exit`.
   await Promise.race([closed, new Promise((done) => setTimeout(done, 3000))])
   current.child = null
-  if (timedOut) {
+  if (killReason === "timeout") {
     call.actions.push(`zabito drzewo procesów (timeout ${opts.timeoutMin} min)`)
-    log(`[headless] timeout po ${opts.timeoutMin} min — drzewo procesów ${name} zabite\n`)
+    event(`[headless] timeout po ${opts.timeoutMin} min — drzewo procesów ${name} zabite\n`)
   }
+  if (killReason === "ceiling") call.actions.push(`zabito drzewo procesów (sufit ${minutes(ceilingMs)} min)`)
+  if (killReason === "loop") call.actions.push(`zabito drzewo procesów (pętla: ${loopNote})`)
   await stallDescribed
-  if (stalled) call.actions.push(`zabito drzewo procesów (brak postępu ${minutes(stallCheckMs())} min)`)
-  const hung = timedOut || stalled
+  if (killReason === "no-progress") call.actions.push(`zabito drzewo procesów (brak postępu ${minutes(killIdleMs)} min)`)
+  const hung = killReason !== null
   // Limit dostawcy to pauza do resetu, nie błąd — host ponawia po godzinie z linii PAUSE.
   // Limit wygrywa z timeoutem: wykonawca mógł wisieć na limicie do końca czasu.
   let pause = null
@@ -1046,13 +1431,17 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
     && AGY_MODEL_LIST.test(outTail) && AGY_MODEL_ERROR.test(outTail)
   if (isInvalidModel) {
     const available = parseAvailableModels(outTail)
-    const detectedModel = detectUnknownModel(outTail, model || agyConfig().model)
+    const detectedModel = detectUnknownModel(outTail, model || agyModelsFromConfig(agyConfig().model)[0])
     invalidModel = `${detectedModel ? `model ${detectedModel}` : "model"} nieznany wykonawcy agy${available.length ? `; dostępne: ${available.join(", ")}` : ""}`
-    log(`[headless] ${invalidModel}\n`)
+    event(`[headless] ${invalidModel}\n`)
     code = 2
   }
-  const quota = failed && !isInvalidModel && !textLimit && executor.quota ? executor.quota(bin) : null
-  if (quota) log(`[headless] /quota ${name}: limit wyczerpany\n`)
+  const quotaGroup = executor.quota ? quotaGroupFor(model || agyModelsFromConfig(agyConfig().model)[0] || "gemini-3.8-flash-medium") : null
+  // `/quota` po błędzie idzie raz: ten sam tekst wykrywa limit i pomija puste grupy kolejnego modelu (#460).
+  const needsQuota = failed && !isInvalidModel && !textLimit && executor.quota
+  const quotaText = needsQuota && executor.quotaText ? executor.quotaText(bin) : undefined
+  const quota = needsQuota ? executor.quota(bin, quotaGroup, quotaText) : null
+  if (quota) event(`[headless] /quota ${name}: limit wyczerpany\n`)
   if (textLimit || quota) {
     pause = `PAUSE=rate-limit reset=${(quota ? quota.reset : resetIso(outTail)) ?? "brak"}`
     code = PAUSE_CODE
@@ -1062,7 +1451,7 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
   // PAUSE tylko u ostatniego — host czyta ją jako „przejmij”, a zastępca jeszcze nie ruszył.
   // Timeout i limit dają kod ≠ 0, więc `code === 0` wystarcza do oceny SUSPECT.
   const changes = noteUntrailed(repoChanges({ startHead, startStash, checkNoChanges: code === 0 && startClean }))
-  const reportArgs = { startHead, tail: fullTail(), pause: last ? pause : null, config: config?.line, invalidModel, stall: stallNote, changes }
+  const reportArgs = { startHead, tail: fullTail(), pause: last ? pause : null, config: config?.line, invalidModel, stall: stallNote, loop: loopNote, changes }
   log(finalReport({ ...reportArgs, tree: stallTree }))
   // Dla zastępcy bez drzewa procesów i przycięty — prompt bywa argumentem CLI z limitem długości.
   const handoff = finalReport(reportArgs)
@@ -1070,7 +1459,7 @@ async function runOnce({ opts, name, executor, bin, needsShell, model, prompt, l
   // Klasa wykonawcy idzie do wiersza (#396); kolejność jak w rozstrzyganiu wyniku: limit, model, timeout.
   call.klasa = pause ? "LIMIT" : invalidModel ? "MODEL" : hung ? "HANG" : code !== 0 ? "ERROR"
     : changes.added.length || call.untrailed.length ? "POLITYKA" : changes.suspect ? "SUSPECT" : "OK"
-  return { code, report }
+  return { code, report, pause, quotaText }
 }
 
 // Commity bez trailera zostają w wywołaniu także po przekazaniu 1:1 i po sygnale — klasa wiersza i dzialanie (#398).
@@ -1110,12 +1499,13 @@ function repoChanges({ startHead, startStash, checkNoChanges }) {
 
 // Raport końcowy — zawsze, także po timeoucie: co wykonawca zostawił w drzewie, w historii
 // i w stashu. Stasha nie zdejmujemy (`pop` może dać konflikt) — tylko ostrzeżenie.
-export function finalReport({ startHead, tail, pause, config, invalidModel, stall, tree, changes }) {
+export function finalReport({ startHead, tail, pause, config, invalidModel, stall, loop, tree, changes }) {
   const { status, added, suspect, untrailed } = changes
   const out = ["[headless] raport końcowy"]
   if (pause) out.push(`## ${pause}`)
   if (invalidModel) out.push(`## nieznany model: ${invalidModel}`)
   if (stall) out.push(`## zacięcie: ${stall}`)
+  if (loop) out.push(`## pętla: ${loop}`)
   if (tree) out.push("## drzewo procesów przy zabiciu", tree.trimEnd())
   if (suspect) out.push("## SUSPECT=no-changes")
   // Skąd wzięty config wykonawcy (worktree): główny checkout albo brak — nigdy cicho.

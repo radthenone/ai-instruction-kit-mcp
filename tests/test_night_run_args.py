@@ -7,18 +7,23 @@ from pathlib import Path
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "night-run.md"
+TICKET_TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "night-run-ticket.md"
 COPIES = (
     ".claude/agents/night-run.md",
-    ".claude/commands/night-run.md",
+    ".claude/skills/kit-ai/skills/night-run/SKILL.md",
     ".codex/skills/night-run/SKILL.md",
     ".github/prompts/night-run.prompt.md",
-    ".opencode/command/night-run.md",
+    ".opencode/commands/kit-ai/night-run.md",
 )
 
 
 class TestNightRunArgs(unittest.TestCase):
     def setUp(self) -> None:
-        self.text = TEMPLATE.read_text(encoding="utf-8")
+        import sys
+        sys.path.insert(0, str(KIT_ROOT / "scripts"))
+        from command_prefix import resolve
+        self.text = resolve(TEMPLATE.read_text(encoding="utf-8"))
+        self.ticket = resolve(TICKET_TEMPLATE.read_text(encoding="utf-8"))
         self.description = next(ln for ln in self.text.splitlines() if ln.startswith("description:"))
 
     def test_goal_not_required(self) -> None:
@@ -28,7 +33,7 @@ class TestNightRunArgs(unittest.TestCase):
 
     def test_args_syntax(self) -> None:
         self.assertIn(
-            '/night-run #N1 #N2 [/headless <wykonawca> [--model …] [--timeout …] [--heartbeat …] "<treść>"] [/review-* …]',
+            '/night-run #N1 #N2 [implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>] [/headless <wykonawca> [--model …] [--timeout …] [--heartbeat …] "<treść>"] [/review-* …]',
             self.text,
         )
         self.assertIn("flagi wrappera przekazujesz bez zmian", self.text)
@@ -38,10 +43,10 @@ class TestNightRunArgs(unittest.TestCase):
         self.assertIn("nieznany wykonawca → needs-human na starcie nocy", self.text)
 
     def test_headless_replaces_steps_2_3(self) -> None:
-        self.assertIn('2–3. (z `/headless`) `/headless <wykonawca> [flagi] "<treść>"` z flagami i treścią bez zmian', self.text)
-        self.assertIn("Sam nie piszesz kodu", self.text)
-        self.assertIn("Dalej kroki 4–5", self.text)
-        self.assertIn("dosłownie, poza wyborem wariantu kroków 2–3", self.text)
+        self.assertIn('2–3. (z `/headless`) `/headless <wykonawca> [flagi] "<treść>"` z flagami i treścią bez zmian', self.ticket)
+        self.assertIn("Sam nie piszesz kodu", self.ticket)
+        self.assertIn("Dalej kroki 4–5", self.ticket)
+        self.assertIn("dosłownie, poza wyborem wariantu kroków 2–3", self.ticket)
         self.assertIn("klient bez `/headless`", self.text)
 
     def test_review_skills_from_args(self) -> None:
@@ -52,7 +57,7 @@ class TestNightRunArgs(unittest.TestCase):
         self.assertIn("Bez argumentów — **subagent review**", self.text)
         self.assertIn("Przed review — w obu wariantach — nadpisz `## Stan` (krok `review`", self.text)
         chain = self.text.split("## Łańcuch na ticket", 1)[1]
-        self.assertLess(chain.index("2. **Review.**"), chain.index("Dalej kroki 6–8 promptu"))
+        self.assertLess(chain.index("2. **Review.**"), chain.index("Dalej kroki 6–8 w `night-run-ticket`"))
 
     def test_code_review_gets_issue_number(self) -> None:
         """/code-review ma oś Spec — orkiestrator dokleja numer ticketu do wywołania."""
@@ -82,7 +87,7 @@ class TestNightRunArgs(unittest.TestCase):
             "nagłówek tabeli `Severity | Location | Finding | Fix` i wartości Severity bez zmian",
             report_sec,
         )
-        prompt_sec = self.text.split("## Prompt ticketu", 1)[1].split("\n## ", 1)[0]
+        prompt_sec = self.ticket.split("## Prompt ticketu", 1)[1].split("\n## ", 1)[0]
         self.assertIn("findingi review w języku Profilu", prompt_sec)
 
     def test_cost_note_for_headless_and_inline_review(self) -> None:
@@ -90,6 +95,44 @@ class TestNightRunArgs(unittest.TestCase):
 
     def test_report_lists_executor_and_review(self) -> None:
         self.assertIn("| Ticket | Stan | Wykonawca | Review | Model | Dowód |", self.text)
+
+    def test_target_override_syntax_and_precedence(self) -> None:
+        """#597: składnia <krok|skill>: target <klient>.<tier> i jej pierwszeństwo przed tierem."""
+        self.assertIn("<krok|skill>: target <klient>.<tier>", self.text)
+        self.assertIn("Forma `target` ma pierwszeństwo przed tierem", self.text)
+        self.assertIn("implementacja: target antigravity.light", self.text)
+        self.assertIn("git-start: target claude.light", self.text)
+        self.assertIn("/kit-ai:review-edge: target claude.heavy", self.text)
+
+    def test_command_model_and_target_conflict_is_needs_human(self) -> None:
+        """#597: <komenda>: model <nazwa> i <komenda>: target … dla tej samej komendy naraz -> needs-human na starcie nocy."""
+        self.assertIn("konflikt obu form: `needs-human` na starcie nocy", self.text)
+        self.assertIn("`<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz", self.text)
+
+    def test_unknown_target_ref_or_missing_in_capabilities_is_needs_human(self) -> None:
+        """#597: nieznany klient/tier, skill spoza listy skilli, target nieobecny w orchestrator_capabilities, model bez aliasu -> needs-human na starcie nocy."""
+        self.assertIn("nieznany klient/tier z Profilu", self.text)
+        self.assertIn("skill spoza listy skilli klienta", self.text)
+        self.assertIn("target nieobecny w `orchestrator_capabilities`", self.text)
+        self.assertIn("model w Claude bez aliasu → `needs-human` na starcie nocy", self.text)
+
+    def test_implementation_skill_in_args_and_executor_order_field(self) -> None:
+        """#598: skill implementacji w argumentach i pole Wykonawca w zleceniu ticketu."""
+        self.assertIn("Skill implementacji w argumentach", self.text)
+        self.assertIn("<skill>: target <klient>.<tier>", self.text)
+        self.assertIn("pole `Wykonawca` w zleceniu ticketu przyjmuje skill", self.text)
+        self.assertIn("Wykonawca: implementacja: <wykonawca> <model>, <model>; <wykonawca> <model> | /headless <EXEC> [FLAGI] \"<TREŚĆ>\" --ctx <CTX_DIR> | <skill> [target <klient>.<tier>] | brak", self.text)
+
+    def test_implementation_skill_validation_at_start(self) -> None:
+        """#598: walidacja startowa skilla implementacji (lista skilli klienta z targetu wg mapowania T3, disable-model-invocation -> needs-human)."""
+        self.assertIn("skill musi być na liście skilli klienta z targetu (nie hosta), pod nazwą wg mapowania komend w T3", self.text)
+        self.assertIn("nieznany skill implementacji", self.text)
+        self.assertIn("Skill z `disable-model-invocation` (np. `/implement`) wskazany w celu → `needs-human` na starcie nocy", self.text)
+
+    def test_process_skill_ban_lifted_for_explicit_implementation_skill(self) -> None:
+        """#598: zdjęcie zakazu skilli procesowych dla skilla implementacji wskazanego w celu i ścieżka 1 bez wskazania."""
+        self.assertIn("Zakaz skilli procesowych nie obejmuje skilla implementacji wskazanego jawnie w celu", self.ticket)
+        self.assertIn("bez wskazania zostaje ścieżka 1 (test-first w sesji ticketu)", self.ticket)
 
     def test_reload_refreshed_client_copies(self) -> None:
         for rel in COPIES:

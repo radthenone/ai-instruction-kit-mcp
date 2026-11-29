@@ -1,6 +1,6 @@
 """Krok Retro w /night-run (#372): ostatni przed NIGHT-RUN REPORT, tylko propozycje.
 
-Skan (`kit-ai retro scan`) i klasyfikacja (`/retro`) wracają do rozmowy, a raport dostaje
+Skan (`kit-ai retro scan`) i klasyfikacja (`/kit-retro`) wracają do rozmowy, a raport dostaje
 jedną linię podsumowania. Issue z tych znalezisk zakłada człowiek po akceptacji, nie
 orkiestrator, i krok nie może zablokować raportu, gdy skan się nie uda.
 """
@@ -15,10 +15,10 @@ KIT_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "night-run.md"
 COPIES = (
     ".claude/agents/night-run.md",
-    ".claude/commands/night-run.md",
+    ".claude/skills/kit-ai/skills/night-run/SKILL.md",
     ".codex/skills/night-run/SKILL.md",
     ".github/prompts/night-run.prompt.md",
-    ".opencode/command/night-run.md",
+    ".opencode/commands/kit-ai/night-run.md",
 )
 RETRO_HEADING = "\n## Retro\n"
 REPORT_HEADING = "\n## NIGHT-RUN REPORT"
@@ -33,7 +33,11 @@ def retro_step(text: str) -> str:
 
 class NightRunRetroStepTests(unittest.TestCase):
     def setUp(self) -> None:
-        self.text = TEMPLATE.read_text(encoding="utf-8")
+        import sys
+        sys.path.insert(0, str(KIT_ROOT / "scripts"))
+        from command_prefix import resolve
+
+        self.text = resolve(TEMPLATE.read_text(encoding="utf-8"))
 
     def test_retro_step_precedes_report(self) -> None:
         self.assertIn(RETRO_HEADING, self.text)
@@ -47,8 +51,8 @@ class NightRunRetroStepTests(unittest.TestCase):
     def test_step_scans_then_classifies_with_skill(self) -> None:
         step = retro_step(self.text)
         self.assertIn("kit-ai retro scan --since", step)
-        self.assertIn("`/retro`", step)
-        self.assertLess(step.index("kit-ai retro scan"), step.index("`/retro`"))
+        self.assertIn("`/kit-retro`", step)
+        self.assertLess(step.index("kit-ai retro scan"), step.index("`/kit-retro`"))
 
     def test_step_is_non_blocking(self) -> None:
         self.assertIn("pominięte", retro_step(self.text))

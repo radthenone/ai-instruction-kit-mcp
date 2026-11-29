@@ -12,6 +12,8 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
+import yaml
+
 from guides.doctor import run_doctor
 from guides.manifest import load_manifest
 from guides.questions import render_catalog
@@ -550,6 +552,38 @@ class TestWorktreeSafety(unittest.TestCase):
             self.assertIn("pominięto link poza repo: ../x", res.stdout)
             self.assertFalse((repo / ".worktrees" / "x").exists())
 
+    def test_copy_does_not_write_through_symlinked_parent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init_git_repo(repo)
+            (repo / ".agents" / "hooks").mkdir(parents=True)
+            (repo / ".agents" / "hooks" / "guard.mjs").write_text("// guard\n", encoding="utf-8")
+            (repo / ".agents" / "hooks.json").write_text("{}\n", encoding="utf-8")
+            (repo / ".agents" / "skills").mkdir()
+            _write_config(
+                repo,
+                {"copy": [".agents/hooks.json", ".agents/hooks"], "link": [".agents/skills"], "setup": [], "venv": "none"},
+            )
+            wt = repo / ".worktrees" / "symlink-wt"
+            res = _run_wt(repo, "add", str(wt), "--detach", "HEAD", "--plain")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            # Worktree z `.agents` wskazującym poza worktree; zewnętrzny katalog hooks już istnieje
+            external = Path(tmp) / "external"
+            (external / "hooks").mkdir(parents=True)
+            (external / "hooks" / "keep.txt").write_text("keep\n", encoding="utf-8")
+            try:
+                os.symlink(external, wt / ".agents", target_is_directory=True)
+            except OSError:
+                self.skipTest("brak uprawnień do tworzenia dowiązań symbolicznych")
+            res_sync = _run_wt(repo, "sync", str(wt))
+            self.assertEqual(res_sync.returncode, 0, res_sync.stderr)
+            self.assertFalse((external / "hooks" / "guard.mjs").exists())
+            self.assertFalse((external / "hooks.json").exists())
+            self.assertFalse(os.path.lexists(external / "skills"))
+            self.assertIn("pominięto copy przez dowiązanie w ścieżce: .agents/hooks", res_sync.stdout)
+            self.assertIn("pominięto link przez dowiązanie w ścieżce: .agents/skills", res_sync.stdout)
+
     def test_remove_refuses_main_checkout(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"
@@ -798,3 +832,25 @@ class TestPostCheckoutHook(unittest.TestCase):
 
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertEqual((self.root / "wt-s" / "hookvar").read_text(encoding="utf-8"), "unset")
+
+
+class TestOrcaWorktreeConfig(unittest.TestCase):
+    """Testy konfiguracji orca.yaml dla worktree w Orce (#450)."""
+
+    def test_orca_yaml_runs_worktree_sync(self) -> None:
+        """Szablon templates/orca.yaml istnieje i wywołuje sync (bez add, ADR-0014)."""
+        orca_yaml = KIT_ROOT / "templates" / "orca.yaml"
+        self.assertTrue(orca_yaml.is_file(), "Brak szablonu templates/orca.yaml w repozytorium")
+
+        content = yaml.safe_load(orca_yaml.read_text(encoding="utf-8"))
+        self.assertIsInstance(content, dict)
+        self.assertIn("scripts", content)
+        scripts = content["scripts"]
+        self.assertIsInstance(scripts, dict)
+        self.assertIn("setup", scripts)
+
+        setup_cmd = scripts["setup"]
+        self.assertIsInstance(setup_cmd, str)
+        self.assertEqual(setup_cmd.strip(), "node .ai/worktree.mjs sync .")
+        # Orca odpala komendę w katalogu worktree, więc skrypt musi być trackowany pod tą ścieżką.
+        self.assertTrue((KIT_ROOT / ".ai" / "worktree.mjs").is_file())

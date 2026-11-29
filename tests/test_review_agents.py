@@ -24,13 +24,13 @@ AGENTS_DIR = KIT_ROOT / "templates" / "shared" / "agents"
 # Ścieżki, pod którymi bootstrap kładzie agenta u klienta (README: „Klienci AI”).
 CLIENT_PATHS: dict[str, tuple[str, ...]] = {
     "cursor": (".cursor/agents/{name}.md",),
-    "claude": (".claude/agents/{name}.md", ".claude/commands/{name}.md"),
+    "claude": (".claude/agents/{name}.md", ".claude/skills/kit-ai/skills/{name}/SKILL.md"),
     "codex": (".codex/skills/{name}/SKILL.md",),
     "vscode": (".github/prompts/{name}.prompt.md",),
     "kiro": (".kiro/agents/{name}.md",),
     "kilo": (".kilocode/workflows/{name}.md",),
     "antigravity": (".agents/skills/{name}/SKILL.md",),
-    "opencode": (".opencode/command/{name}.md",),
+    "opencode": (".opencode/commands/kit-ai/{name}.md",),
 }
 
 # Profil z oboma Tierami: inaczej agenci `tier: backend` / `tier: client` są pomijani.
@@ -56,9 +56,9 @@ def referenced_review_agents() -> list[str]:
     """
     sources = [KIT_ROOT / "AGENTS.md", *sorted((KIT_ROOT / "modules").rglob("*.md"))]
     names = {
-        match.removeprefix("/")
+        match.removeprefix("@KIT_CMD_PREFIX@").removeprefix("/")
         for path in sources
-        for match in re.findall(r"/review-[a-z0-9-]+", path.read_text(encoding="utf-8"))
+        for match in re.findall(r"(?:/|@KIT_CMD_PREFIX@)review-[a-z0-9-]+", path.read_text(encoding="utf-8"))
     }
     return sorted(names)
 
@@ -137,13 +137,17 @@ class TestReviewSecurityContent(unittest.TestCase):
     """`review-security` musi pokrywać obszary z issue i nie edytować plików."""
 
     def setUp(self) -> None:
+        import sys
+        if str(KIT_ROOT / "scripts") not in sys.path:
+            sys.path.insert(0, str(KIT_ROOT / "scripts"))
+        from command_prefix import resolve
         self.path = AGENTS_DIR / "review-security.md"
-        self.text = self.path.read_text(encoding="utf-8")
+        self.text = resolve(self.path.read_text(encoding="utf-8"))
 
-    def test_frontmatter_is_readonly_standard_review(self) -> None:
+    def test_frontmatter_is_readonly_heavy_review(self) -> None:
         self.assertTrue(self.text.startswith("---\nname: review-security\n"))
         self.assertIn("readonly: true", self.text)
-        self.assertIn("model-tier: standard", self.text)
+        self.assertIn("model-tier: heavy", self.text)
 
     def test_uses_mcp_stack_and_coding_standards(self) -> None:
         self.assertIn("get_bundle", self.text)

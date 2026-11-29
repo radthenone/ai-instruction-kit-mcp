@@ -79,7 +79,7 @@ class TestWheelInstall(unittest.TestCase):
 
             self.assertTrue((app / ".claude" / "agents" / "git-start.md").is_file())
             self.assertTrue((app / ".claude" / "hooks" / "git-guard.mjs").is_file())
-            self.assertTrue((app / ".opencode" / "command" / "git-start.md").is_file())
+            self.assertTrue((app / ".opencode" / "commands" / "kit-ai" / "git-start.md").is_file())
             mcp = (app / ".mcp.json").read_text(encoding="utf-8")
             self.assertIn('"uvx"', mcp)
             self.assertIn("git+https://github.com/radthenone/ai-instruction-kit-mcp.git@dev-2", mcp)
@@ -88,6 +88,15 @@ class TestWheelInstall(unittest.TestCase):
 
             status = _run(str(kit_ai), "status", cwd=app, env=env)
             self.assertIn("aktualny", status)
+            # Integracja orca z koła: wpis w Profilu + reload renderuje orca.yaml z templates/ (#456).
+            self.assertFalse((app / "orca.yaml").exists())
+            profile = app / ".ai" / "project.profile.yaml"
+            text = profile.read_text(encoding="utf-8")
+            self.assertIn("integrations: []", text)
+            profile.write_text(text.replace("integrations: []", "integrations:\n  - orca"), encoding="utf-8")
+            _run(str(kit_ai), "reload", cwd=app, env=env)
+            self.assertTrue((app / "orca.yaml").is_file())
+            self.assertIn("node .ai/worktree.mjs sync .", (app / "orca.yaml").read_text(encoding="utf-8"))
 
 
 if __name__ == "__main__":

@@ -12,19 +12,25 @@ from pathlib import Path
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "night-run.md"
+TICKET_TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "night-run-ticket.md"
 COPIES = (
     ".claude/agents/night-run.md",
-    ".claude/commands/night-run.md",
+    ".claude/skills/kit-ai/skills/night-run/SKILL.md",
     ".codex/skills/night-run/SKILL.md",
     ".github/prompts/night-run.prompt.md",
-    ".opencode/command/night-run.md",
+    ".opencode/commands/kit-ai/night-run.md",
 )
 CLAUDE_ONLY = "tylko Claude Code"
 
 
 class TestNightRunWatchdog(unittest.TestCase):
     def setUp(self) -> None:
-        self.text = TEMPLATE.read_text(encoding="utf-8")
+        import sys
+        sys.path.insert(0, str(KIT_ROOT / "scripts"))
+        from command_prefix import resolve
+
+        self.text = resolve(TEMPLATE.read_text(encoding="utf-8"))
+        self.ticket = resolve(TICKET_TEMPLATE.read_text(encoding="utf-8"))
 
     def _section(self, start: str, end: str) -> str:
         return self.text.split(start, 1)[1].split(end, 1)[0]
@@ -61,7 +67,7 @@ class TestNightRunWatchdog(unittest.TestCase):
         self.assertIn(CLAUDE_ONLY, notification)
 
     def test_subagent_keeps_turn_while_headless_runs(self) -> None:
-        self.assertIn("Nie kończysz tury, dopóki `/headless` działa w tle", self.text)
+        self.assertIn("Nie kończysz tury, dopóki `/headless` działa w tle", self.ticket)
 
     def test_watchdog_relaunched_once_and_skips_429(self) -> None:
         watchdog = self._section("### 7. Watchdog i cron", "## Łańcuch na ticket")
@@ -82,10 +88,10 @@ class TestNightRunWatchdog(unittest.TestCase):
         self.assertIn("`timeout: 7200000`", tick.split("## Pomiar kosztu", 1)[0])
 
     def test_subagent_waits_with_foreground_bash(self) -> None:
-        self.assertIn("pierwszoplanowym Bash z limitem czasu", self.text)
+        self.assertIn("pierwszoplanowym Bash z limitem czasu", self.ticket)
 
     def test_state_written_in_same_tool_call_as_agent(self) -> None:
-        chain = self._section("## Łańcuch na ticket", "## Prompt ticketu")
+        chain = self._section("## Łańcuch na ticket", "## Zlecenie ticketu")
         step1 = chain.split("1. **Subagent ticketu**", 1)[1].split("2. **Review.**", 1)[0]
         self.assertIn("w tym samym wywołaniu narzędzi co uruchomienie", " ".join(step1.split()))
         self.assertNotIn(CLAUDE_ONLY, step1)
@@ -106,13 +112,22 @@ class TestNightRunWatchdog(unittest.TestCase):
         self.assertIn(CLAUDE_ONLY, measurement_heading)
 
     def test_reload_refreshed_client_copies(self) -> None:
+        import sys
+        sys.path.insert(0, str(KIT_ROOT / "scripts"))
+        from command_prefix import read_values, resolve
+
         def body(text: str) -> str:
             lines = text.split("\n---\n", 1)[1].strip().splitlines()
             return "\n".join(ln for ln in lines if not ln.startswith("<!-- "))
 
-        expected = body(self.text)
+        raw_template = TEMPLATE.read_text(encoding="utf-8")
+        manifest = KIT_ROOT / "manifest.yaml"
         for rel in COPIES:
             with self.subTest(copy=rel):
+                client_raw = rel.strip(".").split("/")[0]
+                client = "vscode" if client_raw == "github" else client_raw
+                sigil, ns, pfx = read_values(manifest, client)
+                expected = body(resolve(raw_template, sigil=sigil, namespace=ns, name_prefix=pfx))
                 copy = (KIT_ROOT / rel).read_text(encoding="utf-8")
                 self.assertIn(expected, body(copy))
 

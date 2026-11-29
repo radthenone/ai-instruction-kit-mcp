@@ -1,5 +1,5 @@
 ---
-name: git-start
+name: kit-ai:git-start
 description: Start pracy git — issue (#N, auto-diff lub --help) + branch Conventional. Use when /git-start, --help, new branch from issue. Wywołuj jako /git-start.
 ---
 
@@ -205,6 +205,10 @@ użytkownika. Komenda pada na braku scope `project` → pomiń krok i jedna lini
 `gh auth refresh -s project`. Pól tablicy (status, iteracja) nie ustawiasz.
 
 ### 2–3. Branch
+
+Aktywny branch issue: `PREV_BRANCH` ma już postać `<typ>/<N>-…` dla tego `N` (np. worktree
+T3 Code przemianowane przez `/night-run`) → zostań na nim, nie twórz nowego brancha,
+bez `startedFrom` (wskazywałby na ten sam branch). Pozostałe przypadki jak niżej.
 
 Czysty tree + issue: `gh issue develop N --name "…" --base <baza> --checkout`.  
 Brudny: `checkout -b` od `origin/<baza>` jak wyżej.

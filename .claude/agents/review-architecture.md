@@ -1,8 +1,9 @@
 ---
 name: review-architecture
-description: Reviewer architektury monorepo. Use when zmiana dotyka kontraktu API, struktury monorepo lub wzorca capability-provider. Wywołuj jako /review-architecture.
+description: "Reviewer architektury monorepo. Use when zmiana dotyka kontraktu API, struktury monorepo lub wzorca capability-provider. Wywołuj jako /kit-ai:review-architecture."
 readonly: true
-model: sonnet
+model: claude-opus-5-5
+effort: medium
 ---
 
 Język odpowiedzi, prompt dla subagenta i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.
@@ -13,7 +14,7 @@ Przestrzegaj `AGENTS.md` oraz reguł git/review.
 Standardy projektu czytasz z `CODING_STANDARDS.md` (indeks źródeł w kolejności ważności).
 
 - brak commit/push na chronione branche — tylko PR;
-- przed pushem: `/review-bugbot`.
+- przed pushem: `/kit-ai:review-bugbot`.
 
 ### Bugbot vs ten reviewer
 

@@ -39,14 +39,22 @@ from guides.doctor import run_doctor
 from guides.host_profile import get_host_profile
 from guides.kit_status import STAMP_REL_PATH, _git, check_kit_updates, direct_url_info
 from guides.labels import LabelsError, ensure_labels
-from guides.manifest import find_kit_root
+from guides.manifest import find_kit_root, load_manifest
 from guides.night_ctx import render_night_ctx
 from guides.resolver import PROFILE_REL_PATH, normalize_language
-from guides.retro import default_cache_root, default_projects_root, scan_command
+from guides.retro import (
+    default_cache_root,
+    default_night_root,
+    default_opencode_log,
+    default_projects_root,
+    scan_command,
+)
 from guides.retro_report import report_command
+from guides.issue_stats import run_issue_stats
+from guides.pr_stats import run_pr_stats
 
 DEFAULT_GIT_SOURCE = "git+https://github.com/radthenone/ai-instruction-kit-mcp.git"
-SERVER_NAME = "project-guides"
+SERVER_NAME = "kit-ai-mcp"
 
 # Gdzie Bootstrap kładzie konfigurację MCP każdego klienta.
 CLIENT_MCP_FILES: dict[str, str] = {
@@ -71,7 +79,7 @@ CLIENT_KIT_MARKERS: dict[str, str] = {
     "kiro": ".kiro/agents/git-start.md",
     "kilo": ".kilocode/workflows/git-start.md",
     "antigravity": ".agents/hooks/invoke-hook.js",
-    "opencode": ".opencode/command/git-start.md",
+    "opencode": ".opencode/commands/kit-ai/git-start.md",
 }
 
 
@@ -210,6 +218,11 @@ def write_profile(workspace: Path, kit_root: Path, *, language: str, clients: st
     """
     lines = []
     template = (kit_root / "templates" / "project.profile.yaml").read_text(encoding="utf-8")
+    manifest_path = kit_root / "manifest.yaml"
+    if manifest_path.is_file():
+        template = load_manifest(kit_root).resolve_text(template, "shared")
+    else:
+        template = template.replace("@KIT_CMD_PREFIX@", "/").replace("@KIT_NAME_PREFIX@", "")
     for line in template.splitlines():
         if line.startswith("name: "):
             line = f"name: {workspace.name}"
@@ -449,7 +462,7 @@ def install_summary(workspace: Path, kit_root: Path, *, language: str, clients: 
             "     w pozostałych klientach albo gdy pytanie nie padło:",
             "       /plugin marketplace add obra/superpowers-marketplace",
             "       /plugin install superpowers@superpowers-marketplace",
-            "  2. /kit-project-begin — konfiguracja projektu (Stacki, codegen, .ai/project.md)",
+            "  2. /kit-ai:kit-project-begin — konfiguracja projektu (Stacki, codegen, .ai/project.md)",
         ]
     )
     return "\n".join(lines)
@@ -560,7 +573,7 @@ def doctor_report(
 
 
 DOCTOR_STATE = ".ai/.kit-doctor.json"
-DOCTOR_FIX_COMMAND = '/kit-project-edit "napraw zgłoszenia doctora"'
+DOCTOR_FIX_COMMAND = '/kit-ai:kit-project-edit "napraw zgłoszenia doctora"'
 
 
 def reload_doctor(
@@ -570,7 +583,7 @@ def reload_doctor(
     Doctor po reloadzie: raport, linia trybu C i plik stanu partii (#266).
 
     Zgłoszenia do naprawy trafiają do ``.ai/.kit-doctor.json`` (wynik ``--json``), z którego
-    tryb C ``/kit-project-edit`` bierze partię; czysty przebieg plik usuwa.
+    tryb C ``/kit-ai:kit-project-edit`` bierze partię; czysty przebieg plik usuwa.
 
     Args:
         workspace: Repo aplikacji.
@@ -656,10 +669,18 @@ def main(argv: list[str] | None = None) -> int:
         "--verbose", action="store_true", help="Kandydaci, gdy ścieżka pasuje do kilku miejsc"
     )
 
-    retro = sub.add_parser("retro", help="Skaner sesji agentów do ~/.cache/kit-ai/retro (#371)")
+    retro = sub.add_parser(
+        "retro",
+        description="Skaner zapisuje wyniki w katalogu cache: $XDG_CACHE_HOME/kit-ai/retro "
+        "albo ~/.cache/kit-ai/retro.",
+        help="Skaner sesji Claude Code: sygnały i koszt w $XDG_CACHE_HOME/kit-ai/retro "
+        "albo ~/.cache/kit-ai/retro",
+    )
     retro_sub = retro.add_subparsers(dest="retro_command", required=True)
     retro_scan = retro_sub.add_parser(
-        "scan", help="Przeskanuj sesje Claude tego repo albo jedną sesję (--session)"
+        "scan",
+        description="Skanuje sesje Claude Code tego repo albo jedną sesję podaną w --session.",
+        help="Przeskanuj sesje Claude Code tego repo albo jedną sesję (--session)",
     )
     retro_scan.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
     retro_scan.add_argument("--session", help="ID sesji Claude (np. z hooka SessionEnd)")
@@ -667,11 +688,29 @@ def main(argv: list[str] | None = None) -> int:
         "--since", help="Bez --session: tylko sesje zmienione od YYYY-MM-DD albo w ostatnich Nd"
     )
     retro_report_parser = retro_sub.add_parser(
-        "report", help="Propozycje z wielu repo ponad progami, bez znalezisk, które mają już issue z markerem (#373, ADR-0017)"
+        "report",
+        description="Zestawia propozycje z wielu repo ponad progami i pomija znaleziska, "
+        "które mają już issue z markerem.",
+        help="Propozycje z wielu repo ponad progami; pomija znaleziska, które mają już "
+        "issue z markerem",
     )
     retro_report_parser.add_argument(
         "path", nargs="?", default=".", help="Repo, z którego czytane są issue z markerem, w każdym stanie (domyślnie: .)"
     )
+
+    issue = sub.add_parser("issue", help="Narzędzia do analizy issues")
+    issue_sub = issue.add_subparsers(dest="issue_command", required=True)
+    issue_stats_parser = issue_sub.add_parser(
+        "stats", help="Analiza i priorytetyzacja otwartych issues (#453)"
+    )
+    issue_stats_parser.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
+
+    pr = sub.add_parser("pr", help="Narzędzia do analizy PR-ów")
+    pr_sub = pr.add_subparsers(dest="pr_command", required=True)
+    pr_stats_parser = pr_sub.add_parser(
+        "stats", help="Inspekcja otwartych PR-ów, ryzyka, rekomendacje (#453)"
+    )
+    pr_stats_parser.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
 
     args = parser.parse_args(argv)
     if args.command == "host":
@@ -716,8 +755,14 @@ def main(argv: list[str] | None = None) -> int:
                         projects_root=default_projects_root(),
                         cache_root=default_cache_root(),
                         kit_root=kit_root,
+                        night_root=default_night_root(),
+                        opencode_log=default_opencode_log(),
                     )
                 )
+        elif args.command == "issue":
+            print(run_issue_stats(workspace))
+        elif args.command == "pr":
+            print(run_pr_stats(workspace))
         else:
             print(check_kit_updates(kit_root=own_kit_root(workspace, kit_root), workspace_root=workspace))
             print(doctor_report(workspace, kit_root))
