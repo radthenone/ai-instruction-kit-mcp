@@ -19,11 +19,13 @@ Z kontekstu projektu czytasz tylko część wspólną z `<CTX>` oraz wyłącznie
 
 ## Prompt ticketu
 
-Komendy kitu uruchamiasz według klienta (`/kit-ai:git-*`, `/kit-ai:review-*` i inne w krokach), by działały na modelu z frontmattera:
-- **Claude Code:** agent o nazwie komendy jest w `.claude/agents/<nazwa>.md` → narzędzie `Agent` tego typu bez parametru `model` (model bierze się z frontmattera); brak agenta → `Skill`. Komendy `/kit-ai:git-*` wykonujesz wewnątrz subagenta ticketu.
-- **opencode:** komenda `/<nazwa>` z `.opencode/commands/kit-ai/` (model z frontmattera; `targets.opencode`); brak `model:` → model sesji.
-- **Klienci bez modelu per agent (Cursor, Codex, Antigravity, VS Code, Kiro, Kilo):** inline albo skill na modelu sesji.
-- Jawna forma `<komenda>: model <nazwa>` w parametrach nadpisuje frontmatter komendy tam, gdzie klient ma parametr modelu. Brak agenta/komendy (fallback na Skill albo inline) zapisujesz w hand-backu.
+Komendy kitu uruchamiasz według klienta (`/kit-ai:git-*`, `/kit-ai:review-*` i inne w krokach), by działały na właściwym modelu lub targetcie:
+- **W T3 Code (karta T3 w użyciu):** sesja ticketu i komendy kita działają na targetach z Profilu (`targets.<host>.<tier>` z bloku `agents:`). Klienci bez plików agentów (Antigravity, Codex): komendy kita dostają tier z `agents:` → `targets.<host>.<tier>` (np. `git-start` w `agents.light` w wątku antigravity → `targets.antigravity.light`); różny target (`providerInstanceId` albo `model` różny od targetu sesji) → `delegate_task` (`isolation: shared`, `mode: wait`); równe `providerInstanceId` i `model` (różnica tylko w `options`) → wykonanie inline bez nowego wątku (w raporcie `options sesji`). Claude i OpenCode: natywny agent z frontmatterem (bez `delegate_task` z tieru); `delegate_task` tylko przy nadpisaniu z celu na innego providera (np. `git-start: target antigravity.light` w wątku Claude); nadpisanie na tego samego providera z innym modelem: w Claude natywny `Agent` z parametrem `model` (alias z id modelu; brak aliasu → `needs-human` na starcie), w OpenCode → `delegate_task`. Nadpisanie z celu `<krok|skill>: target <klient>.<tier>` ma pierwszeństwo przed tierem.
+- **Poza T3:**
+  - **Claude Code:** agent o nazwie komendy jest w `.claude/agents/<nazwa>.md` → narzędzie `Agent` tego typu bez parametru `model` (model bierze się z frontmattera); brak agenta → `Skill`. Komendy `/kit-ai:git-*` wykonujesz wewnątrz subagenta ticketu.
+  - **opencode:** komenda `/<nazwa>` z `.opencode/commands/kit-ai/` (model z frontmattera; `targets.opencode`); brak `model:` → model sesji.
+  - **Klienci bez modelu per agent (Cursor, Codex, Antigravity, VS Code, Kiro, Kilo):** bez zmian: inline albo skill na modelu sesji.
+- Jawna forma `<komenda>: model <nazwa>` w parametrach nadpisuje frontmatter komendy tam, gdzie klient ma parametr modelu, a `<krok|skill>: target <klient>.<tier>` nadpisuje target w T3 (forma `target` ma pierwszeństwo przed tierem). Konflikt obu form naraz (`<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy) → `needs-human` na starcie nocy. Brak agenta/komendy (fallback na Skill albo inline) zapisujesz w hand-backu.
 
 Ticket #<N>, baza <BASE>. Kontekst projektu: <CTX> (część wspólna: nagłówek, mapa, konwencje, pułapki) — przeczytaj go najpierw, zamiast
 AGENTS.md, BUGBOT.md i ADR-ów. ADR czytasz tylko wtedy, gdy issue go wskazuje.
