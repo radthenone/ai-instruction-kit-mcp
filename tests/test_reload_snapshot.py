@@ -22,6 +22,7 @@ import re
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -35,7 +36,7 @@ from test_bootstrap import KIT_ROOT, _BootstrapTestCase
 
 from guides import cli
 
-# Limit na jedno wywołanie install/reload; krótszy niż `timeout 300` z komendy testów.
+# Wspólny limit na install + reload razem; krótszy niż `timeout 300` z komendy testów.
 RELOAD_LIMIT_S = 240
 
 SNAPSHOT = Path(__file__).resolve().parent / "fixtures" / "reload_snapshot.json"
@@ -94,8 +95,9 @@ class TestReloadSnapshot(_BootstrapTestCase):
         env_patch.start()
         self.addCleanup(env_patch.stop)
 
-    def _run_limited(self, *argv: str) -> tuple[int, str]:
-        """Wywołuje CLI kita w daemonowym wątku z limitem czasu; zwis kończy test czytelnym błędem (#605)."""
+    def _run_limited(self, deadline: float, *argv: str) -> tuple[int, str]:
+        """Wywołuje CLI kita w daemonowym wątku do `deadline`; zwis kończy test czytelnym błędem (#605)."""
+        stdout, stderr = sys.stdout, sys.stderr
         result: list[tuple[int, str]] = []
         errors: list[BaseException] = []
 
@@ -105,13 +107,17 @@ class TestReloadSnapshot(_BootstrapTestCase):
             except BaseException as exc:  # wyjątek wraca do testu, nie ginie w wątku
                 errors.append(exc)
 
+        # shortcut: porzucony wątek nie zabija podprocesu install/reload,
+        # przy osieroconych procesach przejść na subprocess z timeout.
         worker = threading.Thread(target=call, daemon=True)  # daemon: porzucony zwis nie blokuje wyjścia z procesu
         worker.start()
-        worker.join(RELOAD_LIMIT_S)
+        worker.join(max(deadline - time.monotonic(), 0.0))
         if worker.is_alive():
+            # Porzucony wątek trzyma redirect_stdout/stderr; przywracamy strumienie sprzed wywołania.
+            sys.stdout, sys.stderr = stdout, stderr
             self.fail(
-                f"`kit-ai {argv[0]}` nie zakończył się w {RELOAD_LIMIT_S} s (zwis). Test przerwany, "
-                "wątek z wywołaniem porzucony; sprawdź podproces install/reload bez timeoutu."
+                f"`kit-ai {argv[0]}` nie zakończył się w limicie {RELOAD_LIMIT_S} s "
+                "(install + reload razem, zwis). Test przerwany, wątek z wywołaniem porzucony."
             )
         if errors:
             raise errors[0]
@@ -122,8 +128,9 @@ class TestReloadSnapshot(_BootstrapTestCase):
             self.fail("KIT_UPDATE_SNAPSHOT=1 na CI: zapisz snapshot lokalnie i commituj.")
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp) / "app"
-            self.assertEqual(self._run_limited("install", str(app), "--clients", "all")[0], 0)
-            code, out = self._run_limited("reload", str(app))
+            deadline = time.monotonic() + RELOAD_LIMIT_S
+            self.assertEqual(self._run_limited(deadline, "install", str(app), "--clients", "all")[0], 0)
+            code, out = self._run_limited(deadline, "reload", str(app))
             self.assertEqual(code, 0, out)
             actual = _digest_tree(app)
 
@@ -146,16 +153,29 @@ class TestReloadSnapshot(_BootstrapTestCase):
         )
 
     def test_run_limited_turns_hang_into_readable_failure(self) -> None:
-        """Zwis install/reload kończy test czytelnym błędem, nie wiszeniem (#605)."""
+        """Zwis install/reload kończy test czytelnym błędem i przywraca strumienie (#605)."""
+        stdout, stderr = sys.stdout, sys.stderr
         never = threading.Event()
-        blocked = mock.patch(f"{__name__}._quiet_main", side_effect=lambda *argv: never.wait())
-        limit = mock.patch(f"{__name__}.RELOAD_LIMIT_S", 0.2)
+        entered = threading.Event()
+
+        def hang(*argv: str) -> tuple[int, str]:
+            # Zwis w trakcie wywołania CLI zostawia globalne strumienie podmienione (redirect).
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                entered.set()
+                never.wait()
+            return 0, ""
+
+        blocked = mock.patch(f"{__name__}._quiet_main", side_effect=hang)
+        limit = mock.patch(f"{__name__}.RELOAD_LIMIT_S", 1.0)
         try:
             with blocked, limit, self.assertRaises(AssertionError) as caught:
-                self._run_limited("reload", "app")
+                self._run_limited(time.monotonic() + RELOAD_LIMIT_S, "reload", "app")
+            self.assertTrue(entered.is_set(), "wątek nie wszedł w redirect przed upływem limitu")
         finally:
             never.set()  # zwalnia porzucony wątek
         self.assertIn("zwis", str(caught.exception))
+        self.assertIs(sys.stdout, stdout, "sys.stdout nie wrócił po zwisie")
+        self.assertIs(sys.stderr, stderr, "sys.stderr nie wrócił po zwisie")
 
 
 if __name__ == "__main__":
