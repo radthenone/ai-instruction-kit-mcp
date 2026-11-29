@@ -19,15 +19,24 @@ import io
 import json
 import os
 import re
+import sys
 import tempfile
+import threading
 import unittest
 from pathlib import Path
 from unittest import mock
 
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    # _shell i test_bootstrap leżą obok testu; `python -m unittest tests.<moduł>` ich sam nie znajdzie.
+    sys.path.insert(0, str(TESTS_DIR))
 from _shell import is_ci
 from test_bootstrap import KIT_ROOT, _BootstrapTestCase
 
 from guides import cli
+
+# Limit na jedno wywołanie install/reload; krótszy niż `timeout 300` z komendy testów.
+RELOAD_LIMIT_S = 240
 
 SNAPSHOT = Path(__file__).resolve().parent / "fixtures" / "reload_snapshot.json"
 SKIPPED = frozenset({".ai/.kit-bootstrap.json"})
@@ -85,13 +94,36 @@ class TestReloadSnapshot(_BootstrapTestCase):
         env_patch.start()
         self.addCleanup(env_patch.stop)
 
+    def _run_limited(self, *argv: str) -> tuple[int, str]:
+        """Wywołuje CLI kita w daemonowym wątku z limitem czasu; zwis kończy test czytelnym błędem (#605)."""
+        result: list[tuple[int, str]] = []
+        errors: list[BaseException] = []
+
+        def call() -> None:
+            try:
+                result.append(_quiet_main(*argv))
+            except BaseException as exc:  # wyjątek wraca do testu, nie ginie w wątku
+                errors.append(exc)
+
+        worker = threading.Thread(target=call, daemon=True)  # daemon: porzucony zwis nie blokuje wyjścia z procesu
+        worker.start()
+        worker.join(RELOAD_LIMIT_S)
+        if worker.is_alive():
+            self.fail(
+                f"`kit-ai {argv[0]}` nie zakończył się w {RELOAD_LIMIT_S} s (zwis). Test przerwany, "
+                "wątek z wywołaniem porzucony; sprawdź podproces install/reload bez timeoutu."
+            )
+        if errors:
+            raise errors[0]
+        return result[0]
+
     def test_install_and_reload_match_approved_snapshot(self) -> None:
         if os.environ.get("KIT_UPDATE_SNAPSHOT") == "1" and is_ci():
             self.fail("KIT_UPDATE_SNAPSHOT=1 na CI: zapisz snapshot lokalnie i commituj.")
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp) / "app"
-            self.assertEqual(_quiet_main("install", str(app), "--clients", "all")[0], 0)
-            code, out = _quiet_main("reload", str(app))
+            self.assertEqual(self._run_limited("install", str(app), "--clients", "all")[0], 0)
+            code, out = self._run_limited("reload", str(app))
             self.assertEqual(code, 0, out)
             actual = _digest_tree(app)
 
@@ -112,6 +144,18 @@ class TestReloadSnapshot(_BootstrapTestCase):
             "Wynik reloadu różni się od zatwierdzonego snapshotu. Zamierzoną zmianę zatwierdź "
             "przez KIT_UPDATE_SNAPSHOT=1 i commit tests/fixtures/reload_snapshot.json.",
         )
+
+    def test_run_limited_turns_hang_into_readable_failure(self) -> None:
+        """Zwis install/reload kończy test czytelnym błędem, nie wiszeniem (#605)."""
+        never = threading.Event()
+        blocked = mock.patch(f"{__name__}._quiet_main", side_effect=lambda *argv: never.wait())
+        limit = mock.patch(f"{__name__}.RELOAD_LIMIT_S", 0.2)
+        try:
+            with blocked, limit, self.assertRaises(AssertionError) as caught:
+                self._run_limited("reload", "app")
+        finally:
+            never.set()  # zwalnia porzucony wątek
+        self.assertIn("zwis", str(caught.exception))
 
 
 if __name__ == "__main__":
