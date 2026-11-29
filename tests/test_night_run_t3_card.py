@@ -25,10 +25,13 @@ import tempfile
 import unittest
 from pathlib import Path
 
+import sys
+TESTS_DIR = Path(__file__).resolve().parent
+if str(TESTS_DIR) not in sys.path:
+    sys.path.insert(0, str(TESTS_DIR))
+
 from _shell import resolve_bash
 from guides.bootstrap import run_bootstrap
-
-import sys
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 if str(KIT_ROOT / "scripts") not in sys.path:
@@ -609,6 +612,45 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertNotIn("przy każdym `task_status`", card)
         self.assertIn("po każdym `delegate_task` i przy każdym wybudzeniu", card)
         self.assertIn("Zakaz odpytywania w pętli", card)
+
+    def test_ticket_session_target_from_tier(self) -> None:
+        """#597: sesja ticketu w §1 dostaje target z targets.<host>.<tier night-run-ticket> (domyślnie standard), nadpisywany z celu."""
+        section = self.card_text.split("## 1.", 1)[1].split("## 1a.", 1)[0]
+        self.assertIn("targets.<host>.<tier night-run-ticket>", section)
+        self.assertIn("agents:", section)
+        self.assertIn("Profilu", section)
+        self.assertIn("night-run-ticket: target <klient>.<tier>", section)
+
+    def test_antigravity_codex_kit_commands_dispatch_rules(self) -> None:
+        """#597: Antigravity/Codex: komendy kita dostają tier z agents: -> targets.<host>.<tier>; różny target -> delegate_task; sama różnica options -> inline."""
+        self.assertIn("Klienci bez plików agentów (Antigravity, Codex)", self.card_text)
+        self.assertIn("targets.<host>.<tier>", self.card_text)
+        self.assertIn("delegate_task", self.card_text)
+        self.assertIn("isolation: shared", self.card_text)
+        self.assertIn("mode: wait", self.card_text)
+        self.assertIn("options sesji", self.card_text)
+
+    def test_claude_opencode_kit_commands_and_overrides(self) -> None:
+        """#597: Claude/OpenCode: natywny agent bez nadpisania; delegate_task przy innym providerze; ten sam provider inny model: Claude -> Agent z model (alias), OpenCode -> delegate_task."""
+        self.assertIn("Claude i OpenCode", self.card_text)
+        self.assertIn("natywny agent z frontmatterem (bez `delegate_task` z tieru)", self.card_text)
+        self.assertIn("`delegate_task` tylko przy nadpisaniu z celu na innego providera", self.card_text)
+        self.assertIn("natywny `Agent` z parametrem `model`", self.card_text)
+        self.assertIn("brak aliasu → `needs-human`", self.card_text)
+
+    def test_step_and_skill_target_override_syntax_and_precedence(self) -> None:
+        """#597: składnia <krok|skill>: target <klient>.<tier> i pierwszeństwo przed tierem."""
+        self.assertIn("<krok|skill>: target <klient>.<tier>", self.card_text)
+        self.assertIn("Nadpisanie ma pierwszeństwo przed tierem", self.card_text)
+
+    def test_start_validation_needs_human_rules(self) -> None:
+        """#597: needs-human na starcie: nieznany ref, nieznany skill, target spoza orchestrator_capabilities, model bez aliasu Claude, konflikt form."""
+        self.assertIn("Nieznany klient lub tier", self.card_text)
+        self.assertIn("skill spoza listy skilli klienta", self.card_text)
+        self.assertIn("target nieobecny w `orchestrator_capabilities`", self.card_text)
+        self.assertIn("<komenda>: model <nazwa>", self.card_text)
+        self.assertIn("<komenda>: target …", self.card_text)
+        self.assertIn("dla tej samej komendy naraz → `needs-human` na starcie nocy", self.card_text)
 
 
 def _write_profile(workspace: Path, integrations: str) -> None:
