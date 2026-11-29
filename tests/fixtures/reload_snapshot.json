@@ -205,7 +205,7 @@
   ".github/prompts/skill-authoring.prompt.md": "ec2c8fb416332034c78bf96a6b1884b50192a388f333ce33643f5d424b890ff9",
   ".github/prompts/teacher-agent.prompt.md": "e96bfc0abc980ac6863015204f4b915ffba69ca450b4f2f8810c1bcd490560e1",
   ".github/prompts/teacher-architecture.prompt.md": "a23c156b8f3ec3d1009e6188d765a3d0d99a9be18c84839ebdc8ebef9095f919",
-  ".gitignore": "05ea7aa2dec8f8a3f6831e02d9f4a7d5335acb873606a35d51d78bc1137a4425",
+  ".gitignore": "e7f98dd0e932bbdce4a58580e9e4f72b504535aded7f20f326c3f9524e54250d",
   ".kilocode/mcp.json": "a9cb7b3fbf6b0e5880f88e80a06c4b0dc176b1cf187e70f7d1b2d055d2653504",
   ".kilocode/workflows/cleanup.md": "33e2aca155325adfdbc2ad0f886b6bfc254a3a2551a6d595b37998c1a28be0f1",
   ".kilocode/workflows/create-skill.md": "5aec877e50e84aee006990d81ca036ff80fdd8889dc5cf9de04cece4df3c3ac6",
