@@ -1335,6 +1335,8 @@ fi
 BOOTSTRAPPED_AT="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
 mkdir -p "$TARGET/.ai"
 
+# Błąd kopiowania w install_worktree (set -e) kończy przebieg przed stampem: zostaje stary stamp,
+# więc doctor porówna przepisane pliki z jego hashami, dopóki bootstrap się nie uda.
 install_worktree
 install_integrations
 

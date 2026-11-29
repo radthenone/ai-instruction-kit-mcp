@@ -34,6 +34,9 @@ NOT_KIT_COPIES = frozenset(
         ".mcp.json",
         ".vscode/mcp.json",
         "CLAUDE.md",
+        "docs/agents/domain.md",
+        "docs/agents/issue-tracker.md",
+        "docs/agents/triage-labels.md",
         "opencode.json",
     }
 )
@@ -223,6 +226,18 @@ class TestBootstrapStamp(_BootstrapTestCase, unittest.TestCase):
 
             self.assertNotIn(".ai/.kit-bootstrap.json", plan.modified)
 
+    def test_stale_run_marker_is_gitignored(self) -> None:
+        """Znacznik po przerwanym przebiegu (SIGKILL omija trap) jest ignorowany przez git."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            self._git_repo(workspace)
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            (workspace / ".ai" / ".kit-run.AbC123").write_text("", encoding="utf-8")
+
+            self.assertEqual(
+                self._git(workspace, "check-ignore", ".ai/.kit-run.AbC123"), ".ai/.kit-run.AbC123"
+            )
+
     def test_kit_repo_records_and_guards_its_own_copies(self) -> None:
         """Repo kita (``kit_root == workspace``) ma Stamp z hashami i ostrzega o ręcznej edycji."""
         with tempfile.TemporaryDirectory() as tmp:
@@ -303,6 +318,31 @@ class TestDoctorKitCopyDrift(_BootstrapTestCase, unittest.TestCase):
             mcp = workspace / ".mcp.json"
             self.assertTrue(mcp.is_file())
             mcp.write_text(mcp.read_text(encoding="utf-8") + "\n", encoding="utf-8")
+
+            _, drift = self._drift(workspace)
+
+            self.assertEqual(drift, [])
+
+    def test_matt_contract_doc_edit_is_not_drift(self) -> None:
+        """Plik kontraktu Matta w ``docs/agents`` (zakładany tylko przy braku) nie jest Kit Copy."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            workspace.mkdir()
+            self._git(workspace, "init", "-q")
+            (workspace / "skills-lock.json").write_text(
+                json.dumps({"skills": {"triage": {"source": "mattpocock/skills"}}}), encoding="utf-8"
+            )
+            seeds = workspace / ".agents" / "skills" / "setup-matt-pocock-skills"
+            seeds.mkdir(parents=True)
+            for name in ("issue-tracker-github.md", "triage-labels.md", "domain.md"):
+                (seeds / name).write_text(f"# {name}\n\nZiarno kontraktu.\n", encoding="utf-8")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            triage = workspace / "docs" / "agents" / "triage-labels.md"
+            self.assertTrue(triage.is_file())
+            self.assertNotIn("docs/agents/triage-labels.md", _stamp(workspace)["copies"])
+            triage.write_text(
+                triage.read_text(encoding="utf-8") + "- ready-for-triage\n", encoding="utf-8"
+            )
 
             _, drift = self._drift(workspace)
 

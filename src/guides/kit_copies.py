@@ -41,6 +41,10 @@ NOT_KIT_COPIES = frozenset(
         ".mcp.json",
         ".vscode/mcp.json",
         "CLAUDE.md",
+        # Kontrakt Matta: matt_contract zakłada je tylko przy braku, potem są własnością projektu.
+        "docs/agents/domain.md",
+        "docs/agents/issue-tracker.md",
+        "docs/agents/triage-labels.md",
         "opencode.json",
     }
 )

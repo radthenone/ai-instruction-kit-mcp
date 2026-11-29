@@ -121,6 +121,8 @@ skills-lock.json
 /.ai/.kit-bootstrap.json
 /.ai/.kit-doctor.json
 /.ai/.kit-doctor.json.bak
+# Znacznik startu przebiegu bootstrapu: po przerwaniu (SIGKILL) trap go nie usuwa.
+/.ai/.kit-run.*
 
 # --- Skille spoza kita (npx skills add …) ------------------------------------
 # Instalowane globalnie w ~/.agents/skills/ i linkowane do projektu. Kopia w repo
