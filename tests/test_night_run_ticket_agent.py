@@ -119,6 +119,34 @@ class NightRunTicketAgentTest(unittest.TestCase):
             with self.subTest(cls_name=cls_name):
                 self.assertIn(cls_name, paragraph)
 
+    def test_process_skill_ban_lifted_for_explicit_implementation_skill_and_path_1(self) -> None:
+        """#598: zdjęcie zakazu skilli procesowych dla skilla implementacji wskazanego w celu i ścieżka 1 bez wskazania."""
+        ticket = resolve(TICKET_AGENT_TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("Zakaz skilli procesowych nie obejmuje skilla implementacji wskazanego jawnie w celu", ticket)
+        self.assertIn("bez wskazania zostaje ścieżka 1 (test-first w sesji ticketu)", ticket)
+
+    def test_implementation_skill_executor_contract(self) -> None:
+        """#598: skill implementacji jako wykonawca w krokach 2-3 (pula 5 rund, review przez ten sam skill i target, hand-back jak dla implementacja:)."""
+        ticket = resolve(TICKET_AGENT_TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("Ścieżka ze skillem implementacji", ticket)
+        self.assertIn("Skill implementacji wskazany jawnie w celu (np. `/tdd: target claude.standard` albo sam `/tdd`) działa w kroku 2–3 jako wykonawca", ticket)
+        self.assertIn("pula 5 rund (przed pushem)", ticket)
+        self.assertIn("poprawki z review w kroku 6 przez ten sam skill i target", ticket)
+        self.assertIn("hand-back jak dla `implementacja:`", ticket)
+
+    def test_seams_confirmation_and_needs_human_conditions(self) -> None:
+        """#598: zlecenie z seams jest potwierdzeniem; confirm them with the user nie wywołuje needs-human; needs-human tylko poza kryteriami lub przy pytaniu."""
+        ticket = resolve(TICKET_AGENT_TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("Zlecenie skilla podaje seams wyprowadzone z `Kryterium ukończenia` / `Kryteria akceptacji` (+ AGENT-BRIEF, jeśli jest) i JEST ich potwierdzeniem", ticket)
+        self.assertIn("stały tekst skilla („confirm them with the user”) nie jest powodem needs-human", ticket)
+        self.assertIn("Needs-human zgłaszasz tylko wtedy, gdy potrzebny seam nie wynika z `Kryterium ukończenia` / AGENT-BRIEF albo gdy skill każe użyć narzędzia pytającego", ticket)
+
+    def test_seams_in_hand_back_and_pr_body(self) -> None:
+        """#598: seams w hand-backu i w treści opisu PR (treść dla git-end)."""
+        ticket = resolve(TICKET_AGENT_TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn("Wyprowadzone seams umieszczasz w hand-backu i w opisie PR (treść dla `/git-end`)", ticket)
+        self.assertIn("wyprowadzone seams (przy wykonawcy ze skilla implementacji)", ticket)
+
     def test_problem_class_list_matches_t3_card(self) -> None:
         """Lista klas problemów w procedurze ticketu i w karcie T3 jest identyczna (#512)."""
 
