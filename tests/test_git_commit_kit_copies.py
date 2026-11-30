@@ -12,6 +12,7 @@ from pathlib import Path
 KIT_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "git-commit.md"
 SECTION_HEADING = "### 0a. Kit Copy poza commitem"
+PROHIBITION = "nigdy `git add -A`, `git add .` ani `git commit -a`"
 TIMEOUT_SECONDS = 60
 COMMIT_IDENTITY = ("-c", "user.name=test", "-c", "user.email=test@example.invalid")
 
@@ -65,6 +66,49 @@ def _git(repo: Path, *args: str) -> str:
     return result.stdout
 
 
+def _write(repo: Path, rel: str, text: str) -> None:
+    """Zapisuje plik ``rel`` w ``repo``, tworząc brakujące katalogi.
+
+    Args:
+        repo: Katalog repo testowego.
+        rel: Ścieżka pliku względem ``repo``.
+        text: Treść pliku.
+    """
+    path = repo / rel
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(text, encoding="utf-8")
+
+
+def _stamp(repo: Path, agents: list[str]) -> None:
+    """Zapisuje Stamp z kluczami ``copies`` dla agentów w ``.claude/agents``.
+
+    Args:
+        repo: Katalog repo testowego.
+        agents: Nazwy agentów bez rozszerzenia.
+    """
+    copies = {f".claude/agents/{name}.md": "hash" for name in agents}
+    _write(repo, ".ai/.kit-bootstrap.json", json.dumps({"language": "pl", "copies": copies}))
+
+
+def _run_snippet(cwd: Path) -> subprocess.CompletedProcess[str]:
+    """Uruchamia blok bash z szablonu tak, jak agent z katalogu ``cwd``.
+
+    Args:
+        cwd: Katalog startowy; może być podkatalogiem repo.
+
+    Returns:
+        subprocess.CompletedProcess[str]: Kod wyjścia, stdout i stderr.
+    """
+    return subprocess.run(
+        ["bash", "-c", _snippet()],
+        cwd=cwd,
+        capture_output=True,
+        text=True,
+        timeout=TIMEOUT_SECONDS,
+        check=False,
+    )
+
+
 class KitCopyOutsideCommitTest(unittest.TestCase):
     """Polecenie z szablonu na prawdziwym repo: lista Kit Copy ze Stampu i zdjęcie z indeksu."""
 
@@ -72,37 +116,17 @@ class KitCopyOutsideCommitTest(unittest.TestCase):
         self._tmp = tempfile.TemporaryDirectory()
         self.repo = Path(self._tmp.name)
         _git(self.repo, "init", "-q")
-        self._write(".gitignore", ".ai/.kit-bootstrap.json\n")
-        self._write("README.md", "readme\n")
-        self._write(".claude/agents/git-commit.md", "old\n")
-        self._write(".claude/agents/git-start.md", "start\n")
-        self._write("src/app.py", "print(1)\n")
+        _write(self.repo, ".gitignore", ".ai/.kit-bootstrap.json\n")
+        _write(self.repo, "README.md", "readme\n")
+        _write(self.repo, ".claude/agents/git-commit.md", "old\n")
+        _write(self.repo, ".claude/agents/git-start.md", "start\n")
+        _write(self.repo, "src/app.py", "print(1)\n")
         _git(self.repo, "add", "-A")
         _git(self.repo, *COMMIT_IDENTITY, "commit", "-q", "-m", "init")
-        self._stamp(["git-commit", "git-start"])
+        _stamp(self.repo, ["git-commit", "git-start"])
 
     def tearDown(self) -> None:
         self._tmp.cleanup()
-
-    def _write(self, rel: str, text: str) -> None:
-        path = self.repo / rel
-        path.parent.mkdir(parents=True, exist_ok=True)
-        path.write_text(text, encoding="utf-8")
-
-    def _stamp(self, agents: list[str]) -> None:
-        """Zapisuje Stamp z kluczami ``copies`` dla agentów w ``.claude/agents``."""
-        copies = {f".claude/agents/{name}.md": "hash" for name in agents}
-        self._write(".ai/.kit-bootstrap.json", json.dumps({"language": "pl", "copies": copies}))
-
-    def _run_snippet(self) -> subprocess.CompletedProcess[str]:
-        return subprocess.run(
-            ["bash", "-c", _snippet()],
-            cwd=self.repo,
-            capture_output=True,
-            text=True,
-            timeout=TIMEOUT_SECONDS,
-            check=False,
-        )
 
     def test_template_section_states_rules(self) -> None:
         section = _section()
@@ -114,37 +138,67 @@ class KitCopyOutsideCommitTest(unittest.TestCase):
             "git reset -q --",
         ):
             self.assertIn(needle, section)
-        self.assertIn("git add -A", TEMPLATE.read_text(encoding="utf-8"))
+        self.assertIn(PROHIBITION, TEMPLATE.read_text(encoding="utf-8"))
 
     def test_lists_only_changed_kit_copies(self) -> None:
-        self._write(".claude/agents/git-commit.md", "new\n")
-        self._write("src/app.py", "print(2)\n")
-        self._write("src/new.py", "x\n")
-        result = self._run_snippet()
+        _write(self.repo, ".claude/agents/git-commit.md", "new\n")
+        _write(self.repo, "src/app.py", "print(2)\n")
+        _write(self.repo, "src/new.py", "x\n")
+        result = _run_snippet(self.repo)
+        self.assertEqual(result.returncode, 0, msg=result.stderr)
+        self.assertEqual(result.stdout.splitlines(), [".claude/agents/git-commit.md"])
+
+    def test_lists_from_subdirectory(self) -> None:
+        _write(self.repo, ".claude/agents/git-commit.md", "new\n")
+        _write(self.repo, "src/new.py", "x\n")
+        result = _run_snippet(self.repo / "src")
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         self.assertEqual(result.stdout.splitlines(), [".claude/agents/git-commit.md"])
 
     def test_lists_untracked_and_staged_kit_copies(self) -> None:
-        self._write(".claude/agents/git-review.md", "review\n")
-        self._stamp(["git-commit", "git-review", "git-start"])
-        self._write(".claude/agents/git-start.md", "changed\n")
+        _write(self.repo, ".claude/agents/git-review.md", "review\n")
+        _stamp(self.repo, ["git-commit", "git-review", "git-start"])
+        _write(self.repo, ".claude/agents/git-start.md", "changed\n")
         _git(self.repo, "add", ".claude/agents/git-start.md")
-        result = self._run_snippet()
+        result = _run_snippet(self.repo)
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         self.assertEqual(
             result.stdout.splitlines(),
             [".claude/agents/git-review.md", ".claude/agents/git-start.md"],
         )
 
+    def test_lists_before_first_commit(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            _git(repo, "init", "-q")
+            _stamp(repo, ["git-commit", "git-review"])
+            _write(repo, ".claude/agents/git-commit.md", "staged\n")
+            _git(repo, "add", ".claude/agents/git-commit.md")
+            _write(repo, ".claude/agents/git-review.md", "untracked\n")
+            _write(repo, "src/app.py", "print(1)\n")
+            _git(repo, "add", "src/app.py")
+            result = _run_snippet(repo)
+            self.assertEqual(result.returncode, 0, msg=result.stderr)
+            self.assertEqual(result.stderr, "")
+            self.assertEqual(
+                result.stdout.splitlines(),
+                [".claude/agents/git-commit.md", ".claude/agents/git-review.md"],
+            )
+            _git(repo, "reset", "-q", "--", ".claude/agents/git-commit.md")
+            self.assertEqual(
+                _git(repo, "diff", "--cached", "--name-only").split(),
+                ["src/app.py"],
+            )
+
     def test_no_stamp_lists_nothing(self) -> None:
         (self.repo / ".ai/.kit-bootstrap.json").unlink()
-        self._write(".claude/agents/git-commit.md", "new\n")
-        result = self._run_snippet()
+        _write(self.repo, ".claude/agents/git-commit.md", "new\n")
+        result = _run_snippet(self.repo)
         self.assertEqual(result.returncode, 0, msg=result.stderr)
         self.assertEqual(result.stdout, "")
 
     def test_reset_unstages_kit_copy_and_keeps_file(self) -> None:
-        self._write(".claude/agents/git-commit.md", "new\n")
+        _write(self.repo, ".claude/agents/git-commit.md", "new\n")
         _git(self.repo, "add", ".claude/agents/git-commit.md")
         _git(self.repo, "reset", "-q", "--", ".claude/agents/git-commit.md")
         self.assertEqual(_git(self.repo, "diff", "--cached", "--name-only"), "")
@@ -154,15 +208,15 @@ class KitCopyOutsideCommitTest(unittest.TestCase):
         )
 
     def test_reset_accepts_untracked_kit_copy(self) -> None:
-        self._write(".claude/agents/git-review.md", "review\n")
-        self._stamp(["git-commit", "git-review", "git-start"])
+        _write(self.repo, ".claude/agents/git-review.md", "review\n")
+        _stamp(self.repo, ["git-commit", "git-review", "git-start"])
         _git(self.repo, "reset", "-q", "--", ".claude/agents/git-review.md")
 
     def test_planned_commit_keeps_kit_copy_out_and_rest_in(self) -> None:
-        self._write(".claude/agents/git-commit.md", "new\n")
-        self._write("src/app.py", "print(2)\n")
-        self._write("src/new.py", "x\n")
-        listed = self._run_snippet().stdout.splitlines()
+        _write(self.repo, ".claude/agents/git-commit.md", "new\n")
+        _write(self.repo, "src/app.py", "print(2)\n")
+        _write(self.repo, "src/new.py", "x\n")
+        listed = _run_snippet(self.repo).stdout.splitlines()
         self.assertEqual(listed, [".claude/agents/git-commit.md"])
         _git(self.repo, "add", "--", "src/app.py", "src/new.py")
         _git(self.repo, *COMMIT_IDENTITY, "commit", "-q", "-m", "fix: example")
