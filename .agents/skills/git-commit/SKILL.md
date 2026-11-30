@@ -27,7 +27,7 @@ Gdy user poda help — wypisz i zakończ (bez `git commit`):
 # /git-commit — pomoc
 
 ## Co robi
-Z lokalnego diffa (staged + unstaged + untracked, bez sekretów) tworzy **Conventional Commit(s)**. Odpalają się lokalne hooki (`pre-commit`), o ile nie użyjesz `--no-verify` (tylko na wyraźną prośbę).
+Z lokalnego diffa (staged + unstaged + untracked, bez sekretów) tworzy **Conventional Commit(s)**. Kit Copy (klucze `copies` w `.ai/.kit-bootstrap.json`) zostają poza commitem; ich listę i propozycję osobnego PR dostajesz w raporcie. Odpalają się lokalne hooki (`pre-commit`), o ile nie użyjesz `--no-verify` (tylko na wyraźną prośbę).
 
 ## Wywołania
 | Komenda | Efekt |
@@ -65,8 +65,27 @@ git ls-files --others --exclude-standard
 ```
 
 - Na `main`/`master`/`dev` z zamiarem commita feature → STOP, zasugeruj `/git-start`.
-- Brak zmian → „nie ma czego commitować” i zakończ.
+- Brak zmian → „nie ma czego commitować” i zakończ. Zmiany tylko w Kit Copy → nic nie commituj; lista i propozycja PR z kroku 0a.
 - Nie commituj sekretów (`.env`, credentials, klucze) — pomiń / ostrzeż.
+
+### 0a. Kit Copy poza commitem
+
+Kit Copy to plik, który reload przepisał z kita. Lista Kit Copy to klucze `copies` w `.ai/.kit-bootstrap.json` (ADR-0020). Zmieniona Kit Copy nie wchodzi do commita ticketu.
+
+1. Wypisz zmienione Kit Copy (tylko odczyt):
+
+```bash
+# od korzenia repo: ścieżki i Stamp; działa też w podkatalogu i przed pierwszym commitem
+cd "$(git rev-parse --show-toplevel)"
+kit=$(node -p 'Object.keys((JSON.parse(require("fs").readFileSync(".ai/.kit-bootstrap.json", "utf8")).copies) || {}).join("\n")' 2>/dev/null | sort -u)
+chg=$( (git diff --name-only --cached; git diff --name-only; git ls-files --others --exclude-standard) | sort -u)
+comm -12 <(printf '%s\n' "$kit") <(printf '%s\n' "$chg") | awk 'NF'
+```
+
+2. Zdejmij ścieżki z wyniku z indeksu: `git reset -q -- <ścieżki>`. Plik zostaje na dysku; dla nieśledzonych nic się nie zmienia. Pomiń, gdy wynik pusty: `git reset -q --` bez ścieżek zdejmuje cały indeks. W `--dry-run` pomiń krok 2.
+3. Kit Copy nie wchodzą do `git add`.
+4. Brak Stampu, brak `node` albo pusty wynik: krok pomijasz bez ostrzeżenia. Bez `node` odczytaj `copies` przez Read i porównaj z `git status --short`.
+5. Niepusty wynik: wypisz listę w raporcie i zaproponuj osobny PR „chore: sync kit files” z tymi plikami. Nie otwieraj go sam.
 
 ### 1. Plan commitów (auto)
 
@@ -76,7 +95,7 @@ Bez `--one` / `--split`:
 2. Jeśli wyraźnie niezależne obszary (np. hook vs agents vs docs vs testy) → **kilka** commitów (max ~5); każdy z własnym `git add` ścieżek.
 3. Wątpliwość → jeden commit **albo** krótko dopytaj (nie blokuj na długo).
 
-`--one` / `--split` nadpisują auto.
+`--one` / `--split` nadpisują auto. Kit Copy z kroku 0a nie wchodzą do żadnego commita, także przy `--one`.
 
 ### 2. Message
 
@@ -102,6 +121,7 @@ EOF
 )"
 ```
 
+- Ścieżki w `git add` bez Kit Copy z kroku 0a; nigdy `git add -A`, `git add .` ani `git commit -a`.
 - **Nie** `--no-verify`, chyba że user tego żąda.
 - Po nieudanym pre-commit: napraw albo zgłoś błąd; **nie** amenduj cudzych / już pushniętych commitów; nowy commit po fixie.
 - Nie `git commit --amend`, chyba że spełnione reguły amend z user rules (HEAD Twój, nie pushnięty, user prosi / hook zmodyfikował pliki).
@@ -112,6 +132,7 @@ EOF
 ## /git-commit OK
 - Branch: …
 - Commity: (hash + subject) × N
+- Kit Copy poza commitem: (lista z kroku 0a albo „brak”); przy liście propozycja osobnego PR `chore: sync kit files`.
 - Dry-run: tak/nie
 - Dalej: [/git-check?] → /review-* → **/git-end**
 ```

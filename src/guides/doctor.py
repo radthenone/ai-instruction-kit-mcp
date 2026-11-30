@@ -9,7 +9,8 @@ reloadzie — boli tygodnie później, gdy reguła review po cichu przestaje cok
   ścieżki w backtickach i komendy ``/nazwa``;
 - ``templates/shared/agents/*.md`` kita — komendy, które agenci polecają;
 - sekcję ``## Ścieżki`` overlayu — klucze Tierów i pozostałe wpisy;
-- workspace'y Bun/npm, pnpm i uv — pakiety, których overlay nie opisuje.
+- workspace'y Bun/npm, pnpm i uv — pakiety, których overlay nie opisuje;
+- Kit Copy — ręczne zmiany plików kita względem hashy z Bootstrap Stamp (#613).
 
 Wynik nigdy nie blokuje reloadu: to lista ``doctor:`` i kod wyjścia 0.
 Moduł jest stdlib + PyYAML, bez zależności od basha i bez zapisu na dysk.
@@ -43,7 +44,9 @@ from guides.bugbot_md import (
 )
 from guides.agent_classes import MATCHER_KEY, procedure_agents
 from guides.bugbot_md import overlay_paths as overlay_path_keys
+from guides import kit_copies
 from guides.clients import expand_clients, parse_clients
+from guides.kit_status import STAMP_REL_PATH
 from guides.worktree import (
     check_worktree_drift,
     check_worktree_hook,
@@ -342,9 +345,10 @@ class DoctorReport:
         """Ostrzeżenia, które naprawia tryb C — tylko one liczą się do autostartu.
 
         Od #269 także przestarzała treść ``AGENTS.md``: reload odświeża część kitową,
-        a tryb C przenosi własne linie do bloku ``project:agents``.
+        a tryb C przenosi własne linie do bloku ``project:agents``. Ręczna zmiana Kit Copy
+        (#613) tryb C nie naprawia, więc nie liczy się do autostartu.
         """
-        return self.warnings
+        return tuple(finding for finding in self.warnings if finding.kind != "kit-copy-drift")
 
     @property
     def infos(self) -> tuple[Finding, ...]:
@@ -1220,6 +1224,46 @@ def _check_ponytail(
     return findings
 
 
+def _kit_copy_findings(workspace: Path) -> list[Finding]:
+    """Ręczna zmiana Kit Copy: bieżący hash różni się od Bootstrap Stamp (#613).
+
+    Bez stampu, bez pola ``copies`` albo z nieczytelnym JSON-em nie ma zgłoszeń — stan
+    nieznany nie blokuje (ADR-0020). Plik nieobecny albo objęty ``.gitignore`` pomijamy.
+
+    Args:
+        workspace: Root repo aplikacji.
+
+    Returns:
+        list[Finding]: Jedno ostrzeżenie na zmienioną Kit Copy, posortowane po ścieżce.
+    """
+    try:
+        stamp = json.loads((workspace / STAMP_REL_PATH).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    copies = stamp.get("copies") if isinstance(stamp, dict) else None
+    if not isinstance(copies, dict) or not copies:
+        return []
+    current = kit_copies.current_hashes(workspace, sorted(copies))
+    findings = []
+    for rel, recorded in sorted(copies.items()):
+        if rel not in current or current[rel] == recorded:
+            continue
+        if rel in PROJECT_BLOCKS:
+            hint = f"własne reguły trzymaj w bloku project:{PROJECT_BLOCKS[rel]}"
+        else:
+            hint = "poprawkę zrób w kicie (templates/) i zrób reload"
+        findings.append(
+            Finding(
+                "warning",
+                rel,
+                None,
+                f"Kit Copy zmieniona ręcznie — następny bootstrap nadpisze zmianę; {hint}",
+                "kit-copy-drift",
+            )
+        )
+    return findings
+
+
 def run_doctor(
     workspace: Path,
     kit_root: Path | None = None,
@@ -1387,6 +1431,7 @@ def run_doctor(
             rel = hook_path.relative_to(workspace).as_posix() if hook_path.is_relative_to(workspace) else str(hook_path)
             findings.append(Finding("warning", rel, None, msg, "missing-worktree-hook"))
 
+    findings.extend(_kit_copy_findings(workspace))
     findings.extend(
         _check_ponytail(
             workspace=workspace,

@@ -139,8 +139,16 @@ A package-manager command that only resolves versions and rewrites the lockfile,
 _Avoid_: dry run, offline install, lock update
 
 **Bootstrap Stamp**:
-The record a Bootstrap leaves in a Workspace of which Kit commit produced the copied files, so drift can be detected without reading any instruction text.
+The record a Bootstrap leaves in a Workspace of which Kit commit produced the copied files and which Kit Copies it wrote, so drift and hand edits can be detected without reading any instruction text (ADR-0020).
 _Avoid_: lockfile, manifest, version file
+
+**Kit Copy**:
+A file the Bootstrap wrote into a Workspace. The Kit owns it: it changes only in the Kit and reaches the Workspace through the next Bootstrap, never by a hand edit in the Workspace — the Kit's own repo included (ADR-0020). Every file in a Workspace that is not a Kit Copy belongs to the project.
+_Avoid_: copy, generated file, managed file, kit file
+
+**Project Block**:
+A marked section inside a Kit Copy (`project:rules` in `BUGBOT.md`, `project:agents` in `AGENTS.md`) that belongs to the project. The Bootstrap keeps its content; the project edits it freely.
+_Avoid_: project section, custom rules, user block
 
 **Managed Worktree**:
 A linked git worktree built or synced by the Kit's method, so it carries the gitignored files and dependencies it needs from the main checkout. A plain git worktree is not one until synced (ADR-0014).

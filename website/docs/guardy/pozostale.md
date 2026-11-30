@@ -8,6 +8,7 @@ Blokuje (`deny`):
 - force push i zwykły push na `main`, `master`, `dev` (także `--force-with-lease` i plus-refspec),
 - `git branch -D`,
 - `git checkout .` i `git checkout --`,
+- `git commit` z Kit Copy, której hash różni się od Bootstrap Stamp (ręczna edycja): zmianę robi się w `ai-instruction-kit-mcp`, potem `kit-ai reload`. Przy `git commit -a`, `git commit <ścieżki>` i `git add` w tej samej komendzie sprawdzane jest też drzewo robocze (ADR-0020),
 - rekursywne `rm` na szerokiej ścieżce: `~`, `/`, `..`, katalogi domowe,
 - mutację i przekierowanie do `~/.ssh`, `/etc`, `C:\Windows`, `Program Files`, `~/.claude/settings*.json`.
 

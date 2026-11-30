@@ -13,6 +13,7 @@
  *   - git push (bez force) na main/master/dev — workflow to PR
  *   - git branch -D
  *   - git checkout .  /  git checkout -- <cokolwiek>
+ *   - git commit z Kit Copy, której hash różni się od Bootstrap Stamp (ręczna edycja, ADR-0020)
  *   - rekursywne rm na szerokiej ścieżce (~, /, .., katalog domowy, goły dysk)
  *   - mutacja, sed -i albo redirect z celem w katalogu systemowym
  *     (~/.ssh, C:\Windows, Program Files, /etc, ~/.claude/settings*.json)
@@ -25,8 +26,10 @@
  * tłumaczenie z invoke-hook.js --to cursor. Wejście: `.tool_input.command` albo `.command`.
  */
 import { spawnSync } from "node:child_process";
+import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { homedir } from "node:os";
+import { join, posix, resolve } from "node:path";
 
 const emit = (permissionDecision, permissionDecisionReason) => {
   process.stdout.write(
@@ -283,6 +286,181 @@ const checkoutDiscards = (seg) =>
   new RegExp(`(^|[ ])git( +-[^ ]+( +("[^"]*"|[^-][^ ]*))?)* +checkout[ ]+([^ ]+[ ]+)*(\\.|--)([ ]|$)`, "i").test(seg);
 if (segments.some(checkoutDiscards)) {
   deny("git checkout . / checkout -- <ścieżka> — kasuje niezacommitowane zmiany; użyj git stash");
+}
+
+// --- git commit: ręcznie zmieniona Kit Copy (ADR-0020) --------------------------------
+
+// Hash jak `copy_hash` w src/guides/kit_copies.py: CRLF → LF, treść Project Block poza hashem.
+// Latin-1 przenosi bajty 1:1, a znaczniki są ASCII, więc hash liczy się na tych samych bajtach.
+const PROJECT_BLOCK = /(<!-- project:[\w-]+ -->)[\s\S]*?(<!-- \/project:[\w-]+ -->)/g;
+const copyHash = (bytes) =>
+  createHash("sha256")
+    .update(Buffer.from(bytes.toString("latin1").replace(/\r\n/g, "\n").replace(PROJECT_BLOCK, "$1$2"), "latin1"))
+    .digest("hex");
+
+const GIT_OPTS = String.raw`( +-[^ ]+( +("[^"]*"|[^-][^ ]*))?)*`;
+const GIT_COMMIT = new RegExp(`${B}git${GIT_OPTS} +commit([ ]|$)`, "i");
+const GIT_ADD = new RegExp(`${B}git${GIT_OPTS} +add([ ]|$)`, "i");
+// Separatory komend; `>&` i `&>` to przekierowania, a nie separator `&`.
+const COMMAND_SEP = /&&|\|\||(?<![<>])&(?!>)|[;|()\r\n]/;
+// Opcje z wartością: krótka litera w klastrze (`-qm msg`) albo długa bez `=` (`--message x`).
+const SHORT_WITH_VALUE = "mFCct";
+const LONG_WITH_VALUE = new Set([
+  "--message", "--file", "--author", "--date", "--template", "--cleanup", "--trailer", "--fixup",
+  "--squash", "--reuse-message", "--reedit-message", "--chmod", "--pathspec-from-file",
+]);
+const unquote = (s) => s.replace(/^["']|["']$/g, "");
+// Git w katalogu `cwd` bez powłoki, z limitem czasu.
+const gitRun = (cwd, args) => spawnSync("git", args, { cwd, timeout: 5000, windowsHide: true, maxBuffer: 1 << 26 });
+
+// Stamp: `copies` = {ścieżka: hash}. Brak albo zły plik to nieznany stan → brak wpisów → allow (ADR-0006).
+function stampCopies(root) {
+  try {
+    const { copies } = JSON.parse(readFileSync(join(root, ".ai", ".kit-bootstrap.json"), "utf8"));
+    return copies && typeof copies === "object" && !Array.isArray(copies) ? copies : {};
+  } catch {
+    return {};
+  }
+}
+
+// Argumenty po `commit` albo `add`: flagi zakresu i pathspecy. Przekierowania pominięte, cytaty zdjęte.
+function parseGitArgs(rest) {
+  const text = rest
+    .replace(/(^|\s)\d*&?[<>]+&?\S*/g, " ")
+    .replace(/'([^']*)'|"([^"]*)"/g, (_, single, double) => {
+      const quoted = single ?? double;
+      return /^\S+$/.test(quoted) ? quoted : " Q ";
+    });
+  const tokens = text.trim().split(/ +/).filter(Boolean);
+  const out = { all: false, update: false, fromFile: false, specs: [] };
+  for (let i = 0; i < tokens.length; i++) {
+    const t = tokens[i];
+    if (t === "--") {
+      out.specs.push(...tokens.slice(i + 1));
+      break;
+    }
+    if (t.startsWith("--")) {
+      const name = t.split("=")[0];
+      if (LONG_WITH_VALUE.has(name) && !t.includes("=")) i++;
+      if (name === "--pathspec-from-file") out.fromFile = true;
+      if (name === "--all") out.all = true;
+      if (name === "--update") out.update = true;
+    } else if (t.startsWith("-") && t.length > 1) {
+      for (let k = 1; k < t.length; k++) {
+        if (SHORT_WITH_VALUE.includes(t[k])) {
+          if (k === t.length - 1) i++;
+          break;
+        }
+        if (t[k] === "a") out.all = true;
+        if (t[k] === "u") out.update = true;
+      }
+    } else {
+      out.specs.push(t);
+    }
+  }
+  return out;
+}
+
+// Pathspec z komendy (względem katalogu z `cd` / `git -C`) → ścieżka względem korzenia repo.
+// `null` = dopasuj wszystko: korzeń (`.`), `:/`, pathspec magiczny albo glob (konserwatywnie).
+function rootSpec(prefix, spec) {
+  if (/[*?[\]]/.test(spec) || spec.startsWith(":")) return null;
+  const path = posix.normalize(posix.join(prefix, spec)).replace(/\/+$/, "");
+  return path === "" || path === "." ? null : path;
+}
+const specMatches = (rel, spec) => spec === null || rel === spec || rel.startsWith(`${spec}/`);
+
+// Ścieżki Kit Copy, których hash różni się od Stampu, a treść trafi do tego commita. Z indeksu:
+// pliki zastage'owane, których commit nie zastępuje. Z drzewa roboczego: pliki wybrane przez
+// `commit -a`, pathspec commita albo `git add` w tej samej komendzie (także nieśledzone).
+function handEditedKitCopies(ctx, commit, adds) {
+  const copies = stampCopies(ctx.root);
+  if (Object.keys(copies).length === 0) return [];
+  const listed = (args) => {
+    const r = gitRun(ctx.root, args);
+    return r.status === 0 ? r.stdout.toString("utf8").split("\0").filter(Boolean) : [];
+  };
+  const tracked = listed(["diff", "--name-only", "-z"]);
+  const untracked = listed(["ls-files", "--others", "--exclude-standard", "-z"]);
+  const wanted = new Set();
+  const pick = (pool, specs) => {
+    for (const rel of pool) if (specs.some((spec) => specMatches(rel, spec))) wanted.add(rel);
+  };
+  if (commit.all || commit.fromFile) pick(tracked, [null]);
+  pick(tracked, commit.specs);
+  for (const add of adds) {
+    const pool = add.update ? tracked : [...tracked, ...untracked];
+    pick(pool, add.fromFile || add.specs.length === 0 ? [null] : add.specs);
+  }
+  const mismatch = (rel, bytes) => typeof copies[rel] === "string" && copyHash(bytes) !== copies[rel];
+  const bad = [];
+  for (const rel of listed(["diff", "--cached", "--name-only", "-z"])) {
+    if (wanted.has(rel) || !Object.hasOwn(copies, rel)) continue;
+    const blob = gitRun(ctx.root, ["cat-file", "blob", `:${rel}`]);
+    if (blob.status === 0 && mismatch(rel, blob.stdout)) bad.push(rel);
+  }
+  for (const rel of wanted) {
+    if (!Object.hasOwn(copies, rel)) continue;
+    try {
+      if (mismatch(rel, readFileSync(join(ctx.root, rel)))) bad.push(rel);
+    } catch {
+      // Usunięty w drzewie roboczym plik nie trafi do commita jako treść.
+    }
+  }
+  return [...new Set(bad)];
+}
+
+// Repo i prefiks bieżącego katalogu (`docs/` w podkatalogu), zapamiętane per katalog.
+const contextCache = new Map();
+function contextAt(dir) {
+  if (!contextCache.has(dir)) {
+    const r = gitRun(dir, ["rev-parse", "--show-toplevel", "--show-prefix"]);
+    const [root = "", prefix = ""] = r.status === 0 ? r.stdout.toString("utf8").split("\n").map((l) => l.trim()) : [];
+    contextCache.set(dir, root ? { root, prefix } : null);
+  }
+  return contextCache.get(dir);
+}
+
+// Każdy `git commit` i `git add` w komendzie z katalogiem z jego `cd` / `git -C`. Źródła (komenda,
+// `bash -c`, backticki) liczone osobno: `cd` z jednego źródła nie przechodzi do drugiego.
+const adds = [];
+const commits = [];
+for (const source of [commandNoHeredoc, ...shellScripts(commandNoHeredoc), ...cmdBackticks]) {
+  let here = payload.cwd || process.cwd();
+  for (const raw of source.split(COMMAND_SEP)) {
+    const seg = collapse(raw).trim();
+    const cd = seg.match(/^cd +("[^"]*"|'[^']*'|[^ ]+)/);
+    if (cd) {
+      here = resolve(here, unquote(cd[1]));
+      continue;
+    }
+    for (const [re, list] of [
+      [GIT_ADD, adds],
+      [GIT_COMMIT, commits],
+    ]) {
+      const m = re.exec(seg);
+      if (!m) continue;
+      const head = seg.slice(0, m.index + m[0].length);
+      const dashC = head.match(/(^| )-C +("[^"]*"|'[^']*'|[^ ]+)/);
+      const ctx = contextAt(dashC ? resolve(here, unquote(dashC[2])) : here);
+      if (!ctx) continue;
+      const args = parseGitArgs(seg.slice(head.length));
+      list.push({ ...args, specs: args.specs.map((spec) => rootSpec(ctx.prefix, spec)), ctx });
+    }
+  }
+}
+
+// Każdy commit sprawdzany osobno; `add` z tego samego repo zmienia indeks przed nim, więc wchodzi do wyboru.
+const checked = new Set();
+for (const commit of commits) {
+  const sameRepo = adds.filter((add) => add.ctx.root === commit.ctx.root);
+  const key = JSON.stringify([commit.ctx.root, commit.all, commit.fromFile, commit.specs, sameRepo.map((a) => [a.update, a.fromFile, a.specs])]);
+  if (checked.has(key)) continue;
+  checked.add(key);
+  const bad = handEditedKitCopies(commit.ctx, commit, sameRepo);
+  if (bad.length) {
+    deny(`Kit Copy ${bad.join(", ")}: ręczna zmiana, hash różny od Bootstrap Stamp — zmień w ai-instruction-kit-mcp, potem kit-ai reload.`);
+  }
 }
 
 // --- rm rekursywne na szerokiej ścieżce -------------------------------------------
