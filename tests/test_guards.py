@@ -461,6 +461,12 @@ class GitGuardKitCopyTest(unittest.TestCase):
         self.assertEqual(self._decision("bash -c 'git commit -m fix'"), "deny")
         self.assertEqual(self._decision("echo `git commit -m fix`"), "deny")
 
+    def test_every_commit_in_one_command_is_checked(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._write("src/a.py", b"x\n")
+        self._git("add", "src/a.py")
+        self.assertEqual(self._decision("git commit -m 'fix: a' && git commit -am 'fix: b'"), "deny")
+
     def test_no_verify_does_not_skip_the_check(self) -> None:
         self._write(self.KIT_COPY, b"reczna\n")
         self._git("add", self.KIT_COPY)
