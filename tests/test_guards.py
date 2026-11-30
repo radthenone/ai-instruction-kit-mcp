@@ -359,6 +359,175 @@ class GitGuardCurrentBranchTest(unittest.TestCase):
         self.assertEqual(self._decision("git push", self.root), "allow")
 
 
+@unittest.skipUnless(NODE and GIT, "brak node albo git")
+class GitGuardKitCopyTest(unittest.TestCase):
+    """Commit ręcznie zmienionej Kit Copy jest odrzucany (ADR-0020); hash jak `copy_hash` (CRLF, Project Block)."""
+
+    KIT_COPY = "AGENTS.md"
+    CLEAN = b"# Zasady\r\n<!-- project:rules -->\r\nprojekt\r\n<!-- /project:rules -->\r\nkit\r\n"
+
+    def setUp(self) -> None:
+        self._tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(self._tmp.cleanup)
+        self.root = Path(self._tmp.name)
+        self.repo = self.root / "app"
+        self.repo.mkdir()
+        self._git("init", "-q", "-b", "feat/x")
+        self._git("config", "user.email", "tester@example.invalid")
+        self._git("config", "user.name", "tester")
+        self._write(self.KIT_COPY, self.CLEAN)
+        self._git("add", self.KIT_COPY)
+        self._git("commit", "-q", "--no-verify", "-m", "init")
+        self._stamp({self.KIT_COPY: self.CLEAN})  # czysty reload: Stamp zgodny z plikiem
+
+    def _git(self, *args: str) -> None:
+        subprocess.run(
+            [GIT or "git", "-c", "commit.gpgsign=false", *args], cwd=self.repo, check=True, capture_output=True
+        )
+
+    def _write(self, rel: str, data: bytes) -> None:
+        (self.repo / rel).parent.mkdir(parents=True, exist_ok=True)
+        (self.repo / rel).write_bytes(data)
+
+    def _stamp(self, copies: dict[str, bytes]) -> None:
+        from guides.kit_copies import copy_hash
+
+        stamp = {"copies": {rel: copy_hash(data) for rel, data in copies.items()}}
+        self._write(".ai/.kit-bootstrap.json", json.dumps(stamp).encode())
+
+    def _verdict(self, command: str, cwd: Path | None = None) -> dict:
+        payload = {"tool_input": {"command": command}, "cwd": str(cwd or self.repo)}
+        return run_guard("git-guard.mjs", payload, {"GIT_BRANCH": ""}, cwd=cwd or self.repo)
+
+    def _decision(self, command: str, cwd: Path | None = None) -> str | None:
+        return self._verdict(command, cwd).get("permissionDecision")
+
+    def test_clean_kit_copy_commit_is_allowed(self) -> None:
+        self._write("src/a.py", b"x\n")
+        self._git("add", "src/a.py")
+        self.assertEqual(self._decision("git commit -m 'feat: a'"), "allow")
+
+    def test_staged_clean_kit_copy_matches_python_hash(self) -> None:
+        # HEAD ma starą treść, indeks czystą kopię z reloadu: hash w JS musi równać się `copy_hash` w Pythonie.
+        self._write(self.KIT_COPY, b"stara\n")
+        self._git("commit", "-q", "--no-verify", "-am", "stara")
+        self._write(self.KIT_COPY, self.CLEAN)
+        self._git("add", self.KIT_COPY)
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+
+    def test_staged_hand_edit_is_denied_with_fix_hint(self) -> None:
+        self._write(self.KIT_COPY, self.CLEAN + b"reczna linia\r\n")
+        self._git("add", self.KIT_COPY)
+        out = self._verdict("git commit -m 'fix: reczna zmiana'")
+        self.assertEqual(out.get("permissionDecision"), "deny")
+        self.assertIn("zmień w ai-instruction-kit-mcp, potem kit-ai reload", out.get("permissionDecisionReason", ""))
+
+    def test_project_block_and_line_endings_do_not_count(self) -> None:
+        edited = self.CLEAN.replace(b"projekt", b"inny projekt").replace(b"\r\n", b"\n")
+        self._write(self.KIT_COPY, edited)
+        self._git("add", self.KIT_COPY)
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+
+    def test_missing_stamp_or_file_outside_stamp_is_allowed(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._git("add", self.KIT_COPY)
+        (self.repo / ".ai" / ".kit-bootstrap.json").unlink()
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+        self._stamp({"CLAUDE.md": b"inny plik\n"})
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+
+    def test_unstaged_hand_edit_passes_plain_commit(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._write("src/a.py", b"x\n")
+        self._git("add", "src/a.py")
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+
+    def test_commit_all_denies_unstaged_hand_edit(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self.assertEqual(self._decision("git commit -am 'fix: x'"), "deny")
+        self.assertEqual(self._decision("git commit --all -m 'fix: x'"), "deny")
+
+    def test_commit_pathspec_denies_unstaged_hand_edit(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self.assertEqual(self._decision(f"git commit -m 'fix: x' {self.KIT_COPY}"), "deny")
+
+    def test_add_and_commit_in_one_command_is_denied(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self.assertEqual(self._decision(f"git add {self.KIT_COPY} && git commit -m 'fix: x'"), "deny")
+
+    def test_commit_inside_shell_script_or_backticks_is_checked(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._git("add", self.KIT_COPY)
+        self.assertEqual(self._decision("bash -c 'git commit -m fix'"), "deny")
+        self.assertEqual(self._decision("echo `git commit -m fix`"), "deny")
+
+    def test_every_commit_in_one_command_is_checked(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._write("src/a.py", b"x\n")
+        self._git("add", "src/a.py")
+        self.assertEqual(self._decision("git commit -m 'fix: a' && git commit -am 'fix: b'"), "deny")
+
+    def test_add_of_clean_path_does_not_check_other_dirty_copy(self) -> None:
+        # Finding 1: `git add` konkretnej ścieżki nie włącza sprawdzania innych, brudnych kopii.
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._write("src/a.py", b"x\n")
+        self.assertEqual(self._decision("git add src/a.py && git commit -m 'fix: x'"), "allow")
+
+    def test_add_all_checks_untracked_kit_copy(self) -> None:
+        # Finding 2: Kit Copy bez commita (nieśledzona) trafia do `git add -A`.
+        self._write("CLAUDE.md", b"reczna\n")
+        self._stamp({self.KIT_COPY: self.CLEAN, "CLAUDE.md": b"zrodlo\n"})
+        self.assertEqual(self._decision("git add -A && git commit -m 'fix: x'"), "deny")
+        self.assertEqual(self._decision("git add src/a.py && git commit -m 'fix: x'"), "allow")
+
+    def test_pathspec_limits_the_worktree_check(self) -> None:
+        # Finding 3: przekierowania nie są ścieżkami, a `-qm msg` ma wartość z klastra opcji.
+        self._write(self.KIT_COPY, b"reczna\n")
+        self.assertEqual(self._decision("git commit -qm 'fix: x' src/a.py 2>&1"), "allow")
+        self.assertEqual(self._decision("git commit -qm 'fix: x' 2>&1"), "allow")
+        self.assertEqual(self._decision("git commit -qm 'fix: x' AGENTS.md 2>&1"), "deny")
+
+    def test_pathspec_from_file_checks_the_worktree(self) -> None:
+        # Finding 6: ścieżek z pliku nie znamy, więc sprawdzane jest całe drzewo robocze.
+        self._write(self.KIT_COPY, b"reczna\n")
+        self.assertEqual(self._decision("git commit --pathspec-from-file=lista.txt -m 'fix: x'"), "deny")
+
+    def test_relative_cd_and_backticks_use_the_same_directory(self) -> None:
+        # Findings 4 i 7: względne `cd` liczone raz, także w backtickach i w komendzie z `cd`.
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._git("add", self.KIT_COPY)
+        self.assertEqual(self._decision("cd app && git commit -m 'fix: x'", cwd=self.root), "deny")
+        self.assertEqual(self._decision("cd app && echo `git commit -m fix`", cwd=self.root), "deny")
+
+    def test_relative_pathspec_is_resolved_from_subdirectory(self) -> None:
+        # Pathspec z podkatalogu (`cd docs`) wskazuje docs/AGENTS.md względem korzenia repo.
+        self._write("docs/AGENTS.md", self.CLEAN)
+        self._git("add", "docs/AGENTS.md")
+        self._git("commit", "-q", "--no-verify", "-m", "docs")
+        self._write("docs/AGENTS.md", b"reczna\n")
+        self._stamp({self.KIT_COPY: self.CLEAN, "docs/AGENTS.md": self.CLEAN})
+        self.assertEqual(self._decision("cd docs && git add AGENTS.md && git commit -m 'fix: x'"), "deny")
+        self.assertEqual(self._decision("cd docs && git commit -m 'fix: x' AGENTS.md"), "deny")
+
+    def test_no_verify_does_not_skip_the_check(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._git("add", self.KIT_COPY)
+        self.assertEqual(self._decision("git commit --no-verify -m 'fix: x'"), "deny")
+
+    def test_cd_and_git_dir_option_choose_the_repo(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._git("add", self.KIT_COPY)
+        self.assertEqual(self._decision(f"cd {self.repo} && git commit -m 'fix: x'", cwd=self.root), "deny")
+        self.assertEqual(self._decision(f"git -C {self.repo} commit -m 'fix: x'", cwd=self.root), "deny")
+
+    def test_commit_outside_git_repo_is_allowed(self) -> None:
+        self.assertEqual(self._decision("git commit -m 'fix: x'", cwd=self.root), "allow")
+
+    def test_never_asks(self) -> None:
+        for command in ("git commit -am 'fix: x'", "git commit -m 'fix: x'"):
+            self.assertIn(self._decision(command), {"allow", "deny"})
+
+
 @unittest.skipUnless(NODE, "brak node")
 class BashGuardTest(unittest.TestCase):
     def test_table_on_windows(self) -> None:
