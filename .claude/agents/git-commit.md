@@ -79,7 +79,7 @@ Kit Copy to plik, który reload przepisał z kita. Lista Kit Copy to klucze `cop
 ```bash
 kit=$(node -p 'Object.keys((JSON.parse(require("fs").readFileSync(".ai/.kit-bootstrap.json", "utf8")).copies) || {}).join("\n")' 2>/dev/null | sort -u)
 chg=$( (git diff --name-only HEAD --; git ls-files --others --exclude-standard) | sort -u)
-comm -12 <(printf '%s\n' "$kit") <(printf '%s\n' "$chg") | sed '/^$/d'
+comm -12 <(printf '%s\n' "$kit") <(printf '%s\n' "$chg") | awk 'NF'
 ```
 
 2. Zdejmij ścieżki z wyniku z indeksu: `git reset -q -- <ścieżki>`. Plik zostaje na dysku; dla nieśledzonych nic się nie zmienia. Pomiń, gdy wynik pusty: `git reset -q --` bez ścieżek zdejmuje cały indeks. W `--dry-run` pomiń krok 2.
