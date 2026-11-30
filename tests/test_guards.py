@@ -467,6 +467,48 @@ class GitGuardKitCopyTest(unittest.TestCase):
         self._git("add", "src/a.py")
         self.assertEqual(self._decision("git commit -m 'fix: a' && git commit -am 'fix: b'"), "deny")
 
+    def test_add_of_clean_path_does_not_check_other_dirty_copy(self) -> None:
+        # Finding 1: `git add` konkretnej ścieżki nie włącza sprawdzania innych, brudnych kopii.
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._write("src/a.py", b"x\n")
+        self.assertEqual(self._decision("git add src/a.py && git commit -m 'fix: x'"), "allow")
+
+    def test_add_all_checks_untracked_kit_copy(self) -> None:
+        # Finding 2: Kit Copy bez commita (nieśledzona) trafia do `git add -A`.
+        self._write("CLAUDE.md", b"reczna\n")
+        self._stamp({self.KIT_COPY: self.CLEAN, "CLAUDE.md": b"zrodlo\n"})
+        self.assertEqual(self._decision("git add -A && git commit -m 'fix: x'"), "deny")
+        self.assertEqual(self._decision("git add src/a.py && git commit -m 'fix: x'"), "allow")
+
+    def test_pathspec_limits_the_worktree_check(self) -> None:
+        # Finding 3: przekierowania nie są ścieżkami, a `-qm msg` ma wartość z klastra opcji.
+        self._write(self.KIT_COPY, b"reczna\n")
+        self.assertEqual(self._decision("git commit -qm 'fix: x' src/a.py 2>&1"), "allow")
+        self.assertEqual(self._decision("git commit -qm 'fix: x' 2>&1"), "allow")
+        self.assertEqual(self._decision("git commit -qm 'fix: x' AGENTS.md 2>&1"), "deny")
+
+    def test_pathspec_from_file_checks_the_worktree(self) -> None:
+        # Finding 6: ścieżek z pliku nie znamy, więc sprawdzane jest całe drzewo robocze.
+        self._write(self.KIT_COPY, b"reczna\n")
+        self.assertEqual(self._decision("git commit --pathspec-from-file=lista.txt -m 'fix: x'"), "deny")
+
+    def test_relative_cd_and_backticks_use_the_same_directory(self) -> None:
+        # Findings 4 i 7: względne `cd` liczone raz, także w backtickach i w komendzie z `cd`.
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._git("add", self.KIT_COPY)
+        self.assertEqual(self._decision("cd app && git commit -m 'fix: x'", cwd=self.root), "deny")
+        self.assertEqual(self._decision("cd app && echo `git commit -m fix`", cwd=self.root), "deny")
+
+    def test_relative_pathspec_is_resolved_from_subdirectory(self) -> None:
+        # Pathspec z podkatalogu (`cd docs`) wskazuje docs/AGENTS.md względem korzenia repo.
+        self._write("docs/AGENTS.md", self.CLEAN)
+        self._git("add", "docs/AGENTS.md")
+        self._git("commit", "-q", "--no-verify", "-m", "docs")
+        self._write("docs/AGENTS.md", b"reczna\n")
+        self._stamp({self.KIT_COPY: self.CLEAN, "docs/AGENTS.md": self.CLEAN})
+        self.assertEqual(self._decision("cd docs && git add AGENTS.md && git commit -m 'fix: x'"), "deny")
+        self.assertEqual(self._decision("cd docs && git commit -m 'fix: x' AGENTS.md"), "deny")
+
     def test_no_verify_does_not_skip_the_check(self) -> None:
         self._write(self.KIT_COPY, b"reczna\n")
         self._git("add", self.KIT_COPY)
