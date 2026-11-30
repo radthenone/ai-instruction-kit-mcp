@@ -455,6 +455,12 @@ class GitGuardKitCopyTest(unittest.TestCase):
         self._write(self.KIT_COPY, b"reczna\n")
         self.assertEqual(self._decision(f"git add {self.KIT_COPY} && git commit -m 'fix: x'"), "deny")
 
+    def test_commit_inside_shell_script_or_backticks_is_checked(self) -> None:
+        self._write(self.KIT_COPY, b"reczna\n")
+        self._git("add", self.KIT_COPY)
+        self.assertEqual(self._decision("bash -c 'git commit -m fix'"), "deny")
+        self.assertEqual(self._decision("echo `git commit -m fix`"), "deny")
+
     def test_no_verify_does_not_skip_the_check(self) -> None:
         self._write(self.KIT_COPY, b"reczna\n")
         self._git("add", self.KIT_COPY)

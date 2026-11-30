@@ -347,7 +347,10 @@ function handEditedKitCopies(dir, withWorktree) {
 }
 
 // `git commit` liczony w katalogu repo: `cd dir && git commit` i `git -C dir commit` zmieniają repo.
-const cmdSegments = commandNoHeredoc.split(/&&|\|\||[;&|()]/).map((s) => collapse(s).trim());
+// Źródła: komenda, skrypty `bash -c '…'` / `eval`, podstawienia backticków — tam też commit się wykonuje.
+const cmdSegments = [commandNoHeredoc, ...shellScripts(commandNoHeredoc), ...cmdBackticks]
+  .flatMap((s) => s.split(/&&|\|\||[;&|()]/))
+  .map((s) => collapse(s).trim());
 const commitAt = cmdSegments.findIndex((s) => GIT_COMMIT.test(s));
 if (commitAt >= 0) {
   const seg = cmdSegments[commitAt];
