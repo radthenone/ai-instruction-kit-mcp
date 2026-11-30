@@ -75,8 +75,10 @@ Kit Copy to plik, który reload przepisał z kita. Lista Kit Copy to klucze `cop
 1. Wypisz zmienione Kit Copy (tylko odczyt):
 
 ```bash
+# od korzenia repo: ścieżki i Stamp; działa też w podkatalogu i przed pierwszym commitem
+cd "$(git rev-parse --show-toplevel)"
 kit=$(node -p 'Object.keys((JSON.parse(require("fs").readFileSync(".ai/.kit-bootstrap.json", "utf8")).copies) || {}).join("\n")' 2>/dev/null | sort -u)
-chg=$( (git diff --name-only HEAD --; git ls-files --others --exclude-standard) | sort -u)
+chg=$( (git diff --name-only --cached; git diff --name-only; git ls-files --others --exclude-standard) | sort -u)
 comm -12 <(printf '%s\n' "$kit") <(printf '%s\n' "$chg") | awk 'NF'
 ```
 
