@@ -351,27 +351,27 @@ function handEditedKitCopies(dir, withWorktree) {
 const cmdSegments = [commandNoHeredoc, ...shellScripts(commandNoHeredoc), ...cmdBackticks]
   .flatMap((s) => s.split(/&&|\|\||[;&|()]/))
   .map((s) => collapse(s).trim());
-const commitAt = cmdSegments.findIndex((s) => GIT_COMMIT.test(s));
-if (commitAt >= 0) {
-  const seg = cmdSegments[commitAt];
-  const commit = GIT_COMMIT.exec(seg);
-  let dir = payload.cwd || process.cwd();
-  for (const prev of cmdSegments.slice(0, commitAt)) {
-    const cd = prev.match(/^cd +("[^"]*"|'[^']*'|[^ ]+)/);
-    if (cd) dir = resolve(dir, unquote(cd[1]));
+// Każdy commit w komendzie (`git commit -m a && git commit -am b`) jest sprawdzany osobno.
+const addInCommand = cmdSegments.some((s) => GIT_ADD.test(s));
+let commitDir = payload.cwd || process.cwd();
+for (const seg of cmdSegments) {
+  const cd = seg.match(/^cd +("[^"]*"|'[^']*'|[^ ]+)/);
+  if (cd) {
+    commitDir = resolve(commitDir, unquote(cd[1]));
+    continue;
   }
-  const dashC = seg.slice(0, commit.index + commit[0].length).match(/(^| )-C +("[^"]*"|'[^']*'|[^ ]+)/);
-  if (dashC) dir = resolve(dir, unquote(dashC[2]));
+  const commit = GIT_COMMIT.exec(seg);
+  if (!commit) continue;
+  const head = seg.slice(0, commit.index + commit[0].length);
+  const dashC = head.match(/(^| )-C +("[^"]*"|'[^']*'|[^ ]+)/);
+  const repoDir = dashC ? resolve(commitDir, unquote(dashC[2])) : commitDir;
   // Argumenty commita bez wartości opcji i cytatów; to, co zostaje, to ewentualna lista ścieżek.
-  const args = seg
-    .slice(commit.index + commit[0].length)
-    .replace(/'[^']*'|"[^"]*"/g, " Q ")
-    .replace(COMMIT_VALUE_OPTS, " ");
+  const args = seg.slice(head.length).replace(/'[^']*'|"[^"]*"/g, " Q ").replace(COMMIT_VALUE_OPTS, " ");
   const withWorktree =
     /(^| )(-[A-Za-z]*a[A-Za-z]*|--all)( |$)/.test(args) ||
     args.trim().split(/ +/).some((t) => t && !t.startsWith("-")) ||
-    cmdSegments.some((s) => GIT_ADD.test(s));
-  const bad = handEditedKitCopies(dir, withWorktree);
+    addInCommand;
+  const bad = handEditedKitCopies(repoDir, withWorktree);
   if (bad.length) {
     deny(`Kit Copy ${bad.join(", ")}: ręczna zmiana, hash różny od Bootstrap Stamp — zmień w ai-instruction-kit-mcp, potem kit-ai reload.`);
   }
