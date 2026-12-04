@@ -306,11 +306,17 @@ class TestNightRunT3CardContract(unittest.TestCase):
             self.assertIn("git fetch origin", text)
             self.assertIn("git merge-base --is-ancestor origin/<BASE> HEAD", text)
             self.assertIn("baza się nie zgadza → needs-human", text)
+        # Sesja ticketu sprawdza bazę sama; orkiestrator ma osobny akapit przed delegate_task (#630).
+        child = self.card_text[self.card_text.index("Sesja ticketu zaraz po starcie") :]
+        self.assertIn("git fetch origin", child)
+        self.assertIn("git merge-base --is-ancestor origin/<BASE> HEAD", child)
 
     def test_clean_worktree_fast_forwarded_before_base_check(self) -> None:
         """PR #505: czyste worktree za origin/<BASE> idzie fast-forward; rozbieżna historia → needs-human."""
         ticket_text = TICKET_TEMPLATE.read_text(encoding="utf-8")
-        for text in (self.card_text, ticket_text):
+        # Orkiestrator sprawdza bazę przed pierwszym delegate_task (#630); porządek liczymy od sesji ticketu.
+        card_child = self.card_text[self.card_text.index("Sesja ticketu zaraz po starcie") :]
+        for text in (card_child, ticket_text):
             ff = text.index("git merge --ff-only origin/<BASE>")
             self.assertLess(text.index("git merge-base --is-ancestor HEAD origin/<BASE>"), ff)
             self.assertLess(text.index("git status --porcelain"), ff)

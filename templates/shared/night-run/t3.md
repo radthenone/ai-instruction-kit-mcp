@@ -34,6 +34,8 @@ Od startu do sprzątania (także po utworzeniu PR przez `gh pr create`) każde w
 
 ## 1. Sesja ticketu (orkiestrator → dziecko ticketu)
 
+Przed pierwszym `delegate_task` w nocy orkiestrator (po powrocie do bazy, Start nocy §1) w checkoucie, z którego zakłada worktree, wykonuje `git fetch origin` (błąd fetch → needs-human) i sprawdza: `git merge-base --is-ancestor origin/<BASE> HEAD` zwraca 0 i HEAD równa się `origin/<BASE>` (`isolation: worktree` bierze commit HEAD orkiestratora). Inaczej needs-human na starcie nocy, żaden ticket nie startuje, NIGHT-RUN REPORT, koniec.
+
 Orkiestrator nocy uruchamia sesję dla każdego ticketu za pomocą narzędzia `delegate_task`:
 - `isolation: worktree` — T3 tworzy izolowane worktree dla sesji ticketu z plikami kita i środowiskiem `.venv` (przygotowanymi przez hak `post-checkout`), a T3 nadaje temu worktree własny branch;
 - `mode: async` — uruchomienie asynchroniczne;
