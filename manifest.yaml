@@ -126,6 +126,11 @@ modules:
     title: UI/UX — Expo
     tags: [architecture, design]
 
+  arch:design-link:
+    path: modules/architecture/design-link.md
+    title: Design link — .ai/design.json i połączenie z Claude Design
+    tags: [architecture, frontend]
+
   arch:platforms:
     path: modules/architecture/platforms.md
     title: Platformy — backend, web, mobile
@@ -537,18 +542,22 @@ mappings:
         - stack:react
         - stack:react:modern
         - stack:frontend:ui-structure
+        - arch:design-link
       react@legacy:
         - stack:react
         - stack:react:legacy
         - stack:frontend:ui-structure
+        - arch:design-link
       angular:
         - stack:angular
         - stack:angular:modern
         - stack:frontend:ui-structure
+        - arch:design-link
       angular@rxjs:
         - stack:angular
         - stack:angular:legacy
         - stack:frontend:ui-structure
+        - arch:design-link
       expo:
         - stack:expo-router
         - stack:expo-router:structure
@@ -556,6 +565,7 @@ mappings:
         - stack:expo-router:web-target
         - stack:expo-router:testing
         - stack:frontend:ui-structure
+        - arch:design-link
     mobile:
       expo:
         - stack:expo-router
@@ -564,12 +574,14 @@ mappings:
         - stack:expo-router:mobile-native
         - stack:expo-router:testing
         - stack:frontend:ui-structure
+        - arch:design-link
       react-native:
         - stack:react-native
         - stack:react-native:structure
         - stack:react-native:mobile-instructions
         - stack:react-native:testing
         - stack:frontend:ui-structure
+        - arch:design-link
 
   capabilities:
     auth: capability:auth
