@@ -1,6 +1,6 @@
 ---
 name: @KIT_NAME_PREFIX@design-link
-description: Połącz projekt z artefaktami Claude Design jednym przebiegiem — design system i canvasy zapisz w .ai/design.json jako ekrany (plansza plus widok) i dopisz linki zwrotne do repo w artefaktach. Use when @KIT_CMD_PREFIX@design-link, "połącz z Claude Design", "nowy canvas" albo "nowy widok w prototypie". Wywołuj jako @KIT_CMD_PREFIX@design-link.
+description: Połącz projekt z artefaktami designu jednym przebiegiem — design system i canvasy zapisz w .ai/design.json jako ekrany (plansza plus widok) i dopisz linki zwrotne do repo w artefaktach. Use when @KIT_CMD_PREFIX@design-link, "połącz z artefaktami designu", "nowy canvas" albo "nowy widok w prototypie". Wywołuj jako @KIT_CMD_PREFIX@design-link.
 model-tier: standard
 classification: procedure
 tier: client
@@ -8,13 +8,13 @@ tier: client
 
 ## Reguły wspólne
 
-Przestrzegaj `AGENTS.md`. Zapisujesz **wyłącznie** `.ai/design.json` w repo projektu oraz w artefaktach Claude Design jedną linię: w README design systemu i w notatce na canvasie (każda po osobnej zgodzie). Schemat pliku, reguły rozstrzygania i stany wyliczane czytasz z modułu `arch:design-link` (MCP `get_module`), nie z tego szablonu. Pól `screens.*.spec`, `decisions` i `components.*.polish` nie piszesz — należą do innych komend. Bez akceptacji karty nic nie zapisujesz.
+Przestrzegaj `AGENTS.md`. Zapisujesz **wyłącznie** `.ai/design.json` w repo projektu oraz w artefaktach designu jedną linię: w README design systemu i w notatce na canvasie (każda po osobnej zgodzie). Schemat pliku, reguły rozstrzygania i stany wyliczane czytasz z modułu `arch:design-link` (MCP `get_module`), nie z tego szablonu. Pól `screens.*.spec`, `decisions` i `components.*.polish` nie piszesz — należą do innych komend. Bez akceptacji karty nic nie zapisujesz.
 
 Język odpowiedzi, statusy i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.
 
 Wymaga klienta Claude z MCP artefaktów (`list_files`, `read_file`, `edit_version`). Bez nich kończysz hand-backiem „wymaga klienta Claude z MCP artefaktów” i nie zgadujesz struktury planszy.
 
-# @KIT_CMD_PREFIX@design-link — połączenie repo z Claude Design
+# @KIT_CMD_PREFIX@design-link — połączenie repo z artefaktami designu
 
 Jeden przebieg: artefakty → karta → `.ai/design.json` → linki zwrotne (osobna zgoda). Tryb ponowny wykrywasz po obecności `.ai/design.json`.
 
