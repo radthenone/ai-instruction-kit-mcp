@@ -851,6 +851,50 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         self.assertIn(exit_list, self._watchdog_section())
         self.assertIn(exit_list, self.agent_text)
 
+    def test_watchdog_cleanup_archives_bound_thread_after_delete(self) -> None:
+        """Sprzątanie i zastąpienie watchdoga: najpierw odczyt boundThreadId, potem delete, na końcu archive (#632)."""
+        def assert_order(block: str, label: str) -> None:
+            idx_list = block.find("list_scheduled_tasks")
+            idx_bound = block.find("boundThreadId")
+            idx_del = block.find("delete_scheduled_task")
+            idx_org = block.find("t3_thread_organize")
+            idx_arch = block.find("action: 'archive'")
+            self.assertNotEqual(idx_list, -1, f"Brak list_scheduled_tasks w {label}")
+            self.assertNotEqual(idx_bound, -1, f"Brak boundThreadId w {label}")
+            self.assertNotEqual(idx_del, -1, f"Brak delete_scheduled_task w {label}")
+            self.assertNotEqual(idx_org, -1, f"Brak t3_thread_organize w {label}")
+            self.assertNotEqual(idx_arch, -1, f"Brak action: 'archive' w {label}")
+            self.assertLess(idx_list, idx_del, f"list_scheduled_tasks musi być przed delete_scheduled_task w {label}")
+            self.assertLess(idx_bound, idx_del, f"boundThreadId musi być przed delete_scheduled_task w {label}")
+            self.assertLess(idx_del, idx_org, f"delete_scheduled_task musi być przed t3_thread_organize w {label}")
+            self.assertLess(idx_del, idx_arch, f"delete_scheduled_task musi być przed action: 'archive' w {label}")
+
+        section_4b = self._watchdog_section()
+        replace_start = section_4b.find("- **Usunięcie poprzedniego zadania")
+        replace_end = section_4b.find("- **Prompt watchdoga**")
+        self.assertNotEqual(replace_start, -1)
+        self.assertNotEqual(replace_end, -1)
+        assert_order(section_4b[replace_start:replace_end], "§4b Usunięcie poprzedniego zadania")
+
+        cleanup_start = section_4b.find("- **Sprzątanie (obowiązkowe):**")
+        cleanup_end = section_4b.find("- **Clean Slate:**")
+        self.assertNotEqual(cleanup_start, -1)
+        self.assertNotEqual(cleanup_end, -1)
+        assert_order(section_4b[cleanup_start:cleanup_end], "§4b Sprzątanie")
+
+        clean_slate = self._card_section("## 7. Clean Slate")
+        cs_start = clean_slate.find("Watchdog wątku orkiestratora (§4b) usuwasz przed Clean Slate")
+        self.assertNotEqual(cs_start, -1)
+        cs_end = clean_slate.find("\n\n", cs_start)
+        cs_block = clean_slate[cs_start:] if cs_end == -1 else clean_slate[cs_start:cs_end]
+        assert_order(cs_block, "§7 Clean Slate")
+
+        report_start = self.agent_text.find("## NIGHT-RUN REPORT")
+        self.assertNotEqual(report_start, -1)
+        report_end = self.agent_text.find("Przed wysłaniem raportu:", report_start)
+        self.assertNotEqual(report_end, -1)
+        assert_order(self.agent_text[report_start:report_end], "agents/night-run.md NIGHT-RUN REPORT")
+
 
 if __name__ == "__main__":
     unittest.main()
