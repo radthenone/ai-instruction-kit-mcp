@@ -87,6 +87,31 @@ class TestAgentBlocks(unittest.TestCase):
                 self.assertNotIn(name, outside, path.name)
 
 
+class TestDesignTokensPending(unittest.TestCase):
+    """Bramka `skipped: design tokens pending (#M)`: spec na bazie czeka na otwarte issue tokenów (#625)."""
+
+    def _rule(self) -> str:
+        return BLOCK.sub("", (AGENTS / "night-run.md").read_text(encoding="utf-8"))
+
+    def test_empty_or_brak_tokens_section_is_taken(self) -> None:
+        self.assertIn("sekcja pusta albo „brak” → bierzesz", self._rule())
+
+    def test_closed_issue_reference_is_taken(self) -> None:
+        self.assertIn("odwołania wyłącznie do zamkniętych issue (CLOSED) → bierzesz", self._rule())
+
+    def test_open_issue_reference_is_skipped_with_number(self) -> None:
+        rule = self._rule()
+        self.assertIn("„Nowe / zmienione tokeny”", rule)
+        self.assertIn("gh issue view <M> --json state", rule)
+        self.assertIn("skipped: design tokens pending (#M)", rule)
+        self.assertIn("traktuj jak OPEN", rule)
+
+    def test_report_row_lists_tokens_pending_skip(self) -> None:
+        rows = [line for line in self._rule().splitlines() if line.startswith("| #J | skipped:")]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("skipped: design tokens pending (#M)", rows[0])
+
+
 class TestBootstrapGate(_BootstrapTestCase):
     def _run(self, workspace: Path, clients: str, web: str = "react", **kwargs: bool) -> None:
         _profile(workspace, clients=clients, web=web)
