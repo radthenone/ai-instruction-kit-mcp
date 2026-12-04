@@ -165,7 +165,8 @@ nazwy domyślne — wstawiaj nazwy z `triage-labels.md` projektu, nie dosłownie
 - Etykiety designu (każdy klient, także z `ready-for-agent` — zabezpieczenie przed źle
   przełączonym stanem): `design: layout` bez `docs/design/<N>.md` na bazie
   (`git cat-file -e origin/$BASE:docs/design/<N>.md` pada) → `skipped: design spec missing`;
-  `design: tokens` → `skipped: design: tokens`.
+  `design: tokens` → `skipped: design: tokens`;
+  `design: layout` ze specem na bazie (`git show origin/$BASE:docs/design/<N>.md`), którego sekcja „Nowe / zmienione tokeny” odwołuje się do issue `#M` w stanie OPEN (`gh issue view <M> --json state -q .state`; błąd odczytu → traktuj jak OPEN) → `skipped: design tokens pending (#M)` (pierwszy taki `#M`); sekcja pusta albo „brak” → bierzesz; odwołania wyłącznie do zamkniętych issue (CLOSED) → bierzesz.
 - Warunek wykonania `needs-local` (także z listy ręcznej i przy `ready-for-agent`):
   - na hoście `vps` (`Host: vps` z nagłówka CTX / `kit-ai host`) → pomijasz, w raporcie `skipped: needs-local`;
   - na hoście `local` (`Host: local`) → bierzesz normalnie (bez pomijania).
@@ -560,7 +561,7 @@ Retro: <liczba znalezisk> (kit <n> · projekt <n> · agent <n> · zewnętrzne <n
 | #N | MERGED | opencode | /kit-ai:review-edge | git-start: haiku · git-commit: haiku · git-end: haiku · review-bugbot: sonnet | `gh pr view <PR> --json state` → MERGED; <link Final report> | 58 / 6.1M / 41k / 164k / 20 min |
 | #M | needs-human → ready-for-human | subagent | domyślne | git-end: skill (sesja) | <link do komentarza> | … |
 | #K | MERGED | opencode → przejęte (haiku, limit) | /kit-ai:review-edge | przejęcie: haiku (Profil) · git-end: haiku | `gh pr view <PR> --json state` → MERGED; <link Final report> | 40 / 3.2M / 25k / 120k / 14 min |
-| #J | skipped: needs-local / skipped: <etykieta> / skipped: w innej nocy <katalog> / skipped: zależność #N w innej nocy <katalog> / halted | — | — | — | etykieta stanu, inna noc albo link do komentarza halted | — |
+| #J | skipped: needs-local / skipped: <etykieta> / skipped: design tokens pending (#M) / skipped: w innej nocy <katalog> / skipped: zależność #N w innej nocy <katalog> / halted | — | — | — | etykieta stanu, inna noc, otwarte issue tokenów (#M) albo link do komentarza halted | — |
 
 Raport per krok: kolumny Wykonawca i Model odnotowują transport (natywna delegacja / `/kit-ai:headless` / skill implementacji / subagent), użyty model oraz przejścia na zapas (np. `<model-1> → <model-2> (limit)`). Koszt delegata `n/a`, gdy transport nie zostawia logów.
 
