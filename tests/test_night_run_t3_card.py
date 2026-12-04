@@ -557,7 +557,46 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("Przy każdym `delegate_task` i przy każdym hand-backu", card)
         self.assertIn("jednorazowy `schedule_task` na 60 min", card)
         self.assertIn("`git log` brancha ticketu", card)
-        self.assertIn("Drugi brak postępu dla tego samego `taskId` → `needs-human`", card)
+
+    def test_wake_rearm_progress_steer_and_cancel_in_card(self) -> None:
+        """#629: wybudzenie uzbraja kolejne 60 min przy working; licznik brak-postepu w wybudzeniach: steer przy k=1, task_cancel przy k=2; błąd odczytu odcisku nie anuluje; odcisk obejmuje treść plików nieśledzonych i ERR; postep: i brak-postepu: zachowane w ## Stan."""
+        card = " ".join(self.card_text.split())
+        self.assertIn("`working` albo `waiting_for_children`", card)
+        self.assertIn("`<katalog CTX>-wake-<N>-<ts>`", card)
+        self.assertIn("`date -u +%s`", card)
+        self.assertIn("`git log` brancha ticketu", card)
+        self.assertIn("zmiana WIP w worktree ticketu", card)
+        self.assertIn("rev-parse HEAD", card)
+        self.assertIn("status --porcelain", card)
+        self.assertIn("diff HEAD", card)
+        self.assertIn("ls-files -o --exclude-standard -z", card)
+        self.assertIn("xargs -0 -r sha256sum", card)
+        self.assertIn("|| ODCISK=ERR", card)
+        self.assertIn("`postep: #<N> <odcisk> <ISO UTC>`", card)
+        self.assertIn("`brak-postepu: #<N> <k>`", card)
+        self.assertIn("`brak-postepu: #<N> 0`", card)
+        self.assertIn("`k` = 1 → `t3_thread_send` (`threadId: <childThreadId>`, `mode: steer`)", card)
+        self.assertIn("`k` ≥ 2", card)
+        self.assertIn("`task_cancel` (`taskId`) i needs-human (przypadek A, karta eskalacji z polem `Wątek T3:`)", card)
+        self.assertIn("Błąd odczytu", card)
+        self.assertIn("nie zmieniasz `postep:` ani `brak-postepu:`", card)
+        self.assertIn("uzbrajasz wybudzenie bez `t3_thread_send` i bez `task_cancel`", card)
+        self.assertNotIn("mniej niż 120 min", card)
+        self.assertNotIn("120 min lub więcej", card)
+        self.assertIn("`coderabbit-rundy:`, `postep:`, `brak-postepu:`, `blad-odcisku:`, `orchestrator-thread:`", card)
+
+    def test_steer_failure_and_read_error_limit_in_card(self) -> None:
+        """#629 runda 2: steer nieudany na obu ścieżkach → needs-human bez zmiany k; trwały błąd odczytu w blad-odcisku (m ≥ 2 → needs-human bez task_cancel); linia blad-odcisku: zachowywana."""
+        card = " ".join(self.card_text.split())
+        self.assertIn("Steer nieudany na obu ścieżkach z §0 (natywna i fallback `acp-mcp-call`) → needs-human od razu", card)
+        self.assertIn("bez zmiany `k` i bez `task_cancel`", card)
+        self.assertIn("Gdy zawiodła tylko jedna ścieżka, druga działa → steer udany", card)
+        self.assertNotIn("Błąd `t3_thread_send` → nie zapisujesz `k`", card)
+        self.assertIn("`blad-odcisku: #<N> <m>`", card)
+        self.assertIn("`m` = 1 → uzbrajasz wybudzenie bez `t3_thread_send` i bez `task_cancel`", card)
+        self.assertIn("`m` ≥ 2 → needs-human bez `task_cancel`", card)
+        self.assertIn("`blad-odcisku: #<N> 0`", card)
+        self.assertIn("`coderabbit-rundy:`, `postep:`, `brak-postepu:`, `blad-odcisku:`, `orchestrator-thread:`", card)
 
     def test_review_is_orchestrator_delegate_task_in_card(self) -> None:
         """Pkt 1: review = delegate_task orkiestratora (role review, mode wait, isolation shared); sesja ticketu nie robi review."""
@@ -606,9 +645,9 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertNotIn("targets.claude.takeover", self.agent_text)
 
     def test_task_status_only_on_resumption_and_no_polling_loop_in_card(self) -> None:
-        """Pkt 4: task_status tylko przy wznowieniu po restarcie lub przerwaniu; t3_pending_request po delegacji i wybudzeniu; zakaz pętli."""
+        """Pkt 4: task_status przy wznowieniu po restarcie lub przerwaniu oraz przy wybudzeniu z §0a; t3_pending_request po delegacji i wybudzeniu; zakaz pętli."""
         card = " ".join(self.card_text.split())
-        self.assertIn("`task_status` wyłącznie przy wznowieniu po restarcie albo przerwaniu sesji orkiestratora", card)
+        self.assertIn("`task_status` przy wznowieniu po restarcie albo przerwaniu sesji orkiestratora oraz przy każdym wybudzeniu z §0a", card)
         self.assertNotIn("przy każdym `task_status`", card)
         self.assertIn("po każdym `delegate_task` i przy każdym wybudzeniu", card)
         self.assertIn("Zakaz odpytywania w pętli", card)
