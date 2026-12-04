@@ -13,7 +13,7 @@ from test_bootstrap import KIT_ROOT, _BootstrapTestCase
 from guides.bootstrap import BootstrapError, run_bootstrap
 
 BACKEND_AGENTS = {"review-backend", "teacher-backend", "subagent-backend"}
-CLIENT_AGENTS = {"review-frontend", "teacher-frontend", "subagent-frontend", "review-ui"}
+CLIENT_AGENTS = {"review-frontend", "teacher-frontend", "subagent-frontend", "review-ui", "design-link"}
 
 
 class TestTierAgents(_BootstrapTestCase, unittest.TestCase):
@@ -75,6 +75,49 @@ class TestTierAgents(_BootstrapTestCase, unittest.TestCase):
                 with self.subTest(agent=agent.name):
                     self.assertNotRegex(description, "Django|DRF|Expo")
                     self.assertNotIn("\ntier:", text)
+
+
+class TestDesignLinkAgent(_BootstrapTestCase, unittest.TestCase):
+    """`design-link` (Tier client, #621) trafia do każdego klienta kita, gdy web albo mobile jest aktywny."""
+
+    CLIENT_PATHS = {
+        "cursor": ".cursor/agents/design-link.md",
+        "claude": ".claude/agents/design-link.md",
+        "codex": ".codex/skills/design-link/SKILL.md",
+        "vscode": ".github/prompts/design-link.prompt.md",
+        "kiro": ".kiro/agents/design-link.md",
+        "kilo": ".kilocode/workflows/design-link.md",
+        "antigravity": ".agents/skills/design-link/SKILL.md",
+        "opencode": ".opencode/commands/kit-ai/design-link.md",
+    }
+
+    def _install(self, workspace: Path, web: str, mobile: str) -> None:
+        (workspace / ".ai").mkdir(parents=True, exist_ok=True)
+        (workspace / ".ai" / "project.profile.yaml").write_text(
+            f"name: t\nbackend: none\nweb: {web}\nmobile: {mobile}\n", encoding="utf-8"
+        )
+        run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="all")
+
+    def test_installed_for_every_client_with_client_tier(self) -> None:
+        for web, mobile in (("react", "none"), ("none", "expo")):
+            with self.subTest(web=web, mobile=mobile), tempfile.TemporaryDirectory() as tmp:
+                workspace = Path(tmp) / "app"
+                self._install(workspace, web, mobile)
+                for client, rel in self.CLIENT_PATHS.items():
+                    with self.subTest(client=client):
+                        text = (workspace / rel).read_text(encoding="utf-8")
+                        self.assertIn("design-link", text)
+                        self.assertNotIn("@KIT_", text)
+                        self.assertNotIn("\ntier:", text)
+                        self.assertNotIn("\nclassification:", text)
+
+    def test_absent_for_every_client_without_client_tier(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            self._install(workspace, "none", "none")
+            for client, rel in self.CLIENT_PATHS.items():
+                with self.subTest(client=client):
+                    self.assertFalse((workspace / rel).exists(), rel)
 
 
 class TestModelTiers(_BootstrapTestCase, unittest.TestCase):
