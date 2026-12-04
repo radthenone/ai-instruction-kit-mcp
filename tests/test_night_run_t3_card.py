@@ -559,22 +559,31 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("`git log` brancha ticketu", card)
 
     def test_wake_rearm_progress_steer_and_cancel_in_card(self) -> None:
-        """#629: wybudzenie uzbraja kolejne 60 min przy working; postęp to commit, push, stan PR albo WIP; steer, po 120 min bez postępu task_cancel + needs-human; postep: zachowany w ## Stan."""
+        """#629: wybudzenie uzbraja kolejne 60 min przy working; licznik brak-postepu w wybudzeniach: steer przy k=1, task_cancel przy k=2; błąd odczytu odcisku nie anuluje; odcisk obejmuje treść plików nieśledzonych i ERR; postep: i brak-postepu: zachowane w ## Stan."""
         card = " ".join(self.card_text.split())
         self.assertIn("`working` albo `waiting_for_children`", card)
-        self.assertIn("`<katalog CTX>-wake-<N>-<k>`", card)
+        self.assertIn("`<katalog CTX>-wake-<N>-<ts>`", card)
         self.assertIn("`date -u +%s`", card)
         self.assertIn("`git log` brancha ticketu", card)
         self.assertIn("zmiana WIP w worktree ticketu", card)
         self.assertIn("rev-parse HEAD", card)
         self.assertIn("status --porcelain", card)
         self.assertIn("diff HEAD", card)
+        self.assertIn("ls-files -o --exclude-standard -z", card)
+        self.assertIn("xargs -0 -r sha256sum", card)
+        self.assertIn("|| ODCISK=ERR", card)
         self.assertIn("`postep: #<N> <odcisk> <ISO UTC>`", card)
-        self.assertIn("mniej niż 120 min", card)
-        self.assertIn("`t3_thread_send` (`threadId: <childThreadId>`, `mode: steer`)", card)
-        self.assertIn("120 min lub więcej", card)
+        self.assertIn("`brak-postepu: #<N> <k>`", card)
+        self.assertIn("`brak-postepu: #<N> 0`", card)
+        self.assertIn("`k` = 1 → `t3_thread_send` (`threadId: <childThreadId>`, `mode: steer`)", card)
+        self.assertIn("`k` ≥ 2", card)
         self.assertIn("`task_cancel` (`taskId`) i needs-human (przypadek A, karta eskalacji z polem `Wątek T3:`)", card)
-        self.assertIn("`coderabbit-rundy:`, `postep:`, `orchestrator-thread:`", card)
+        self.assertIn("Błąd odczytu", card)
+        self.assertIn("nie zmieniasz `postep:` ani `brak-postepu:`", card)
+        self.assertIn("uzbrajasz wybudzenie bez `t3_thread_send` i bez `task_cancel`", card)
+        self.assertNotIn("mniej niż 120 min", card)
+        self.assertNotIn("120 min lub więcej", card)
+        self.assertIn("`coderabbit-rundy:`, `postep:`, `brak-postepu:`, `orchestrator-thread:`", card)
 
     def test_review_is_orchestrator_delegate_task_in_card(self) -> None:
         """Pkt 1: review = delegate_task orkiestratora (role review, mode wait, isolation shared); sesja ticketu nie robi review."""
