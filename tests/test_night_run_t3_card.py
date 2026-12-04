@@ -583,7 +583,20 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("uzbrajasz wybudzenie bez `t3_thread_send` i bez `task_cancel`", card)
         self.assertNotIn("mniej niż 120 min", card)
         self.assertNotIn("120 min lub więcej", card)
-        self.assertIn("`coderabbit-rundy:`, `postep:`, `brak-postepu:`, `orchestrator-thread:`", card)
+        self.assertIn("`coderabbit-rundy:`, `postep:`, `brak-postepu:`, `blad-odcisku:`, `orchestrator-thread:`", card)
+
+    def test_steer_failure_and_read_error_limit_in_card(self) -> None:
+        """#629 runda 2: steer nieudany na obu ścieżkach → needs-human bez zmiany k; trwały błąd odczytu w blad-odcisku (m ≥ 2 → needs-human bez task_cancel); linia blad-odcisku: zachowywana."""
+        card = " ".join(self.card_text.split())
+        self.assertIn("Steer nieudany na obu ścieżkach z §0 (natywna i fallback `acp-mcp-call`) → needs-human od razu", card)
+        self.assertIn("bez zmiany `k` i bez `task_cancel`", card)
+        self.assertIn("Gdy zawiodła tylko jedna ścieżka, druga działa → steer udany", card)
+        self.assertNotIn("Błąd `t3_thread_send` → nie zapisujesz `k`", card)
+        self.assertIn("`blad-odcisku: #<N> <m>`", card)
+        self.assertIn("`m` = 1 → uzbrajasz wybudzenie bez `t3_thread_send` i bez `task_cancel`", card)
+        self.assertIn("`m` ≥ 2 → needs-human bez `task_cancel`", card)
+        self.assertIn("`blad-odcisku: #<N> 0`", card)
+        self.assertIn("`coderabbit-rundy:`, `postep:`, `brak-postepu:`, `blad-odcisku:`, `orchestrator-thread:`", card)
 
     def test_review_is_orchestrator_delegate_task_in_card(self) -> None:
         """Pkt 1: review = delegate_task orkiestratora (role review, mode wait, isolation shared); sesja ticketu nie robi review."""
