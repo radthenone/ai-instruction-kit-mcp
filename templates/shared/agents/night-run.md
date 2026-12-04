@@ -136,6 +136,8 @@ LAST=$(gh pr list --state merged --limit 5 --json baseRefName -q '.[].baseRefNam
 
 `BASE` i powód („base: z project.md” / „dev aktywny” / „dev w tyle” / „brak dev”) → NIGHT-RUN REPORT.
 
+Przed pierwszym ticketem orkiestrator wraca do `BASE` (jak po tickecie, krok 5): gdy `.git` jest plikiem (linked worktree, `[ -f .git ]`), `git fetch origin` i `git switch --detach origin/$BASE`; w głównym checkoucie bez zmian: `git checkout $BASE && git pull`.
+
 ### 2. Bramki jakości
 
 Źródła, bez duplikatów: (1) kroki `run:` z `.github/workflows/*.yml` na `pull_request`/`push`
