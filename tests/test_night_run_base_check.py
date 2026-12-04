@@ -43,8 +43,15 @@ class TestNightRunReturnToBase(unittest.TestCase):
         text = TEMPLATE.read_text(encoding="utf-8")
         section = _section(text, "### 1. Gałąź bazowa", "### 2. Bramki jakości")
         self.assertIn("Przed pierwszym ticketem", section)
+        self.assertIn("git fetch origin", section)
         self.assertIn("git switch --detach origin/$BASE", section)
-        self.assertIn("git checkout $BASE && git pull", section)
+        self.assertIn("git status --porcelain", section)
+        self.assertIn("git checkout $BASE && git pull --ff-only", section)
+
+    def test_return_to_base_stops_on_error(self) -> None:
+        text = TEMPLATE.read_text(encoding="utf-8")
+        section = _section(text, "### 1. Gałąź bazowa", "### 2. Bramki jakości")
+        self.assertIn("Błąd któregokolwiek kroku albo niepusty status → needs-human na starcie nocy", section)
 
 
 class TestT3CardBaseCheck(unittest.TestCase):
@@ -56,7 +63,9 @@ class TestT3CardBaseCheck(unittest.TestCase):
         self.assertIn("Przed pierwszym `delegate_task`", self.section)
         self.assertIn("`git merge-base --is-ancestor origin/<BASE> HEAD` zwraca 0", self.section)
         self.assertIn("HEAD równa się `origin/<BASE>`", self.section)
-        self.assertIn("nie zakładasz ticketu", self.section)
+        self.assertIn("`git fetch origin` (błąd fetch → needs-human)", self.section)
+        self.assertIn("(po powrocie do bazy, Start nocy §1)", self.section)
+        self.assertIn("needs-human na starcie nocy, żaden ticket nie startuje, NIGHT-RUN REPORT, koniec", self.section)
 
 
 if __name__ == "__main__":
