@@ -127,6 +127,19 @@ class TestBootstrapGate(_BootstrapTestCase):
             self.assertNotIn("<!-- /clients", text)
             self.assertTrue((workspace / HANDOFF).is_file())
 
+    def test_handoff_points_to_design_commands(self) -> None:
+        """Przekazanie odsyła do komend designu zamiast ręcznych kroków speca (#623)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            self._run(workspace, "claude")
+            text = (workspace / HANDOFF).read_text(encoding="utf-8")
+            for command in ("design-link", "design-audit", "design-spec <N>"):
+                self.assertIn(f"/{command}", text)
+            self.assertIn("Człowiek:", text)
+            self.assertIn("Komenda `/design-spec`:", text)
+            self.assertNotIn("gh issue edit", text)
+            self.assertNotIn("@KIT_", text)
+
     def test_opencode_drops_block_and_claude_names(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"

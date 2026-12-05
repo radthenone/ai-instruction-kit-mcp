@@ -13,7 +13,7 @@ from test_bootstrap import KIT_ROOT, _BootstrapTestCase
 from guides.bootstrap import BootstrapError, run_bootstrap
 
 BACKEND_AGENTS = {"review-backend", "teacher-backend", "subagent-backend"}
-CLIENT_AGENTS = {"review-frontend", "teacher-frontend", "subagent-frontend", "review-ui", "design-link", "design-audit"}
+CLIENT_AGENTS = {"review-frontend", "teacher-frontend", "subagent-frontend", "review-ui", "design-link", "design-audit", "design-spec"}
 
 
 class TestTierAgents(_BootstrapTestCase, unittest.TestCase):
@@ -129,6 +129,12 @@ class TestDesignAuditAgent(TestDesignLinkAgent):
     """`design-audit` (Tier client, #622) renderuje się dla każdego klienta kita, gdy web albo mobile jest aktywny."""
 
     AGENT = "design-audit"
+
+
+class TestDesignSpecAgent(TestDesignLinkAgent):
+    """`design-spec` (Tier client, #623) renderuje się dla każdego klienta kita, gdy web albo mobile jest aktywny."""
+
+    AGENT = "design-spec"
 
 
 class TestModelTiers(_BootstrapTestCase, unittest.TestCase):
