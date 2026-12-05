@@ -98,6 +98,14 @@ class AgentClassificationTest(unittest.TestCase):
         self.assertEqual(parse_frontmatter(agent.read_text(encoding="utf-8")).get("tier"), "client")
         self.assertIn("design-link", agent_classifications(SHARED_AGENTS))
 
+    def test_design_audit_is_procedure_with_client_tier(self) -> None:
+        """`design-audit` to procedura Tieru client (#622): klasyfikacja `procedure`, nie `code`."""
+        agent = SHARED_AGENTS / "design-audit.md"
+        self.assertTrue(agent.is_file(), "Brak templates/shared/agents/design-audit.md")
+        self.assertEqual(get_agent_classification(agent), "procedure")
+        self.assertEqual(parse_frontmatter(agent.read_text(encoding="utf-8")).get("tier"), "client")
+        self.assertIn("design-audit", agent_classifications(SHARED_AGENTS))
+
 
 class SharedClassificationModuleTest(unittest.TestCase):
     def test_unknown_or_missing_classification_raises(self) -> None:
