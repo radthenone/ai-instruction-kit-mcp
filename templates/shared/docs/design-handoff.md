@@ -17,7 +17,8 @@ Stan wejściowy: `design: layout` + `ready-for-human` (czeka na sesję designu).
 Człowiek:
 
 1. Modeluje layout na planszy w artefakcie Design / panelu design systemu (Claude Design,
-   claude.ai/design; zmiany z panelu ściąga `/design-sync`).
+   claude.ai/design). Tokeny w design systemie pochodzą z kodu: `/design-sync` wysyła do niego
+   paczkę tokenów, nigdy w drugą stronę.
 2. Nowa plansza albo nowy widok → uruchamia `@KIT_CMD_PREFIX@design-link`, żeby ekran trafił do
    `screens` w `.ai/design.json`.
 3. Uruchamia `@KIT_CMD_PREFIX@design-spec <N>` (w sesji albo z komentarza na planszy) i akceptuje PR.
@@ -37,8 +38,11 @@ implementuje ekran wyłącznie według speca. Rozjazd kodu i planszy po implemen
 
 ## `design: tokens` — wygląd całej aplikacji
 
-Stan wejściowy: `design: tokens` + `ready-for-human`.
+Stan wejściowy: `design: tokens` + `ready-for-human`. Tokeny mają jedno źródło: paczkę tokenów
+w kodzie (klucz `design-tokens` w `.ai/project.md ## Ścieżki`). Zmiana zrobiona tylko w panelu
+design systemu nie trafia do repo — trzeba ją przenieść do paczki tokenów.
 
-1. Zmiana w panelu design systemu (`/design-sync` ściąga ją do sesji).
-2. Claude Code aktualizuje źródło tokenów (klucz `design-tokens` w `.ai/project.md ## Ścieżki`).
-3. Mały PR (`@KIT_CMD_PREFIX@git-start` → `@KIT_CMD_PREFIX@git-end`). Bez zmian w komponentach — tokeny niosą wygląd.
+1. Claude Code aktualizuje źródło tokenów według decyzji z issue.
+2. Mały PR (`@KIT_CMD_PREFIX@git-start` → `@KIT_CMD_PREFIX@git-end`). Bez zmian w komponentach — tokeny niosą wygląd.
+3. Po merge'u człowiek uruchamia `/design-sync` (narzędzie działa tylko w jego sesji), który
+   wysyła paczkę tokenów do design systemu.
