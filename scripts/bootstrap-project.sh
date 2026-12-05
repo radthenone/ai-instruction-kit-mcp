@@ -641,24 +641,28 @@ install_night_run_watchdog() {
 }
 
 # Karta transportu T3 Code dla /kit-ai:night-run (#474) — instalowana jako .ai/night-run-t3.md
-# tylko gdy Profil ma `t3code` w `integrations:` (#514). Bez agentów (--skip-agents) albo bez
-# `t3code` karta jest usuwana przy reloadzie. Profil nieczytelny, niejednoznaczny lub bez PyYAML: stan karty bez zmian.
+# tylko gdy Profil ma `t3code` w `integrations:` (#514). Obok niej karta komend designu
+# .ai/design-t3.md (#624), na tym samym warunku. Bez agentów (--skip-agents) albo bez
+# `t3code` obie karty są usuwane przy reloadzie. Profil nieczytelny, niejednoznaczny lub bez PyYAML: stan karty bez zmian.
 install_night_run_t3() {
   local rc=0
   if [[ "$SKIP_AGENTS" -ne 0 ]]; then
     kit_rm .ai/night-run-t3.md
+    kit_rm .ai/design-t3.md
     return 0
   fi
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
     --has t3code "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || rc=$?
   case "$rc" in
     0) ;;
-    3) kit_rm .ai/night-run-t3.md; return 0 ;;
+    3) kit_rm .ai/night-run-t3.md; kit_rm .ai/design-t3.md; return 0 ;;
     2) return 0 ;;  # Profil nieczytelny, niejednoznaczny lub bez PyYAML: karta bez zmian (ostrzeżenie wypisał Python)
     *) echo "  ! nie ustalono t3code (kod $rc) — karta T3 bez zmian" >&2; return 0 ;;
   esac
   copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/t3.md" "$TARGET/.ai/night-run-t3.md"
   echo "  + .ai/night-run-t3.md (karta transportu T3 /kit-ai:night-run)"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/design/t3.md" "$TARGET/.ai/design-t3.md"
+  echo "  + .ai/design-t3.md (karta transportu T3 komend designu)"
 }
 
 # Usuwa katalog skilla kita, gdy zawiera samo SKILL.md. Drugi argument 1 = agent wyłączony Tierem:
@@ -1213,6 +1217,7 @@ remove_kit() {
     --remove "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || true
   kit_rm .ai/night-run-watchdog.sh
   kit_rm .ai/night-run-t3.md
+  kit_rm .ai/design-t3.md
   kit_rm "$DESIGN_HANDOFF"
   echo ""
   echo "Gotowe. Zostały: .ai/project.md, CONTEXT.md, docs/adr/ i pliki zmienione przez Ciebie."

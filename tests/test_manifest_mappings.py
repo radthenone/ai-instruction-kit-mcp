@@ -272,5 +272,38 @@ class TestUnifiedPipeline(unittest.TestCase):
         self.assertNotIn("arch:api-contract", backend)
 
 
+class TestDesignLinkBundle(unittest.TestCase):
+    """`arch:design-link` wchodzi do bundla frontend tylko przy Tierze web lub mobile (#620)."""
+
+    def _frontend_ids(self, profile_yaml: str) -> set[str]:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / ".ai").mkdir()
+            profile = workspace / ".ai" / "project.profile.yaml"
+            profile.write_text(profile_yaml, encoding="utf-8")
+            resolved = resolve_profile(profile, kit_root=KIT_ROOT, workspace_root=workspace)
+        return set(resolved.bundles["frontend"].module_ids)
+
+    def test_frontend_bundle_has_design_link_for_web_and_mobile(self) -> None:
+        frontend = self._frontend_ids("name: t\nbackend: none\nweb: react\nmobile: expo\n")
+        self.assertIn("arch:design-link", frontend)
+
+    def test_design_link_absent_without_client_tier(self) -> None:
+        self.assertNotIn(
+            "arch:design-link",
+            self._frontend_ids("name: t\nbackend: django\nweb: none\nmobile: none\n"),
+        )
+        self.assertNotIn(
+            "arch:design-link",
+            self._frontend_ids("name: t\nbackend: none\nweb: none\nmobile: none\n"),
+        )
+
+    def test_mapped_into_every_client_stack(self) -> None:
+        tiers = load_manifest(KIT_ROOT).mappings.tiers
+        for tier in ("web", "mobile"):
+            for stack, modules in tiers[tier].items():
+                self.assertIn("arch:design-link", modules, f"{tier}: {stack}")
+
+
 if __name__ == "__main__":
     unittest.main()

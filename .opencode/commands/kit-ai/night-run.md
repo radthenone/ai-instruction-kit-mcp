@@ -134,6 +134,8 @@ LAST=$(gh pr list --state merged --limit 5 --json baseRefName -q '.[].baseRefNam
 
 `BASE` i powód („base: z project.md” / „dev aktywny” / „dev w tyle” / „brak dev”) → NIGHT-RUN REPORT.
 
+Przed pierwszym ticketem orkiestrator wraca do `BASE` (jak po tickecie, krok 5). Gdy `.git` jest plikiem (linked worktree, `[ -f .git ]`): `git fetch origin` i `git switch --detach origin/$BASE`. W głównym checkoucie najpierw `git status --porcelain` musi być puste, potem `git checkout $BASE && git pull --ff-only`. Błąd któregokolwiek kroku albo niepusty status → needs-human na starcie nocy, żaden ticket nie startuje.
+
 ### 2. Bramki jakości
 
 Źródła, bez duplikatów: (1) kroki `run:` z `.github/workflows/*.yml` na `pull_request`/`push`
@@ -165,10 +167,17 @@ nazwy domyślne — wstawiaj nazwy z `triage-labels.md` projektu, nie dosłownie
 - Etykiety designu (każdy klient, także z `ready-for-agent` — zabezpieczenie przed źle
   przełączonym stanem): `design: layout` bez `docs/design/<N>.md` na bazie
   (`git cat-file -e origin/$BASE:docs/design/<N>.md` pada) → `skipped: design spec missing`;
-  `design: tokens` → `skipped: design: tokens`.
+  `design: tokens` → `skipped: design: tokens`;
+  `design: layout` ze specem na bazie (`git show origin/$BASE:docs/design/<N>.md`), którego sekcja „Nowe / zmienione tokeny” odwołuje się do issue `#M` w stanie OPEN (`gh issue view <M> --json state -q .state`; błąd odczytu → traktuj jak OPEN) → `skipped: design tokens pending (#M)` (pierwszy taki `#M`); sekcja pusta albo „brak” → bierzesz; odwołania wyłącznie do zamkniętych issue (CLOSED) → bierzesz.
 - Warunek wykonania `needs-local` (także z listy ręcznej i przy `ready-for-agent`):
   - na hoście `vps` (`Host: vps` z nagłówka CTX / `kit-ai host`) → pomijasz, w raporcie `skipped: needs-local`;
   - na hoście `local` (`Host: local`) → bierzesz normalnie (bez pomijania).
+  - Ticket bez etykiety, którego treść wymaga artefaktu generowanego komendą niedostępną na hoście
+    `vps` (np. snapshot reloadu w repo kita: `KIT_UPDATE_SNAPSHOT=1 … tests.test_reload_snapshot`)
+    → na hoście `vps` traktujesz jak `needs-local`: nadajesz etykietę (`gh issue edit <N>
+    --add-label needs-local`), w raporcie `skipped: needs-local`. Takiego artefaktu (hashy
+    snapshotu, fixture'a) nie liczysz skryptem ani ręcznie — jedyną drogą jest jego komenda na
+    hoście `local`.
 - **Ticket w innej nocy:** przed podjęciem każdego ticketu (z kolejki lub listy ręcznej) sprawdzasz inne katalogi CTX tego dnia (`~/.cache/night-run-<repo>-<data>*/` poza Twoim `$CTX_DIR`). Ticket z listy, który w pliku `context.md` innego CTX tego dnia ma w `## Stan` krok ≠ `koniec` (ticket trwający w innej nocy) → pomijasz, w raporcie `skipped: w innej nocy <katalog>` (gdzie `<katalog>` to nazwa tamtego katalogu CTX, np. `night-run-<repo>-<data>` albo `night-run-<repo>-<data>-b`). Ticket z listy zależny od ticketu pominiętego w ten sposób (zależność `blocked_by`) również pomijasz: `skipped: zależność #N w innej nocy <katalog>`.
 
 ### 5. Kolejność
@@ -292,7 +301,7 @@ orkiestrator **nie wywołuje żadnych narzędzi** i odpowiada jedną linią, np.
    potwierdzeniem review dla `/kit-ai/git-end`. Przed wznowieniem nadpisz `## Stan` (krok `resume`),
    przed CI — krok `ci`. Dalej kroki 6–8 w `night-run-ticket`.
 4. Sprawdź dowód sam: `gh pr view <PR> --json state` → `MERGED`.
-5. Zapisz Przekazanie z hand-backu do osobnego pliku `$CTX_DIR/handoff-<N>.md` (≤ 30 linii: fakty dla następcy — modele, serwisy, endpointy, migracje, zmienione kontrakty, bez streszczenia pracy), dopisz wpis do indeksu w `CTX` (`#N → handoff-<N>.md`), a w rozmowie orkiestratora zostaw tylko jedną linię stanu: `#N: <stan> <PR> <koszt>` (dzięki temu kontekst orkiestratora nie rośnie z każdym ticketem). Policz koszt ticketu (sekcja „Pomiar”); powrót do bazy przed następnym ticketem: gdy `.git` jest plikiem (linked worktree, np. `[ -f .git ]`), `git fetch origin` i `git switch --detach origin/$BASE`; w głównym checkoucie bez zmian: `git checkout $BASE && git pull`.
+5. Zapisz Przekazanie z hand-backu do osobnego pliku `$CTX_DIR/handoff-<N>.md` (≤ 30 linii: fakty dla następcy — modele, serwisy, endpointy, migracje, zmienione kontrakty, bez streszczenia pracy), dopisz wpis do indeksu w `CTX` (`#N → handoff-<N>.md`), a w rozmowie orkiestratora zostaw tylko jedną linię stanu: `#N: <stan> <PR> <koszt>` (dzięki temu kontekst orkiestratora nie rośnie z każdym ticketem). Policz koszt ticketu (sekcja „Pomiar”); powrót do bazy przed następnym ticketem: gdy `.git` jest plikiem (linked worktree, np. `[ -f .git ]`), `git fetch origin` i `git switch --detach origin/$BASE`; w głównym checkoucie bez zmian: `git checkout $BASE && git pull --ff-only`.
 6. **Reload plików kita po MERGED (tylko w repo źródłowym kita):**
    Gdy zmergowany ticket dotyczy repozytorium będącego źródłem kita (weryfikacja: `manifest.yaml` w root repozytorium, np. `[ -f manifest.yaml ]`):
    - **Warunek:** diff zmergowanego PR dotyka ścieżek `templates/` albo `src/guides/`. Repo aplikacji (brak `manifest.yaml` w root) albo brak zmian w tych ścieżkach → krok pominięty.
@@ -531,7 +540,7 @@ Propozycje z tego kroku (kit, projekt, agent, zewnętrzne) idą do rozmowy i rap
 
 ## NIGHT-RUN REPORT — ostatnia wiadomość
 
-Zaczynasz od `CronDelete` i zatrzymania watchdoga (w T3 Code: `delete_scheduled_task` z `scheduledTaskId` z linii `watchdog-t3:` w `## Stan`, karta T3 §4b; dotyczy każdego zakończenia nocy: sukces, `koniec:`, halt albo needs-human całej nocy). Pod `/goal` raport i dowody muszą paść
+Zaczynasz od `CronDelete` i zatrzymania watchdoga (w T3 Code wg karty T3 §4b: najpierw `list_scheduled_tasks` po `scheduledTaskId` z linii `watchdog-t3:` w `## Stan` i odczyt `boundThreadId`, potem `delete_scheduled_task` z `scheduledTaskId`, a na końcu — tylko gdy odczyt `boundThreadId` się powiódł — `t3_thread_organize(action: 'archive', threadId: <boundThreadId>)`; dotyczy każdego zakończenia nocy: sukces, `koniec:`, halt albo needs-human całej nocy). Pod `/goal` raport i dowody muszą paść
 w rozmowie (warunek sprawdza transkrypt).
 
 Przed wysłaniem raportu:
@@ -560,7 +569,7 @@ Retro: <liczba znalezisk> (kit <n> · projekt <n> · agent <n> · zewnętrzne <n
 | #N | MERGED | opencode | /kit-ai/review-edge | git-start: haiku · git-commit: haiku · git-end: haiku · review-bugbot: sonnet | `gh pr view <PR> --json state` → MERGED; <link Final report> | 58 / 6.1M / 41k / 164k / 20 min |
 | #M | needs-human → ready-for-human | subagent | domyślne | git-end: skill (sesja) | <link do komentarza> | … |
 | #K | MERGED | opencode → przejęte (haiku, limit) | /kit-ai/review-edge | przejęcie: haiku (Profil) · git-end: haiku | `gh pr view <PR> --json state` → MERGED; <link Final report> | 40 / 3.2M / 25k / 120k / 14 min |
-| #J | skipped: needs-local / skipped: <etykieta> / skipped: w innej nocy <katalog> / skipped: zależność #N w innej nocy <katalog> / halted | — | — | — | etykieta stanu, inna noc albo link do komentarza halted | — |
+| #J | skipped: needs-local / skipped: <etykieta> / skipped: design tokens pending (#M) / skipped: w innej nocy <katalog> / skipped: zależność #N w innej nocy <katalog> / halted | — | — | — | etykieta stanu, inna noc, otwarte issue tokenów (#M) albo link do komentarza halted | — |
 
 Raport per krok: kolumny Wykonawca i Model odnotowują transport (natywna delegacja / `/kit-ai/headless` / skill implementacji / subagent), użyty model oraz przejścia na zapas (np. `<model-1> → <model-2> (limit)`). Koszt delegata `n/a`, gdy transport nie zostawia logów.
 

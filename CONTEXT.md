@@ -104,6 +104,20 @@ _Avoid_: model shorthand, short name
 A setting a model provider accepts, carried in a Target's `options`: `effort` (Claude), `variant` (OpenCode), `thought_level` (Antigravity), `reasoningEffort` (Codex). Not a Variant.
 _Avoid_: model setting, flag
 
+### Design
+
+**Design Link**:
+Połączenie repo z artefaktami Claude Design — design systemem i canvasami — zapisane w `.ai/design.json`: artefakty po slugach, ekrany jako plansza i widok, wyjątki od reguł w `decisions`. Stany ekranów (`draft`, `spec`, `implemented`, `polished`) są wyliczane, nie zapisywane.
+_Avoid_: design config, design sync, design file
+
+**Ekran (screen)**:
+Plansza Claude Design plus widok (`view`) w interaktywnym prototypie; `null` oznacza widok domyślny, `"*"` wspólny shell. Ekran ma jeden spec `docs/design/<N>.md`. Nie jest tym samym co strona czy route.
+_Avoid_: page, route, plansza
+
+**Polish**:
+Przejście czyszczące UI komponentu po zamrożeniu marki: PR, który przenosi komponent na tokeny i spec. Zapisane w `components.<Komponent>.polish` jako `{ "tool", "date", "pr" }`; ustawione `polish` daje stan `polished`.
+_Avoid_: cleanup, redesign, refactor
+
 ### Distribution
 
 **Kit Root**:

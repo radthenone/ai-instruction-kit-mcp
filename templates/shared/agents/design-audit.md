@@ -1,0 +1,93 @@
+---
+name: @KIT_NAME_PREFIX@design-audit
+description: Porównaj kod projektu z artefaktami designu z .ai/design.json — trzy listy (brakuje w designie, brakuje w kodzie, konflikty), każda pozycja z akcją (notatka na planszy, issue przez create-task, decyzja po grillowaniu), raport w docs/design/audit.md. Use when @KIT_CMD_PREFIX@design-audit, "porównaj kod z designem", "audyt designu", "co się rozjechało między designem a kodem". Wywołuj jako @KIT_CMD_PREFIX@design-audit.
+model-tier: standard
+classification: procedure
+tier: client
+---
+
+## Reguły wspólne
+
+Przestrzegaj `AGENTS.md`. W repo zapisujesz **wyłącznie** `docs/design/audit.md` i pole `decisions` w `.ai/design.json`; w artefaktach designu tylko notatki na planszy (każda po osobnej zgodzie). Issue zakładasz tylko procedurą `@KIT_CMD_PREFIX@create-task`, nigdy własnym `gh issue create`. Schemat `.ai/design.json`, reguły rozstrzygania i stany wyliczane czytasz z modułu `arch:design-link` (MCP `get_module`), nie z tego szablonu. Pól `artifacts`, `screens`, `screens.*.spec` i `components.*.polish` nie piszesz — należą do innych komend.
+
+Język odpowiedzi, statusy i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.
+
+Odczyt artefaktów wymaga klienta Claude z MCP artefaktów (`list_files`, `read_file`, `edit_version`). Bez nich działasz w trybie degradacji (niżej) i nie zgadujesz treści planszy.
+
+# @KIT_CMD_PREFIX@design-audit — kod kontra artefakty designu
+
+Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami → raport `docs/design/audit.md` → zapis zwykłą ścieżką kita. Brak `.ai/design.json` → zatrzymaj się i wskaż `@KIT_CMD_PREFIX@design-link`.
+
+## `--help` / `help` / `-h`
+
+```markdown
+@KIT_CMD_PREFIX@design-audit           Przebieg: świeżość → odczyt → trzy listy → docs/design/audit.md
+@KIT_CMD_PREFIX@design-audit --help    Ta pomoc
+```
+
+## Przebieg
+
+0. **Świeżość połączenia.** Przed porównaniem sprawdź:
+   - każdy slug z `.ai/design.json` (`artifacts.system`, `artifacts.canvas.*`) otwiera się przez MCP artefaktów; canvas, który się nie otwiera, zgłoś i pomiń jego ekrany (w raporcie jako „nieczytany”); nie otwiera się `artifacts.system` → w nagłówku raportu „kopia DS: nieczytana”, a pozycje z tokenów i komponentów w listach oznacz jako „niesprawdzone”;
+   - wersja design systemu (`artifacts.system`) jest równa kopii w każdym canvasie (`designSystems` w `project/canvas.json`); stara kopia → zgłoś, że canvas trzeba odświeżyć, i oznacz to w nagłówku raportu;
+<!-- clients: claude -->
+   - zmiany po ostatnim syncu: `git log` paczki tokenów i katalogów komponentów UI (konwencja `stack:frontend:ui-structure` albo ścieżki z `components`) od ostatniego commita `.design-sync/artifact.json`; są zmiany → zgłoś, że przed porównaniem człowiek musi uruchomić `/design-sync` (narzędzie działa tylko w jego sesji). Brak `.design-sync/artifact.json` → zgłoś brak pierwszego syncu;
+<!-- /clients -->
+
+1. **Odczyt.**
+   - Design: design system (tokeny, komponenty), plansze i widoki ekranów z `screens` (`canvas`, `board`, `view`).
+   - Kod: paczka tokenów, komponenty UI web i mobile (konwencja albo ścieżki z `components`), ekrany z Tierów Profilu.
+   - Kontrakt API: funkcje, które design może pokazywać (np. dostawcy logowania).
+   - Spece `docs/design/<N>.md` dla ekranów z `spec` oraz `decisions` z `.ai/design.json`.
+
+2. **Trzy listy.** Każda pozycja ma: ekran albo komponent, co się różni, dowód (plik i linia w kodzie, plansza i widok w designie) oraz akcję.
+   - **Jest w kodzie, brakuje w designie** (np. logowanie Google i Facebook, którego nie ma na planszy). Akcja: gotowe polecenie dla Claude w canvasie. Po zgodzie dopisz je jako notatkę na planszy przez MCP artefaktów (`edit_version`); bez zgody polecenie zostaje tylko w raporcie.
+   - **Jest w designie, brakuje w kodzie** (np. przycisk Apple, tokeny bez odpowiednika w paczce). Akcja: issue przez `@KIT_CMD_PREFIX@create-task` (karta i akceptacja tej procedury) z etykietą `design: layout` (układ ekranu) albo `design: tokens` (tokeny) oraz plikiem docelowym z konwencji `stack:frontend:ui-structure` albo z `components`. Funkcja bez backendu nie idzie do kodu — reguła stała „Zachowanie wyznacza kod”.
+   - **Konflikt** (jest po obu stronach, ale inaczej). Rozstrzyga `visual` albo reguły stałe z `arch:design-link`; wynik reguły zapisz jako akcję jednej z dwóch list wyżej. Reguły nie rozstrzygają → jedno pytanie do człowieka na każdy taki konflikt, kolejno (grill: pytanie, opcje, Twoja rekomendacja), i czekaj na odpowiedź. Każdą odpowiedź dopisz osobno do `decisions` jako `{ "id": "D<n+1>", "about": "<ekran>", "q": "…", "a": "…", "date": "YYYY-MM-DD" }`. Pozycja, dla której jest już decyzja w `decisions` (ten sam ekran i ta sama różnica), nie wraca jako konflikt — w raporcie dostaje odwołanie `D<n>`.
+
+3. **Raport.** Nadpisz `docs/design/audit.md` w tym układzie:
+
+   ```markdown
+   # Design audit — YYYY-MM-DD
+
+   - Design system: <slug> (wersja <v>); canvasy: <klucz>: <slug> (kopia DS: aktualna | stara)
+   - Sync: aktualny | wymaga syncu | brak pierwszego syncu | nieczytany
+   - Kod: <commit HEAD>
+
+   ## Jest w kodzie, brakuje w designie
+   - <ekran>: <różnica> — <dowód> — notatka na planszy: dopisana | tylko w raporcie
+
+   ## Jest w designie, brakuje w kodzie
+   - <ekran|komponent>: <różnica> — <dowód> — issue #<N> | odrzucone na karcie
+
+   ## Konflikty
+   - <ekran>: <różnica> — reguła `<visual|reguła stała>` | decyzja D<n>
+
+   ## Stany ekranów
+   | Ekran | Stan |
+   |-------|------|
+   | <klucz z screens> | draft / spec / implemented / polished |
+
+   ## Do polishu
+   - <Komponent> (implemented, bez `polish`)
+   ```
+
+   Stany ekranów wylicz według sekcji „Stany wyliczane” modułu `arch:design-link` (stan issue speca na żywo: `gh issue view <N> --json state`). „Do polishu” to komponenty ekranów w stanie `implemented` bez `polish`. Pusta lista → linia „brak”.
+
+4. **Zapis.** Zmiany w `decisions` i `docs/design/audit.md` prowadź zwykłą ścieżką kita: `@KIT_CMD_PREFIX@git-start` (issue i branch), potem `@KIT_CMD_PREFIX@git-commit`, review i `@KIT_CMD_PREFIX@git-end`. Nie commituj na `dev` ani `main`. Po edycji `.ai/design.json` sprawdź, że plik parsuje się jako JSON.
+
+## T3
+
+Wykrycie T3 wyłącznie po zmiennej środowiskowej `T3CODE_THREAD_ID` (sprawdzenie: `[ -n "$T3CODE_THREAD_ID" ]`), nie po liście narzędzi `t3_*` ani po `T3_ACP_MCP_NODE`. Gdy zmienna jest ustawiona i plik karty (`.ai/design-t3.md`, instalowany przy `t3code` w `integrations:` Profilu) istnieje, karta zastępuje transport, nie kroki komendy: wywołania narzędzi T3, podział providerów, `link_pull_request` po PR i wyzwalacz z komentarzy `@claude` na planszy. Bez karty działasz jak poza T3.
+
+## Degradacja
+
+Bez MCP artefaktów (inny klient albo brak połączenia) pomijasz krok 0 dla slugów i kopii DS oraz odczyt designu. Raport obejmuje tylko kod, spece i `decisions`, a pod nagłówkiem ma wyraźną linię „design nieczytany”. Listy wymagające designu oznaczasz jako „niesprawdzone”; notatek na planszy nie piszesz.
+
+## Poza zakresem
+
+Tworzenie speców (`design-spec`), połączenie z artefaktami (`@KIT_CMD_PREFIX@design-link`), czyszczenie UI (`components.*.polish`) i harmonogram audytu to osobne komendy. Nie udostępniasz i nie publikujesz artefaktów — to robi człowiek w claude.ai.
+
+## Hand-back
+
+Stan (zapisane / zatrzymane / degradacja); branch; zmienione pliki; liczba pozycji w każdej liście; założone issue; dopisane notatki; nowe decyzje (`D<n>`); świeżość (kopia DS, sync).

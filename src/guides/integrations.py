@@ -41,7 +41,8 @@ INTEGRATIONS_MAP: dict[str, IntegrationDef] = {
 }
 
 # Integracje bez pliku w repo (#514): znane w Profilu, render ich nie tworzy ani nie usuwa.
-# Karta T3 Code (`.ai/night-run-t3.md`) to osobny warunek bootstrapu: `profile_has_integration`.
+# Karty T3 Code (`.ai/night-run-t3.md` i obok niej `.ai/design-t3.md`, #624) to osobny warunek
+# bootstrapu (`install_night_run_t3`): `profile_has_integration`.
 INTEGRATIONS_WITHOUT_FILE: tuple[str, ...] = ("t3code",)
 
 KNOWN_INTEGRATIONS: tuple[str, ...] = (*INTEGRATIONS_MAP.keys(), *INTEGRATIONS_WITHOUT_FILE)

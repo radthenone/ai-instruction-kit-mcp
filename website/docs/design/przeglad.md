@@ -1,0 +1,47 @@
+# Przegląd
+
+Claude Design to artefakty w claude.ai: design system i canvasy z planszami. Kit łączy je z repo, żeby wygląd przechodził z planszy do kodu przez spec, a nie przez pamięć sesji. Dotyczy projektów z Tierem `web` albo `mobile`.
+
+## Po co połączenie
+
+Plansza w Claude Design i ekran w kodzie żyją osobno. Bez połączenia agent nie wie, która plansza opisuje który ekran, kto ma rację przy różnicy i czy ekran ma już spec. Połączenie odpowiada na te trzy pytania jednym plikiem w repo.
+
+## Gdzie Claude trzyma połączenia dziś
+
+| Miejsce | Co trzyma | Ograniczenie |
+|---|---|---|
+| konto claude.ai | artefakty i ich slugi | link bez konta właściciela nic nie otwiera |
+| `.design-sync/artifact.json` | powiązanie repo z design systemem dla `/design-sync` | tylko design system, bez canvasów i ekranów |
+| `project/canvas.json` w canvasie | plansze, widoki i kopię design systemu | żyje w artefakcie, nie w repo |
+
+Żadne z tych miejsc nie mówi, który ekran w kodzie odpowiada której planszy, ani nie trzyma decyzji. Dlatego kit dodaje `.ai/design.json`: jeden plik w gicie, czytany przez komendy i przez każdego klienta. Format opisuje [.ai/design.json](design-json.md).
+
+## Reguły rozstrzygania
+
+Gdy design i kod się różnią, rozstrzyga reguła. Przełączalne jest tylko pole `visual`:
+
+- `design`: faza szukania marki, wygląd wyznacza artefakt.
+- `code`: po zamrożeniu marki wygląd wyznacza kod, czyli paczka tokenów.
+
+Reguły stałe, niezależne od `visual`:
+
+- **Układ = spec.** Układ ekranu wyznacza `docs/design/<N>.md`.
+- **Zachowanie = kod.** Design nie dodaje funkcji bez backendu.
+- **Tokeny z kodu.** Paczka tokenów w kodzie jest jedynym źródłem. Design system dostaje tokeny przez `/design-sync`, nigdy w drugą stronę.
+- **Wyjątki w `decisions`.** Wyjątek od reguły powstaje po grillowaniu i trafia do `decisions`.
+
+## Ekran = plansza + widok
+
+Ekran to plansza (plik w canvasie, np. `Main.dc.html`) plus widok w interaktywnym prototypie, np. `login` albo `register`.
+
+- `view: null`: widok domyślny planszy.
+- `view: "*"`: wspólny shell, np. panel boczny obecny we wszystkich widokach.
+
+Planszy nie dzielisz na osobne pliki ekranów: prototyp traci wtedy nawigację i wspólny układ.
+
+## Dalej
+
+- [.ai/design.json](design-json.md): schemat i kto zapisuje które pole.
+- [Proces](proces.md): tor od pustego canvasu do polishu.
+- [Komendy](komendy.md): `design-link`, `design-audit`, `design-spec`, `/design-sync`.
+- [T3 Code](t3.md): synchronizacja i komentarze `@claude` w T3.

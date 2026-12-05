@@ -306,11 +306,17 @@ class TestNightRunT3CardContract(unittest.TestCase):
             self.assertIn("git fetch origin", text)
             self.assertIn("git merge-base --is-ancestor origin/<BASE> HEAD", text)
             self.assertIn("baza się nie zgadza → needs-human", text)
+        # Sesja ticketu sprawdza bazę sama; orkiestrator ma osobny akapit przed delegate_task (#630).
+        child = self.card_text[self.card_text.index("Sesja ticketu zaraz po starcie") :]
+        self.assertIn("git fetch origin", child)
+        self.assertIn("git merge-base --is-ancestor origin/<BASE> HEAD", child)
 
     def test_clean_worktree_fast_forwarded_before_base_check(self) -> None:
         """PR #505: czyste worktree za origin/<BASE> idzie fast-forward; rozbieżna historia → needs-human."""
         ticket_text = TICKET_TEMPLATE.read_text(encoding="utf-8")
-        for text in (self.card_text, ticket_text):
+        # Orkiestrator sprawdza bazę przed pierwszym delegate_task (#630); porządek liczymy od sesji ticketu.
+        card_child = self.card_text[self.card_text.index("Sesja ticketu zaraz po starcie") :]
+        for text in (card_child, ticket_text):
             ff = text.index("git merge --ff-only origin/<BASE>")
             self.assertLess(text.index("git merge-base --is-ancestor HEAD origin/<BASE>"), ff)
             self.assertLess(text.index("git status --porcelain"), ff)
@@ -557,7 +563,46 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("Przy każdym `delegate_task` i przy każdym hand-backu", card)
         self.assertIn("jednorazowy `schedule_task` na 60 min", card)
         self.assertIn("`git log` brancha ticketu", card)
-        self.assertIn("Drugi brak postępu dla tego samego `taskId` → `needs-human`", card)
+
+    def test_wake_rearm_progress_steer_and_cancel_in_card(self) -> None:
+        """#629: wybudzenie uzbraja kolejne 60 min przy working; licznik brak-postepu w wybudzeniach: steer przy k=1, task_cancel przy k=2; błąd odczytu odcisku nie anuluje; odcisk obejmuje treść plików nieśledzonych i ERR; postep: i brak-postepu: zachowane w ## Stan."""
+        card = " ".join(self.card_text.split())
+        self.assertIn("`working` albo `waiting_for_children`", card)
+        self.assertIn("`<katalog CTX>-wake-<N>-<ts>`", card)
+        self.assertIn("`date -u +%s`", card)
+        self.assertIn("`git log` brancha ticketu", card)
+        self.assertIn("zmiana WIP w worktree ticketu", card)
+        self.assertIn("rev-parse HEAD", card)
+        self.assertIn("status --porcelain", card)
+        self.assertIn("diff HEAD", card)
+        self.assertIn("ls-files -o --exclude-standard -z", card)
+        self.assertIn("xargs -0 -r sha256sum", card)
+        self.assertIn("|| ODCISK=ERR", card)
+        self.assertIn("`postep: #<N> <odcisk> <ISO UTC>`", card)
+        self.assertIn("`brak-postepu: #<N> <k>`", card)
+        self.assertIn("`brak-postepu: #<N> 0`", card)
+        self.assertIn("`k` = 1 → `t3_thread_send` (`threadId: <childThreadId>`, `mode: steer`)", card)
+        self.assertIn("`k` ≥ 2", card)
+        self.assertIn("`task_cancel` (`taskId`) i needs-human (przypadek A, karta eskalacji z polem `Wątek T3:`)", card)
+        self.assertIn("Błąd odczytu", card)
+        self.assertIn("nie zmieniasz `postep:` ani `brak-postepu:`", card)
+        self.assertIn("uzbrajasz wybudzenie bez `t3_thread_send` i bez `task_cancel`", card)
+        self.assertNotIn("mniej niż 120 min", card)
+        self.assertNotIn("120 min lub więcej", card)
+        self.assertIn("`coderabbit-rundy:`, `postep:`, `brak-postepu:`, `blad-odcisku:`, `orchestrator-thread:`", card)
+
+    def test_steer_failure_and_read_error_limit_in_card(self) -> None:
+        """#629 runda 2: steer nieudany na obu ścieżkach → needs-human bez zmiany k; trwały błąd odczytu w blad-odcisku (m ≥ 2 → needs-human bez task_cancel); linia blad-odcisku: zachowywana."""
+        card = " ".join(self.card_text.split())
+        self.assertIn("Steer nieudany na obu ścieżkach z §0 (natywna i fallback `acp-mcp-call`) → needs-human od razu", card)
+        self.assertIn("bez zmiany `k` i bez `task_cancel`", card)
+        self.assertIn("Gdy zawiodła tylko jedna ścieżka, druga działa → steer udany", card)
+        self.assertNotIn("Błąd `t3_thread_send` → nie zapisujesz `k`", card)
+        self.assertIn("`blad-odcisku: #<N> <m>`", card)
+        self.assertIn("`m` = 1 → uzbrajasz wybudzenie bez `t3_thread_send` i bez `task_cancel`", card)
+        self.assertIn("`m` ≥ 2 → needs-human bez `task_cancel`", card)
+        self.assertIn("`blad-odcisku: #<N> 0`", card)
+        self.assertIn("`coderabbit-rundy:`, `postep:`, `brak-postepu:`, `blad-odcisku:`, `orchestrator-thread:`", card)
 
     def test_review_is_orchestrator_delegate_task_in_card(self) -> None:
         """Pkt 1: review = delegate_task orkiestratora (role review, mode wait, isolation shared); sesja ticketu nie robi review."""
@@ -606,9 +651,9 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertNotIn("targets.claude.takeover", self.agent_text)
 
     def test_task_status_only_on_resumption_and_no_polling_loop_in_card(self) -> None:
-        """Pkt 4: task_status tylko przy wznowieniu po restarcie lub przerwaniu; t3_pending_request po delegacji i wybudzeniu; zakaz pętli."""
+        """Pkt 4: task_status przy wznowieniu po restarcie lub przerwaniu oraz przy wybudzeniu z §0a; t3_pending_request po delegacji i wybudzeniu; zakaz pętli."""
         card = " ".join(self.card_text.split())
-        self.assertIn("`task_status` wyłącznie przy wznowieniu po restarcie albo przerwaniu sesji orkiestratora", card)
+        self.assertIn("`task_status` przy wznowieniu po restarcie albo przerwaniu sesji orkiestratora oraz przy każdym wybudzeniu z §0a", card)
         self.assertNotIn("przy każdym `task_status`", card)
         self.assertIn("po każdym `delegate_task` i przy każdym wybudzeniu", card)
         self.assertIn("Zakaz odpytywania w pętli", card)
@@ -850,6 +895,50 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         exit_list = "sukces, `koniec:`, halt albo needs-human całej nocy"
         self.assertIn(exit_list, self._watchdog_section())
         self.assertIn(exit_list, self.agent_text)
+
+    def test_watchdog_cleanup_archives_bound_thread_after_delete(self) -> None:
+        """Sprzątanie i zastąpienie watchdoga: najpierw odczyt boundThreadId, potem delete, na końcu archive (#632)."""
+        def assert_order(block: str, label: str) -> None:
+            idx_list = block.find("list_scheduled_tasks")
+            idx_bound = block.find("boundThreadId")
+            idx_del = block.find("delete_scheduled_task")
+            idx_org = block.find("t3_thread_organize")
+            idx_arch = block.find("action: 'archive'")
+            self.assertNotEqual(idx_list, -1, f"Brak list_scheduled_tasks w {label}")
+            self.assertNotEqual(idx_bound, -1, f"Brak boundThreadId w {label}")
+            self.assertNotEqual(idx_del, -1, f"Brak delete_scheduled_task w {label}")
+            self.assertNotEqual(idx_org, -1, f"Brak t3_thread_organize w {label}")
+            self.assertNotEqual(idx_arch, -1, f"Brak action: 'archive' w {label}")
+            self.assertLess(idx_list, idx_del, f"list_scheduled_tasks musi być przed delete_scheduled_task w {label}")
+            self.assertLess(idx_bound, idx_del, f"boundThreadId musi być przed delete_scheduled_task w {label}")
+            self.assertLess(idx_del, idx_org, f"delete_scheduled_task musi być przed t3_thread_organize w {label}")
+            self.assertLess(idx_del, idx_arch, f"delete_scheduled_task musi być przed action: 'archive' w {label}")
+
+        section_4b = self._watchdog_section()
+        replace_start = section_4b.find("- **Usunięcie poprzedniego zadania")
+        replace_end = section_4b.find("- **Prompt watchdoga**")
+        self.assertNotEqual(replace_start, -1)
+        self.assertNotEqual(replace_end, -1)
+        assert_order(section_4b[replace_start:replace_end], "§4b Usunięcie poprzedniego zadania")
+
+        cleanup_start = section_4b.find("- **Sprzątanie (obowiązkowe):**")
+        cleanup_end = section_4b.find("- **Clean Slate:**")
+        self.assertNotEqual(cleanup_start, -1)
+        self.assertNotEqual(cleanup_end, -1)
+        assert_order(section_4b[cleanup_start:cleanup_end], "§4b Sprzątanie")
+
+        clean_slate = self._card_section("## 7. Clean Slate")
+        cs_start = clean_slate.find("Watchdog wątku orkiestratora (§4b) usuwasz przed Clean Slate")
+        self.assertNotEqual(cs_start, -1)
+        cs_end = clean_slate.find("\n\n", cs_start)
+        cs_block = clean_slate[cs_start:] if cs_end == -1 else clean_slate[cs_start:cs_end]
+        assert_order(cs_block, "§7 Clean Slate")
+
+        report_start = self.agent_text.find("## NIGHT-RUN REPORT")
+        self.assertNotEqual(report_start, -1)
+        report_end = self.agent_text.find("Przed wysłaniem raportu:", report_start)
+        self.assertNotEqual(report_end, -1)
+        assert_order(self.agent_text[report_start:report_end], "agents/night-run.md NIGHT-RUN REPORT")
 
 
 if __name__ == "__main__":
