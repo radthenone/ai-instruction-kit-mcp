@@ -47,6 +47,13 @@ nav = [
     "komendy/praca-nocna-i-headless.md",
     "komendy/nauka-subagenty-narzedzia.md",
   ] },
+  { "Claude Design" = [
+    "design/przeglad.md",
+    "design/design-json.md",
+    "design/proces.md",
+    "design/komendy.md",
+    "design/t3.md",
+  ] },
   { "MCP" = [
     "mcp/narzedzia.md",
     "mcp/konfiguracja-serwera.md",
