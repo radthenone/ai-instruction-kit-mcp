@@ -52,6 +52,10 @@ Jeden przebieg: issue → ekran → odczyt planszy → `docs/design/<N>.md` → 
 
 7. **Po merge'u.** `gh issue edit <N> --remove-label ready-for-human --add-label ready-for-agent`. PR jest nadal otwarty na koniec sesji (akceptuje go człowiek) → nie czekaj na merge: w hand-backu stan `czeka na merge` i gotowa komenda `gh issue edit <N> --remove-label ready-for-human --add-label ready-for-agent` do uruchomienia po merge'u. Wywołanie przyszło z komentarza na planszy → odpowiedz w tym wątku (MCP artefaktów, odpowiedź na komentarz) linkiem do PR.
 
+## T3
+
+Wykrycie T3 wyłącznie po zmiennej środowiskowej `T3CODE_THREAD_ID` (sprawdzenie: `[ -n "$T3CODE_THREAD_ID" ]`), nie po liście narzędzi `t3_*` ani po `T3_ACP_MCP_NODE`. Gdy zmienna jest ustawiona i plik karty (`.ai/design-t3.md`, instalowany przy `t3code` w `integrations:` Profilu) istnieje, karta zastępuje transport, nie kroki komendy: wywołania narzędzi T3, podział providerów, `link_pull_request` po PR i wyzwalacz z komentarzy `@claude` na planszy. Bez karty działasz jak poza T3.
+
 ## Degradacja
 
 Bez MCP artefaktów (inny klient albo brak połączenia) nie piszesz speca. Kończysz hand-backiem „wymaga klienta Claude z MCP artefaktów”.

@@ -1269,3 +1269,83 @@ class TestCodeRabbitIntegration(unittest.TestCase):
         self.assertEqual(profile.get("integrations"), ["t3code"])
         takeover_opts = profile["targets"]["antigravity"]["takeover"]["options"]
         self.assertEqual(takeover_opts, [{"id": "thought_level", "value": "medium"}])
+
+
+class TestDesignT3CardInstall(unittest.TestCase):
+    """Karta komend designu `.ai/design-t3.md` instalowana obok `.ai/night-run-t3.md` przy `t3code` (#624)."""
+
+    def setUp(self) -> None:
+        import sys
+
+        tests_dir = str(Path(__file__).resolve().parent)
+        if tests_dir not in sys.path:
+            sys.path.insert(0, tests_dir)
+        from _shell import resolve_bash
+
+        if not resolve_bash():
+            self.skipTest("brak bash")
+
+    def _write_profile(self, workspace: Path, integrations: str) -> None:
+        template = (KIT_ROOT / "templates" / "project.profile.yaml").read_text(encoding="utf-8")
+        profile = workspace / ".ai" / "project.profile.yaml"
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_text(template.replace("integrations: []", f"integrations: {integrations}"), encoding="utf-8")
+
+    def test_design_card_installed_next_to_night_run_card(self) -> None:
+        import sys
+
+        from guides.bootstrap import run_bootstrap
+
+        sys.path.insert(0, str(KIT_ROOT / "scripts"))
+        try:
+            from command_prefix import resolve
+        finally:
+            sys.path.remove(str(KIT_ROOT / "scripts"))
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            workspace.mkdir()
+            self._write_profile(workspace, "[t3code]")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
+            night_run = workspace / ".ai" / "night-run-t3.md"
+            design = workspace / ".ai" / "design-t3.md"
+            self.assertTrue(night_run.is_file())
+            self.assertTrue(design.is_file(), f"Brak pliku {design} obok {night_run}")
+            template = KIT_ROOT / "templates" / "shared" / "design" / "t3.md"
+            self.assertEqual(design.read_text(encoding="utf-8"), resolve(template.read_text(encoding="utf-8")))
+
+            self._write_profile(workspace, "[]")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
+            self.assertFalse(night_run.exists())
+            self.assertFalse(design.exists(), "Karta designu musi zniknąć razem z kartą night-run")
+
+    def test_design_card_absent_without_t3code(self) -> None:
+        from guides.bootstrap import run_bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            workspace.mkdir()
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
+            self.assertFalse((workspace / ".ai" / "design-t3.md").exists())
+
+    def test_design_card_contract(self) -> None:
+        card = (KIT_ROOT / "templates" / "shared" / "design" / "t3.md").read_text(encoding="utf-8")
+        for phrase in (
+            "`T3CODE_THREAD_ID`",
+            "sekcji 0 karty `.ai/night-run-t3.md`",
+            "`acp-mcp-call`",
+            "`needs-human`",
+            "Dostęp do artefaktów ma tylko wątek Claude",
+            "gotowy spec z repo",
+            "`link_pull_request`",
+            "`schedule_task`",
+            "@claude spec #N",
+            "@claude audit",
+            "Wygasa po kilku godzinach ciszy",
+            "Zakaz pętli `sleep`",
+        ):
+            self.assertIn(phrase, card)
+        for agent in ("design-audit.md", "design-spec.md"):
+            text = (KIT_ROOT / "templates" / "shared" / "agents" / agent).read_text(encoding="utf-8")
+            self.assertIn("## T3", text, agent)
+            self.assertIn("`.ai/design-t3.md`", text, agent)
