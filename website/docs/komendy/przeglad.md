@@ -75,5 +75,17 @@ Szczegóły: [Praca nocna i headless](praca-nocna-i-headless.md).
 
 Szczegóły: [Nauka, subagenty i narzędzia](nauka-subagenty-narzedzia.md).
 
+## Claude Design
+
+Komendy instalują się w projekcie z Tierem `web` albo `mobile`. Artefakty czyta tylko klient Claude.
+
+| Komenda | Co robi |
+|---|---|
+| `design-link` | łączy repo z design systemem i canvasami w `.ai/design.json` |
+| `design-audit` | porównuje kod z artefaktami, raport `docs/design/audit.md` |
+| `design-spec` | zamienia planszę i widok w spec `docs/design/<N>.md` |
+
+Szczegóły: [Claude Design](../design/komendy.md).
+
 !!! note "Menu `/` w side chacie T3 Code"
     Raz menu nie podpowiedziało komend `/kit-ai:*` (#559). Wpisz pełną nazwę ręcznie, np. `/kit-ai:create-task --help`. T3 przekaże ją jako komendę.

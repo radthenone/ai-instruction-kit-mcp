@@ -1,0 +1,70 @@
+# Komendy
+
+Trzy komendy kita i jedna wbudowana w Claude Code. Komendy kita instalują się w projekcie z Tierem `web` albo `mobile`. Wywołujesz je przedrostkiem klienta, np. `/kit-ai:design-link` w Claude Code, zob. [Przegląd komend](../komendy/przeglad.md).
+
+| Komenda | Co robi | Zapisuje |
+|---|---|---|
+| `design-link` | łączy repo z design systemem i canvasami | `artifacts`, `screens` (bez `spec`) |
+| `design-audit` | porównuje kod z artefaktami: trzy listy z akcjami | `docs/design/audit.md`, `decisions` |
+| `design-spec <N>` | zamienia planszę i widok w spec layoutu | `docs/design/<N>.md`, `screens.*.spec` |
+| `/design-sync` | wbudowana w Claude Code, tylko człowiek | paczka tokenów → design system |
+
+Zmiany w repo każda komenda prowadzi zwykłą ścieżką: `git-start`, `git-commit`, review, `git-end`. Żadna nie commituje na gałąź bazową.
+
+## design-link
+
+```text
+/kit-ai:design-link <slug-ds> <slug-canvasu> …
+/kit-ai:design-link
+```
+
+Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slugi. Czyta `project/canvas.json`, pokazuje kartę ekranów (`<ekran>-<tier>`) i zapisuje dopiero po akceptacji. O `visual` pyta raz, przy pierwszym zapisie. Na koniec pyta osobno, czy dopisać linię „Repo: `<owner>/<repo>`” w README design systemu i w notatce na canvasie.
+
+## design-audit
+
+```text
+/kit-ai:design-audit
+```
+
+Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów. Potem daje trzy listy. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
+
+## design-spec
+
+```text
+/kit-ai:design-spec <N>
+/kit-ai:design-spec <N> <ekran>
+```
+
+Wymaga issue z etykietą `design: layout`. Zamknięte issue odrzuca. Bez argumentu `<ekran>` bierze ekran ze `spec == N`, a przy braku albo kilku takich ekranach pyta. Tokeny spoza paczki wpisuje do sekcji „Nowe / zmienione tokeny” z odwołaniem do issue `design: tokens`. Element planszy bez backendu idzie do „Poza zakresem”. Commit: `docs(design): layout spec for #<N>`. Po merge przełącza issue na `ready-for-agent`. Gdy PR czeka na człowieka, w hand-backu daje gotową komendę `gh issue edit` na po merge.
+
+## /design-sync
+
+Komenda wbudowana w Claude Code, nie kita. Uruchamia ją tylko człowiek: narzędzie DesignSync działa wyłącznie w jego sesji. Agent nigdy jej nie woła, najwyżej mówi, że trzeba ją uruchomić. Pierwszy sync zakłada `.design-sync/artifact.json`. Zacommituj ten plik: `design-audit` liczy od niego zmiany po ostatnim syncu.
+
+## Bramki night-run
+
+`night-run` sprawdza etykiety designu u każdego klienta, także przy `ready-for-agent`:
+
+| Stan issue | Wynik |
+|---|---|
+| `design: layout` bez `docs/design/<N>.md` na bazie | `skipped: design spec missing` |
+| `design: tokens` | `skipped: design: tokens` |
+| `design: layout`, spec odwołuje się do otwartego issue tokenów `#M` | `skipped: design tokens pending (#M)` |
+| `design: layout`, spec bez otwartych issue tokenów | ticket wchodzi do nocy |
+
+Subagent ticketu robi układ wyłącznie według `docs/design/<N>.md`. Rozbieżność kończy się `needs-human`. Po nocy ticket bez `design: *`, który dodał nowy ekran, dostaje follow-up `design: layout`.
+
+## review-ui i polish
+
+Przy istniejącym `.ai/design.json` `review-ui` dodaje do tabeli:
+
+- `info` dla dotkniętego komponentu bez `polish` i dla dotkniętego ekranu w stanie `draft`, `spec` albo `implemented`;
+- `medium`, gdy PR deklaruje polish, a nie ustawia `components.<Komponent>.polish` albo wpis ma zły format.
+
+## Ograniczenia klientów
+
+- Odczyt i zapis artefaktów wymaga MCP artefaktów claude.ai, czyli klienta Claude.
+- `design-link` i `design-spec` bez MCP artefaktów kończą się hand-backiem „wymaga klienta Claude z MCP artefaktów”.
+- `design-audit` bez MCP artefaktów działa w degradacji: raport obejmuje kod, spece i `decisions`, z linią „design nieczytany”.
+- Inni providerzy implementują wyłącznie ze speców w repo.
+- Nikt poza człowiekiem nie udostępnia ani nie publikuje artefaktów.
