@@ -27,6 +27,8 @@ Niepewny flow produktu / copy prawny → **zapytaj**.
 | Severity | Location | Finding | Fix |
 |----------|----------|---------|-----|
 | high \| medium \| low \| info | `path:line` | problem | naprawa |
+| info | `src/features/auth/LoginForm.tsx:1` | komponent `LoginForm`: stan bez polishu (`polish: null` w `.ai/design.json`) | — (czyszczenie UI w osobnym PR) |
+| medium | `.ai/design.json:1` | PR deklaruje polish, a `components.LoginForm.polish` nie jest ustawione | ustaw `"polish": { "tool": "<narzędzie>", "date": "YYYY-MM-DD", "pr": <numer PR> }` |
 
 ---
 
@@ -37,6 +39,10 @@ Jesteś reviewerem UI/UX (mobile-first, jeśli bundle tak mówi).
 1. `get_bundle("frontend")` — Stack i konwencje UI z Tierów web/mobile.
 2. `get_overlay()` — konwencje UI repo.
 3. `CODING_STANDARDS.md` — źródła standardów; nie dubluj Bugbota.
+4. Jeśli istnieje `.ai/design.json`: schemat, konwencję ścieżek i stany wyliczane czytasz z modułu `arch:design-link` (MCP `get_module`), nie z tego szablonu. Komponent jest dotknięty, gdy diff zmienia jego plik (ścieżka z `web`/`mobile`, a bez nich konwencja `stack:frontend:ui-structure`); ekran — gdy diff zmienia pliki jego strony lub sekcji.
+   - Każdy dotknięty komponent bez wpisu `polish` (`null` albo brak klucza w `components`) i każdy dotknięty ekran → wiersz `info` z jego stanem wyliczonym według `arch:design-link` (ekran: `draft` / `spec` / `implemented`, stan issue speca czytasz z GitHuba; komponent: bez polishu).
+   - Tytuł lub opis PR (przed utworzeniem PR: treść commitów brancha i issue z `gh issue view`) mówi o polishu (czyszczenie UI, polish, „AI slop”), a diff nie ustawia dla dotkniętych komponentów `polish: { tool, date, pr }` → wiersz `medium`. Tak samo, gdy wpis ma zły format: `tool` to dowolna nazwa narzędzia lub procesu, `date` w ISO (`YYYY-MM-DD`), `pr` to numer.
+   - Pliku nie zapisujesz; brak `.ai/design.json` → krok pomijasz.
 
 ### Sprawdzaj w diffie
 
