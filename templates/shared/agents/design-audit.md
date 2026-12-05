@@ -28,7 +28,7 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
 ## Przebieg
 
 0. **Świeżość połączenia.** Przed porównaniem sprawdź:
-   - każdy slug z `.ai/design.json` (`artifacts.system`, `artifacts.canvas.*`) otwiera się przez MCP artefaktów; slug, który się nie otwiera, zgłoś i pomiń jego ekrany (w raporcie jako „nieczytany”);
+   - każdy slug z `.ai/design.json` (`artifacts.system`, `artifacts.canvas.*`) otwiera się przez MCP artefaktów; canvas, który się nie otwiera, zgłoś i pomiń jego ekrany (w raporcie jako „nieczytany”); nie otwiera się `artifacts.system` → w nagłówku raportu „kopia DS: nieczytana”, a pozycje z tokenów i komponentów w listach oznacz jako „niesprawdzone”;
    - wersja design systemu (`artifacts.system`) jest równa kopii w każdym canvasie (`designSystems` w `project/canvas.json`); stara kopia → zgłoś, że canvas trzeba odświeżyć, i oznacz to w nagłówku raportu;
 <!-- clients: claude -->
    - zmiany po ostatnim syncu: `git log` paczki tokenów i katalogów komponentów UI (konwencja `stack:frontend:ui-structure` albo ścieżki z `components`) od ostatniego commita `.design-sync/artifact.json`; są zmiany → zgłoś, że przed porównaniem człowiek musi uruchomić `/design-sync` (narzędzie działa tylko w jego sesji). Brak `.design-sync/artifact.json` → zgłoś brak pierwszego syncu;
@@ -43,7 +43,7 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
 2. **Trzy listy.** Każda pozycja ma: ekran albo komponent, co się różni, dowód (plik i linia w kodzie, plansza i widok w designie) oraz akcję.
    - **Jest w kodzie, brakuje w designie** (np. logowanie Google i Facebook, którego nie ma na planszy). Akcja: gotowe polecenie dla Claude w canvasie. Po zgodzie dopisz je jako notatkę na planszy przez MCP artefaktów (`edit_version`); bez zgody polecenie zostaje tylko w raporcie.
    - **Jest w designie, brakuje w kodzie** (np. przycisk Apple, tokeny bez odpowiednika w paczce). Akcja: issue przez `@KIT_CMD_PREFIX@create-task` (karta i akceptacja tej procedury) z etykietą `design: layout` (układ ekranu) albo `design: tokens` (tokeny) oraz plikiem docelowym z konwencji `stack:frontend:ui-structure` albo z `components`. Funkcja bez backendu nie idzie do kodu — reguła stała „Zachowanie wyznacza kod”.
-   - **Konflikt** (jest po obu stronach, ale inaczej). Rozstrzyga `visual` albo reguły stałe z `arch:design-link`; wynik reguły zapisz jako akcję jednej z dwóch list wyżej. Reguły nie rozstrzygają → jedno pytanie do człowieka (grill: pytanie, opcje, Twoja rekomendacja) i czekaj na odpowiedź. Odpowiedź dopisz do `decisions` jako `{ "id": "D<n+1>", "about": "<ekran>", "q": "…", "a": "…", "date": "YYYY-MM-DD" }`. Pozycja, dla której jest już decyzja w `decisions` (ten sam ekran i ta sama różnica), nie wraca jako konflikt — w raporcie dostaje odwołanie `D<n>`.
+   - **Konflikt** (jest po obu stronach, ale inaczej). Rozstrzyga `visual` albo reguły stałe z `arch:design-link`; wynik reguły zapisz jako akcję jednej z dwóch list wyżej. Reguły nie rozstrzygają → jedno pytanie do człowieka na każdy taki konflikt, kolejno (grill: pytanie, opcje, Twoja rekomendacja), i czekaj na odpowiedź. Każdą odpowiedź dopisz osobno do `decisions` jako `{ "id": "D<n+1>", "about": "<ekran>", "q": "…", "a": "…", "date": "YYYY-MM-DD" }`. Pozycja, dla której jest już decyzja w `decisions` (ten sam ekran i ta sama różnica), nie wraca jako konflikt — w raporcie dostaje odwołanie `D<n>`.
 
 3. **Raport.** Nadpisz `docs/design/audit.md` w tym układzie:
 
