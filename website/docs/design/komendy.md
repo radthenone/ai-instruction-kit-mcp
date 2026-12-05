@@ -18,7 +18,7 @@ Zmiany w repo każda komenda prowadzi zwykłą ścieżką: `git-start`, `git-com
 /kit-ai:design-link
 ```
 
-Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slugi. Czyta `project/canvas.json`, pokazuje kartę ekranów (`<ekran>-<tier>`) i zapisuje dopiero po akceptacji. O `visual` pyta raz, przy pierwszym zapisie. Na koniec pyta osobno, czy dopisać linię „Repo: `<owner>/<repo>`” w README design systemu i w notatce na canvasie.
+Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slugi. Czyta `project/canvas.json`, pokazuje kartę ekranów (`<ekran>-<tier>`) i zapisuje dopiero po akceptacji. O `visual` pyta raz, przy pierwszym zapisie. Na koniec pyta osobno, czy dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie.
 
 ## design-audit
 
@@ -35,7 +35,7 @@ Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design syst
 /kit-ai:design-spec <N> <ekran>
 ```
 
-Wymaga issue z etykietą `design: layout`. Zamknięte issue odrzuca. Bez argumentu `<ekran>` bierze ekran ze `spec == N`, a przy braku albo kilku takich ekranach pyta. Tokeny spoza paczki wpisuje do sekcji „Nowe / zmienione tokeny” z odwołaniem do issue `design: tokens`. Element planszy bez backendu idzie do „Poza zakresem”. Commit: `docs(design): layout spec for #<N>`. Po merge przełącza issue na `ready-for-agent`. Gdy PR czeka na człowieka, w hand-backu daje gotową komendę `gh issue edit` na po merge.
+Wymaga issue z etykietą `design: layout`. Zamknięte issue odrzuca. Bez argumentu `<ekran>` bierze ekran ze `spec == N`, a przy braku albo kilku takich ekranach pyta. Ekran ze specem innego issue: pyta przed nadpisaniem. Tokeny spoza paczki wpisuje do sekcji „Nowe / zmienione tokeny” z odwołaniem do issue `design: tokens`. Element planszy bez backendu idzie do „Poza zakresem”. Commit: `docs(design): layout spec for #<N>`. Po merge przełącza issue na `ready-for-agent`. Gdy PR czeka na człowieka, w hand-backu daje gotową komendę `gh issue edit` na po merge.
 
 ## /design-sync
 
