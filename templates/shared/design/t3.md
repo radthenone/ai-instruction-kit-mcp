@@ -27,7 +27,7 @@ Narzędzia MCP artefaktów (`list_files`, `read_file`, `edit_version`, `read_com
 
 Komentarz `@claude spec #<N>` albo `@claude audit` na planszy uruchamia komendę bez człowieka przy terminalu.
 
-- **Zaplanowane zadanie (domyślnie).** `schedule_task` cykliczny (np. raz dziennie, `clientRequestId`: `design-comments-<repo>`, ponowienie z tym samym id nie tworzy drugiego zadania) w wątku Claude. Prompt zadania:
+- **Zaplanowane zadanie (domyślnie).** `schedule_task` cykliczny (np. raz dziennie, `clientRequestId`: `design-comments-<nazwa katalogu repo>`; niezweryfikowane na T3: ponowienie z tym samym `clientRequestId` może zwrócić istniejące zadanie zamiast założyć drugie, tak jak w §4b karty `.ai/night-run-t3.md`) w wątku Claude. Prompt zadania:
 
   ```text
   Przeczytaj komentarze canvasów z .ai/design.json (artifacts.canvas.*) przez read_comments.

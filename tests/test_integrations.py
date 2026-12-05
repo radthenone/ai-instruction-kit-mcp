@@ -1319,6 +1319,29 @@ class TestDesignT3CardInstall(unittest.TestCase):
             self.assertFalse(night_run.exists())
             self.assertFalse(design.exists(), "Karta designu musi zniknąć razem z kartą night-run")
 
+    def test_skip_agents_and_remove_delete_both_cards(self) -> None:
+        from guides.bootstrap import run_bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            workspace.mkdir()
+            self._write_profile(workspace, "[t3code]")
+            cards = (workspace / ".ai" / "night-run-t3.md", workspace / ".ai" / "design-t3.md")
+
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
+            for card in cards:
+                self.assertTrue(card.is_file(), f"Brak pliku {card} po instalacji")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex", skip_agents=True)
+            for card in cards:
+                self.assertFalse(card.exists(), f"Plik {card} nie został usunięty przy skip-agents")
+
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
+            for card in cards:
+                self.assertTrue(card.is_file(), f"Brak pliku {card} po ponownej instalacji")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex", remove=True)
+            for card in cards:
+                self.assertFalse(card.exists(), f"Plik {card} nie został usunięty przy remove")
+
     def test_design_card_absent_without_t3code(self) -> None:
         from guides.bootstrap import run_bootstrap
 
