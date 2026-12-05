@@ -76,6 +76,10 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
 
 4. **Zapis.** Zmiany w `decisions` i `docs/design/audit.md` prowadź zwykłą ścieżką kita: `@KIT_CMD_PREFIX@git-start` (issue i branch), potem `@KIT_CMD_PREFIX@git-commit`, review i `@KIT_CMD_PREFIX@git-end`. Nie commituj na `dev` ani `main`. Po edycji `.ai/design.json` sprawdź, że plik parsuje się jako JSON.
 
+## T3
+
+Wykrycie T3 wyłącznie po zmiennej środowiskowej `T3CODE_THREAD_ID` (sprawdzenie: `[ -n "$T3CODE_THREAD_ID" ]`), nie po liście narzędzi `t3_*` ani po `T3_ACP_MCP_NODE`. Gdy zmienna jest ustawiona i plik karty (`.ai/design-t3.md`, instalowany przy `t3code` w `integrations:` Profilu) istnieje, karta zastępuje transport, nie kroki komendy: wywołania narzędzi T3, podział providerów, `link_pull_request` po PR i wyzwalacz z komentarzy `@claude` na planszy. Bez karty działasz jak poza T3.
+
 ## Degradacja
 
 Bez MCP artefaktów (inny klient albo brak połączenia) pomijasz krok 0 dla slugów i kopii DS oraz odczyt designu. Raport obejmuje tylko kod, spece i `decisions`, a pod nagłówkiem ma wyraźną linię „design nieczytany”. Listy wymagające designu oznaczasz jako „niesprawdzone”; notatek na planszy nie piszesz.
