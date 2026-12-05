@@ -200,6 +200,11 @@ Reguły:
   weryfikowalną, zakładasz dziecko `needs-local` podpięte jako sub-issue i zablokowane
   (`blocked_by`) przez bieżące issue, z opisem co zostaje i dlaczego, i kontynuujesz łańcuch
   dla części głównej.
+- Artefakt generowany komendą, której nie możesz uruchomić na hoście (np. na `vps` snapshot
+  reloadu w repo kita: `KIT_UPDATE_SNAPSHOT=1 … tests.test_reload_snapshot`): nie odtwarzasz go
+  skryptem ani ręcznie (hashe, fixture'y). Bez niego CI jest czerwone, więc nie dzielisz ticketu
+  na dziecko — wypychasz branch i oddajesz hand-back `needs-local` (etykieta + komentarz, co
+  trzeba wygenerować i jaką komendą na hoście `local`).
 - Commity: prefiks Conventional po angielsku (`fix:`, `feat:`), opis i body w języku z `get_language`.
 - Zero pytań do człowieka. Needs-human albo halt → wypchnij branch, hand-back z Q1/Q2
   (komentarz na issue daje orkiestrator).

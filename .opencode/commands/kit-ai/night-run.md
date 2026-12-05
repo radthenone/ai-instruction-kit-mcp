@@ -172,6 +172,12 @@ nazwy domyślne — wstawiaj nazwy z `triage-labels.md` projektu, nie dosłownie
 - Warunek wykonania `needs-local` (także z listy ręcznej i przy `ready-for-agent`):
   - na hoście `vps` (`Host: vps` z nagłówka CTX / `kit-ai host`) → pomijasz, w raporcie `skipped: needs-local`;
   - na hoście `local` (`Host: local`) → bierzesz normalnie (bez pomijania).
+  - Ticket bez etykiety, którego treść wymaga artefaktu generowanego komendą niedostępną na hoście
+    `vps` (np. snapshot reloadu w repo kita: `KIT_UPDATE_SNAPSHOT=1 … tests.test_reload_snapshot`)
+    → na hoście `vps` traktujesz jak `needs-local`: nadajesz etykietę (`gh issue edit <N>
+    --add-label needs-local`), w raporcie `skipped: needs-local`. Takiego artefaktu (hashy
+    snapshotu, fixture'a) nie liczysz skryptem ani ręcznie — jedyną drogą jest jego komenda na
+    hoście `local`.
 - **Ticket w innej nocy:** przed podjęciem każdego ticketu (z kolejki lub listy ręcznej) sprawdzasz inne katalogi CTX tego dnia (`~/.cache/night-run-<repo>-<data>*/` poza Twoim `$CTX_DIR`). Ticket z listy, który w pliku `context.md` innego CTX tego dnia ma w `## Stan` krok ≠ `koniec` (ticket trwający w innej nocy) → pomijasz, w raporcie `skipped: w innej nocy <katalog>` (gdzie `<katalog>` to nazwa tamtego katalogu CTX, np. `night-run-<repo>-<data>` albo `night-run-<repo>-<data>-b`). Ticket z listy zależny od ticketu pominiętego w ten sposób (zależność `blocked_by`) również pomijasz: `skipped: zależność #N w innej nocy <katalog>`.
 
 ### 5. Kolejność
