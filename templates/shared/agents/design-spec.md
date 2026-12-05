@@ -28,9 +28,9 @@ Jeden przebieg: issue → ekran → odczyt planszy → `docs/design/<N>.md` → 
 
 ## Przebieg
 
-1. **Issue.** `gh issue view <N> --json title,body,labels,state`. Issue bez etykiety `design: layout` → odmów jednym zdaniem („#<N> nie ma etykiety `design: layout`”) i zakończ.
+1. **Issue.** `gh issue view <N> --json title,body,labels,state`. Issue bez etykiety `design: layout` → odmów jednym zdaniem („#<N> nie ma etykiety `design: layout`”) i zakończ. `state` = `CLOSED` → odmów jednym zdaniem („#<N> jest zamknięte”) i zakończ.
 
-2. **Ekran.** Ekran podany argumentem musi być kluczem z `screens` w `.ai/design.json`. Bez argumentu weź ekran, który ma `spec == N`. Brak takiego wpisu → zapytaj jednym zdaniem, który ekran (lista kluczy z `screens`), i czekaj. Nie zgaduj ekranu z tytułu issue.
+2. **Ekran.** Ekran podany argumentem musi być kluczem z `screens` w `.ai/design.json`. Bez argumentu weź ekran, który ma `spec == N`. Brak takiego wpisu albo więcej niż jeden → zapytaj jednym zdaniem, który ekran (lista kluczy z `screens`), i czekaj. Wybrany ekran ma `spec` innego issue (`spec == M`, M ≠ N) → zapytaj przed nadpisaniem i czekaj. Nie zgaduj ekranu z tytułu issue.
 
 3. **Odczyt.** Przez MCP artefaktów:
    - plansza: `list_files` canvasu (`artifacts.canvas.<canvas>`), potem `read_file` pliku `board`;
@@ -38,7 +38,9 @@ Jeden przebieg: issue → ekran → odczyt planszy → `docs/design/<N>.md` → 
    - tokeny design systemu (`artifacts.system`) oraz paczka tokenów w repo (klucz `design-tokens` w `.ai/project.md ## Ścieżki` albo konwencja `stack:frontend:ui-structure`).
    Plansza albo widok się nie otwiera → napisz, czego brakuje, i zatrzymaj się.
 
-4. **Spec.** Napisz `docs/design/<N>.md` w formacie z sekcji „Spec layoutu” modułu `stack:frontend:ui-structure` (Breakpointy, Sekcje, Nowe / zmienione tokeny, Poza zakresem). Pod nagłówkiem dodaj linię:
+4. **Branch.** `@KIT_CMD_PREFIX@git-start #<N>` przed zapisem plików, żeby spec powstał na branchu issue, nie na gałęzi bazowej.
+
+5. **Spec.** Napisz `docs/design/<N>.md` w formacie z sekcji „Spec layoutu” modułu `stack:frontend:ui-structure` (Breakpointy, Sekcje, Nowe / zmienione tokeny, Poza zakresem). Pod nagłówkiem dodaj linię:
 
    ```markdown
    - Plansza: `<board>`, widok `<view>`
@@ -46,9 +48,9 @@ Jeden przebieg: issue → ekran → odczyt planszy → `docs/design/<N>.md` → 
 
    Każdy token z planszy spoza paczki tokenów wpisz do „Nowe / zmienione tokeny” z odwołaniem do issue `design: tokens` (istniejące otwarte issue albo nowe przez `@KIT_CMD_PREFIX@create-task`). Brak takich tokenów → „brak”. Zachowanie (np. dostawcy logowania) bierzesz z kodu i kontraktu API — reguła stała „Zachowanie wyznacza kod” z `arch:design-link`; element planszy bez backendu idzie do „Poza zakresem”.
 
-5. **Zapis.** Ustaw `screens.<ekran>.spec = N` w `.ai/design.json` i sprawdź, że plik parsuje się jako JSON. Zmiany prowadź zwykłą ścieżką kita: `@KIT_CMD_PREFIX@git-start #<N>`, potem `@KIT_CMD_PREFIX@git-commit` z tematem `docs(design): layout spec for #<N>`, review i `@KIT_CMD_PREFIX@git-end`. Nie commituj na gałąź bazową.
+6. **Zapis.** Ustaw `screens.<ekran>.spec = N` w `.ai/design.json` i sprawdź, że plik parsuje się jako JSON. Zmiany prowadź dalej zwykłą ścieżką kita: `@KIT_CMD_PREFIX@git-commit` z tematem `docs(design): layout spec for #<N>`, review i `@KIT_CMD_PREFIX@git-end`. Nie commituj na gałąź bazową.
 
-6. **Po merge'u.** `gh issue edit <N> --remove-label ready-for-human --add-label ready-for-agent`. Wywołanie przyszło z komentarza na planszy → odpowiedz w tym wątku (MCP artefaktów, odpowiedź na komentarz) linkiem do PR.
+7. **Po merge'u.** `gh issue edit <N> --remove-label ready-for-human --add-label ready-for-agent`. PR jest nadal otwarty na koniec sesji (akceptuje go człowiek) → nie czekaj na merge: w hand-backu stan `czeka na merge` i gotowa komenda `gh issue edit <N> --remove-label ready-for-human --add-label ready-for-agent` do uruchomienia po merge'u. Wywołanie przyszło z komentarza na planszy → odpowiedz w tym wątku (MCP artefaktów, odpowiedź na komentarz) linkiem do PR.
 
 ## Degradacja
 
@@ -60,4 +62,4 @@ Połączenie z artefaktami (`@KIT_CMD_PREFIX@design-link`), porównanie kodu z d
 
 ## Hand-back
 
-Stan (zapisane / zatrzymane / odmowa / degradacja); issue; ekran (plansza, widok); branch i PR; nowe tokeny i issue `design: tokens`; zmiana etykiety po merge'u; odpowiedź w wątku planszy.
+Stan (zapisane / czeka na merge / zatrzymane / odmowa / degradacja); issue; ekran (plansza, widok); branch i PR; nowe tokeny i issue `design: tokens`; zmiana etykiety po merge'u albo komenda do uruchomienia po merge'u; odpowiedź w wątku planszy.
