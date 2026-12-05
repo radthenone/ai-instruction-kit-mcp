@@ -13,7 +13,7 @@ from test_bootstrap import KIT_ROOT, _BootstrapTestCase
 from guides.bootstrap import BootstrapError, run_bootstrap
 
 BACKEND_AGENTS = {"review-backend", "teacher-backend", "subagent-backend"}
-CLIENT_AGENTS = {"review-frontend", "teacher-frontend", "subagent-frontend", "review-ui", "design-link"}
+CLIENT_AGENTS = {"review-frontend", "teacher-frontend", "subagent-frontend", "review-ui", "design-link", "design-audit"}
 
 
 class TestTierAgents(_BootstrapTestCase, unittest.TestCase):
@@ -80,16 +80,21 @@ class TestTierAgents(_BootstrapTestCase, unittest.TestCase):
 class TestDesignLinkAgent(_BootstrapTestCase, unittest.TestCase):
     """`design-link` (Tier client, #621) trafia do każdego klienta kita, gdy web albo mobile jest aktywny."""
 
-    CLIENT_PATHS = {
-        "cursor": ".cursor/agents/design-link.md",
-        "claude": ".claude/agents/design-link.md",
-        "codex": ".codex/skills/design-link/SKILL.md",
-        "vscode": ".github/prompts/design-link.prompt.md",
-        "kiro": ".kiro/agents/design-link.md",
-        "kilo": ".kilocode/workflows/design-link.md",
-        "antigravity": ".agents/skills/design-link/SKILL.md",
-        "opencode": ".opencode/commands/kit-ai/design-link.md",
+    AGENT = "design-link"
+    CLIENT_PATH_TEMPLATES = {
+        "cursor": ".cursor/agents/{}.md",
+        "claude": ".claude/agents/{}.md",
+        "codex": ".codex/skills/{}/SKILL.md",
+        "vscode": ".github/prompts/{}.prompt.md",
+        "kiro": ".kiro/agents/{}.md",
+        "kilo": ".kilocode/workflows/{}.md",
+        "antigravity": ".agents/skills/{}/SKILL.md",
+        "opencode": ".opencode/commands/kit-ai/{}.md",
     }
+
+    @property
+    def client_paths(self) -> dict[str, str]:
+        return {client: rel.format(self.AGENT) for client, rel in self.CLIENT_PATH_TEMPLATES.items()}
 
     def _install(self, workspace: Path, web: str, mobile: str) -> None:
         (workspace / ".ai").mkdir(parents=True, exist_ok=True)
@@ -103,10 +108,10 @@ class TestDesignLinkAgent(_BootstrapTestCase, unittest.TestCase):
             with self.subTest(web=web, mobile=mobile), tempfile.TemporaryDirectory() as tmp:
                 workspace = Path(tmp) / "app"
                 self._install(workspace, web, mobile)
-                for client, rel in self.CLIENT_PATHS.items():
+                for client, rel in self.client_paths.items():
                     with self.subTest(client=client):
                         text = (workspace / rel).read_text(encoding="utf-8")
-                        self.assertIn("design-link", text)
+                        self.assertIn(self.AGENT, text)
                         self.assertNotIn("@KIT_", text)
                         self.assertNotIn("\ntier:", text)
                         self.assertNotIn("\nclassification:", text)
@@ -115,9 +120,15 @@ class TestDesignLinkAgent(_BootstrapTestCase, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
             self._install(workspace, "none", "none")
-            for client, rel in self.CLIENT_PATHS.items():
+            for client, rel in self.client_paths.items():
                 with self.subTest(client=client):
                     self.assertFalse((workspace / rel).exists(), rel)
+
+
+class TestDesignAuditAgent(TestDesignLinkAgent):
+    """`design-audit` (Tier client, #622) renderuje się dla każdego klienta kita, gdy web albo mobile jest aktywny."""
+
+    AGENT = "design-audit"
 
 
 class TestModelTiers(_BootstrapTestCase, unittest.TestCase):
