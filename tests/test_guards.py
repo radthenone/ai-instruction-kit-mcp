@@ -1156,6 +1156,22 @@ class ServerGuardTest(unittest.TestCase):
         self.assertEqual(out.get("permissionDecision"), "deny", out)
         self.assertTrue(out.get("permissionDecisionReason", "").endswith("[next-build]"), out)
 
+    def test_xdist_behind_uv_run_and_python_m_is_denied_on_vps_only(self) -> None:
+        # #647: `-n` łapie reguła xdist także za wrapperem, nie tylko `uv-run` bez `--no-sync`.
+        from guides.server_guard import DEFAULTS, check_command
+
+        for command in ("uv run pytest -n auto", "python -m pytest -n 4", "uv run python -m pytest --numprocesses=2"):
+            with self.subTest(command=command):
+                out = run_server_guard(
+                    {"tool_name": "Bash", "tool_input": {"command": command}}, {**VPS, "UV_NO_SYNC": "1"}
+                )
+                self.assertEqual(out.get("permissionDecision"), "deny", out)
+                self.assertTrue(out.get("permissionDecisionReason", "").endswith("[pytest-xdist]"), out)
+                self.assertNotEqual(decision(command, {**VPS, "KIT_HOST_PROFILE": "local"}), "deny")
+                denied, rule, _ = check_command(command, [dict(r) for r in DEFAULTS], no_sync=True)
+                self.assertTrue(denied)
+                self.assertEqual((rule or {}).get("id"), "pytest-xdist")
+
     def test_uv_no_sync_env_allows_uv_run(self) -> None:
         self.assertEqual(decision("uv run ruff", {**VPS, "UV_NO_SYNC": "1"}), "allow")
         self.assertEqual(decision("uv sync", {**VPS, "UV_NO_SYNC": "1"}), "deny")

@@ -13,7 +13,7 @@ Overlay zawiera **fakty tego jednego repo**: ścieżki, porty, nazwy zadań, kom
 Fakty repo, których nie da się wywnioskować z modułów:
 
 - **Ścieżki** w sekcji `## Ścieżki`: klucze `backend:`, `web:`, `mobile:` i opcjonalne `routes-web:`, `design-tokens:`. Każdy wskazuje katalog albo plik, który musi istnieć.
-- **Komendy**: testy, lint, typecheck, nazwy zadań Taskfile.
+- **Komendy**: lint, typecheck, nazwy zadań Taskfile oraz testy jako `test-fast <tier>` i `test-full <tier>`, osobno dla każdego Tieru (zob. niżej).
 - **Porty i usługi lokalne**, np. baza na porcie, kolejka, dev server.
 - **Odstępstwa od modułów** w sekcji `## Odstępstwa od modułów`. Zapisujesz tu świadome „nie stosujemy tej reguły”.
 - **Gałąź bazowa** w linii `base: <gałąź>`, używana przez `git-start` i `git-end`.
@@ -36,13 +36,21 @@ web: frontend/web/
 
 ## Komendy
 
-- Testy backendu: `task test:backend`
 - Lint: `task lint`
+- test-fast backend: `task test:backend-fast -- <ścieżki>`
+- test-full backend: `task test:backend`
 
 ## Odstępstwa od modułów
 
 - Migracje piszemy ręcznie, bez `makemigrations --check` w lokalnym runnerze. Pełna weryfikacja w CI.
 ```
+
+## Testy w `## Komendy`
+
+- `test-fast <tier>`: szybki zestaw. Dostaje ścieżki jako argument, biegnie równolegle i bez pokrycia. Agent odpala go na plikach dotkniętych ticketem. W pętli poprawek puszcza ponownie tylko testy, które padły (`--lf` w pytest).
+- `test-full <tier>`: pełny zestaw z pokryciem. Odpala go CI. Lokalnie tylko na żądanie albo w repo bez CI.
+
+Kroki testowe z CI nie trafiają do bramek lokalnych. Bez wpisu `test-fast` bramką testów jest domyślnie `pytest <pliki dotknięte ticketem>`, więc w projekcie bez Pythona dopisz własny `test-fast`.
 
 ## Doctor sprawdza overlay
 
