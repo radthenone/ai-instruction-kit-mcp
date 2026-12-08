@@ -50,6 +50,7 @@ jobs:
       - name: Typecheck
         run: task lints:backend:typecheck
       - name: Test
+        # `test-full backend` z overlayu: równolegle + pokrycie (`arch:testing`, „Czas testów”)
         run: task test:backend
 
   frontend:
