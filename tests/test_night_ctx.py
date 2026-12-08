@@ -268,6 +268,18 @@ class NightCtxTest(unittest.TestCase):
         self.assertNotIn("task test:backend-local", gates)
         self.assertIn("założenie", gates)
 
+    def test_overlay_without_test_fast_still_gets_default_pytest(self) -> None:
+        # #647: bez wpisu `test-fast` w overlayu bramką testów wraca domyślny pytest,
+        # nawet gdy overlay ma inne komendy (np. lint).
+        _init_repo(self.repo)
+        _write_overlay(self.repo, commands=("Lint: `make lint`", "test-full backend: `make test`"))
+        _write_profile(self.repo)
+        self._write_ci_with_test_step()
+        gates = self._gates_line()
+        self.assertIn("`make lint`", gates)
+        self.assertIn("`pytest <pliki dotknięte ticketem>`", gates)
+        self.assertNotIn("make test", gates)
+
     def test_no_sources_marks_assumption(self) -> None:
         _init_repo(self.repo)
         _write_overlay(self.repo)

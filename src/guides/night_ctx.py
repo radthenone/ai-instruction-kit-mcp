@@ -188,11 +188,21 @@ def overlay_gates(overlay_text: str) -> list[str]:
     return gates
 
 
+def _has_test_fast(overlay_text: str) -> bool:
+    """Czy ``## Komendy`` ma wpis ``test-fast <tier>`` — bramkę testów z overlayu."""
+    for entry in overlay_commands(overlay_text, limit=100):
+        match = _TEST_ENTRY_LABEL.match(entry)
+        if match and match.group(1).lower() == "fast":
+            return True
+    return False
+
+
 def quick_gates(workspace: Path, overlay_text: str) -> tuple[list[str], str]:
     """Bramki szybkie (overlay + CI, bez duplikatów) i ich źródło.
 
-    Brak obu źródeł → jawne założenie, żeby nagłówek nie udawał danych z repo. Bez komend
-    overlayu bramką testów jest ``DEFAULT_TEST_GATE`` (kroki testowe CI odpadają, #647).
+    Brak obu źródeł → jawne założenie, żeby nagłówek nie udawał danych z repo. Bez wpisu
+    ``test-fast`` w overlayu bramką testów jest ``DEFAULT_TEST_GATE`` (kroki testowe CI
+    odpadają, #647).
     """
     overlay = overlay_gates(overlay_text)
     ci = ci_gates(workspace)
@@ -203,7 +213,7 @@ def quick_gates(workspace: Path, overlay_text: str) -> tuple[list[str], str]:
     sources = [name for name, items in (("overlay", overlay), ("CI", ci)) if items]
     if not gates:
         return list(DEFAULT_GATES), "założenie (brak overlayu i CI)"
-    if not overlay:
+    if not _has_test_fast(overlay_text):
         gates = [*gates[: _GATE_LIMIT - 1], DEFAULT_TEST_GATE]
         sources.append("założenie (testy)")
     return gates[:_GATE_LIMIT], " + ".join(sources)
