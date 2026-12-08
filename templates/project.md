@@ -29,6 +29,20 @@ Katalog kodu każdego Tieru — moduły Stacków odwołują się do tych kluczy 
 - mobile: `frontend/mobile/`
 - Taskfile: `Taskfile.yml` — główny punkt wejścia komend
 
+## Komendy
+
+Bramki testów dla agentów (`night-run`, `headless`, `review-tests`), po dwa wpisy na Tier;
+Tier `none` — usuń jego linie. `test-fast <tier>` dostaje ścieżki jako argument, biegnie
+równolegle i bez pokrycia — to lokalna bramka na plikach dotkniętych zmianą (przy `nproc` ≤ 2
+sama schodzi do jednego procesu). `test-full <tier>` to pełny zestaw z pokryciem — CI, lokalnie
+tylko na żądanie albo gdy repo nie ma CI. Każdy wpis z myślnikiem w tej sekcji agent traktuje
+jako komendę, więc opisy trzymaj poza listą.
+
+- test-fast backend: `task test:backend-fast -- <ścieżki>`
+- test-full backend: `task test:backend`
+- test-fast web: `task test:web-fast -- <ścieżki>`
+- test-full web: `task test:web`
+
 ## Taskfile
 
 Preferuj `task <namespace>:<nazwa>` zamiast surowych komend Docker/bash.

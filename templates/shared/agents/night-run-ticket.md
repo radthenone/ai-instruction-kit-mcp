@@ -118,6 +118,9 @@ Kroki:
      Needs-human zgłaszasz tylko wtedy, gdy potrzebny seam nie wynika z `Kryterium ukończenia` / AGENT-BRIEF albo gdy skill każe użyć narzędzia pytającego (zero pytań do człowieka).
      Wyprowadzone seams umieszczasz w hand-backu i w opisie PR (treść dla `@KIT_CMD_PREFIX@git-end`).
 4. Lokalnie tylko testy dotknięte ticketem + bramki szybkie z <CTX>. Pełny zestaw: CI.
+   Testy: `test-fast <tier>` z `## Komendy` overlayu na ścieżkach dotkniętych ticketem (bez wpisu:
+   `pytest <pliki>`); w pętli poprawek tylko ostatnio czerwone (`--lf` w pytest, `--onlyFailures`
+   w Jest). `test-full <tier>` tylko na żądanie albo przy braku CI.
    Na VPS (`Host: vps` w nagłówku <CTX>) `uv run` zawsze z `--no-sync`.
 5. `@KIT_CMD_PREFIX@git-commit`. Nie pushujesz. Oddajesz hand-back.
 --- po wznowieniu ---

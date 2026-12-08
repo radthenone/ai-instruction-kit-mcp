@@ -137,8 +137,11 @@ Przed pierwszym ticketem orkiestrator wraca do `BASE` (jak po tickecie, krok 5).
 ### 2. Bramki jakości
 
 Źródła, bez duplikatów: (1) kroki `run:` z `.github/workflows/*.yml` na `pull_request`/`push`
-(bez deploy, publikacji, sekretów); (2) overlay `.ai/project.md` (MCP `get_overlay`): kontrole,
-testy, komendy, `codegen:`.
+(bez deploy, publikacji, sekretów i bez kroków testowych — te puszczają pełny zestaw); (2) overlay
+`.ai/project.md` (MCP `get_overlay`): kontrole, komendy, `codegen:`. Testy lokalnie: wpis
+`test-fast <tier>` z `## Komendy` overlayu na ścieżkach dotkniętych ticketem; bez komend w overlayu
+→ `pytest <pliki dotknięte ticketem>` jako założenie. `test-full <tier>` tylko na żądanie albo
+przy braku CI.
 
 Brak obu → default: `ruff check`, `pytest <pliki dotknięte ticketem>`,
 `python manage.py makemigrations --check --dry-run`, `tsc --noEmit` w pakietach frontendu,

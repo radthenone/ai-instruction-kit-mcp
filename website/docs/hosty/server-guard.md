@@ -30,7 +30,7 @@ Precedencja: `server.allow` > `server.deny` > allow kita > deny kita.
 | Buildy | `next build`, `vite build`, `webpack`, `cargo build`, `expo export`, `turbo run build` | `tsc --noEmit`, `turbo run lint`, `turbo run typecheck` | buildy produkcyjne tylko w CI |
 | Launchery | `npx`, `bunx`, `pnpm dlx`, `yarn dlx`, `uvx` pobierające z sieci | `npx --no <bin>`, `bunx --no-install <bin>`, `uvx --offline …` | pobieranie z sieci na VPS |
 | Przeglądarki i e2e | `playwright`, `cypress`, `maestro` | | przeglądarka to setki MB na instancję |
-| Równoległość | `pytest -n`, `--numprocesses` | `pytest` bez xdist | xdist mnoży procesy na słabym CPU |
+| Równoległość | `pytest -n`, `--numprocesses`, także za `uv run` i `python -m` | `pytest` bez xdist | xdist mnoży procesy na słabym CPU |
 
 ## Lockfile-only
 

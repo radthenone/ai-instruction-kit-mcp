@@ -43,6 +43,9 @@ Nieudowodnione / czerwone: …
 
 1. Ustal, co uznano za „zrobione”.
 2. Z `get_overlay()` / Taskfile / `.ai/project.md` wypisz **konkretne** komendy do uruchomienia.
+   Testy: `test-fast <tier>` z `## Komendy` overlayu na ścieżkach dotkniętych zmianą (bez wpisu:
+   `pytest <pliki>`). `test-full <tier>` tylko na żądanie albo gdy repo nie ma CI — pełny zestaw
+   weryfikuje CI.
 3. Uruchom je, jeśli masz dostęp; inaczej wskaż je i oznacz finding jako „brak dowodu uruchomienia”.
 4. Sprawdź, czy nowe zachowanie ma test na publicznym seamie — nie tylko czy plik `test_*.py` istnieje.
 5. Przy `codegen: orval` i zmianie API: czy po generate typecheck FE jest w planie / przeszedł.

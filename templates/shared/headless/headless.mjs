@@ -141,6 +141,7 @@ Zasady tej sesji (headless, bez użytkownika):${ticket ? `
 - Praca test-first: test czerwony → kod → test zielony → lokalny commit po każdym zielonym kroku.
 - Commity: temat ${topicLanguage(language)} (język \`${language}\` z Profilu), na końcu każdego commita trailer \`${COAUTHOR_TRAILER}\`.
 - Lokalnie tylko testy dotknięte zmianą i szybkie bramki; pełny zestaw zrobi CI.
+- Testy: \`test-fast <tier>\` z \`## Komendy\` w \`.ai/project.md\` na ścieżkach dotkniętych zmianą (bez wpisu: \`pytest <pliki>\`); w pętli poprawek tylko ostatnio czerwone (\`--lf\` w pytest, \`--onlyFailures\` w Jest). \`test-full <tier>\` tylko na żądanie albo przy braku CI.
 - Na VPS \`uv run\` zawsze z \`--no-sync\`.
 - Maks. 2 próby naprawy tego samego błędu, potem stop i opis w sekcji Problemy raportu.
 - Nie pushuj i nie otwieraj PR — zrobi to host po review.

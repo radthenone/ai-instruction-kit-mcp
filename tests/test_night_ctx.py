@@ -177,14 +177,15 @@ class NightCtxTest(unittest.TestCase):
         workflows.mkdir(parents=True)
         (workflows / "ci.yml").write_text(
             "name: CI\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n"
-            "    steps:\n      - run: make test-fast\n"
+            "    steps:\n      - run: make lint\n      - run: make test-fast\n"
             "      - run: uv run python -m unittest discover -s tests\n",
             encoding="utf-8",
         )
         out = self._ctx()
         gates = next(ln for ln in out.splitlines() if ln.startswith("- Bramki szybkie:"))
         self.assertIn("`make test-fast`", gates)
-        self.assertIn("`uv run python -m unittest discover -s tests`", gates)
+        self.assertIn("`make lint`", gates)
+        self.assertNotIn("unittest discover", gates)
         self.assertEqual(gates.count("`make test-fast`"), 1, gates)
         self.assertIn("overlay + CI", gates)
 
@@ -196,14 +197,88 @@ class NightCtxTest(unittest.TestCase):
         workflows.mkdir(parents=True)
         (workflows / "ci.yml").write_text(
             "name: CI\non: [pull_request]\njobs:\n  test:\n    runs-on: ubuntu-latest\n"
-            "    steps:\n      - name: Tests\n        run: uv run python -m unittest discover -s tests\n"
+            "    steps:\n      - name: Lint\n        run: uv run ruff check .\n"
             "      - name: Deploy\n        run: ./deploy.sh\n",
             encoding="utf-8",
         )
         out = self._ctx()
-        self.assertIn("uv run python -m unittest discover -s tests", out)
+        self.assertIn("uv run ruff check .", out)
         self.assertIn("CI", out)
         self.assertNotIn("deploy.sh", out)
+
+    def _write_ci_with_test_step(self) -> None:
+        workflows = self.repo / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text(
+            "name: CI\non: [pull_request]\njobs:\n  backend:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - name: Lint\n        run: task lints:backend:ruff:check\n"
+            "      - name: Test\n        run: task test:backend-local -- src/\n",
+            encoding="utf-8",
+        )
+
+    def _gates_line(self) -> str:
+        out = self._ctx()
+        return next(ln for ln in out.splitlines() if ln.startswith("- Bramki szybkie:"))
+
+    def test_overlay_test_fast_replaces_ci_test_step(self) -> None:
+        # #647: krok testowy z CI to pełny zestaw — lokalnie idzie `test-fast` z overlayu.
+        _init_repo(self.repo)
+        _write_overlay(
+            self.repo,
+            commands=(
+                "test-fast backend: `uv run pytest -n auto --no-cov <ścieżki>`",
+                "test-full backend: `uv run pytest --cov`",
+            ),
+        )
+        _write_profile(self.repo)
+        self._write_ci_with_test_step()
+        gates = self._gates_line()
+        self.assertIn("`uv run pytest -n auto --no-cov <ścieżki>`", gates)
+        self.assertNotIn("task test:backend-local", gates)
+        self.assertNotIn("uv run pytest --cov", gates)
+        self.assertIn("`task lints:backend:ruff:check`", gates)
+
+    def test_lint_step_on_tests_dir_and_formatted_test_full_entry(self) -> None:
+        # Lint z katalogiem `tests` to nie krok testowy; `test-full` w backtickach też odpada.
+        _init_repo(self.repo)
+        _write_overlay(
+            self.repo,
+            commands=("`test-fast web`: `bun run test -- <ścieżki>`", "`test-full web`: `bun run test:coverage`"),
+        )
+        _write_profile(self.repo)
+        workflows = self.repo / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text(
+            "name: CI\non: [pull_request]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - name: Lint\n        run: uv run ruff check src tests\n",
+            encoding="utf-8",
+        )
+        gates = self._gates_line()
+        self.assertIn("`uv run ruff check src tests`", gates)
+        self.assertNotIn("test-full", gates)
+        self.assertNotIn("test:coverage", gates)
+
+    def test_ci_test_step_without_overlay_gets_default_pytest(self) -> None:
+        _init_repo(self.repo)
+        _write_overlay(self.repo)
+        _write_profile(self.repo)
+        self._write_ci_with_test_step()
+        gates = self._gates_line()
+        self.assertIn("`pytest <pliki dotknięte ticketem>`", gates)
+        self.assertNotIn("task test:backend-local", gates)
+        self.assertIn("założenie", gates)
+
+    def test_overlay_without_test_fast_still_gets_default_pytest(self) -> None:
+        # #647: bez wpisu `test-fast` w overlayu bramką testów wraca domyślny pytest,
+        # nawet gdy overlay ma inne komendy (np. lint).
+        _init_repo(self.repo)
+        _write_overlay(self.repo, commands=("Lint: `make lint`", "test-full backend: `make test`"))
+        _write_profile(self.repo)
+        self._write_ci_with_test_step()
+        gates = self._gates_line()
+        self.assertIn("`make lint`", gates)
+        self.assertIn("`pytest <pliki dotknięte ticketem>`", gates)
+        self.assertNotIn("make test", gates)
 
     def test_no_sources_marks_assumption(self) -> None:
         _init_repo(self.repo)

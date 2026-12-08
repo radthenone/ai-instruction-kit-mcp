@@ -103,6 +103,37 @@ Frontend: analogicznie tagi / projekty Jest (`unit` vs `integration`) albo osobn
 Minimalny gate PR: lint + types + unit (BE); lint + types (+ unit FE gdy istnieją).
 Szczegóły jobów: `arch:ci-cd`.
 
+## Czas testów
+
+Dwie komendy na Tier, wpisane w `## Komendy` overlayu (`.ai/project.md`):
+
+| Wpis | Co robi | Kto woła |
+|------|---------|----------|
+| `test-fast <tier>` | ścieżki jako argument, równolegle, bez pokrycia | agent lokalnie, na plikach dotkniętych zmianą; w pętli poprawek z `--lf` (pytest) / `--onlyFailures` (Jest) |
+| `test-full <tier>` | pełny zestaw z pokryciem | CI; lokalnie tylko na żądanie albo gdy repo nie ma CI |
+
+Kolejność przyspieszania:
+
+1. **Równoległy runner** — `pytest-xdist` (`-n auto`), workers Playwrighta / Jesta. Najtańszy zysk.
+2. **Pokrycie tylko w `test-full` i CI** — `--no-cov` w `test-fast`; pokrycie potrafi podwoić czas.
+3. **Podział CI na kilka jobów** — dopiero gdy job po zrównolegleniu trwa ponad ~5 min.
+
+Słaby host (`nproc` ≤ 2): `test-fast` sam schodzi do jednego procesu — xdist na dwóch rdzeniach
+kosztuje więcej, niż daje. Na `Host: vps` server-guard odrzuca `-n` / `--numprocesses` (także za
+`uv run` i `python -m`), więc wybór liczby procesów zostaje w tasku projektu:
+
+```yaml
+# Taskfile.yml
+test:backend-fast:
+  vars:
+    XDIST:
+      sh: '[ "$(nproc)" -gt 2 ] && echo "-n auto" || true'
+  cmds:
+    - uv run --no-sync pytest --no-cov {{.XDIST}} {{.CLI_ARGS}}
+```
+
+Windows: komendy testów w bash (Git Bash), nie w pwsh/cmd; `pytest-xdist` działa tam bez zmian.
+
 ## Antywzorce
 
 - Testy tylko „czy status 200” bez asercji body / efektu ubocznego.
