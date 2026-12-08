@@ -8,7 +8,7 @@ Procedura na każdy ticket:
 
 1. `git-start` dla issue,
 2. test-first,
-3. szybkie bramki: lint, typecheck, testy dotknięte zmianą,
+3. szybkie bramki: lint, typecheck, testy dotknięte zmianą (`test-fast`),
 4. `git-commit`,
 5. review na diffie,
 6. `git-end`,
@@ -33,7 +33,8 @@ Problem zamiast pytania kończy się komentarzem `needs-human` z pytaniami na is
 
 ### Bramki i model
 
-- Bramki jakości to kroki `run:` z `.github/workflows/*.yml` i sekcja kontroli z overlayu. Lokalnie tylko szybkie. Pełny zestaw testów zostaje w CI.
+- Bramki jakości to kroki `run:` z `.github/workflows/*.yml` bez kroków testowych oraz komendy z `## Komendy` overlayu. Testy lokalnie idą przez wpis `test-fast <tier>` na ścieżkach dotkniętych ticketem. Bez wpisu `test-fast` bramką jest `pytest <pliki dotknięte ticketem>`.
+- `test-full <tier>` (pełny zestaw z pokryciem) odpala się tylko na żądanie albo w repo bez CI. Pełny zestaw zostaje w CI.
 - Model subagenta: `model: <nazwa>` w tekście celu. Bez wpisu używany jest model sesji.
 - Koszt: po każdym tickecie liczone są tokeny (input, cache_creation, cache_read, output), maksymalny kontekst i czas. Wynik trafia do `NIGHT-RUN REPORT`.
 
