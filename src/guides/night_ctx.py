@@ -32,8 +32,11 @@ DEFAULT_GATES = ("ruff check", DEFAULT_TEST_GATE)
 CI_TRIGGERS = ("pull_request", "pull_request_target", "push")
 _CI_EXCLUDE = re.compile(r"\b(deploy|publish|release|secret)\b", re.IGNORECASE)
 # Krok testowy CI puszcza cały zestaw — lokalnie zastępuje go `test-fast` z overlayu (#647).
-_CI_TEST = re.compile(r"\b(tests?|pytest|unittest|jest|vitest|playwright|cypress)\b", re.IGNORECASE)
-_FULL_SUITE_ENTRY = re.compile(r"^test-full\b", re.IGNORECASE)
+# Na komendzie bez `tests`: `ruff check src tests` to lint, nie krok testowy.
+_CI_TEST = re.compile(r"\b(test|pytest|unittest|jest|vitest|playwright|cypress)\b", re.IGNORECASE)
+_CI_TEST_NAME = re.compile(r"\b(tests?|pytest|unittest|jest|vitest|playwright|cypress)\b", re.IGNORECASE)
+# Etykieta wpisu `test-fast <tier>:` / `test-full <tier>:`, także w backtickach albo pogrubieniu.
+_TEST_ENTRY_LABEL = re.compile(r"^[`*\s]*test-(fast|full)\b[^:]*:\s*", re.IGNORECASE)
 _GATE_LIMIT = 4
 _GATE_TICK = re.compile(r"`([^`]+)`")
 CLEAN_SLATE_KEYS = (
@@ -164,7 +167,7 @@ def ci_gates(workspace: Path) -> list[str]:
                 if not command or _CI_EXCLUDE.search(command):
                     continue
                 name = str(step.get("name", ""))
-                if _CI_EXCLUDE.search(name) or _CI_TEST.search(command) or _CI_TEST.search(name):
+                if _CI_EXCLUDE.search(name) or _CI_TEST.search(command) or _CI_TEST_NAME.search(name):
                     continue
                 if command not in gates:
                     gates.append(command)
@@ -174,7 +177,12 @@ def ci_gates(workspace: Path) -> list[str]:
 def overlay_gates(overlay_text: str) -> list[str]:
     """Komendy z sekcji ``## Komendy`` overlayu — same komendy z backticków, bez ``test-full``."""
     gates: list[str] = []
-    entries = [e for e in overlay_commands(overlay_text, limit=100) if not _FULL_SUITE_ENTRY.match(e)]
+    entries: list[str] = []
+    for entry in overlay_commands(overlay_text, limit=100):
+        label = _TEST_ENTRY_LABEL.match(entry)
+        if label and label.group(1).lower() == "full":
+            continue
+        entries.append(entry[label.end() :] if label else entry)
     for entry in entries[:_GATE_LIMIT]:
         gates.extend(_GATE_TICK.findall(entry) or [entry])
     return gates

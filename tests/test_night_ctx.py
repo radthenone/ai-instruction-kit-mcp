@@ -238,6 +238,26 @@ class NightCtxTest(unittest.TestCase):
         self.assertNotIn("uv run pytest --cov", gates)
         self.assertIn("`task lints:backend:ruff:check`", gates)
 
+    def test_lint_step_on_tests_dir_and_formatted_test_full_entry(self) -> None:
+        # Lint z katalogiem `tests` to nie krok testowy; `test-full` w backtickach też odpada.
+        _init_repo(self.repo)
+        _write_overlay(
+            self.repo,
+            commands=("`test-fast web`: `bun run test -- <ścieżki>`", "`test-full web`: `bun run test:coverage`"),
+        )
+        _write_profile(self.repo)
+        workflows = self.repo / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text(
+            "name: CI\non: [pull_request]\njobs:\n  lint:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n      - name: Lint\n        run: uv run ruff check src tests\n",
+            encoding="utf-8",
+        )
+        gates = self._gates_line()
+        self.assertIn("`uv run ruff check src tests`", gates)
+        self.assertNotIn("test-full", gates)
+        self.assertNotIn("test:coverage", gates)
+
     def test_ci_test_step_without_overlay_gets_default_pytest(self) -> None:
         _init_repo(self.repo)
         _write_overlay(self.repo)
