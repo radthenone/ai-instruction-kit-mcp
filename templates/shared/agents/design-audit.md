@@ -30,8 +30,10 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
 0. **Świeżość połączenia.** Przed porównaniem sprawdź:
    - każdy slug z `.ai/design.json` (`artifacts.system`, `artifacts.canvas.*`) otwiera się przez MCP artefaktów; canvas, który się nie otwiera, zgłoś i pomiń jego ekrany (w raporcie jako „nieczytany”); nie otwiera się `artifacts.system` → w nagłówku raportu „kopia DS: nieczytana”, a pozycje z tokenów i komponentów w listach oznacz jako „niesprawdzone”;
    - wersja design systemu (`artifacts.system`) jest równa kopii w każdym canvasie (`designSystems` w `project/canvas.json`); stara kopia → zgłoś, że canvas trzeba odświeżyć, i oznacz to w nagłówku raportu;
+   - stan DS wg „Reguły rozstrzygania” w module `arch:design-link` (`project/design-system.json` i `project/tokens.json` przez MCP artefaktów `read_file`): `"editing": "code"` → DS z syncu z kodu; `meta.source` w `tokens.json` → DS zsynchronizowany z repo; ani jedno, ani drugie → `brak (DS edytowany ręcznie)` w nagłówku, a tokeny porównujesz wprost z `project/tokens.json`;
+   - świeżość, po kolei: `.design-sync/artifact.json` (jeśli jest zacommitowany) → `meta.ref` z `project/tokens.json` → `sync: nieznany`;
 <!-- clients: claude -->
-   - zmiany po ostatnim syncu: `git log` paczki tokenów i katalogów komponentów UI (konwencja `stack:frontend:ui-structure` albo ścieżki z `components`) od ostatniego commita `.design-sync/artifact.json`; są zmiany → zgłoś, że przed porównaniem człowiek musi uruchomić `/design-sync` (narzędzie działa tylko w jego sesji). Brak `.design-sync/artifact.json` → zgłoś brak pierwszego syncu;
+   - zmiany po ostatnim syncu (od commita `.design-sync/artifact.json`, gdy jest, albo od `meta.ref`): `git log` paczki tokenów i katalogów komponentów UI (konwencja `stack:frontend:ui-structure` albo ścieżki z `components`); są zmiany → zgłoś, że przed porównaniem człowiek musi uruchomić `/design-sync` (narzędzie działa tylko w jego sesji). Bez obu źródeł → `sync: nieznany`, bez zgadywania;
 <!-- /clients -->
 
 1. **Odczyt.**
@@ -53,7 +55,7 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
    # Design audit — YYYY-MM-DD
 
    - Design system: <slug> (wersja <v>); canvasy: <klucz>: <slug> (kopia DS: aktualna | stara)
-   - Sync: aktualny | wymaga syncu | brak pierwszego syncu | nieczytany
+   - Sync: aktualny | wymaga syncu | nieznany | brak (DS edytowany ręcznie) | nieczytany
    - Kod: <commit HEAD>
 
    ## Jest w kodzie, brakuje w designie

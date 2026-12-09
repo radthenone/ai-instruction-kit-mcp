@@ -11,10 +11,20 @@ Plansza w Claude Design i ekran w kodzie żyją osobno. Bez połączenia agent n
 | Miejsce | Co trzyma | Ograniczenie |
 |---|---|---|
 | konto claude.ai | artefakty i ich slugi | link bez konta właściciela nic nie otwiera |
-| `.design-sync/artifact.json` | powiązanie repo z design systemem dla `/design-sync` | tylko design system, bez canvasów i ekranów |
+| `.design-sync/artifact.json`, jeśli jest zacommitowany | powiązanie repo z design systemem dla `/design-sync` | tylko design system, bez canvasów i ekranów |
 | `project/canvas.json` w canvasie | plansze, widoki i kopię design systemu | żyje w artefakcie, nie w repo |
 
 Żadne z tych miejsc nie mówi, który ekran w kodzie odpowiada której planszy, ani nie trzyma decyzji. Dlatego kit dodaje `.ai/design.json`: jeden plik w gicie, czytany przez komendy i przez każdego klienta. Format opisuje [.ai/design.json](design-json.md).
+
+## Stan design systemu
+
+Design system to artefakt typu „Design System” w Claude. Samodzielny claude.ai/design zostaje zamknięty 2026-12-14, więc stan DS czytamy z artefaktu: `project/design-system.json` i `project/tokens.json`. Pierwszy pasujący wariant wygrywa:
+
+- `"editing": "code"`: DS z `/design-sync`. Kit nie zapisuje w nim nic.
+- `meta.source` w `project/tokens.json`: DS zsynchronizowany z repo. Świeżość z `meta.ref`.
+- Ani jedno, ani drugie: `brak (DS edytowany ręcznie)`. Tokeny porównuje się wprost z `project/tokens.json`.
+
+Świeżość bierze się po kolei z: `.design-sync/artifact.json` (jeśli jest zacommitowany) → `meta.ref` z `project/tokens.json` → „sync: nieznany”.
 
 ## Reguły rozstrzygania
 

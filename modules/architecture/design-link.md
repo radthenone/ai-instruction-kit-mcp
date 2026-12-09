@@ -50,6 +50,14 @@ Reguły stałe, niezależne od `visual`:
 - Tokeny mają jedno źródło: paczkę tokenów w kodzie. Design system dostaje je przez `/design-sync`, nigdy w drugą stronę.
 - `decisions` to wyjątki od powyższych reguł. Wyjątek powstaje po grillowaniu (`/grill-me`) i zapisuje się jako wpis w `decisions`.
 
+Stan DS czytasz z artefaktu: z indeksu `project/design-system.json` i `project/tokens.json`. Pierwszy pasujący wariant wygrywa:
+
+- `"editing": "code"` w `project/design-system.json`: DS z `/design-sync`. Kit nie zapisuje w nim nic.
+- `meta.source` w `project/tokens.json`: DS zsynchronizowany z repo. Świeżość z `meta.ref`.
+- Ani jedno, ani drugie: `brak (DS edytowany ręcznie)`. Tokeny porównujesz wprost z `project/tokens.json`.
+
+Świeżość bierze się po kolei z: `.design-sync/artifact.json` (jeśli jest zacommitowany) → `meta.ref` z `project/tokens.json` → „sync: nieznany”.
+
 ## Stany wyliczane
 
 Stanu nie zapisuje się w pliku. Wylicza się go z pól i z GitHuba:
@@ -86,7 +94,7 @@ Ręczna edycja pliku jest dozwolona tylko przez te komendy.
 - Odczyt i zapis artefaktów wymaga MCP artefaktów claude.ai, czyli klienta Claude.
 - Inni providerzy implementują wyłącznie ze speców w repo (`docs/design/<N>.md`).
 - `/design-sync` uruchamia tylko człowiek. Narzędzie DesignSync działa tylko w jego sesji.
-- Pierwszy sync zakłada `.design-sync/artifact.json`. Ten plik trzeba zacommitować.
+- `.design-sync/artifact.json` jest opcjonalny: gdy jest zacommitowany, świeżość liczy się z niego; gdy go nie ma, z `meta.ref` (patrz „Reguły rozstrzygania”).
 
 ## Powiązane
 
