@@ -10,6 +10,7 @@ Jeden plik, śledzony w gicie (nie wpisuj go do `.gitignore`). Artefakty wskazuj
 {
   "visual": "design",
   "artifacts": { "system": "<slug DS>", "canvas": { "<klucz>": "<slug canvasu>" } },
+  "assets": { "assets/<Grupa>/<nazwa>": "<ścieżka w repo albo lista ścieżek>" },
   "screens": {
     "<ekran>-web": { "canvas": "<klucz>", "board": "Main.dc.html", "view": "login", "spec": 486 }
   },
@@ -22,6 +23,7 @@ Jeden plik, śledzony w gicie (nie wpisuj go do `.gitignore`). Artefakty wskazuj
 
 - `visual` — `design` albo `code`, patrz „Reguły rozstrzygania”.
 - `artifacts.system` — slug design systemu. `artifacts.canvas` — mapa klucz → slug canvasu.
+- `assets` — mapa `assets/<Grupa>/<nazwa>` → ścieżka w repo albo lista ścieżek. Zasady w sekcji „Assety”.
 - `screens` — klucz `<ekran>-<tier>`. `canvas` wskazuje klucz z `artifacts.canvas`, `board` to plik planszy w canvasie, `view` to widok w prototypie (patrz „Ekran”), `spec` to numer issue ze speciem `docs/design/<N>.md`.
 - `components` — klucz to nazwa komponentu. `polish` to `null` albo wpis z PR (patrz „Kto zapisuje które pole”). `web` i `mobile` podają ścieżkę tylko wtedy, gdy komponent leży poza konwencją z `stack:frontend:ui-structure`.
 - `decisions` — wyjątki od reguł, zapisane po grillowaniu.
@@ -59,11 +61,20 @@ Stanu nie zapisuje się w pliku. Wylicza się go z pól i z GitHuba:
 
 Stan issue czyta się na żywo z GitHuba, nie z pliku.
 
+## Assety
+
+Assety design systemu (grupy `assetGroups` w indeksie DS) mapuje pole `assets` na pliki w repo. Klucz to `assets/<Grupa>/<nazwa>`, np. `assets/Pliki/hero-web-1280.webp`, a wartość to ścieżka w repo albo lista ścieżek.
+
+- Skąd dane: nazwa → `blob` z `project/design-system.json` (`assetGroups.<Grupa>.files.<nazwa>`); `blob` to `opaque_id` z `list_assets`.
+- Pary wyznacza się po `source_sha256` assetu DS i sha256 pliku w repo, nie po `sha256` assetu: serwer przerabia SVG, więc jego `sha256` się różni. Para może mieć inną nazwę po obu stronach.
+- Reguła kierunku: źródłem assetów jest repo. Nowy asset najpierw idzie PR-em do repo, dopiero potem do DS po zgodzie (`upload_asset` i wpis w indeksie). Indeks czytany tuż przed zapisem i zapisywany ostatni, z `lastChange`. Indeks z `"editing": "code"` zmienia tylko `/design-sync` uruchomiony przez człowieka. Asset stworzony w Design wchodzi do repo PR-em (`read_asset` po `blob`).
+
 ## Kto zapisuje które pole
 
 | Pole | Zapisuje | Uwagi |
 |------|----------|-------|
 | `artifacts`, `screens` (bez `spec`) | `design-link` | |
+| `assets` | `design-link` | mapa z parami po `source_sha256` |
 | `screens.*.spec` | `design-spec` | numer issue ze speciem |
 | `decisions` | `design-audit` | po grillowaniu |
 | `components.*.polish` | PR z czyszczeniem UI | `{ "tool": "<narzędzie>", "date": "YYYY-MM-DD", "pr": <numer PR> }` |

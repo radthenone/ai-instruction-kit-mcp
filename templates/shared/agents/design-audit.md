@@ -39,11 +39,13 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
    - Kod: paczka tokenów, komponenty UI web i mobile (konwencja albo ścieżki z `components`), ekrany z Tierów Profilu.
    - Kontrakt API: funkcje, które design może pokazywać (np. dostawcy logowania).
    - Spece `docs/design/<N>.md` dla ekranów z `spec` oraz `decisions` z `.ai/design.json`.
+   - Assety: `assetGroups` z `project/design-system.json`, `list_assets` (`blob`, `source_sha256`) oraz sha256 plików repo w katalogach zmapowanych w `assets`.
 
 2. **Trzy listy.** Każda pozycja ma: ekran albo komponent, co się różni, dowód (plik i linia w kodzie, plansza i widok w designie) oraz akcję.
    - **Jest w kodzie, brakuje w designie** (np. logowanie Google i Facebook, którego nie ma na planszy). Akcja: gotowe polecenie dla Claude w canvasie. Po zgodzie dopisz je jako notatkę na planszy przez MCP artefaktów (`edit_version`); bez zgody polecenie zostaje tylko w raporcie.
    - **Jest w designie, brakuje w kodzie** (np. przycisk Apple, tokeny bez odpowiednika w paczce). Akcja: issue przez `@KIT_CMD_PREFIX@create-task` (karta i akceptacja tej procedury) z etykietą `design: layout` (układ ekranu) albo `design: tokens` (tokeny) oraz plikiem docelowym z konwencji `stack:frontend:ui-structure` albo z `components`. Funkcja bez backendu nie idzie do kodu — reguła stała „Zachowanie wyznacza kod”.
    - **Konflikt** (jest po obu stronach, ale inaczej). Rozstrzyga `visual` albo reguły stałe z `arch:design-link`; wynik reguły zapisz jako akcję jednej z dwóch list wyżej. Reguły nie rozstrzygają → jedno pytanie do człowieka na każdy taki konflikt, kolejno (grill: pytanie, opcje, Twoja rekomendacja), i czekaj na odpowiedź. Każdą odpowiedź dopisz osobno do `decisions` jako `{ "id": "D<n+1>", "about": "<ekran>", "q": "…", "a": "…", "date": "YYYY-MM-DD" }`. Pozycja, dla której jest już decyzja w `decisions` (ten sam ekran i ta sama różnica), nie wraca jako konflikt — w raporcie dostaje odwołanie `D<n>`.
+   - **Assety** (trzy listy, porównanie po `source_sha256`, nie po `sha256`: serwer przerabia SVG): **Tylko w DS** — asset z `assetGroups` bez wpisu w `assets` i bez pliku repo o tym samym `source_sha256`; akcja: issue przez `@KIT_CMD_PREFIX@create-task`. **Tylko w repo** — plik w katalogu zmapowanej ścieżki bez wpisu w `assets` i bez assetu DS o tym samym `source_sha256` (liczone w katalogach, w których leżą zmapowane ścieżki); akcja: w raporcie. **Różny sha256** — para z `assets`, w której sha256 pliku repo różni się od `source_sha256` assetu DS (przy liście ścieżek każda ścieżka osobno); akcja: w raporcie, wymiana w DS po zgodzie zgodnie z regułą kierunku z `arch:design-link`.
 
 3. **Raport.** Nadpisz `docs/design/audit.md` w tym układzie:
 
@@ -62,6 +64,11 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
 
    ## Konflikty
    - <ekran>: <różnica> — reguła `<visual|reguła stała>` | decyzja D<n>
+
+   ## Assety
+   - Tylko w DS: <grupa>/<nazwa> — issue #<N> | odrzucone na karcie
+   - Tylko w repo: <ścieżka> — w raporcie
+   - Różny sha256: <klucz> → <ścieżka> — w raporcie
 
    ## Stany ekranów
    | Ekran | Stan |
@@ -82,7 +89,7 @@ Wykrycie T3 wyłącznie po zmiennej środowiskowej `T3CODE_THREAD_ID` (sprawdzen
 
 ## Degradacja
 
-Bez MCP artefaktów (inny klient albo brak połączenia) pomijasz krok 0 dla slugów i kopii DS oraz odczyt designu. Raport obejmuje tylko kod, spece i `decisions`, a pod nagłówkiem ma wyraźną linię „design nieczytany”. Listy wymagające designu oznaczasz jako „niesprawdzone”; notatek na planszy nie piszesz.
+Bez MCP artefaktów (inny klient albo brak połączenia) pomijasz krok 0 dla slugów i kopii DS oraz odczyt designu. Raport obejmuje tylko kod, spece i `decisions`, a pod nagłówkiem ma wyraźną linię „design nieczytany”. Listy wymagające designu oznaczasz jako „niesprawdzone”, a sekcję „Assety” jako „assety: niesprawdzone”, nie pustą listę. Tak samo przy błędzie albo braku dostępu do `list_assets` lub `project/design-system.json` (np. cudzy DS). Notatek na planszy nie piszesz.
 
 ## Poza zakresem
 
@@ -90,4 +97,4 @@ Tworzenie speców (`design-spec`), połączenie z artefaktami (`@KIT_CMD_PREFIX@
 
 ## Hand-back
 
-Stan (zapisane / zatrzymane / degradacja); branch; zmienione pliki; liczba pozycji w każdej liście; założone issue; dopisane notatki; nowe decyzje (`D<n>`); świeżość (kopia DS, sync).
+Stan (zapisane / zatrzymane / degradacja); branch; zmienione pliki; liczba pozycji w każdej liście (w tym trzy listy assetów); założone issue; dopisane notatki; nowe decyzje (`D<n>`); świeżość (kopia DS, sync).
