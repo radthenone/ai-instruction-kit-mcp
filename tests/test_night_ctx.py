@@ -258,6 +258,65 @@ class NightCtxTest(unittest.TestCase):
         self.assertNotIn("test-full", gates)
         self.assertNotIn("test:coverage", gates)
 
+    def test_ci_setup_steps_do_not_take_quick_gate_slots(self) -> None:
+        # #650: kroki instalacji i setupu z CI odpadają przed limitem 4, więc lint zostaje.
+        _init_repo(self.repo)
+        _write_overlay(
+            self.repo,
+            commands=("test-fast backend: `uv run pytest -n auto --no-cov <ścieżki>`",),
+        )
+        _write_profile(self.repo)
+        workflows = self.repo / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        (workflows / "ci.yml").write_text(
+            "name: CI\non: [pull_request]\njobs:\n  backend:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n"
+            "      - name: System packages\n"
+            "        run: sudo apt-get update && sudo apt-get install -y libpango-1.0-0\n"
+            "      - name: Sync\n        run: uv sync --frozen --all-extras\n"
+            "      - name: Frontend\n        run: npm ci\n"
+            "      - name: Install hooks\n        run: pre-commit install\n"
+            "      - name: Setup tooling\n        run: make tools\n"
+            "      - name: Lint\n        run: task lints:backend:ruff:check\n",
+            encoding="utf-8",
+        )
+        gates = self._gates_line()
+        self.assertIn("`uv run pytest -n auto --no-cov <ścieżki>`", gates)
+        self.assertIn("`task lints:backend:ruff:check`", gates)
+        for setup in ("apt-get", "uv sync", "npm ci", "pre-commit install", "make tools"):
+            self.assertNotIn(setup, gates)
+
+    def test_ci_setup_commands_are_not_quick_gates(self) -> None:
+        # #650: każda komenda instalacji / setupu z listy odpada, lint zostaje.
+        setup = (
+            "sudo apt-get update",
+            "apt install -y jq",
+            "uv sync --frozen",
+            "uv pip install -r requirements.txt",
+            "pip install -e .",
+            "npm install",
+            "pnpm install --frozen-lockfile",
+            "bun install",
+            "yarn install --immutable",
+            "poetry install --no-root",
+            "corepack enable",
+        )
+        _init_repo(self.repo)
+        _write_overlay(self.repo)
+        _write_profile(self.repo)
+        workflows = self.repo / ".github" / "workflows"
+        workflows.mkdir(parents=True)
+        steps = "".join(f"      - run: {cmd}\n" for cmd in setup)
+        (workflows / "ci.yml").write_text(
+            "name: CI\non: [pull_request]\njobs:\n  backend:\n    runs-on: ubuntu-latest\n"
+            "    steps:\n" + steps + "      - run: task lints:backend:ruff:check\n",
+            encoding="utf-8",
+        )
+        gates = self._gates_line()
+        self.assertIn("`task lints:backend:ruff:check`", gates)
+        for cmd in setup:
+            self.assertNotIn(cmd, gates)
+
     def test_ci_test_step_without_overlay_gets_default_pytest(self) -> None:
         _init_repo(self.repo)
         _write_overlay(self.repo)
