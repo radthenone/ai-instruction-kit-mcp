@@ -49,6 +49,8 @@ Jeden plik połączenia repo z Claude Design. Jest śledzony w gicie, nie wpisuj
 
 Ręczna edycja pliku poza tymi komendami nie jest dozwolona. Każda komenda po zapisie sprawdza, że plik parsuje się jako JSON.
 
+Reguła kierunku dla assetów: źródłem assetów jest repo. Nowy asset najpierw idzie PR-em do repo, dopiero potem do DS po zgodzie. Indeks DS z `"editing": "code"` zmienia tylko `/design-sync` uruchomiony przez człowieka. Szczegóły: moduł `arch:design-link`, sekcja „Assety”.
+
 ## Stany wyliczane
 
 Stanu nie zapisujesz w pliku. Kit wylicza go z pól i ze stanu issue na GitHubie, czytanego na żywo:

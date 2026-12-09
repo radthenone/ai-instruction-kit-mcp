@@ -18,7 +18,7 @@ Zmiany w repo każda komenda prowadzi zwykłą ścieżką: `git-start`, `git-com
 /kit-ai:design-link
 ```
 
-Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slugi. Czyta `project/canvas.json`, pokazuje kartę ekranów (`<ekran>-<tier>`) i zapisuje dopiero po akceptacji. O `visual` pyta raz, przy pierwszym zapisie. Paruje assety DS z plikami repo po `source_sha256`. Na koniec pyta osobno, czy dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie.
+Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slugi. Czyta `project/canvas.json`, pokazuje kartę ekranów (`<ekran>-<tier>`) i zapisuje dopiero po akceptacji. O `visual` pyta raz, przy pierwszym zapisie. Paruje assety DS z plikami repo po `source_sha256`; kierunek jak w `arch:design-link`: źródłem assetów jest repo. Na koniec pyta osobno, czy dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie.
 
 ## design-audit
 

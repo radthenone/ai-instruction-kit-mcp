@@ -64,5 +64,32 @@ class TestDesignAssetDocs(unittest.TestCase):
         self.assertIn("`assets`", _read(DESIGN_DOCS / "komendy.md"))
 
 
+class TestDesignAssetReviewFixes(unittest.TestCase):
+    """Poprawki po review #653: kierunek w docs, degradacja `list_assets`, listy ścieżek, pominięcie assetów."""
+
+    def test_design_json_states_direction_rule(self) -> None:
+        text = _read(DESIGN_DOCS / "design-json.md")
+        self.assertIn("źródłem assetów jest repo", text)
+        self.assertIn('"editing": "code"', text)
+
+    def test_komendy_points_to_direction_rule(self) -> None:
+        self.assertIn("źródłem assetów jest repo", _read(DESIGN_DOCS / "komendy.md"))
+
+    def test_design_audit_degrades_when_list_assets_fails(self) -> None:
+        self.assertIn("przy błędzie albo braku dostępu do `list_assets`", _read(AGENTS / "design-audit.md"))
+
+    def test_design_audit_compares_each_path_of_a_list(self) -> None:
+        self.assertIn("każda ścieżka osobno", _read(AGENTS / "design-audit.md"))
+
+    def test_design_link_skips_assets_instead_of_failing(self) -> None:
+        text = _read(AGENTS / "design-link.md")
+        self.assertIn("pomijasz pary assetów", text)
+        requirements = next(line for line in text.splitlines() if line.startswith("Wymaga klienta Claude"))
+        self.assertNotIn("list_assets", requirements)
+
+    def test_design_link_asks_for_asset_dirs_on_card(self) -> None:
+        self.assertIn("pokazanych na karcie do korekty", _read(AGENTS / "design-link.md"))
+
+
 if __name__ == "__main__":
     unittest.main()

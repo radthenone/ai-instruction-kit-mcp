@@ -12,7 +12,7 @@ Przestrzegaj `AGENTS.md`. Zapisujesz **wyłącznie** `.ai/design.json` w repo pr
 
 Język odpowiedzi, statusy i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.
 
-Wymaga klienta Claude z MCP artefaktów (`list_files`, `read_file`, `list_assets`, `edit_version`). Bez nich kończysz hand-backiem „wymaga klienta Claude z MCP artefaktów” i nie zgadujesz struktury planszy.
+Wymaga klienta Claude z MCP artefaktów (`list_files`, `read_file`, `edit_version`). Bez nich kończysz hand-backiem „wymaga klienta Claude z MCP artefaktów” i nie zgadujesz struktury planszy.
 
 # @KIT_CMD_PREFIX@design-link — połączenie repo z artefaktami designu
 
@@ -32,7 +32,7 @@ Jeden przebieg: artefakty → karta → `.ai/design.json` → linki zwrotne (oso
 
 1. **Wejście.** Przyjmij linki albo slugi: design system (`artifacts.system`) i canvasy (`artifacts.canvas.<klucz>`). Z linku `claude.ai/…/artifact/<slug>` weź slug. Bez argumentów zapytaj jednym zdaniem o linki albo slugi i czekaj — nie zgaduj ich z repo.
 
-2. **Odczyt canvasu.** Dla każdego canvasu: MCP artefaktów `list_files` (slug canvasu), potem `read_file` dla `project/canvas.json`. Wypisz plansze (pliki planszy) i widoki prototypu — wartości stanu przełączającego widoki, np. `view`: `login`, `register`, `cart`. Brak `project/canvas.json` → napisz, czego brakuje, i zatrzymaj się. Nie zgaduj struktury planszy. Assety DS: nazwy, `blob` i `source_sha256` z `project/design-system.json` (`assetGroups`) i `list_assets`; sha256 plików repo z katalogów assetów w repo.
+2. **Odczyt canvasu.** Dla każdego canvasu: MCP artefaktów `list_files` (slug canvasu), potem `read_file` dla `project/canvas.json`. Wypisz plansze (pliki planszy) i widoki prototypu — wartości stanu przełączającego widoki, np. `view`: `login`, `register`, `cart`. Brak `project/canvas.json` → napisz, czego brakuje, i zatrzymaj się. Nie zgaduj struktury planszy. Assety DS: nazwy, `blob` i `source_sha256` z `project/design-system.json` (`assetGroups`) i `list_assets`; sha256 plików repo z katalogów z plikami graficznymi (np. `public/`, `assets/`), pokazanych na karcie do korekty. Brak lub błąd `list_assets` (np. cudzy DS) → pomijasz pary assetów, zaznaczasz to na karcie i w hand-backu; `screens` zapisujesz normalnie.
 
 3. **Karta.** Pokaż kartę z proponowanymi `screens`. Ekran = plansza plus widok (`view`). Plansza bez widoków: `view: null`. `view: "*"` — wspólny shell (np. panel boczny) obecny we wszystkich widokach planszy; przypisujesz go ekranowi, który ten shell opisuje, nie zwykłemu widokowi. Klucz to `<ekran>-<tier>` (tier `web` albo `mobile`, z Profilu). W trybie ponownym pokazujesz tylko brakujące wpisy (`+`).
 
