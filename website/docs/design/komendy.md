@@ -4,7 +4,7 @@ Trzy komendy kita i jedna wbudowana w Claude Code. Komendy kita instalują się 
 
 | Komenda | Co robi | Zapisuje |
 |---|---|---|
-| `design-link` | łączy repo z design systemem i canvasami | `artifacts`, `screens` (bez `spec`) |
+| `design-link` | łączy repo z design systemem i canvasami | `artifacts`, `assets`, `screens` (bez `spec`) |
 | `design-audit` | porównuje kod z artefaktami: trzy listy z akcjami | `docs/design/audit.md`, `decisions` |
 | `design-spec <N>` | zamienia planszę i widok w spec layoutu | `docs/design/<N>.md`, `screens.*.spec` |
 | `/design-sync` | wbudowana w Claude Code, tylko człowiek | paczka tokenów → design system |
@@ -18,7 +18,7 @@ Zmiany w repo każda komenda prowadzi zwykłą ścieżką: `git-start`, `git-com
 /kit-ai:design-link
 ```
 
-Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slugi. Czyta `project/canvas.json`, pokazuje kartę ekranów (`<ekran>-<tier>`) i zapisuje dopiero po akceptacji. O `visual` pyta raz, przy pierwszym zapisie. Na koniec pyta osobno, czy dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie.
+Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slugi. Czyta `project/canvas.json`, pokazuje kartę ekranów (`<ekran>-<tier>`) i zapisuje dopiero po akceptacji. O `visual` pyta raz, przy pierwszym zapisie. Paruje assety DS z plikami repo po `source_sha256`. Na koniec pyta osobno, czy dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie.
 
 ## design-audit
 
@@ -26,7 +26,7 @@ Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slug
 /kit-ai:design-audit
 ```
 
-Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów. Potem daje trzy listy. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
+Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów. Potem daje trzy listy. Osobno porównuje assety (tylko w DS, tylko w repo, różny sha256) po `source_sha256`. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
 
 ## design-spec
 
