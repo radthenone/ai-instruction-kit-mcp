@@ -35,6 +35,16 @@ _CI_EXCLUDE = re.compile(r"\b(deploy|publish|release|secret)\b", re.IGNORECASE)
 # Na komendzie bez `tests`: `ruff check src tests` to lint, nie krok testowy.
 _CI_TEST = re.compile(r"\b(test|pytest|unittest|jest|vitest|playwright|cypress)\b", re.IGNORECASE)
 _CI_TEST_NAME = re.compile(r"\b(tests?|pytest|unittest|jest|vitest|playwright|cypress)\b", re.IGNORECASE)
+# Przygotowanie środowiska (apt, instalacja zależności) — nie bramka; wycinane przed limitem (#650).
+_CI_SETUP = re.compile(
+    r"\bapt(?:-get)?\b"
+    r"|\buv\s+(?:sync|pip\s+install)\b"
+    r"|\bpip3?\s+install\b"
+    r"|\b(?:npm\s+(?:ci|install)|pnpm\s+install|bun\s+install|yarn\s+install|poetry\s+install)\b"
+    r"|\bcorepack\s+enable\b",
+    re.IGNORECASE,
+)
+_CI_SETUP_NAME = re.compile(r"install|setup", re.IGNORECASE)
 # Etykieta wpisu `test-fast <tier>:` / `test-full <tier>:`, także w backtickach albo pogrubieniu.
 _TEST_ENTRY_LABEL = re.compile(r"^[`*\s]*test-(fast|full)\b[^:]*:\s*", re.IGNORECASE)
 _GATE_LIMIT = 4
@@ -133,7 +143,7 @@ def _ci_triggers(raw: object) -> bool:
 
 
 def ci_gates(workspace: Path) -> list[str]:
-    """Kroki ``run:`` z workflow na PR/push, bez deploy / publikacji / sekretów i bez testów.
+    """Kroki ``run:`` z workflow na PR/push, bez deploy / publikacji / sekretów, testów i setupu.
 
     Krok testowy CI to pełny zestaw; lokalną bramką testów jest ``test-fast`` z overlayu
     albo ``DEFAULT_TEST_GATE`` (#647).
@@ -168,6 +178,8 @@ def ci_gates(workspace: Path) -> list[str]:
                     continue
                 name = str(step.get("name", ""))
                 if _CI_EXCLUDE.search(name) or _CI_TEST.search(command) or _CI_TEST_NAME.search(name):
+                    continue
+                if _CI_SETUP.search(command) or _CI_SETUP_NAME.search(name):
                     continue
                 if command not in gates:
                     gates.append(command)
