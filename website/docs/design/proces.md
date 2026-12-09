@@ -24,7 +24,7 @@ design system + canvas                      .ai/design.json
        │                                          │    kod ekranu wg speca
        │                                          │
        │◄─────── 7. /design-sync (człowiek) ──────┤ paczka tokenów,
-       │                                          │ .design-sync/artifact.json
+       │                                          │ project/design-system.json, project/tokens.json
        │                                          │ 8. visual: design → code
        │                                          │    (wygląd wyznacza kod)
        │                                          │ 9. polish: components.*.polish
