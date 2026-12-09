@@ -53,7 +53,7 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
    # Design audit — YYYY-MM-DD
 
    - Design system: <slug> (wersja <v>); canvasy: <klucz>: <slug> (kopia DS: aktualna | stara)
-   - Sync: aktualny | wymaga syncu | sync: nieznany | brak (DS edytowany ręcznie) | nieczytany
+   - Sync: aktualny | wymaga syncu | nieznany | brak (DS edytowany ręcznie) | nieczytany
    - Kod: <commit HEAD>
 
    ## Jest w kodzie, brakuje w designie

@@ -21,7 +21,8 @@ CLAUDE_ONLY = ("Claude Design", "claude.ai/design", "/design-sync")
 DS_MODULE = KIT_ROOT / "modules" / "architecture" / "design-link.md"
 DS_HANDOFF = KIT_ROOT / "templates" / "shared" / "docs" / "design-handoff.md"
 DS_STATE_TEXTS = (DS_MODULE, AGENTS / "design-audit.md", DS_HANDOFF)
-DS_TEXTS = (*DS_STATE_TEXTS, AGENTS / "design-link.md")
+DESIGN_DOCS = tuple(sorted((KIT_ROOT / "website" / "docs" / "design").glob("*.md")))
+DS_TEXTS = (*DS_STATE_TEXTS, AGENTS / "design-link.md", *DESIGN_DOCS)
 DS_STATES = ('"editing": "code"', "meta.source", "meta.ref", "brak (DS edytowany ręcznie)")
 FRESHNESS_CHAIN = re.compile(r"artifact\.json[^\n]*→[^\n]*meta\.ref[^\n]*→[^\n]*sync: nieznany")
 
@@ -135,7 +136,15 @@ class TestDesignSyncStates(unittest.TestCase):
             self.assertNotIn("brak pierwszego syncu", text, path.name)
             for line in text.splitlines():
                 if "artifact.json" in line:
-                    self.assertRegex(line, r"jeśli|gdy|tylko", f"{path.name}: {line}")
+                    self.assertRegex(line, r"(?i)\b(jeśli|gdy|opcjonalny)\b", f"{path.name}: {line}")
+
+    def test_report_header_value_has_no_label_prefix(self) -> None:
+        """Nagłówek raportu `- Sync:` podaje wartość bez prefiksu „sync:” (review #654)."""
+        text = (AGENTS / "design-audit.md").read_text(encoding="utf-8")
+        header = [line for line in text.splitlines() if "- Sync:" in line]
+        self.assertEqual(len(header), 1)
+        self.assertIn("| nieznany |", header[0])
+        self.assertNotIn("sync: nieznany", header[0])
 
     def test_design_link_skips_readme_for_editing_code(self) -> None:
         text = (AGENTS / "design-link.md").read_text(encoding="utf-8")
