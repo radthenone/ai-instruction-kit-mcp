@@ -18,6 +18,12 @@ AGENTS = KIT_ROOT / "templates" / "shared" / "agents"
 BLOCK = re.compile(r"<!-- clients: claude -->\n(.*?)<!-- /clients -->", re.DOTALL)
 HANDOFF = "docs/agents/design-handoff.md"
 CLAUDE_ONLY = ("Claude Design", "claude.ai/design", "/design-sync")
+DS_MODULE = KIT_ROOT / "modules" / "architecture" / "design-link.md"
+DS_HANDOFF = KIT_ROOT / "templates" / "shared" / "docs" / "design-handoff.md"
+DS_STATE_TEXTS = (DS_MODULE, AGENTS / "design-audit.md", DS_HANDOFF)
+DS_TEXTS = (*DS_STATE_TEXTS, AGENTS / "design-link.md")
+DS_STATES = ('"editing": "code"', "meta.source", "meta.ref", "brak (DS edytowany ręcznie)")
+FRESHNESS_CHAIN = re.compile(r"artifact\.json[^\n]*→[^\n]*meta\.ref[^\n]*→[^\n]*sync: nieznany")
 
 
 def _profile(root: Path, *, clients: str, web: str = "none", mobile: str = "none") -> Path:
@@ -110,6 +116,31 @@ class TestDesignTokensPending(unittest.TestCase):
         rows = [line for line in self._rule().splitlines() if line.startswith("| #J | skipped:")]
         self.assertEqual(len(rows), 1)
         self.assertIn("skipped: design tokens pending (#M)", rows[0])
+
+
+class TestDesignSyncStates(unittest.TestCase):
+    """Stan DS i świeżość z artefaktu, nie z zakładanego pliku (#654)."""
+
+    def test_states_and_freshness_chain_described(self) -> None:
+        for path in DS_STATE_TEXTS:
+            text = path.read_text(encoding="utf-8")
+            for needle in DS_STATES:
+                self.assertIn(needle, text, path.name)
+            self.assertRegex(text, FRESHNESS_CHAIN, path.name)
+
+    def test_artifact_file_never_assumed_to_exist(self) -> None:
+        for path in DS_TEXTS:
+            text = path.read_text(encoding="utf-8")
+            self.assertNotIn("Pierwszy sync", text, path.name)
+            self.assertNotIn("brak pierwszego syncu", text, path.name)
+            for line in text.splitlines():
+                if "artifact.json" in line:
+                    self.assertRegex(line, r"jeśli|gdy|tylko", f"{path.name}: {line}")
+
+    def test_design_link_skips_readme_for_editing_code(self) -> None:
+        text = (AGENTS / "design-link.md").read_text(encoding="utf-8")
+        self.assertIn('"editing": "code"', text)
+        self.assertIn("README pomijasz", text)
 
 
 class TestBootstrapGate(_BootstrapTestCase):

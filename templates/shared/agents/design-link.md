@@ -47,7 +47,7 @@ Jeden przebieg: artefakty → karta → `.ai/design.json` → linki zwrotne (oso
 
 4. **Zapis `.ai/design.json`** — dopiero po akceptacji karty. Plik nie istnieje → utwórz go. Pole `visual` pytasz raz (`design` albo `code`, domyślnie `design`); w trybie ponownym `visual` zostaje, nie pytasz o nie. Zapisujesz tylko `artifacts` i `screens` (bez `spec`). W trybie ponownym dopisujesz brakujące wpisy; istniejących `screens`, `decisions` i `components` nie ruszasz. Plik zostaje śledzony w gicie — nie dopisuj go do `.gitignore`. Po zapisie sprawdź, że plik parsuje się jako JSON.
 
-5. **Linki zwrotne (osobna zgoda).** Zapytaj osobno: „Dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie?”. `<owner>/<repo>` weź z `git remote get-url origin`. Tak → dopisz tylko tę jedną linię przez MCP artefaktów (`edit_version`), reszty dokumentu nie zmieniaj. Nie → pomiń i zaznacz to w hand-backu. Bez zgody nie zapisujesz nic w artefaktach.
+5. **Linki zwrotne (osobna zgoda).** Najpierw odczytaj `project/design-system.json` (MCP artefaktów `read_file`). Gdy `"editing": "code"`, DS jest z syncu z kodu: następny sync usunąłby linię z README, więc README pomijasz, pytasz tylko o notatkę na canvasie, a w hand-backu piszesz, że README pominięto. W pozostałych przypadkach zapytaj osobno: „Dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie?”. `<owner>/<repo>` weź z `git remote get-url origin`. Tak → dopisz tylko tę jedną linię przez MCP artefaktów (`edit_version`), reszty dokumentu nie zmieniaj. Nie → pomiń i zaznacz to w hand-backu. Bez zgody nie zapisujesz nic w artefaktach.
 
 6. **Repo.** Zmianę w repo prowadź zwykłą ścieżką kita: `@KIT_CMD_PREFIX@git-start` (issue i branch), potem `@KIT_CMD_PREFIX@git-commit`, review i `@KIT_CMD_PREFIX@git-end`. Nie commituj na `dev` ani `main`.
 
@@ -57,4 +57,4 @@ Jeden przebieg: artefakty → karta → `.ai/design.json` → linki zwrotne (oso
 
 ## Hand-back
 
-Stan (zapisane / pominięte / zatrzymane); branch; zmienione pliki; liczba ekranów; karta zaakceptowana (tak / nie); linki zwrotne (zapisane / pominięte).
+Stan (zapisane / pominięte / zatrzymane); branch; zmienione pliki; liczba ekranów; karta zaakceptowana (tak / nie); linki zwrotne (zapisane / pominięte; README pominięte przy `editing: code`).

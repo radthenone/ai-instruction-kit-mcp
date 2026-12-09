@@ -10,6 +10,16 @@ Komendy designu (wymagają klienta Claude z MCP artefaktów):
 - `@KIT_CMD_PREFIX@design-audit` — porównuje kod z artefaktami i zakłada issue na różnice.
 - `@KIT_CMD_PREFIX@design-spec <N>` — zamienia planszę i widok w spec `docs/design/<N>.md`.
 
+## Design system
+
+Design system to artefakt typu „Design System” w Claude. Samodzielny claude.ai/design zostaje zamknięty 2026-12-14. Stan DS czytasz z artefaktu (`project/design-system.json` i `project/tokens.json`), nie z repo. Pierwszy pasujący wariant wygrywa:
+
+- `"editing": "code"` w `project/design-system.json`: DS z `/design-sync`. Kit nie zapisuje w nim nic.
+- `meta.source` w `project/tokens.json`: DS zsynchronizowany z repo. Świeżość z `meta.ref`.
+- Ani jedno, ani drugie: `brak (DS edytowany ręcznie)`. Tokeny porównujesz wprost z `project/tokens.json`.
+
+Świeżość bierze się po kolei z: `.design-sync/artifact.json` (jeśli jest zacommitowany) → `meta.ref` z `project/tokens.json` → „sync: nieznany”.
+
 ## `design: layout` — nowy albo zmieniany ekran
 
 Stan wejściowy: `design: layout` + `ready-for-human` (czeka na sesję designu).

@@ -26,7 +26,7 @@ Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slug
 /kit-ai:design-audit
 ```
 
-Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów. Potem daje trzy listy. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
+Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów (DS edytowany ręcznie: tokeny porównuje z `project/tokens.json`). Potem daje trzy listy. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
 
 ## design-spec
 
@@ -39,7 +39,7 @@ Wymaga issue z etykietą `design: layout`. Zamknięte issue odrzuca. Bez argumen
 
 ## /design-sync
 
-Komenda wbudowana w Claude Code, nie kita. Uruchamia ją tylko człowiek: narzędzie DesignSync działa wyłącznie w jego sesji. Agent nigdy jej nie woła, najwyżej mówi, że trzeba ją uruchomić. Pierwszy sync zakłada `.design-sync/artifact.json`. Zacommituj ten plik: `design-audit` liczy od niego zmiany po ostatnim syncu.
+Komenda wbudowana w Claude Code, nie kita. Uruchamia ją tylko człowiek: narzędzie DesignSync działa wyłącznie w jego sesji. Agent nigdy jej nie woła, najwyżej mówi, że trzeba ją uruchomić. Jeśli `.design-sync/artifact.json` jest zacommitowany, `design-audit` liczy od niego zmiany po ostatnim syncu; bez niego liczy od `meta.ref` w `project/tokens.json`.
 
 ## Bramki night-run
 
