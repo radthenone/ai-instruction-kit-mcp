@@ -10,6 +10,7 @@ Jeden plik, śledzony w gicie (nie wpisuj go do `.gitignore`). Artefakty wskazuj
 {
   "visual": "design",
   "artifacts": { "system": "<slug DS>", "canvas": { "<klucz>": "<slug canvasu>" } },
+  "assets": { "assets/<Grupa>/<nazwa>": "<ścieżka w repo albo lista ścieżek>" },
   "screens": {
     "<ekran>-web": { "canvas": "<klucz>", "board": "Main.dc.html", "view": "login", "spec": 486 }
   },
@@ -22,6 +23,7 @@ Jeden plik, śledzony w gicie (nie wpisuj go do `.gitignore`). Artefakty wskazuj
 
 - `visual` — `design` albo `code`, patrz „Reguły rozstrzygania”.
 - `artifacts.system` — slug design systemu. `artifacts.canvas` — mapa klucz → slug canvasu.
+- `assets` — mapa `assets/<Grupa>/<nazwa>` → ścieżka w repo albo lista ścieżek. Zasady w sekcji „Assety”.
 - `screens` — klucz `<ekran>-<tier>`. `canvas` wskazuje klucz z `artifacts.canvas`, `board` to plik planszy w canvasie, `view` to widok w prototypie (patrz „Ekran”), `spec` to numer issue ze speciem `docs/design/<N>.md`.
 - `components` — klucz to nazwa komponentu. `polish` to `null` albo wpis z PR (patrz „Kto zapisuje które pole”). `web` i `mobile` podają ścieżkę tylko wtedy, gdy komponent leży poza konwencją z `stack:frontend:ui-structure`.
 - `decisions` — wyjątki od reguł, zapisane po grillowaniu.
@@ -48,6 +50,14 @@ Reguły stałe, niezależne od `visual`:
 - Tokeny mają jedno źródło: paczkę tokenów w kodzie. Design system dostaje je przez `/design-sync`, nigdy w drugą stronę.
 - `decisions` to wyjątki od powyższych reguł. Wyjątek powstaje po grillowaniu (`/grill-me`) i zapisuje się jako wpis w `decisions`.
 
+Stan DS czytasz z artefaktu: z indeksu `project/design-system.json` i `project/tokens.json`. Pierwszy pasujący wariant wygrywa:
+
+- `"editing": "code"` w `project/design-system.json`: DS z `/design-sync`. Kit nie zapisuje w nim nic.
+- `meta.source` w `project/tokens.json`: DS zsynchronizowany z repo. Świeżość z `meta.ref`.
+- Ani jedno, ani drugie: `brak (DS edytowany ręcznie)`. Tokeny porównujesz wprost z `project/tokens.json`.
+
+Świeżość bierze się po kolei z: `.design-sync/artifact.json` (jeśli jest zacommitowany) → `meta.ref` z `project/tokens.json` → „sync: nieznany”.
+
 ## Stany wyliczane
 
 Stanu nie zapisuje się w pliku. Wylicza się go z pól i z GitHuba:
@@ -59,11 +69,20 @@ Stanu nie zapisuje się w pliku. Wylicza się go z pól i z GitHuba:
 
 Stan issue czyta się na żywo z GitHuba, nie z pliku.
 
+## Assety
+
+Assety design systemu (grupy `assetGroups` w indeksie DS) mapuje pole `assets` na pliki w repo. Klucz to `assets/<Grupa>/<nazwa>`, np. `assets/Pliki/hero-web-1280.webp`, a wartość to ścieżka w repo albo lista ścieżek.
+
+- Skąd dane: nazwa → `blob` z `project/design-system.json` (`assetGroups.<Grupa>.files.<nazwa>`); `blob` to `opaque_id` z `list_assets`.
+- Pary wyznacza się po `source_sha256` assetu DS i sha256 pliku w repo, nie po `sha256` assetu: serwer przerabia SVG, więc jego `sha256` się różni. Para może mieć inną nazwę po obu stronach.
+- Reguła kierunku: źródłem assetów jest repo. Nowy asset najpierw idzie PR-em do repo, dopiero potem do DS po zgodzie (`upload_asset` i wpis w indeksie). Indeks czytany tuż przed zapisem i zapisywany ostatni, z `lastChange`. Indeks z `"editing": "code"` zmienia tylko `/design-sync` uruchomiony przez człowieka. Asset stworzony w Design wchodzi do repo PR-em (`read_asset` po `blob`).
+
 ## Kto zapisuje które pole
 
 | Pole | Zapisuje | Uwagi |
 |------|----------|-------|
 | `artifacts`, `screens` (bez `spec`) | `design-link` | |
+| `assets` | `design-link` | mapa z parami po `source_sha256` |
 | `screens.*.spec` | `design-spec` | numer issue ze speciem |
 | `decisions` | `design-audit` | po grillowaniu |
 | `components.*.polish` | PR z czyszczeniem UI | `{ "tool": "<narzędzie>", "date": "YYYY-MM-DD", "pr": <numer PR> }` |
@@ -75,7 +94,7 @@ Ręczna edycja pliku jest dozwolona tylko przez te komendy.
 - Odczyt i zapis artefaktów wymaga MCP artefaktów claude.ai, czyli klienta Claude.
 - Inni providerzy implementują wyłącznie ze speców w repo (`docs/design/<N>.md`).
 - `/design-sync` uruchamia tylko człowiek. Narzędzie DesignSync działa tylko w jego sesji.
-- Pierwszy sync zakłada `.design-sync/artifact.json`. Ten plik trzeba zacommitować.
+- `.design-sync/artifact.json` jest opcjonalny: gdy jest zacommitowany, świeżość liczy się z niego; gdy go nie ma, z `meta.ref` (patrz „Reguły rozstrzygania”).
 
 ## Powiązane
 
