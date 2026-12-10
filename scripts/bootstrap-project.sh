@@ -564,7 +564,8 @@ install_design_handoff() {
   if [[ " ${CLIENTS_LIST[*]} " == *" claude "* ]]; then
     if [[ " $PROFILE_TIERS " == *" client "* ]]; then
       mkdir -p "$TARGET/docs/agents"
-      copy_prefixed shared "$KIT_ROOT/templates/shared/docs/design-handoff.md" "$TARGET/$DESIGN_HANDOFF"
+      # Cel claude (#658): plik tylko dla Claude, komendy z prefiksem /kit-ai:, nie neutralne /.
+      copy_prefixed claude "$KIT_ROOT/templates/shared/docs/design-handoff.md" "$TARGET/$DESIGN_HANDOFF"
       echo "  + $DESIGN_HANDOFF (sesja designu: Claude Code)"
     else
       kit_rm "$DESIGN_HANDOFF"
@@ -661,7 +662,8 @@ install_night_run_t3() {
   esac
   copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/t3.md" "$TARGET/.ai/night-run-t3.md"
   echo "  + .ai/night-run-t3.md (karta transportu T3 /kit-ai:night-run)"
-  copy_prefixed shared "$KIT_ROOT/templates/shared/design/t3.md" "$TARGET/.ai/design-t3.md"
+  # Cel claude (#658): karta komend designu tylko dla Claude.
+  copy_prefixed claude "$KIT_ROOT/templates/shared/design/t3.md" "$TARGET/.ai/design-t3.md"
   echo "  + .ai/design-t3.md (karta transportu T3 komend designu)"
 }
 

@@ -4,12 +4,12 @@ Trzy komendy kita i jedna wbudowana w Claude Code. Komendy kita instalują się 
 
 | Komenda | Co robi | Zapisuje |
 |---|---|---|
-| `design-link` | łączy repo z design systemem i canvasami | `artifacts`, `assets`, `screens` (bez `spec`) |
-| `design-audit` | porównuje kod z artefaktami: trzy listy z akcjami | `docs/design/audit.md`, `decisions` |
-| `design-spec <N>` | zamienia planszę i widok w spec layoutu | `docs/design/<N>.md`, `screens.*.spec` |
+| `/kit-ai:design-link` | łączy repo z design systemem i canvasami | `artifacts`, `assets`, `screens` (bez `spec`) |
+| `/kit-ai:design-audit` | porównuje kod z artefaktami: trzy listy z akcjami | `docs/design/audit.md`, `decisions` |
+| `/kit-ai:design-spec <N>` | zamienia planszę i widok w spec layoutu | `docs/design/<N>.md`, `screens.*.spec` |
 | `/design-sync` | wbudowana w Claude Code, tylko człowiek | paczka tokenów → design system |
 
-Zmiany w repo każda komenda prowadzi zwykłą ścieżką: `git-start`, `git-commit`, review, `git-end`. Żadna nie commituje na gałąź bazową.
+Zmiany w repo każda komenda prowadzi zwykłą ścieżką: `/kit-ai:git-start`, `/kit-ai:git-commit`, review, `/kit-ai:git-end`. Żadna nie commituje na gałąź bazową.
 
 ## design-link
 
@@ -26,7 +26,7 @@ Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slug
 /kit-ai:design-audit
 ```
 
-Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów (DS edytowany ręcznie: tokeny porównuje z `project/tokens.json`). Potem daje trzy listy. Osobno porównuje assety (tylko w DS, tylko w repo, różny sha256) po `source_sha256`. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
+Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów (DS edytowany ręcznie: tokeny porównuje z `project/tokens.json`). Potem daje trzy listy. Osobno porównuje assety (tylko w DS, tylko w repo, różny sha256) po `source_sha256`. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `/kit-ai:create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
 
 ## design-spec
 
@@ -43,7 +43,7 @@ Komenda wbudowana w Claude Code, nie kita. Uruchamia ją tylko człowiek: narzę
 
 ## Bramki night-run
 
-`night-run` sprawdza etykiety designu u każdego klienta, także przy `ready-for-agent`:
+`/kit-ai:night-run` sprawdza etykiety designu u każdego klienta, także przy `ready-for-agent`:
 
 | Stan issue | Wynik |
 |---|---|
@@ -64,7 +64,7 @@ Przy istniejącym `.ai/design.json` `review-ui` dodaje do tabeli:
 ## Ograniczenia klientów
 
 - Odczyt i zapis artefaktów wymaga MCP artefaktów claude.ai, czyli klienta Claude.
-- `design-link` i `design-spec` bez MCP artefaktów kończą się hand-backiem „wymaga klienta Claude z MCP artefaktów”.
-- `design-audit` bez MCP artefaktów działa w degradacji: raport obejmuje kod, spece i `decisions`, z linią „design nieczytany”.
+- `/kit-ai:design-link` i `/kit-ai:design-spec` bez MCP artefaktów kończą się hand-backiem „wymaga klienta Claude z MCP artefaktów”.
+- `/kit-ai:design-audit` bez MCP artefaktów działa w degradacji: raport obejmuje kod, spece i `decisions`, z linią „design nieczytany”.
 - Inni providerzy implementują wyłącznie ze speców w repo.
 - Nikt poza człowiekiem nie udostępnia ani nie publikuje artefaktów.
