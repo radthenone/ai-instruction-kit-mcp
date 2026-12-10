@@ -694,15 +694,27 @@ def stage_shared_agents(
         if tier and tier not in tiers:
             skipped.append(src.stem)
             continue
+        # `clients:` we frontmatter: agent tylko dla wymienionych klientów (np. `design-files`, #659).
+        # Taki agent trafia do podkatalogu `<klient>/`, który czyta tylko instalator tego klienta.
+        only = next(
+            (line.partition(":")[2].strip() for line in lines[1:end] if line.startswith("clients:")),
+            None,
+        )
+        owners = sorted({name.strip() for name in only.split(",")} & clients) if only else []
+        if only and not owners:
+            skipped.append(src.stem)
+            continue
         kept = [
             line
             for i, line in enumerate(lines)
-            if not (0 < i < end and line.startswith(("tier:", "model-tier:", "classification:")))
+            if not (0 < i < end and line.startswith(("tier:", "model-tier:", "classification:", "clients:")))
         ]
         text = _CLIENT_BLOCK.sub(gate, "".join(kept))
         if "<!-- clients" in text or "<!-- /clients" in text:
             raise ValueError(f"{src.name}: niedomknięty albo zagnieżdżony blok <!-- clients: … -->")
-        (dest_dir / src.name).write_text(text, encoding="utf-8", newline="\n")
+        for folder in [dest_dir / owner for owner in owners] or [dest_dir]:
+            folder.mkdir(parents=True, exist_ok=True)
+            (folder / src.name).write_text(text, encoding="utf-8", newline="\n")
     return skipped
 
 

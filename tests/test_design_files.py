@@ -1,0 +1,236 @@
+"""Komenda `design-files` (#659): dwa tryby, odmowa przy `editing: code`, `meta.ref`, kopie canvasów, PR przy `pull`, tylko Claude."""
+
+from __future__ import annotations
+
+import re
+import tempfile
+import unittest
+from pathlib import Path
+
+from test_bootstrap import _BootstrapTestCase
+
+from guides.bootstrap import run_bootstrap, stage_shared_agents
+
+KIT_ROOT = Path(__file__).resolve().parents[1]
+AGENTS = KIT_ROOT / "templates" / "shared" / "agents"
+TEMPLATE = AGENTS / "design-files.md"
+MODULE = KIT_ROOT / "modules" / "architecture" / "design-link.md"
+AUDIT = AGENTS / "design-audit.md"
+DESIGN_DOCS = KIT_ROOT / "website" / "docs" / "design"
+CLAUDE_BLOCK = re.compile(r"<!-- clients: claude -->\n(.*?)<!-- /clients -->", re.DOTALL)
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+def _rows(text: str, prefix: str) -> list[str]:
+    return [line for line in text.splitlines() if line.startswith(prefix)]
+
+
+def _section(text: str, heading: str) -> str:
+    """Tekst od nagłówka `## <heading>` do następnego nagłówka `##`."""
+    start = text.index(heading)
+    end = text.find("\n## ", start + len(heading))
+    return text[start:] if end == -1 else text[start:end]
+
+
+class TestDesignFilesTemplate(unittest.TestCase):
+    """Szablon `design-files`: dwa tryby, odmowa przy `editing: code`, `meta.ref`, odświeżenie kopii, PR przy `pull`."""
+
+    def test_frontmatter_is_client_tier_and_claude_only(self) -> None:
+        head = _read(TEMPLATE).split("\n---\n", 1)[0]
+        self.assertIn("name: @KIT_NAME_PREFIX@design-files", head)
+        self.assertIn("tier: client", head)
+        self.assertIn("clients: claude", head)
+
+    def test_describes_push_and_pull_modes(self) -> None:
+        text = _read(TEMPLATE)
+        self.assertIn("## Tryb `push` (repo → DS)", text)
+        self.assertIn("## Tryb `pull` (DS → repo)", text)
+
+    def test_refuses_both_modes_for_editing_code(self) -> None:
+        text = _read(TEMPLATE)
+        self.assertIn('"editing": "code"', text)
+        self.assertIn("odmowa obu trybów", text)
+        refusal = [block for block in CLAUDE_BLOCK.findall(text) if "/design-sync" in block]
+        self.assertTrue(refusal, "wskazanie /design-sync musi być w bloku klienta Claude")
+
+    def test_push_sets_meta_ref_and_source(self) -> None:
+        text = _read(TEMPLATE)
+        self.assertIn("meta.ref", text)
+        self.assertIn("meta.source", text)
+
+    def test_push_refreshes_canvas_copies_with_separate_consent(self) -> None:
+        text = _read(TEMPLATE)
+        push = _section(text, "## Tryb `push`")
+        for needle in ("project/ds/", "tokens.json", "tokens.css", "designSystems", "copiedAt", "version", "„Install”"):
+            self.assertIn(needle, push)
+        self.assertIn("osobn", push)
+        self.assertIn("zgod", push)
+
+    def test_push_scope_covers_tokens_fonts_and_assets(self) -> None:
+        push = _section(_read(TEMPLATE), "## Tryb `push`")
+        for needle in ("`design-tokens`", "## Ścieżki", "type.fonts", "`assets`"):
+            self.assertIn(needle, push)
+
+    def test_pull_always_goes_through_pr(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        for needle in ("git-start", "git-commit", "git-end", "PR"):
+            self.assertIn(needle, pull)
+
+    def test_pull_copies_assets_byte_for_byte(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        for needle in ("read_asset", "blob", "bajt w bajt", "`assets`"):
+            self.assertIn(needle, pull)
+
+    def test_pull_writes_fonts_and_tokens_in_package_format(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        self.assertIn("type.fonts", pull)
+        self.assertIn("`design-tokens`", pull)
+        self.assertIn("w jej formacie", pull)
+
+    def test_keeps_readme_and_pliki_group_untouched(self) -> None:
+        text = _read(TEMPLATE)
+        self.assertIn("README", text)
+        self.assertIn("`Pliki`", text)
+
+    def test_repo_read_only_in_push(self) -> None:
+        self.assertIn("repo jest tylko do odczytu", _section(_read(TEMPLATE), "## Tryb `push`"))
+
+
+class TestDesignFilesModule(unittest.TestCase):
+    """`arch:design-link`: reguła tokenów, pull jako jedyna droga DS → repo, zapis `assets` przez `design-files pull`."""
+
+    def test_token_rule_names_both_push_routes(self) -> None:
+        text = _read(MODULE)
+        rule = next(line for line in text.splitlines() if "Tokeny mają jedno źródło" in line)
+        self.assertIn("`/design-sync`", rule)
+        self.assertIn("`design-files push`", rule)
+
+    def test_pull_is_the_only_route_back_and_always_pr(self) -> None:
+        text = _read(MODULE)
+        self.assertIn("Jedyna droga DS → repo", text)
+        self.assertIn("zawsze PR-em", text)
+
+    def test_assets_writers_include_design_files_pull(self) -> None:
+        rows = _rows(_read(MODULE), "| `assets` |")
+        self.assertEqual(len(rows), 1)
+        self.assertIn("`design-link`", rows[0])
+        self.assertIn("`design-files pull`", rows[0])
+
+
+class TestDesignFilesAuditActions(unittest.TestCase):
+    """`design-audit`: akcje stanu syncu i „Tylko w DS” wskazują `design-files`."""
+
+    def test_sync_states_point_to_design_files_push_inside_claude_block(self) -> None:
+        text = _read(AUDIT)
+        blocks = "".join(CLAUDE_BLOCK.findall(text))
+        self.assertIn("design-files push", blocks)
+        for state in ("Sync: wymaga syncu", "Sync: brak (DS edytowany ręcznie)", "kopia DS: stara"):
+            self.assertIn(state, text)
+
+    def test_only_in_ds_points_to_design_files_pull(self) -> None:
+        bullet = next(line for line in _read(AUDIT).splitlines() if "**Tylko w DS**" in line)
+        self.assertIn("design-files pull", bullet)
+
+
+class TestDesignFilesDocs(unittest.TestCase):
+    """Strona docs: komendy, proces, `design-json` i przegląd opisują `design-files`."""
+
+    def test_komendy_documents_design_files_in_table_and_section(self) -> None:
+        text = _read(DESIGN_DOCS / "komendy.md")
+        self.assertIn("`/kit-ai:design-files", text)
+        self.assertIn("## design-files", text)
+        self.assertIn("/kit-ai:design-files push", text)
+        self.assertIn("/kit-ai:design-files pull", text)
+
+    def test_proces_step_seven_uses_push_before_design_sync(self) -> None:
+        text = _read(DESIGN_DOCS / "proces.md")
+        step = next(line for line in text.splitlines() if line.startswith("7. "))
+        self.assertIn("`design-files push`", step)
+        self.assertIn("visual: design", step)
+        self.assertIn("/design-sync", step)
+
+    def test_design_json_names_design_files_pull_as_assets_writer(self) -> None:
+        rows = [row for row in _rows(_read(DESIGN_DOCS / "design-json.md"), "| `assets` |") if "`design-link`" in row]
+        self.assertEqual(len(rows), 1)
+        self.assertIn("`design-files pull`", rows[0])
+
+    def test_przeglad_token_rule_names_both_directions(self) -> None:
+        text = _read(DESIGN_DOCS / "przeglad.md")
+        self.assertIn("`design-files push`", text)
+        self.assertIn("`design-files pull`", text)
+
+
+def _profile(root: Path, *, clients: str, web: str = "react") -> Path:
+    (root / ".ai").mkdir(parents=True, exist_ok=True)
+    (root / ".ai" / "project.profile.yaml").write_text(
+        f"name: t\nclients: {clients}\nbackend: none\nweb: {web}\nmobile: none\n",
+        encoding="utf-8",
+    )
+    return root
+
+
+class TestDesignFilesInstall(_BootstrapTestCase):
+    """Komenda jest tylko dla klienta Claude: pozostałe cele jej nie dostają."""
+
+    def _run(self, workspace: Path, clients: str) -> None:
+        _profile(workspace, clients=clients)
+        run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients=clients)
+
+    def test_claude_gets_design_files_and_others_do_not(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            self._run(workspace, "claude,codex,opencode")
+            self.assertTrue((workspace / ".claude" / "agents" / "design-files.md").is_file())
+            self.assertTrue((workspace / ".claude" / "skills" / "kit-ai" / "skills" / "design-files" / "SKILL.md").is_file())
+            others = [
+                path
+                for path in workspace.rglob("*")
+                if path.is_file() and "design-files" in path.name and ".claude" not in path.parts
+            ]
+            self.assertEqual(others, [])
+
+    def test_codex_only_project_has_no_design_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            self._run(workspace, "codex")
+            leftovers = [path for path in workspace.rglob("*") if "design-files" in path.name]
+            self.assertEqual(leftovers, [])
+
+
+class TestStageSharedAgentsClients(unittest.TestCase):
+    """Filtr `clients:` we frontmatter agenta w `stage_shared_agents`, wzorem filtra `tier:`."""
+
+    AGENT = "---\nname: design-files\ntier: client\nclients: claude\nmodel-tier: standard\n---\nbody\n"
+
+    def _stage(self, tmp: Path, clients: set[str]) -> tuple[list[str], Path]:
+        src = tmp / "src"
+        src.mkdir()
+        (src / "design-files.md").write_text(self.AGENT, encoding="utf-8")
+        dest = tmp / "dest"
+        skipped = stage_shared_agents(
+            src_dir=src, dest_dir=dest, tiers={"client"}, clients=clients, headless_enabled=True
+        )
+        return skipped, dest
+
+    def test_agent_skipped_for_other_clients(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            skipped, dest = self._stage(Path(tmp), {"codex", "opencode"})
+            self.assertEqual(skipped, ["design-files"])
+            self.assertFalse((dest / "design-files.md").exists())
+
+    def test_agent_kept_for_claude_without_frontmatter_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            skipped, dest = self._stage(Path(tmp), {"claude", "codex"})
+            self.assertEqual(skipped, [])
+            self.assertFalse((dest / "design-files.md").exists())
+            text = (dest / "claude" / "design-files.md").read_text(encoding="utf-8")
+            self.assertNotIn("clients:", text)
+            self.assertNotIn("tier:", text)
+            self.assertNotIn("model-tier:", text)
+
+
+if __name__ == "__main__":
+    unittest.main()

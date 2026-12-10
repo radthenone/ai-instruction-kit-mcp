@@ -743,7 +743,9 @@ copy_shared_agents() {
   fi
   mkdir -p "$dest_dir"
   local src dest
-  for src in "$SHARED_AGENTS/"*.md; do
+  # Agenty tylko dla tego klienta (`clients:` we frontmatter) leżą w `<klient>/` (#659).
+  for src in "$SHARED_AGENTS/"*.md "$SHARED_AGENTS/$target/"*.md; do
+    [[ -f "$src" ]] || continue
     dest="$dest_dir/$(basename "$src")"
     copy_prefixed "$target" "$src" "$dest"
     # Kopie Claude: opis cytowany, bo " #" i ": " w nim ucinają albo psują YAML (#547).
@@ -1000,6 +1002,11 @@ render_agent_commands() {
     done
   fi
   "$PYTHON_BIN" "$KIT_ROOT/scripts/render_agent_commands.py" "$fmt" "$SHARED_AGENTS" "$dest_dir"
+  # Agenty tylko dla tego klienta (`clients:` we frontmatter) z podkatalogu `<klient>/` (#659).
+  # shortcut: install_agent_skills.py (codex, antigravity) jeszcze nie czyta podkatalogów; dopisać, gdy agent dostanie `clients:` dla nich.
+  if [[ -d "$SHARED_AGENTS/$fmt" ]]; then
+    "$PYTHON_BIN" "$KIT_ROOT/scripts/render_agent_commands.py" "$fmt" "$SHARED_AGENTS/$fmt" "$dest_dir"
+  fi
   echo "  + $dest_dir ($fmt slash commands)"
 }
 
