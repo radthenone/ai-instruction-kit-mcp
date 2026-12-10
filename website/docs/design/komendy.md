@@ -4,7 +4,7 @@ Trzy komendy kita i jedna wbudowana w Claude Code. Komendy kita instalują się 
 
 | Komenda | Co robi | Zapisuje |
 |---|---|---|
-| `/kit-ai:design-link` | łączy repo z design systemem i canvasami | `artifacts`, `assets`, `screens` (bez `spec`) |
+| `/kit-ai:design-link` | łączy repo z design systemem i canvasami; podpina istniejące spece | `artifacts`, `assets`, `screens`; `spec` tylko przy podpięciu istniejącego speca |
 | `/kit-ai:design-audit` | porównuje kod z artefaktami: trzy listy z akcjami | `docs/design/audit.md`, `decisions` |
 | `/kit-ai:design-spec <N>` | zamienia planszę i widok w spec layoutu | `docs/design/<N>.md`, `screens.*.spec` |
 | `/design-sync` | wbudowana w Claude Code, tylko człowiek | paczka tokenów → design system |
@@ -19,6 +19,8 @@ Zmiany w repo każda komenda prowadzi zwykłą ścieżką: `/kit-ai:git-start`, 
 ```
 
 Z linku `claude.ai/…/artifact/<slug>` bierze slug. Bez argumentów pyta o slugi. Czyta `project/canvas.json`, pokazuje kartę ekranów (`<ekran>-<tier>`) i zapisuje dopiero po akceptacji. O `visual` pyta raz, przy pierwszym zapisie. Paruje assety DS z plikami repo po `source_sha256`; kierunek jak w `arch:design-link`: źródłem assetów jest repo. Na koniec pyta osobno, czy dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie. Przy `"editing": "code"` README pomija i pyta tylko o notatkę na canvasie.
+
+Podpina istniejące spece: w `docs/design/*.md` szuka pliku z linią `- Plansza:` pasującą do planszy i widoku ekranu i proponuje `+ screens.<ekran>.spec: N`. Nie nadpisuje istniejącego `spec`. Stan issue (otwarte albo zamknięte) nie blokuje podpięcia. Nowego speca pisze `/kit-ai:design-spec`.
 
 ## design-audit
 
