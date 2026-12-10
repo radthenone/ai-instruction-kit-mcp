@@ -466,3 +466,34 @@ class TestGeneratedSkillNames(unittest.TestCase):
                     with self.subTest(target=target, skill=name):
                         self.assertNotIn(":", name)
                         self.assertEqual(_frontmatter_name(skill), f"{prefix}{name}")
+
+
+class TestDesignCardsClaudePrefix(unittest.TestCase):
+    """Pliki designu tylko dla Claude dostają prefiks klienta `claude`, nie neutralne `/` (#658)."""
+
+    EXPECTED = {
+        ".ai/design-t3.md": ("/kit-ai:design-audit", "/kit-ai:design-spec", "/kit-ai:git-end"),
+        "docs/agents/design-handoff.md": ("/kit-ai:design-link", "/kit-ai:design-spec", "/kit-ai:git-start"),
+    }
+    # Gołe komendy kita. `/design-sync` celowo poza listą: to komenda wbudowana w Claude Code, nie kita.
+    BARE_KIT = re.compile(
+        r"(?<![\w@/.~:<>-])/(?:design-(?:link|audit|spec)|git-[a-z-]+|review-[a-z-]+|night-run|create-task|headless)(?![\w-])"
+    )
+
+    def test_claude_only_design_files_use_claude_prefix(self) -> None:
+        from guides.bootstrap import run_bootstrap
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            (workspace / ".ai").mkdir(parents=True)
+            (workspace / ".ai" / "project.profile.yaml").write_text(
+                "name: t\nclients: claude\nbackend: none\nweb: react\nmobile: none\nintegrations: [t3code]\n",
+                encoding="utf-8",
+            )
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            for rel, commands in self.EXPECTED.items():
+                with self.subTest(file=rel):
+                    text = (workspace / rel).read_text(encoding="utf-8")
+                    for command in commands:
+                        self.assertIn(command, text)
+                    self.assertEqual(self.BARE_KIT.findall(text), [])
