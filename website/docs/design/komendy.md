@@ -1,12 +1,13 @@
 # Komendy
 
-Trzy komendy kita i jedna wbudowana w Claude Code. Komendy kita instalują się w projekcie z Tierem `web` albo `mobile`. Wywołujesz je przedrostkiem klienta, np. `/kit-ai:design-link` w Claude Code, zob. [Przegląd komend](../komendy/przeglad.md).
+Cztery komendy kita i jedna wbudowana w Claude Code. Komendy kita instalują się w projekcie z Tierem `web` albo `mobile`. Wywołujesz je przedrostkiem klienta, np. `/kit-ai:design-link` w Claude Code, zob. [Przegląd komend](../komendy/przeglad.md).
 
 | Komenda | Co robi | Zapisuje |
 |---|---|---|
 | `/kit-ai:design-link` | łączy repo z design systemem i canvasami | `artifacts`, `assets`, `screens` (bez `spec`) |
 | `/kit-ai:design-audit` | porównuje kod z artefaktami: trzy listy z akcjami | `docs/design/audit.md`, `decisions` |
 | `/kit-ai:design-spec <N>` | zamienia planszę i widok w spec layoutu | `docs/design/<N>.md`, `screens.*.spec` |
+| `/kit-ai:design-files push`, `pull` | synchronizuje tokeny, fonty i assety między repo a design systemem | push: DS (paczka tokenów, fonty, assety) i kopie w canvasach; pull: pliki w repo i `assets` (PR) |
 | `/design-sync` | wbudowana w Claude Code, tylko człowiek | paczka tokenów → design system |
 
 Zmiany w repo każda komenda prowadzi zwykłą ścieżką: `/kit-ai:git-start`, `/kit-ai:git-commit`, review, `/kit-ai:git-end`. Żadna nie commituje na gałąź bazową.
@@ -36,6 +37,19 @@ Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design syst
 ```
 
 Wymaga issue z etykietą `design: layout`. Zamknięte issue odrzuca. Bez argumentu `<ekran>` bierze ekran ze `spec == N`, a przy braku albo kilku takich ekranach pyta. Ekran ze specem innego issue: pyta przed nadpisaniem. Tokeny spoza paczki wpisuje do sekcji „Nowe / zmienione tokeny” z odwołaniem do issue `design: tokens`. Element planszy bez backendu idzie do „Poza zakresem”. Commit: `docs(design): layout spec for #<N>`. Po merge przełącza issue na `ready-for-agent`. Gdy PR czeka na człowieka, w hand-backu daje gotową komendę `gh issue edit` na po merge.
+
+## design-files
+
+```text
+/kit-ai:design-files push
+/kit-ai:design-files pull
+```
+
+`push` (repo → DS) re-syncuje według `from-code.md` (sekcja Re-sync): paczkę tokenów z klucza `design-tokens` w `.ai/project.md`, fonty, które paczka deklaruje, oraz assety z katalogów z `assets` w `.ai/design.json` i nowe pliki z tych katalogów. Najpierw pokazuje kartę z inwentarzem, zapisuje po akceptacji. Zapis ustawia `meta.ref` w `project/tokens.json`, więc DS przechodzi w stan „sync z repo”. README i grupa `Pliki` zostają. Osobno, po zgodzie, odświeża kopię DS w każdym canvasie: `project/ds/<folder>/tokens.json` i `tokens.css`, a rekord `designSystems` dostaje nową wersję i datę kopii.
+
+`pull` (DS → repo) przenosi assety bajt w bajt do ścieżek z `assets`; asset bez wpisu dostaje propozycję ścieżki na karcie. Przenosi też fonty z `type.fonts` i tokeny do paczki `design-tokens` w jej formacie. Zawsze idzie PR-em kita (`/kit-ai:git-start`, `/kit-ai:git-commit`, review, `/kit-ai:git-end`), a w tym samym PR dopisuje pary do `assets`.
+
+Kierunek jak w `arch:design-link`: źródłem assetów jest repo. Przy `"editing": "code"` w indeksie DS obie komendy odmawiają i wskazują `/design-sync`.
 
 ## /design-sync
 
