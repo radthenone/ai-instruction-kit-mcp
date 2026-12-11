@@ -1,6 +1,6 @@
 # Karta transportu T3 Code dla komend designu
 
-Karta transportu dla `/design-audit` i `/design-spec` w środowisku T3 Code (plik instalowany jako `.ai/design-t3.md`, obok `.ai/night-run-t3.md`).
+Karta transportu dla `/kit-ai:design-audit` i `/kit-ai:design-spec` w środowisku T3 Code (plik instalowany jako `.ai/design-t3.md`, obok `.ai/night-run-t3.md`).
 Zastępuje transport komend (wywołania narzędzi T3, podział providerów, linkowanie PR, wyzwalacz z komentarzy), nie zmienia ich kroków.
 
 ## 0. Wykrycie T3 i hierarchia wywołań
@@ -19,7 +19,7 @@ Narzędzia MCP artefaktów (`list_files`, `read_file`, `edit_version`, `read_com
 
 ## 2. PR ze specem albo raportem
 
-- Po utworzeniu PR (`/git-end` z `/design-spec` albo `/design-audit`) wołasz `link_pull_request` z pełnym URL PR.
+- Po utworzeniu PR (`/kit-ai:git-end` z `/kit-ai:design-spec` albo `/kit-ai:design-audit`) wołasz `link_pull_request` z pełnym URL PR.
 - Obserwacja PR według sekcji 0 karty `.ai/night-run-t3.md`: wątek główny woła `watch_pull_request` przed końcem tury, dziecko delegowane nigdy go nie woła. `unwatch_pull_request` po merge albo po decyzji `needs-human`.
 - Komenda nie merguje PR. Akceptuje go człowiek.
 
@@ -32,8 +32,8 @@ Komentarz `@claude spec #<N>` albo `@claude audit` na planszy uruchamia komendę
   ```text
   Przeczytaj komentarze canvasów z .ai/design.json (artifacts.canvas.*) przez read_comments.
   Pomiń komentarze, na które już odpowiedziałeś.
-  Dla nowego "@claude spec #N" uruchom /design-spec N.
-  Dla nowego "@claude audit" uruchom /design-audit.
+  Dla nowego "@claude spec #N" uruchom /kit-ai:design-spec N.
+  Dla nowego "@claude audit" uruchom /kit-ai:design-audit.
   Odpowiedz w wątku komentarza (reply_comment): link do PR albo powód zatrzymania.
   Inny tekst po @claude: odpowiedz jednym zdaniem, jakie polecenia są obsługiwane.
   ```
