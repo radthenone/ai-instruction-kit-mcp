@@ -8,7 +8,7 @@ Ta strona prowadzi krok po kroku od instalacji kita do zamrożenia marki. Przy k
 | B | [`/kit-ai:design-link`](komendy.md#design-link) | `.ai/design.json` z artefaktami i ekranami (PR) |
 | C | [`/kit-ai:design-files pull`](komendy.md#design-files) | Tokeny, fonty i assety w repo, pary w `assets` (PR) |
 | D | [`/kit-ai:design-files push`](komendy.md#design-files) | Paczka tokenów w DS, `meta.ref` ustawione |
-| E | [`/kit-ai:design-audit`](komendy.md#design-audit) i `@claude files pull` | Nowy asset z DS w repo (PR) |
+| E | [`/kit-ai:design-audit`](komendy.md#design-audit), potem [`/kit-ai:design-files pull`](komendy.md#design-files) (w T3: `@claude files pull`) | Nowy asset z DS w repo (PR) |
 | F | [`/kit-ai:design-link`](komendy.md#design-link), [`/kit-ai:design-spec`](komendy.md#design-spec) | Nowy ekran ze specem (PR) |
 | G | `/kit-ai:design-files push` albo `pull` | Zmiana tokena w jedną stronę |
 | H | [`/kit-ai:design-audit`](komendy.md#design-audit) | Raport `docs/design/audit.md` |
@@ -155,7 +155,7 @@ Efektem jest PR z plikiem `docs/design/40.md`. Pod nagłówkiem tego pliku stoi 
 PR ustawia też `screens.cart-web.spec = 40`. Commit ma tytuł `docs(design): layout spec for #40`.
 
 5. Po merge'u speca uruchom komendę z hand-backu, np. `gh issue edit 40 --remove-label ready-for-human --add-label ready-for-agent`. Komenda `design-spec` sama nie czeka na merge.
-6. Night-run bierze #40 tylko wtedy, gdy spec leży na bazie. Subagent robi układ wyłącznie według `docs/design/40.md`. Rozbieżność kończy się `needs-human`.
+6. Night-run bierze #40 tylko wtedy, gdy spec leży na bazie. Gdy sekcja „Nowe / zmienione tokeny” w specu odwołuje się do issue `#M` w stanie OPEN, night-run pomija #40 z wpisem `skipped: design tokens pending (#M)`. Subagent robi układ wyłącznie według `docs/design/40.md`. Rozbieżność kończy się `needs-human`. Bramki night-run opisuje [Komendy](komendy.md#bramki-night-run).
 7. Gdy night-run zamknie #40 po merge'u kodu, `design-audit` pokaże `cart-web` jako `implemented`.
 
 ### G. Zmiana tokenu
@@ -196,7 +196,7 @@ Pusta lista ma linię „brak”. Zmiany w raporcie idą zwykłą ścieżką kit
 
 Gdy marka jest gotowa, wygląd wyznacza kod. Kroki:
 
-1. Ustaw `visual` na `code` w `.ai/design.json`. Kit nie ma jeszcze komendy, która to robi, więc zmianę robi człowiek w PR kita (zob. [.ai/design.json](design-json.md)).
+1. Ustaw `visual` na `code` w `.ai/design.json`. Kit nie ma jeszcze komendy, która to robi, więc zmianę robi człowiek w PR kita. To wyjątek od reguły „Ręczna edycja pliku poza tymi komendami nie jest dozwolona” z [.ai/design.json](design-json.md), obowiązujący, dopóki kit nie dostanie komendy do tej zmiany.
 2. Człowiek uruchamia `/design-sync` w swojej sesji Claude Code. Indeks DS dostaje `"editing": "code"`. Kit nie zapisuje w tym DS nic więcej.
 3. Od tej chwili `/kit-ai:design-files push` i `pull` odmawiają i wskazują `/design-sync`. Zmiany tokenów robi człowiek w `/design-sync`.
 4. `/kit-ai:design-audit` zgłasza, że przed porównaniem trzeba uruchomić `/design-sync`, gdy od ostatniego syncu zmienił się kod tokenów albo komponentów.

@@ -115,6 +115,15 @@ class TestDesignScenarioPage(unittest.TestCase):
             self.assertIn(heading, text)
         self.assertIn("/design-sync", text)
 
+    def test_freeze_step_marks_manual_visual_change_as_exception(self) -> None:
+        text = _read(DESIGN_DOCS / "scenariusz.md")
+        start = text.index("## Zamrożenie marki")
+        freeze = text[start : text.index("## Co zostaje ręczne")]
+        steps = [s for s in freeze.splitlines() if s.startswith("1. Ustaw `visual`")]
+        self.assertEqual(len(steps), 1)
+        self.assertIn("wyjątek", steps[0])
+        self.assertIn("design-json.md", steps[0])
+
     def test_scenario_links_command_sections(self) -> None:
         text = _read(DESIGN_DOCS / "scenariusz.md")
         for anchor in ("design-link", "design-audit", "design-spec", "design-files"):
