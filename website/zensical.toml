@@ -53,6 +53,7 @@ nav = [
     "design/proces.md",
     "design/komendy.md",
     "design/synchronizacja.md",
+    "design/scenariusz.md",
     "design/t3.md",
   ] },
   { "MCP" = [

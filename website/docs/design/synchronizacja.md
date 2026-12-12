@@ -43,6 +43,7 @@ Pierwszy pasujący wariant wygrywa (szczegóły w [Przeglądzie](przeglad.md#sta
 
 ## Dalej
 
+- [Scenariusz](scenariusz.md): krok po kroku od instalacji kita do zamrożenia marki.
 - [Proces](proces.md): tor od pustego canvasu do polishu; kroki 7a i 7b opisują obie drogi tokenów.
 - [Komendy](komendy.md): opis każdej komendy, zapisy i bramki night-run.
 - [T3 Code](t3.md): komentarze `@claude` i karta transportu.
