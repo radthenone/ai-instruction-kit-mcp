@@ -21,10 +21,10 @@ class TestDesignSyncLoopDocs(unittest.TestCase):
         self.assertIn("`@claude files push`", text)
         self.assertIn("`@claude files pull`", text)
 
-    def test_komendy_lists_board_only_assets(self) -> None:
+    def test_commands_page_lists_board_only_assets(self) -> None:
         self.assertIn("Tylko na planszy", _read(DESIGN_DOCS / "komendy.md"))
 
-    def test_komendy_documents_design_files_push_line(self) -> None:
+    def test_commands_page_documents_design_files_push_line(self) -> None:
         self.assertIn("wymaga design-files push", _read(DESIGN_DOCS / "komendy.md"))
 
     def test_proces_diagram_shows_comment_trigger_loop(self) -> None:

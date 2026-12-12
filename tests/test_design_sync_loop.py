@@ -28,20 +28,30 @@ class TestDesignAuditBoardAssets(unittest.TestCase):
         self.assertIn("`/_blob/<id>`", self.text)
         self.assertIn("`board`", self.text)
         self.assertIn("`assetGroups`", self.text)
+        self.assertIn("`source_sha256`", self.text)
+        self.assertIn("`sha256`", self.text)
 
     def test_moves_board_only_asset_with_copy_asset_after_consent(self) -> None:
         self.assertIn("`copy_asset`", self.text)
         self.assertIn("po zgodzie", self.text)
+        self.assertIn("`opaque_id`", self.text)
+        self.assertIn("po akceptacji karty", self.text)
+        self.assertIn("`project/design-system.json`", self.text)
 
     def test_board_only_asset_follows_normal_path_after_copy(self) -> None:
         self.assertIn("„Tylko w DS”", self.text)
         self.assertIn("`@KIT_CMD_PREFIX@design-files pull`", self.text)
+        self.assertIn("nie podmienia `/_blob/<id>` na planszy", self.text)
+        self.assertIn("niepewne", self.text)
 
     def test_report_has_board_only_line(self) -> None:
         self.assertIn("- Tylko na planszy:", self.text)
+        self.assertIn("skopiowana do DS, plansza wskazuje stary id, podmiana ręczna", self.text)
 
     def test_degrades_board_assets_to_unchecked(self) -> None:
         self.assertIn("„assety plansz: niesprawdzone”", self.text)
+        self.assertIn("nie wyłącza całej listy", self.text)
+        self.assertIn("z jej nazwą", self.text)
 
 
 class TestDesignT3FilesTriggers(unittest.TestCase):
@@ -89,6 +99,7 @@ class TestNightRunDesignFilesPushLine(unittest.TestCase):
         self.assertIn("`design-tokens`", self.text)
         self.assertIn("ścieżek z `assets`", self.text)
         self.assertIn("`.ai/design.json`", self.text)
+        self.assertIn("n/d — brak `design-tokens` w ## Ścieżki", self.text)
 
     def test_push_line_opens_no_issue(self) -> None:
         self.assertIn("Nowego issue nie zakładasz", self.text)
