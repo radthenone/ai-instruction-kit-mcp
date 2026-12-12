@@ -38,7 +38,7 @@ design system + canvas                      .ai/design.json
 4. **Dorysowanie według notatek.** Człowiek albo Claude w canvasie uzupełnia plansze według notatek z audytu.
 5. **`design-spec <N>`.** Dla issue `design: layout` komenda czyta planszę i widok, pisze `docs/design/<N>.md` w formacie `stack:frontend:ui-structure` i ustawia `screens.<ekran>.spec`. Spec idzie zwykłym PR-em. Po merge issue przechodzi na `ready-for-agent`.
 6. **Implementacja.** `night-run` albo `git-start` w dowolnym kliencie. Układ ekranu bierze się wyłącznie ze speca. `night-run` pomija ticket bez speca na bazie.
-7. **`/design-sync` przez człowieka.** Ściąga paczkę tokenów z kodu do design systemu. Działa tylko w sesji człowieka. Świeżość liczy `design-audit` z `.design-sync/artifact.json`, jeśli jest zacommitowany, a bez niego z `meta.ref` w `project/tokens.json`.
+7. **Tokeny z kodu do DS.** W fazie `visual: design` robisz to przez `design-files push` (re-sync bez promptu, po akceptacji karty). Po zamrożeniu marki paczkę ściąga `/design-sync` przez człowieka, tylko w jego sesji. Świeżość liczy `design-audit` z `.design-sync/artifact.json`, jeśli jest zacommitowany, a bez niego z `meta.ref` w `project/tokens.json`.
 8. **Przełączenie `visual` na `code`.** Po zamrożeniu marki wygląd wyznacza kod. Od tej chwili różnicę wyglądu rozstrzyga paczka tokenów, a nie plansza.
 9. **Polish komponent po komponencie.** Każdy PR z czyszczeniem UI ustawia `components.<Komponent>.polish`. `review-ui` pokazuje komponenty bez polishu, a `design-audit` wypisuje je w sekcji „Do polishu”.
 

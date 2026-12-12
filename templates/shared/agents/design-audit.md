@@ -35,6 +35,9 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
 <!-- clients: claude -->
    - zmiany po ostatnim syncu (od commita `.design-sync/artifact.json`, gdy jest, albo od `meta.ref`): `git log` paczki tokenów i katalogów komponentów UI (konwencja `stack:frontend:ui-structure` albo ścieżki z `components`); są zmiany → zgłoś, że przed porównaniem człowiek musi uruchomić `/design-sync` (narzędzie działa tylko w jego sesji). Bez obu źródeł → `sync: nieznany`, bez zgadywania;
 <!-- /clients -->
+<!-- clients: claude -->
+   - gdy `Sync: wymaga syncu`, `Sync: brak (DS edytowany ręcznie)` albo `kopia DS: stara`: w raporcie akcja to gotowe polecenie `@KIT_CMD_PREFIX@design-files push` (nie uruchamiasz go sam; kopie canvasów odświeża ta komenda po zgodzie);
+<!-- /clients -->
 
 1. **Odczyt.**
    - Design: design system (tokeny, komponenty), plansze i widoki ekranów z `screens` (`canvas`, `board`, `view`).
@@ -47,7 +50,7 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
    - **Jest w kodzie, brakuje w designie** (np. logowanie Google i Facebook, którego nie ma na planszy). Akcja: gotowe polecenie dla Claude w canvasie. Po zgodzie dopisz je jako notatkę na planszy przez MCP artefaktów (`edit_version`); bez zgody polecenie zostaje tylko w raporcie.
    - **Jest w designie, brakuje w kodzie** (np. przycisk Apple, tokeny bez odpowiednika w paczce). Akcja: issue przez `@KIT_CMD_PREFIX@create-task` (karta i akceptacja tej procedury) z etykietą `design: layout` (układ ekranu) albo `design: tokens` (tokeny) oraz plikiem docelowym z konwencji `stack:frontend:ui-structure` albo z `components`. Funkcja bez backendu nie idzie do kodu — reguła stała „Zachowanie wyznacza kod”.
    - **Konflikt** (jest po obu stronach, ale inaczej). Rozstrzyga `visual` albo reguły stałe z `arch:design-link`; wynik reguły zapisz jako akcję jednej z dwóch list wyżej. Reguły nie rozstrzygają → jedno pytanie do człowieka na każdy taki konflikt, kolejno (grill: pytanie, opcje, Twoja rekomendacja), i czekaj na odpowiedź. Każdą odpowiedź dopisz osobno do `decisions` jako `{ "id": "D<n+1>", "about": "<ekran>", "q": "…", "a": "…", "date": "YYYY-MM-DD" }`. Pozycja, dla której jest już decyzja w `decisions` (ten sam ekran i ta sama różnica), nie wraca jako konflikt — w raporcie dostaje odwołanie `D<n>`.
-   - **Assety** (trzy listy, porównanie po `source_sha256`, nie po `sha256`: serwer przerabia SVG): **Tylko w DS** — asset z `assetGroups` bez wpisu w `assets` i bez pliku repo o tym samym `source_sha256`; akcja: issue przez `@KIT_CMD_PREFIX@create-task`. **Tylko w repo** — plik w katalogu zmapowanej ścieżki bez wpisu w `assets` i bez assetu DS o tym samym `source_sha256` (liczone w katalogach, w których leżą zmapowane ścieżki); akcja: w raporcie. **Różny sha256** — para z `assets`, w której sha256 pliku repo różni się od `source_sha256` assetu DS (przy liście ścieżek każda ścieżka osobno); akcja: w raporcie, wymiana w DS po zgodzie zgodnie z regułą kierunku z `arch:design-link`.
+   - **Assety** (trzy listy, porównanie po `source_sha256`, nie po `sha256`: serwer przerabia SVG): **Tylko w DS** — asset z `assetGroups` bez wpisu w `assets` i bez pliku repo o tym samym `source_sha256`; akcja: `@KIT_CMD_PREFIX@design-files pull` (jeden PR na wszystkie takie assety, zamiast osobnego issue na każdy plik). **Tylko w repo** — plik w katalogu zmapowanej ścieżki bez wpisu w `assets` i bez assetu DS o tym samym `source_sha256` (liczone w katalogach, w których leżą zmapowane ścieżki); akcja: w raporcie. **Różny sha256** — para z `assets`, w której sha256 pliku repo różni się od `source_sha256` assetu DS (przy liście ścieżek każda ścieżka osobno); akcja: w raporcie, wymiana w DS po zgodzie zgodnie z regułą kierunku z `arch:design-link`.
 
 3. **Raport.** Nadpisz `docs/design/audit.md` w tym układzie:
 
@@ -68,7 +71,7 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
    - <ekran>: <różnica> — reguła `<visual|reguła stała>` | decyzja D<n>
 
    ## Assety
-   - Tylko w DS: <grupa>/<nazwa> — issue #<N> | odrzucone na karcie
+   - Tylko w DS: <grupa>/<nazwa> — `@KIT_CMD_PREFIX@design-files pull` | odrzucone na karcie
    - Tylko w repo: <ścieżka> — w raporcie
    - Różny sha256: <klucz> → <ścieżka> — w raporcie
 

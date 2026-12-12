@@ -42,14 +42,15 @@ Jeden plik połączenia repo z Claude Design. Jest śledzony w gicie, nie wpisuj
 
 | Pole | Zapisuje |
 |---|---|
-| `artifacts`, `assets`, `screens` (bez `spec`) | `design-link` |
+| `artifacts`, `screens` (bez `spec`) | `design-link` |
+| `assets` | `design-link`, `design-files pull` |
 | `screens.*.spec` | `design-spec` |
 | `decisions` | `design-audit`, po grillowaniu |
 | `components.*.polish` | PR z czyszczeniem UI: `{ "tool": "…", "date": "YYYY-MM-DD", "pr": <numer> }` |
 
 Ręczna edycja pliku poza tymi komendami nie jest dozwolona. Każda komenda po zapisie sprawdza, że plik parsuje się jako JSON.
 
-Reguła kierunku dla assetów: źródłem assetów jest repo. Nowy asset najpierw idzie PR-em do repo, dopiero potem do DS po zgodzie. Indeks DS z `"editing": "code"` zmienia tylko `/design-sync` uruchomiony przez człowieka. Szczegóły: moduł `arch:design-link`, sekcja „Assety”.
+Reguła kierunku dla assetów: źródłem assetów jest repo. Nowy asset najpierw idzie PR-em do repo, dopiero potem do DS po zgodzie. Jedyna droga DS → repo to `design-files pull`, zawsze PR-em. Indeks DS z `"editing": "code"` zmienia tylko `/design-sync` uruchomiony przez człowieka. Szczegóły: moduł `arch:design-link`, sekcja „Assety”.
 
 ## Stany wyliczane
 

@@ -37,7 +37,7 @@ Reguły stałe, niezależne od `visual`:
 
 - **Układ = spec.** Układ ekranu wyznacza `docs/design/<N>.md`.
 - **Zachowanie = kod.** Design nie dodaje funkcji bez backendu.
-- **Tokeny z kodu.** Paczka tokenów w kodzie jest jedynym źródłem. Design system dostaje tokeny przez `/design-sync`, nigdy w drugą stronę.
+- **Tokeny z kodu.** Paczka tokenów w kodzie jest jedynym źródłem. Design system dostaje tokeny przez `/design-sync` albo `design-files push`. Jedyna droga DS → repo to `design-files pull`, zawsze PR-em kita.
 - **Wyjątki w `decisions`.** Wyjątek od reguły powstaje po grillowaniu i trafia do `decisions`.
 
 ## Ekran = plansza + widok
@@ -53,5 +53,5 @@ Planszy nie dzielisz na osobne pliki ekranów: prototyp traci wtedy nawigację i
 
 - [.ai/design.json](design-json.md): schemat i kto zapisuje które pole.
 - [Proces](proces.md): tor od pustego canvasu do polishu.
-- [Komendy](komendy.md): `design-link`, `design-audit`, `design-spec`, `/design-sync`.
+- [Komendy](komendy.md): `design-link`, `design-audit`, `design-spec`, `design-files`, `/design-sync`.
 - [T3 Code](t3.md): synchronizacja i komentarze `@claude` w T3.
