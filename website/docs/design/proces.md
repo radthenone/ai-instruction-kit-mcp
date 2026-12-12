@@ -16,6 +16,11 @@ design system + canvas                      .ai/design.json
        │                                          │
        │◄─────── 3. design-audit ─────────────────┤ docs/design/audit.md,
        │   notatki na planszy                     │ decisions, issue
+       │                                          │
+       ├── 3a. @claude files pull | push ────────►│ design-files: pull (PR kita), push (karta)
+       │   wyzwalacz T3: spec #N, audit, files    │
+       │◄── reply_comment: link do PR / powód ────┤ wynik w wątku komentarza
+       │                                          │
  4. dorysowanie wg notatek                        │
        │                                          │
        ├──────── 5. design-spec <N> ─────────────►│ docs/design/<N>.md,

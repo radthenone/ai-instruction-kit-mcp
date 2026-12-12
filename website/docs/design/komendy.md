@@ -29,7 +29,7 @@ Podpina istniejące spece: w `docs/design/*.md` szuka pliku z linią `- Plansza:
 /kit-ai:design-audit
 ```
 
-Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów (DS edytowany ręcznie: tokeny porównuje z `project/tokens.json`). Potem daje trzy listy. Osobno porównuje assety (tylko w DS, tylko w repo, różny sha256) po `source_sha256`. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `/kit-ai:create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
+Najpierw sprawdza świeżość: czy slugi się otwierają, czy kopia design systemu w canvasie jest aktualna i czy po ostatnim `/design-sync` zmienił się kod tokenów albo komponentów (DS edytowany ręcznie: tokeny porównuje z `project/tokens.json`). Potem daje trzy listy. Assety porównuje osobno po `source_sha256` w czterech listach: tylko w DS, tylko w repo, różny sha256 oraz „Tylko na planszy”. Ta ostatnia zbiera `/_blob/<id>` użyte w planszy, których nie ma w `assetGroups` DS. Taki asset po zgodzie kopiuje do DS przez `copy_asset`; wpis w `assetGroups` dopisuje po akceptacji karty, a potem idzie zwykłą ścieżką, czyli `design-files pull`. Plansza dalej wskazuje stary id, więc podmianę robi człowiek. Każda pozycja ma dowód i akcję: notatkę na planszy (po zgodzie), issue przez `/kit-ai:create-task` albo decyzję `D<n>` po grillowaniu. Raport `docs/design/audit.md` ma też tabelę stanów ekranów i listę „Do polishu”.
 
 ## design-spec
 
@@ -52,6 +52,8 @@ Wymaga issue z etykietą `design: layout`. Zamknięte issue odrzuca. Bez argumen
 `pull` (DS → repo) przenosi assety bajt w bajt do ścieżek z `assets`; asset bez wpisu dostaje propozycję ścieżki na karcie. Przenosi też fonty z `type.fonts` i tokeny do paczki `design-tokens` w jej formacie. Zawsze idzie PR-em kita (`/kit-ai:git-start`, `/kit-ai:git-commit`, review, `/kit-ai:git-end`), a w tym samym PR dopisuje pary do `assets`.
 
 Kierunek jak w `arch:design-link`: źródłem assetów jest repo. Przy `"editing": "code"` w indeksie DS obie komendy odmawiają i wskazują `/design-sync`.
+
+Po nocy: gdy zmergowany PR zmienił paczkę `design-tokens` albo pliki w katalogach ścieżek z `assets`, raport night-run ma linię „wymaga design-files push” z numerem PR i plikami. Issue nie powstaje; `push` uruchamia człowiek.
 
 ## /design-sync
 
