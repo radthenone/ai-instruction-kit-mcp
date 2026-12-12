@@ -568,6 +568,7 @@ Wybudzenia orkiestratora: <liczba> (watchdog: anomalia / pauza / życie; cron: t
 Wznowienia per ticket: <#N: liczba>
 Orkiestrator (tylko Claude Code): <tury> tur / <cache_read> cache_read (sesja główna)
 Retro: <liczba znalezisk> (kit <n> · projekt <n> · agent <n> · zewnętrzne <n>) · skan od <YYYY-MM-DD> · pominięte: <powód albo —>
+Design: wymaga design-files push: <#PR (ścieżki) / brak / n/d — brak .ai/design.json>
 
 | Ticket | Stan | Wykonawca | Review | Model | Dowód | Koszt (tury / cache_read / output / kontekst / czas) |
 | --- | --- | --- | --- | --- | --- | --- |
@@ -604,6 +605,8 @@ Raporty review i findingi w podsumowaniu nocy podlegają tej samej regule język
 `gh api repos/<owner>/<repo>/pulls/<PR>/files --jq '.[] | select(.status=="added") | .filename'`
 przeciw tym ścieżkom. Lista do decyzji człowieka; issue nie zakładasz. Brak `routes-*` →
 „brak routes-* w ## Ścieżki”.
+
+**Design-files push:** gdy `.ai/design.json` istnieje, a PR zmergowany tej nocy zmienił pliki w ścieżce klucza `design-tokens` (`.ai/project.md ## Ścieżki`) albo w katalogach ścieżek z `assets` (`.ai/design.json`), wpisz do pola „Design: wymaga design-files push” numer PR i zmienione pliki. Pliki PR: `gh api repos/<owner>/<repo>/pulls/<PR>/files --jq '.[].filename'`, przeciw tym ścieżkom. Brak takich PR → „brak”; brak `.ai/design.json` → „n/d — brak .ai/design.json”. Nowego issue nie zakładasz, wzorem follow-upu `design: layout`; `design-files push` uruchamia człowiek, a zapis do DS wymaga akceptacji karty.
 
 <!-- clients: claude -->
 **Follow-up „zaprojektuj layout”** (sesję designu robi człowiek w Claude Code — Claude Design,
