@@ -200,6 +200,31 @@ class TestDesignFilesInstall(_BootstrapTestCase):
             self.assertEqual(leftovers, [])
 
 
+class TestDesignFilesPruneOtherClients(_BootstrapTestCase):
+    """Sprzątanie klienta spoza Claude nie kasuje pliku użytkownika o nazwie kitowego agenta (#659)."""
+
+    def test_prune_keeps_user_file_named_like_claude_only_agent(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            _profile(workspace, clients="claude")
+            user_skill = workspace / ".codex" / "skills" / "design-files" / "SKILL.md"
+            user_skill.parent.mkdir(parents=True)
+            user_skill.write_text("moj plik\n", encoding="utf-8")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            self.assertEqual(user_skill.read_text(encoding="utf-8"), "moj plik\n")
+
+    def test_prune_still_removes_kit_codex_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            _profile(workspace, clients="codex,claude")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="codex,claude")
+            kit_skills = sorted((workspace / ".codex" / "skills").glob("*/SKILL.md"))
+            self.assertTrue(kit_skills)
+            _profile(workspace, clients="claude")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            self.assertEqual([path for path in kit_skills if path.exists()], [])
+
+
 class TestStageSharedAgentsClients(unittest.TestCase):
     """Filtr `clients:` we frontmatter agenta w `stage_shared_agents`, wzorem filtra `tier:`."""
 
