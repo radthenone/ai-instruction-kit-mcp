@@ -602,7 +602,7 @@ Raporty review i findingi w podsumowaniu nocy podlegają tej samej regule język
 przeciw tym ścieżkom. Lista do decyzji człowieka; issue nie zakładasz. Brak `routes-*` →
 „brak routes-* w ## Ścieżki”.
 
-**Design-files push:** gdy `.ai/design.json` istnieje, a PR zmergowany tej nocy zmienił pliki w ścieżce klucza `design-tokens` (`.ai/project.md ## Ścieżki`) albo w katalogach ścieżek z `assets` (`.ai/design.json`), wpisz do pola „Design: wymaga design-files push” numer PR i zmienione pliki. Pliki PR: `gh api repos/<owner>/<repo>/pulls/<PR>/files --jq '.[].filename'`, przeciw tym ścieżkom. Brak takich PR → „brak”; brak `.ai/design.json` → „n/d — brak .ai/design.json”. Nowego issue nie zakładasz, wzorem follow-upu `design: layout`; `design-files push` uruchamia człowiek, a zapis do DS wymaga akceptacji karty.
+**Design-files push:** gdy `.ai/design.json` istnieje, a PR zmergowany tej nocy zmienił pliki w ścieżce klucza `design-tokens` (`.ai/project.md ## Ścieżki`) albo w katalogach ścieżek z `assets` (`.ai/design.json`), wpisz do pola „Design: wymaga design-files push” numer PR i zmienione pliki. Pliki PR: `gh api repos/<owner>/<repo>/pulls/<PR>/files --jq '.[].filename'`, przeciw tym ścieżkom. Brak takich PR → „brak”; brak `.ai/design.json` → „n/d — brak .ai/design.json”. Brak klucza `design-tokens` w `## Ścieżki` → część tokenową opisz jako „n/d — brak `design-tokens` w ## Ścieżki”, a część z `assets` sprawdź normalnie. Nowego issue nie zakładasz, wzorem follow-upu `design: layout`; `design-files push` uruchamia człowiek, a zapis do DS wymaga akceptacji karty.
 
 **Follow-up „zaprojektuj layout”** (sesję designu robi człowiek w Claude Code — Claude Design,
 `/design-sync`; przebieg w `docs/agents/design-handoff.md`). Zmergowany ticket **bez**
