@@ -43,6 +43,6 @@ Pierwszy pasujący wariant wygrywa (szczegóły w [Przeglądzie](przeglad.md#sta
 
 ## Dalej
 
-- [Proces](proces.md): tor od pustego canvasu do polishu; krok 7 dotyczy obu dróg tokenów.
+- [Proces](proces.md): tor od pustego canvasu do polishu; kroki 7a i 7b opisują obie drogi tokenów.
 - [Komendy](komendy.md): opis każdej komendy, zapisy i bramki night-run.
 - [T3 Code](t3.md): komentarze `@claude` i karta transportu.
