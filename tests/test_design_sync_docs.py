@@ -1,6 +1,8 @@
 """Strona docs designu opisuje komentarze `files push/pull`, assety tylko na planszy i linię night-run (#661).
 
 Strona „Synchronizacja”, nawigacja i prefiks `/kit-ai:` w przykładach komend (#662).
+
+Strona „Scenariusz”: pozycja w nawigacji, kolejność kroków A–H i linki do komend (#663).
 """
 
 from __future__ import annotations
@@ -13,7 +15,7 @@ KIT_ROOT = Path(__file__).resolve().parents[1]
 DESIGN_DOCS = KIT_ROOT / "website" / "docs" / "design"
 NAV_FILE = KIT_ROOT / "website" / "zensical.toml"
 # Strony z przykładami komend kita: każda komenda z prefiksem klienta (`/kit-ai:…`).
-PREFIXED_PAGES = ("przeglad.md", "proces.md", "synchronizacja.md")
+PREFIXED_PAGES = ("przeglad.md", "proces.md", "synchronizacja.md", "scenariusz.md")
 
 
 def _read(path: Path) -> str:
@@ -82,6 +84,45 @@ class TestDesignSyncPage(unittest.TestCase):
 
     def test_przeglad_links_sync_page(self) -> None:
         self.assertIn("(synchronizacja.md)", _read(DESIGN_DOCS / "przeglad.md"))
+
+
+class TestDesignScenarioPage(unittest.TestCase):
+    """Strona „Scenariusz” jest w nawigacji za „Synchronizacją”, ma kroki A–H w kolejności zależności."""
+
+    STEPS = "ABCDEFGH"
+
+    def test_scenario_page_is_in_nav_after_sync(self) -> None:
+        self.assertTrue((DESIGN_DOCS / "scenariusz.md").is_file())
+        nav = _read(NAV_FILE)
+        self.assertIn('"design/scenariusz.md"', nav)
+        self.assertLess(nav.index('"design/synchronizacja.md"'), nav.index('"design/scenariusz.md"'))
+
+    def test_scenario_steps_follow_dependency_order(self) -> None:
+        text = _read(DESIGN_DOCS / "scenariusz.md")
+        positions = []
+        for letter in self.STEPS:
+            heading = f"### {letter}. "
+            self.assertIn(heading, text)
+            positions.append(text.index(heading))
+        self.assertEqual(positions, sorted(positions))
+        # `design-files` czyta `.ai/design.json`, który zapisuje `design-link`: krok B przed krokiem C.
+        self.assertIn("/kit-ai:design-link", text[positions[1] : positions[2]])
+        self.assertIn("/kit-ai:design-files pull", text[positions[2] : positions[3]])
+
+    def test_scenario_has_freeze_and_manual_sections(self) -> None:
+        text = _read(DESIGN_DOCS / "scenariusz.md")
+        for heading in ("## Zamrożenie marki", "## Co zostaje ręczne"):
+            self.assertIn(heading, text)
+        self.assertIn("/design-sync", text)
+
+    def test_scenario_links_command_sections(self) -> None:
+        text = _read(DESIGN_DOCS / "scenariusz.md")
+        for anchor in ("design-link", "design-audit", "design-spec", "design-files"):
+            self.assertIn(f"komendy.md#{anchor}", text)
+
+    def test_sync_and_overview_pages_link_scenario(self) -> None:
+        self.assertIn("(scenariusz.md)", _read(DESIGN_DOCS / "synchronizacja.md"))
+        self.assertIn("(scenariusz.md)", _read(DESIGN_DOCS / "przeglad.md"))
 
 
 if __name__ == "__main__":

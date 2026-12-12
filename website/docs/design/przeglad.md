@@ -59,6 +59,7 @@ Kierunki wymiany i tabelę „sytuacja → komenda → gdzie” opisuje [Synchro
 
 ## Dalej
 
+- [Scenariusz](scenariusz.md): krok po kroku od instalacji kita do zamrożenia marki.
 - [.ai/design.json](design-json.md): schemat i kto zapisuje które pole.
 - [Proces](proces.md): tor od pustego canvasu do polishu.
 - [Synchronizacja](synchronizacja.md): kierunki wymiany i tabela „sytuacja → komenda → gdzie”.
