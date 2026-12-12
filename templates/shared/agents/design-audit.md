@@ -40,25 +40,26 @@ Jeden przebieg: świeżość połączenia → odczyt → trzy listy z akcjami �
 <!-- /clients -->
 
 1. **Odczyt.**
-   - Design: design system (tokeny, komponenty), plansze i widoki ekranów z `screens` (`canvas`, `board`, `view`).
+   - Design: design system (tokeny, komponenty), plansze i widoki ekranów z `screens` (`canvas`, `board`, `view`). Komponenty DS: katalogi i pliki w `project/components/*` (MCP artefaktów `list_files`); nazwa komponentu to nazwa katalogu albo pliku bez rozszerzenia. `meta.components` z `project/tokens.json` i karty `project/api/components/*` są tylko uzupełnieniem tej listy.
    - Kod: paczka tokenów, komponenty UI web i mobile (konwencja albo ścieżki z `components`), ekrany z Tierów Profilu.
    - Kontrakt API: funkcje, które design może pokazywać (np. dostawcy logowania).
    - Spece `docs/design/<N>.md` dla ekranów z `spec` oraz `decisions` z `.ai/design.json`.
    - Assety: `assetGroups` z `project/design-system.json` (`blob`, `source_sha256`), `list_assets` DS i planszy (`opaque_id`, `sha256`), sha256 plików repo w katalogach zmapowanych w `assets` oraz `/_blob/<id>` użyte w plikach `board` z `screens` (z odczytu planszy).
 
 2. **Trzy listy.** Każda pozycja ma: ekran albo komponent, co się różni, dowód (plik i linia w kodzie, plansza i widok w designie) oraz akcję.
-   - **Jest w kodzie, brakuje w designie** (np. logowanie Google i Facebook, którego nie ma na planszy). Akcja: gotowe polecenie dla Claude w canvasie. Po zgodzie dopisz je jako notatkę na planszy przez MCP artefaktów (`edit_version`); bez zgody polecenie zostaje tylko w raporcie.
+   - **Jest w kodzie, brakuje w designie** (np. logowanie Google i Facebook, którego nie ma na planszy). Akcja: gotowe polecenie dla Claude w canvasie. Po zgodzie dopisz je jako notatkę na planszy przez MCP artefaktów (`edit_version`); bez zgody polecenie zostaje tylko w raporcie. Komponent, który jest w `project/components/*` albo w indeksie, nie trafia tu, nawet gdy indeks DS jest nieaktualny; katalog z komponentem spoza indeksu to ostrzeżenie w nagłówku raportu (krok 3), nie pozycja tej listy.
    - **Jest w designie, brakuje w kodzie** (np. przycisk Apple, tokeny bez odpowiednika w paczce). Akcja: issue przez `@KIT_CMD_PREFIX@create-task` (karta i akceptacja tej procedury) z etykietą `design: layout` (układ ekranu) albo `design: tokens` (tokeny) oraz plikiem docelowym z konwencji `stack:frontend:ui-structure` albo z `components`. Funkcja bez backendu nie idzie do kodu — reguła stała „Zachowanie wyznacza kod”.
    - **Konflikt** (jest po obu stronach, ale inaczej). Rozstrzyga `visual` albo reguły stałe z `arch:design-link`; wynik reguły zapisz jako akcję jednej z dwóch list wyżej. Reguły nie rozstrzygają → jedno pytanie do człowieka na każdy taki konflikt, kolejno (grill: pytanie, opcje, Twoja rekomendacja), i czekaj na odpowiedź. Każdą odpowiedź dopisz osobno do `decisions` jako `{ "id": "D<n+1>", "about": "<ekran>", "q": "…", "a": "…", "date": "YYYY-MM-DD" }`. Pozycja, dla której jest już decyzja w `decisions` (ten sam ekran i ta sama różnica), nie wraca jako konflikt — w raporcie dostaje odwołanie `D<n>`.
    - **Assety** (cztery listy, porównanie po `source_sha256`, nie po `sha256`: serwer przerabia SVG): **Tylko w DS** — asset z `assetGroups` bez wpisu w `assets` i bez pliku repo o tym samym `source_sha256`; akcja: `@KIT_CMD_PREFIX@design-files pull` (jeden PR na wszystkie takie assety, zamiast osobnego issue na każdy plik). **Tylko w repo** — plik w katalogu zmapowanej ścieżki bez wpisu w `assets` i bez assetu DS o tym samym `source_sha256` (liczone w katalogach, w których leżą zmapowane ścieżki); akcja: w raporcie. **Różny sha256** — para z `assets`, w której sha256 pliku repo różni się od `source_sha256` assetu DS (przy liście ścieżek każda ścieżka osobno); akcja: w raporcie, wymiana w DS po zgodzie zgodnie z regułą kierunku z `arch:design-link`. **Tylko na planszy** — `/_blob/<id>` w pliku `board` z `screens`, którego `<id>` nie jest `blob` żadnego assetu w `assetGroups` DS. Bez trafienia po id porównaj sha256 assetu planszy (`list_assets` tej planszy) z `source_sha256` assetów DS: trafienie znaczy, że plik już jest w DS, więc to nie „Tylko na planszy”. Dla SVG (serwer go przerabia) sha256 może się nie zgadzać: wtedy piszesz „niepewne” w raporcie, bez akcji. Akcja: po zgodzie przenieś plik do DS przez MCP artefaktów `copy_asset` (zwraca `opaque_id` i `url` kopii w DS). Wpis w `assetGroups` (`project/design-system.json`) z `blob` równym id kopii (to, co po `/_blob/` w jej `url`) dopisz po akceptacji karty, jak w `@KIT_CMD_PREFIX@design-files push`. Bez wpisu kopia leży w DS, a raport pisze ją jako „skopiowana bez wpisu w assetGroups, czeka na akceptację”. Z wpisem asset idzie zwykłą ścieżką („Tylko w DS” → `@KIT_CMD_PREFIX@design-files pull`). Audyt nie podmienia `/_blob/<id>` na planszy: pozycja skopiowana w tym przebiegu idzie do raportu jako „skopiowana do DS, plansza wskazuje stary id, podmiana ręczna”; w kolejnym audycie nie wraca na listę „Tylko na planszy” (sha256 zgodny z DS albo „niepewne”). Bez zgody zostaje w raporcie.
 
-3. **Raport.** Nadpisz `docs/design/audit.md` w tym układzie:
+3. **Raport.** Nadpisz `docs/design/audit.md` w tym układzie (linia `Ostrzeżenie:` tylko wtedy, gdy katalog `project/components/*` ma komponent spoza indeksu; stoi pod linią `Sync:`):
 
    ```markdown
    # Design audit — YYYY-MM-DD
 
    - Design system: <slug> (wersja <v>); canvasy: <klucz>: <slug> (kopia DS: aktualna | stara)
    - Sync: aktualny | wymaga syncu | nieznany | brak (DS edytowany ręcznie) | nieczytany
+   - Ostrzeżenie: indeks DS nieaktualny: <komponenty>, zapisz DS na stronie
    - Kod: <commit HEAD>
 
    ## Jest w kodzie, brakuje w designie
