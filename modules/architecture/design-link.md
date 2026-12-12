@@ -24,7 +24,7 @@ Jeden plik, śledzony w gicie (nie wpisuj go do `.gitignore`). Artefakty wskazuj
 - `visual` — `design` albo `code`, patrz „Reguły rozstrzygania”.
 - `artifacts.system` — slug design systemu. `artifacts.canvas` — mapa klucz → slug canvasu.
 - `assets` — mapa `assets/<Grupa>/<nazwa>` → ścieżka w repo albo lista ścieżek. Zasady w sekcji „Assety”.
-- `screens` — klucz `<ekran>-<tier>`. `canvas` wskazuje klucz z `artifacts.canvas`, `board` to plik planszy w canvasie, `view` to widok w prototypie (patrz „Ekran”), `spec` to numer issue ze speciem `docs/design/<N>.md`.
+- `screens` — klucz `<ekran>-<tier>`. `canvas` wskazuje klucz z `artifacts.canvas`, `board` to plik planszy w canvasie, `view` to widok w prototypie (patrz „Ekran”), `spec` to numer issue ze speciem `docs/design/<N>.md`; zapisują go `design-spec` (nowy spec) i `design-link` (podpięcie istniejącego pliku).
 - `components` — klucz to nazwa komponentu. `polish` to `null` albo wpis z PR (patrz „Kto zapisuje które pole”). `web` i `mobile` podają ścieżkę tylko wtedy, gdy komponent leży poza konwencją z `stack:frontend:ui-structure`.
 - `decisions` — wyjątki od reguł, zapisane po grillowaniu.
 
@@ -83,7 +83,7 @@ Assety design systemu (grupy `assetGroups` w indeksie DS) mapuje pole `assets` n
 |------|----------|-------|
 | `artifacts`, `screens` (bez `spec`) | `design-link` | |
 | `assets` | `design-link`, `design-files pull` | mapa z parami po `source_sha256` |
-| `screens.*.spec` | `design-spec` | numer issue ze speciem |
+| `screens.*.spec` | `design-spec` (nowy spec), `design-link` (tylko podpięcie istniejącego `docs/design/<N>.md`) | numer issue ze speciem; `design-link` nie nadpisuje istniejącego `spec` |
 | `decisions` | `design-audit` | po grillowaniu |
 | `components.*.polish` | PR z czyszczeniem UI | `{ "tool": "<narzędzie>", "date": "YYYY-MM-DD", "pr": <numer PR> }` |
 

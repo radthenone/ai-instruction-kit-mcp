@@ -34,7 +34,7 @@ Jeden plik połączenia repo z Claude Design. Jest śledzony w gicie, nie wpisuj
 | `artifacts.system` | slug design systemu |
 | `artifacts.canvas` | mapa klucz → slug canvasu |
 | `assets` | mapa `assets/<Grupa>/<nazwa>` → ścieżka w repo albo lista ścieżek; pary po `source_sha256` (zob. `arch:design-link`) |
-| `screens.<ekran>-<tier>` | `canvas` (klucz z `artifacts.canvas`), `board` (plik planszy), `view` (widok), `spec` (numer issue ze specem) |
+| `screens.<ekran>-<tier>` | `canvas` (klucz z `artifacts.canvas`), `board` (plik planszy), `view` (widok), `spec` (numer issue ze specem; `design-link` podpina nim istniejący plik, bez nadpisania) |
 | `components.<Komponent>` | `polish` (`null` albo wpis z PR); `web` i `mobile` tylko dla ścieżki poza konwencją `stack:frontend:ui-structure` |
 | `decisions` | wyjątki od reguł, zapisane po grillowaniu |
 
@@ -44,7 +44,8 @@ Jeden plik połączenia repo z Claude Design. Jest śledzony w gicie, nie wpisuj
 |---|---|
 | `artifacts`, `screens` (bez `spec`) | `design-link` |
 | `assets` | `design-link`, `design-files pull` |
-| `screens.*.spec` | `design-spec` |
+| `screens.*.spec` (nowy spec) | `design-spec` |
+| `screens.*.spec` (podpięcie istniejącego speca) | `design-link`, bez nadpisania istniejącego `spec` |
 | `decisions` | `design-audit`, po grillowaniu |
 | `components.*.polish` | PR z czyszczeniem UI: `{ "tool": "…", "date": "YYYY-MM-DD", "pr": <numer> }` |
 

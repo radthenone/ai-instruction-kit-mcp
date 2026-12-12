@@ -9,7 +9,8 @@ CANVAS (claude.ai)                          REPO (git)
 ──────────────────                          ──────────
 design system + canvas                      .ai/design.json
        │                                          ▲
-       ├──────── 1. design-link ─────────────────►│ artifacts, screens
+       ├──────── 1. design-link ─────────────────►│ artifacts, screens,
+       │                                          │ screens.*.spec (istniejące spece)
        │                                          │
  2. plansze i widoki                              │
        │                                          │
@@ -32,11 +33,11 @@ design system + canvas                      .ai/design.json
 
 ## Kroki
 
-1. **`design-link` raz.** Podajesz slug design systemu i canvasów. Komenda czyta `project/canvas.json`, pokazuje kartę ekranów i po akceptacji zapisuje `.ai/design.json`. Powtarzasz ją przy nowej planszy albo nowym widoku: w trybie ponownym dopisuje tylko brakujące ekrany.
+1. **`design-link` raz.** Podajesz slug design systemu i canvasów. Komenda czyta `project/canvas.json`, pokazuje kartę ekranów i po akceptacji zapisuje `.ai/design.json`. Powtarzasz ją przy nowej planszy albo nowym widoku: w trybie ponownym dopisuje tylko brakujące ekrany i brakujące pola `spec`.
 2. **Projektowanie na canvasie.** Człowiek rysuje plansze i widoki w Claude Design. W fazie szukania marki `visual` ma wartość `design`.
 3. **`design-audit`.** Porównuje kod z artefaktami i daje trzy listy: jest w kodzie, a brakuje w designie; jest w designie, a brakuje w kodzie; konflikty. Konflikt bez reguły to pytanie (grill), a odpowiedź trafia do `decisions`. Brak w designie daje notatkę na planszy, brak w kodzie daje issue przez `create-task` z etykietą `design: layout` albo `design: tokens`. Raport trafia do `docs/design/audit.md`.
 4. **Dorysowanie według notatek.** Człowiek albo Claude w canvasie uzupełnia plansze według notatek z audytu.
-5. **`design-spec <N>`.** Dla issue `design: layout` komenda czyta planszę i widok, pisze `docs/design/<N>.md` w formacie `stack:frontend:ui-structure` i ustawia `screens.<ekran>.spec`. Spec idzie zwykłym PR-em. Po merge issue przechodzi na `ready-for-agent`.
+5. **`design-spec <N>`.** Dla issue `design: layout` komenda czyta planszę i widok, pisze `docs/design/<N>.md` w formacie `stack:frontend:ui-structure` i ustawia `screens.<ekran>.spec`. Spec, który już leży w `docs/design/`, podpina też `design-link`: `design-link` ustawia `screens.*.spec` dla istniejących speców (ta sama plansza i widok), nowego nie pisze. Spec idzie zwykłym PR-em. Po merge issue przechodzi na `ready-for-agent`.
 6. **Implementacja.** `night-run` albo `git-start` w dowolnym kliencie. Układ ekranu bierze się wyłącznie ze speca. `night-run` pomija ticket bez speca na bazie.
 7. **Tokeny z kodu do DS.** W fazie `visual: design` robisz to przez `design-files push` (re-sync bez promptu, po akceptacji karty). Po zamrożeniu marki paczkę ściąga `/design-sync` przez człowieka, tylko w jego sesji. Świeżość liczy `design-audit` z `.design-sync/artifact.json`, jeśli jest zacommitowany, a bez niego z `meta.ref` w `project/tokens.json`.
 8. **Przełączenie `visual` na `code`.** Po zamrożeniu marki wygląd wyznacza kod. Od tej chwili różnicę wyglądu rozstrzyga paczka tokenów, a nie plansza.
