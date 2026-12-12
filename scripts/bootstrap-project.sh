@@ -211,21 +211,25 @@ client_enabled() {
 }
 
 # Pliki kita jednego klienta = to, co install_<id> kładzie w pustym katalogu. Lista
-# pochodzi z tych samych funkcji co instalacja (komplet agentów, bez filtra Tierów), więc
+# pochodzi z tych samych funkcji co instalacja (agenci wg `clients:`, bez filtra Tierów), więc
 # prune i `--remove` nie trzymają drugiej, rozjeżdżającej się mapy ścieżek.
 # `.claude/settings.json` pomijamy — należy do użytkownika, wpisy kita zdejmuje
 # `claude_settings.py prune`. Tak samo `.agents/hooks.json` Antigravity: workspace'owy
 # plik hooków użytkownika, klucz kita zdejmuje `antigravity_hooks.py prune`.
 kit_files() {
-  local id="$1" sandbox
+  local id="$1" sandbox staged
   sandbox="$(mktemp -d)"
-  if ! ( TARGET="$sandbox" SHARED_AGENTS="$ALL_AGENTS" SKIP_AGENTS=0; "install_$id" ) >/dev/null 2>&1; then
-    rm -rf "$sandbox"
+  staged="$(mktemp -d)"
+  # Agenci wg `clients:` tego klienta, wszystkie Tiery (bez filtra Tierów): prune nie rusza
+  # plików agentów, których klient nie dostaje (np. design-files tylko dla claude, #659).
+  if ! ( SHARED_AGENTS="$ALL_AGENTS"; PROFILE_TIERS="backend client"; HEADLESS=1; CLIENTS_LIST=("$id"); stage_shared_agents "$staged" ) >/dev/null 2>&1 \
+    || ! ( TARGET="$sandbox" SHARED_AGENTS="$staged" SKIP_AGENTS=0; "install_$id" ) >/dev/null 2>&1; then
+    rm -rf "$sandbox" "$staged"
     echo "Nie udało się ustalić plików kita klienta $id" >&2
     return 1
   fi
   (cd "$sandbox" && find . -type f ! -path ./.claude/settings.json ! -path ./.agents/hooks.json | sed 's|^\./||' | sort)
-  rm -rf "$sandbox"
+  rm -rf "$sandbox" "$staged"
 }
 
 # Czy katalog (ścieżka względem $TARGET) po rozwiązaniu dowiązań i junctionów leży
@@ -743,7 +747,9 @@ copy_shared_agents() {
   fi
   mkdir -p "$dest_dir"
   local src dest
-  for src in "$SHARED_AGENTS/"*.md; do
+  # Agenty tylko dla tego klienta (`clients:` we frontmatter) leżą w `<klient>/` (#659).
+  for src in "$SHARED_AGENTS/"*.md "$SHARED_AGENTS/$target/"*.md; do
+    [[ -f "$src" ]] || continue
     dest="$dest_dir/$(basename "$src")"
     copy_prefixed "$target" "$src" "$dest"
     # Kopie Claude: opis cytowany, bo " #" i ": " w nim ucinają albo psują YAML (#547).
@@ -1000,6 +1006,11 @@ render_agent_commands() {
     done
   fi
   "$PYTHON_BIN" "$KIT_ROOT/scripts/render_agent_commands.py" "$fmt" "$SHARED_AGENTS" "$dest_dir"
+  # Agenty tylko dla tego klienta (`clients:` we frontmatter) z podkatalogu `<klient>/` (#659).
+  # shortcut: install_agent_skills.py (codex, antigravity) jeszcze nie czyta podkatalogów; dopisać, gdy agent dostanie `clients:` dla nich.
+  if [[ -d "$SHARED_AGENTS/$fmt" ]]; then
+    "$PYTHON_BIN" "$KIT_ROOT/scripts/render_agent_commands.py" "$fmt" "$SHARED_AGENTS/$fmt" "$dest_dir"
+  fi
   echo "  + $dest_dir ($fmt slash commands)"
 }
 

@@ -47,14 +47,14 @@ Reguły stałe, niezależne od `visual`:
 
 - Układ ekranu wyznacza spec `docs/design/<N>.md`, gdzie `<N>` to `screens.*.spec`.
 - Zachowanie wyznacza kod. Design nie dodaje funkcji, które nie mają backendu.
-- Tokeny mają jedno źródło: paczkę tokenów w kodzie. Design system dostaje je przez `/design-sync`, nigdy w drugą stronę.
+- Tokeny mają jedno źródło: paczkę tokenów w kodzie. Design system dostaje je przez `/design-sync` albo `design-files push`. Jedyna droga DS → repo to `design-files pull`, zawsze PR-em kita.
 - `decisions` to wyjątki od powyższych reguł. Wyjątek powstaje po grillowaniu (`/grill-me`) i zapisuje się jako wpis w `decisions`.
 
 Stan DS czytasz z artefaktu: z indeksu `project/design-system.json` i `project/tokens.json`. Pierwszy pasujący wariant wygrywa:
 
 - `"editing": "code"` w `project/design-system.json`: DS z `/design-sync`. Kit nie zapisuje w nim nic.
 - `meta.source` w `project/tokens.json`: DS zsynchronizowany z repo. Świeżość z `meta.ref`.
-- Ani jedno, ani drugie: `brak (DS edytowany ręcznie)`. Tokeny porównujesz wprost z `project/tokens.json`.
+- Ani jedno, ani drugie: `brak (DS edytowany ręcznie)`. Tokeny porównujesz wprost z `project/tokens.json`. Pierwszy `design-files push` zapisuje w takim DS `meta.source`.
 
 Świeżość bierze się po kolei z: `.design-sync/artifact.json` (jeśli jest zacommitowany) → `meta.ref` z `project/tokens.json` → „sync: nieznany”.
 
@@ -75,14 +75,14 @@ Assety design systemu (grupy `assetGroups` w indeksie DS) mapuje pole `assets` n
 
 - Skąd dane: nazwa → `blob` z `project/design-system.json` (`assetGroups.<Grupa>.files.<nazwa>`); `blob` to `opaque_id` z `list_assets`.
 - Pary wyznacza się po `source_sha256` assetu DS i sha256 pliku w repo, nie po `sha256` assetu: serwer przerabia SVG, więc jego `sha256` się różni. Para może mieć inną nazwę po obu stronach.
-- Reguła kierunku: źródłem assetów jest repo. Nowy asset najpierw idzie PR-em do repo, dopiero potem do DS po zgodzie (`upload_asset` i wpis w indeksie). Indeks czytany tuż przed zapisem i zapisywany ostatni, z `lastChange`. Indeks z `"editing": "code"` zmienia tylko `/design-sync` uruchomiony przez człowieka. Asset stworzony w Design wchodzi do repo PR-em (`read_asset` po `blob`).
+- Reguła kierunku: źródłem assetów jest repo. Nowy asset najpierw idzie PR-em do repo, dopiero potem do DS po zgodzie (`upload_asset` i wpis w indeksie). Indeks czytany tuż przed zapisem i zapisywany ostatni, z `lastChange`. Indeks z `"editing": "code"` zmienia tylko `/design-sync` uruchomiony przez człowieka. Asset stworzony w Design wchodzi do repo przez `design-files pull` (`read_asset` po `blob`, bajt w bajt, PR kita).
 
 ## Kto zapisuje które pole
 
 | Pole | Zapisuje | Uwagi |
 |------|----------|-------|
 | `artifacts`, `screens` (bez `spec`) | `design-link` | |
-| `assets` | `design-link` | mapa z parami po `source_sha256` |
+| `assets` | `design-link`, `design-files pull` | mapa z parami po `source_sha256` |
 | `screens.*.spec` | `design-spec` (nowy spec), `design-link` (tylko podpięcie istniejącego `docs/design/<N>.md`) | numer issue ze speciem; `design-link` nie nadpisuje istniejącego `spec` |
 | `decisions` | `design-audit` | po grillowaniu |
 | `components.*.polish` | PR z czyszczeniem UI | `{ "tool": "<narzędzie>", "date": "YYYY-MM-DD", "pr": <numer PR> }` |
@@ -94,6 +94,7 @@ Ręczna edycja pliku jest dozwolona tylko przez te komendy.
 - Odczyt i zapis artefaktów wymaga MCP artefaktów claude.ai, czyli klienta Claude.
 - Inni providerzy implementują wyłącznie ze speców w repo (`docs/design/<N>.md`).
 - `/design-sync` uruchamia tylko człowiek. Narzędzie DesignSync działa tylko w jego sesji.
+- `design-files` wymaga klienta Claude z MCP artefaktów. Przy `"editing": "code"` odmawia obu trybów i wskazuje `/design-sync`. `pull` zawsze idzie PR-em kita.
 - `.design-sync/artifact.json` jest opcjonalny: gdy jest zacommitowany, świeżość liczy się z niego; gdy go nie ma, z `meta.ref` (patrz „Reguły rozstrzygania”).
 
 ## Powiązane
