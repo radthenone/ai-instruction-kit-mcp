@@ -1,4 +1,4 @@
-"""Podpinanie istniejących specow `docs/design/<N>.md` w `design-link`, bez nadpisywania (#660)."""
+"""Podpinanie istniejących speców `docs/design/<N>.md` w `design-link`, bez nadpisywania (#660)."""
 
 from __future__ import annotations
 
@@ -33,6 +33,13 @@ class TestDesignLinkTemplateSpecs(unittest.TestCase):
     def test_does_not_overwrite_existing_spec(self) -> None:
         self.assertIn("istniejącego `spec` nie nadpisujesz", _read(DESIGN_LINK))
 
+    def test_spec_matching_several_screens_waits_for_choice(self) -> None:
+        self.assertIn(
+            "Ten sam plik pasuje do więcej niż jednego ekranu (ta sama plansza i widok w kilku canvasach)"
+            " → wypisujesz wszystkie trafione ekrany i czekasz na wybór; nie przypisujesz go automatycznie.",
+            _read(DESIGN_LINK),
+        )
+
     def test_issue_state_does_not_block_linking(self) -> None:
         self.assertIn("Stan issue (otwarte albo zamknięte) nie blokuje podpięcia.", _read(DESIGN_LINK))
 
@@ -59,7 +66,7 @@ class TestDesignLinkModuleSpecs(unittest.TestCase):
 
 
 class TestDesignLinkSpecDocs(unittest.TestCase):
-    """Strona docs opisuje podpinanie istniejących specow przez `design-link`."""
+    """Strona docs opisuje podpinanie istniejących speców przez `design-link`."""
 
     def test_design_json_documents_attaching_existing_spec(self) -> None:
         self.assertIn("podpięcie istniejącego speca", _read(DESIGN_DOCS / "design-json.md"))
@@ -68,6 +75,9 @@ class TestDesignLinkSpecDocs(unittest.TestCase):
         text = _read(DESIGN_DOCS / "komendy.md")
         self.assertIn("Podpina istniejące spece", text)
         self.assertIn("Nie nadpisuje istniejącego `spec`", text)
+
+    def test_proces_names_design_link_as_spec_writer(self) -> None:
+        self.assertIn("`design-link` ustawia `screens.*.spec` dla istniejących speców", _read(DESIGN_DOCS / "proces.md"))
 
 
 if __name__ == "__main__":
