@@ -146,11 +146,18 @@ class TestDesignFilesDocs(unittest.TestCase):
         self.assertIn("/kit-ai:design-files pull", text)
 
     def test_proces_step_seven_uses_push_before_design_sync(self) -> None:
-        text = _read(DESIGN_DOCS / "proces.md")
-        step = next(line for line in text.splitlines() if line.startswith("7. "))
-        self.assertIn("`design-files push`", step)
-        self.assertIn("visual: design", step)
-        self.assertIn("/design-sync", step)
+        lines = _read(DESIGN_DOCS / "proces.md").splitlines()
+        step_seven = next(i for i, line in enumerate(lines) if line.startswith("7. "))
+        step_eight = next(i for i, line in enumerate(lines) if line.startswith("8. "))
+        route_a = next(i for i, line in enumerate(lines) if line.lstrip().startswith("7a. "))
+        route_b = next(i for i, line in enumerate(lines) if line.lstrip().startswith("7b. "))
+        self.assertIn("`design-files push`", lines[route_a])
+        self.assertIn("visual: design", lines[route_a])
+        self.assertIn("/design-sync", lines[route_b])
+        self.assertIn("editing: code", lines[route_b])
+        self.assertLess(step_seven, route_a)
+        self.assertLess(route_a, route_b)
+        self.assertLess(route_b, step_eight)
 
     def test_design_json_names_design_files_pull_as_assets_writer(self) -> None:
         rows = [row for row in _rows(_read(DESIGN_DOCS / "design-json.md"), "| `assets` |") if "`design-link`" in row]

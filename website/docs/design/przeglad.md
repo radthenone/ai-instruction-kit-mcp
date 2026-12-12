@@ -49,9 +49,18 @@ Ekran to plansza (plik w canvasie, np. `Main.dc.html`) plus widok w interaktywny
 
 Planszy nie dzielisz na osobne pliki ekranów: prototyp traci wtedy nawigację i wspólny układ.
 
+## Stan obecny
+
+- **Assety.** `assets` w `.ai/design.json` paruje pliki repo z assetami DS po `source_sha256`. Źródłem assetów jest repo. Asset tylko na planszy zgłasza `/kit-ai:design-audit`.
+- **`design-files`.** `/kit-ai:design-files push` wysyła tokeny, fonty i assety do DS po akceptacji karty. `/kit-ai:design-files pull` przenosi assety, fonty i tokeny do repo PR-em kita. Obie komendy odmawiają przy `"editing": "code"`.
+- **Podpięcie speców.** `/kit-ai:design-link` podpina istniejące pliki `docs/design/<N>.md` do ekranów przez `screens.*.spec` i nie nadpisuje istniejącego pola. Nowy spec pisze `/kit-ai:design-spec`.
+
+Kierunki wymiany i tabelę „sytuacja → komenda → gdzie” opisuje [Synchronizacja](synchronizacja.md).
+
 ## Dalej
 
 - [.ai/design.json](design-json.md): schemat i kto zapisuje które pole.
 - [Proces](proces.md): tor od pustego canvasu do polishu.
+- [Synchronizacja](synchronizacja.md): kierunki wymiany i tabela „sytuacja → komenda → gdzie”.
 - [Komendy](komendy.md): `design-link`, `design-audit`, `design-spec`, `design-files`, `/design-sync`.
 - [T3 Code](t3.md): synchronizacja i komentarze `@claude` w T3.
