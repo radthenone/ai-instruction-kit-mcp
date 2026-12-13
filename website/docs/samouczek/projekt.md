@@ -1,6 +1,6 @@
 # Projekt „Lumen” krok po kroku w T3
 
-Ta strona prowadzi przez konfigurację projektu „Lumen” w T3 Code: od `kit-ai install` do pierwszego ADR. Każdy krok ma ten sam układ: co robisz, co się dzieje, dlaczego tak, czemu nie inaczej i więcej. Zachowanie kita opisujemy tak, jak działa dziś. Gdy strona i szablon komendy się rozjadą, obowiązuje szablon.
+Ta strona prowadzi przez konfigurację projektu „Lumen” w T3 Code: od `kit-ai install` do pierwszego ADR. Każdy krok ma ten sam układ: co robisz, co się dzieje, dlaczego tak, czemu nie inaczej i więcej. Zachowanie kita opisujemy tak, jak działa dziś. Gdy strona i szablon komendy się rozjadą, obowiązuje szablon. Inne klienty mają inny przedrostek komend, zob. [Klienci](../konfiguracja/klienci.md).
 
 ## Stack i układ repo
 
@@ -23,7 +23,7 @@ lumen/
 └── .github/workflows/        # CI
 ```
 
-Decyzje architektoniczne zapisujesz jako [ADR](../koncepcja/decyzje-adr.md) w `docs/adr/`. Kit zakłada, że ścieżki z sekcji `## Ścieżki` w overlayu istnieją w repo. Krok 4 to sprawdza.
+Decyzje architektoniczne zapisujesz jako [ADR](../koncepcja/decyzje-adr.md) w `docs/adr/`. Kit zakłada, że ścieżki z sekcji `## Ścieżki` w [overlayu](../konfiguracja/overlay.md) istnieją w repo. Krok 4 to sprawdza.
 
 ## 1. Instalacja kita w repo
 
@@ -43,7 +43,7 @@ Potem zrestartuj T3 Code, bo serwer MCP i komendy ładują się przy starcie.
 
 **Więcej:** [Instalacja](../start/instalacja.md), [MCP: narzędzia](../mcp/narzedzia.md).
 
-## 2. Wywiad: `/kit-ai:kit-project-begin` w T3 Code
+## 2. Wywiad: [`/kit-ai:kit-project-begin`](../komendy/zadania-i-konfiguracja.md#kit-project-begin) w T3 Code
 
 **Co robisz:** w T3 Code otwierasz wątek w repo Lumen i piszesz:
 
@@ -124,7 +124,7 @@ base: dev
 
 **Więcej:** [Overlay](../konfiguracja/overlay.md), [Pierwsza konfiguracja](../start/pierwsza-konfiguracja.md).
 
-## 5. Połączenie z designem: `/kit-ai:design-link`
+## 5. Połączenie z designem: [`/kit-ai:design-link`](../design/komendy.md#design-link)
 
 **Co robisz:** w T3 Code, w wątku z Claude, podajesz slugi design systemu i canvasu z Claude:
 
@@ -162,7 +162,7 @@ Po zapisie plik `.ai/design.json` wygląda mniej więcej tak (skrót):
 
 **Co robisz:** zapisujesz pierwszą decyzję architektoniczną jako plik w `docs/adr/`, np. `docs/adr/0001-mobile-w-expo-tokeny-w-jednej-paczce.md`. Plik ma kontekst i uzasadnienie, jak ADR-y kita. Możesz też poprosić agenta: „zapisz ADR: mobile w Expo, tokeny w jednej paczce dla web i mobile”.
 
-**Co się dzieje:** plik jest zwykłym dokumentem w repo. Komenda `/kit-ai:teacher-architecture` zagląda do `docs/adr/`, zanim podpowie opcje, bo decyzja mogła już zapaść. Zob. [komendy: nauka i subagenty](../komendy/nauka-subagenty-narzedzia.md).
+**Co się dzieje:** plik jest zwykłym dokumentem w repo. Komenda [`/kit-ai:teacher-architecture`](../komendy/nauka-subagenty-narzedzia.md) zagląda do `docs/adr/`, zanim podpowie opcje, bo decyzja mogła już zapaść.
 
 **Dlaczego tak:** za pół roku nikt nie będzie pamiętał, czemu mobile jest w Expo, a tokeny leżą w jednej paczce. ADR mówi to wprost i ma stałe miejsce.
 
