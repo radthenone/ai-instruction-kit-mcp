@@ -30,6 +30,9 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Model tier**: klasa modelu dla agenta lub zadania: `light`, `standard`, `heavy`, `takeover`.
 - **Target**: wpis `targets.<klient>.<model tier>` w Profilu, z `providerInstanceId`, `model` i `options`.
 - **Provider option**: ustawienie przyjmowane przez dostawcę modelu, np. `effort` (Claude), `reasoningEffort` (Codex).
+- **Codegen**: sposób generowania klienta API z kontraktu backendu: `orval`, `graphql` albo `none`. Bez pary backend i klient efektywny codegen to zawsze `none`. Zob. [Język i codegen](../konfiguracja/jezyk-i-codegen.md).
+- **Design tokens**: ścieżka `design-tokens` w overlayu, czyli katalog z paczką tokenów designu w repo. W kodzie paczka jest jedynym źródłem tokenów. Design system dostaje tokeny przez `/kit-ai:design-files push`.
+- **Claude Design**: artefakty designu w Claude (design system i canvas z planszami), z którymi repo łączy się przez `/kit-ai:design-link`. Zob. [Przegląd Claude Design](../design/przeglad.md).
 
 ## Dystrybucja
 
