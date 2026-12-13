@@ -167,6 +167,77 @@ class TestNewIdeaPage(unittest.TestCase):
             )
 
 
+FIX_PAGE = TUTORIAL_DIR / "poprawka.md"
+FIX_CASES = ("Błąd", "Wygląd", "Zmiana decyzji")
+FIX_COMMANDS = (
+    "/diagnosing-bugs",
+    "/kit-ai:create-task",
+    "type: fix",
+    "/tdd",
+    "/kit-ai:night-run #",
+    "/kit-ai:design-audit",
+    "/kit-ai:design-files pull",
+    "/kit-ai:design-files push",
+    "visual: design",
+    "visual: code",
+    "design: tokens",
+    "skipped: design: tokens",
+    "/grill-me",
+    "D<n>",
+    "/kit-ai:kit-project-edit",
+    "Odstępstwa od modułów",
+    "create-task --split",
+)
+# Komendy spoza kita linkują do narzędzi zewnętrznych, nie do opisu komend kita.
+FIX_EXTERNAL_COMMANDS = ("/diagnosing-bugs", "/tdd", "/grill-me")
+
+
+class TestFixPage(unittest.TestCase):
+    """Strona „Poprawka” pokazuje błąd, wygląd i zmianę decyzji: ręcznie i agentowo (#677)."""
+
+    def test_page_sits_in_tutorial_nav_section(self) -> None:
+        self.assertTrue(FIX_PAGE.is_file())
+        nav = _read(NAV_FILE)
+        section = nav[nav.index('"Samouczek"') : nav.index('"Koncepcja"')]
+        self.assertIn('"samouczek/poprawka.md"', section)
+
+    def test_index_lists_fix_page(self) -> None:
+        self.assertIn("poprawka.md", _read(TUTORIAL_DIR / "index.md"))
+
+    def test_page_has_heading_for_each_case(self) -> None:
+        text = _read(FIX_PAGE)
+        for case in FIX_CASES:
+            self.assertRegex(text, rf"(?m)^### .*{case}", f"brak nagłówka dla „{case}”")
+
+    def test_page_names_required_commands_and_concepts(self) -> None:
+        text = _read(FIX_PAGE)
+        for needle in FIX_COMMANDS:
+            self.assertIn(needle, text)
+
+    def test_page_has_manual_and_agentic_sections(self) -> None:
+        text = _read(FIX_PAGE)
+        self.assertRegex(text, r"(?m)^## Ręcznie")
+        self.assertRegex(text, r"(?m)^## Agentowo")
+
+    def test_every_kit_command_links_to_its_description(self) -> None:
+        text = _read(FIX_PAGE)
+        commands = sorted(set(COMMAND_RE.findall(text)))
+        self.assertTrue(commands)
+        for command in commands:
+            self.assertTrue(
+                _links_to(text, command, r"(?:komendy/|design/komendy\.md)"),
+                f"brak linku do opisu {command}",
+            )
+
+    def test_external_commands_link_to_tools_page(self) -> None:
+        text = _read(FIX_PAGE)
+        for command in FIX_EXTERNAL_COMMANDS:
+            self.assertTrue(
+                _links_to(text, command, r"narzedzia-zewnetrzne\.md"),
+                f"{command} bez linku do narzędzi zewnętrznych",
+            )
+
+
 class TestHomeLinksTutorial(unittest.TestCase):
     """Strona główna kita ma przycisk do samouczka i punkt w mapie dokumentacji."""
 

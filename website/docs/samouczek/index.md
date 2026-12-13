@@ -24,8 +24,9 @@ Dla osoby, która ma repo aplikacji i chce, żeby agent AI pracował w nim wedł
 
 - [Projekt „Lumen” krok po kroku](projekt.md): instalacja kita, wywiad, Profil, overlay, połączenie z designem, pierwszy ADR i to, co agent wie sam.
 - [Nowy pomysł: od pomysłu do merge](nowy-pomysl.md): jedna funkcja sklepu od `/grill-me` przez podział na karty i design do PR-a, ręcznie albo w nocy.
+- [Poprawka: błąd, wygląd i zmiana decyzji](poprawka.md): jak zmienić coś, co już działa w sklepie, ręcznie albo w nocy.
 
-Kolejne scenariusze (poprawka, logowanie, ściąga) dojdą jako osobne strony w tym katalogu.
+Kolejne scenariusze (logowanie, ściąga) dojdą jako osobne strony w tym katalogu.
 
 ## Jak czytać samouczek
 

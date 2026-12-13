@@ -23,6 +23,8 @@ Nie mieszaj warstw: kit jest prawdą o stacku i nazwach branchy, Matt o procesie
 - **Codex, OpenCode, VS Code**: `npx skills@latest add mattpocock/skills -a <id>`.
 - **Antigravity per projekt**: `npx skills@latest add mattpocock/skills -a antigravity -s '*' -y`.
 
+`/diagnosing-bugs` z tej samej paczki prowadzi pętlę diagnozy trudnego błędu albo spadku wydajności. Używasz go, gdy przyczyna nie jest znana, zanim powstanie karta poprawki.
+
 W repo z kitem setup Matta nie jest potrzebny. `kit-ai reload` tworzy jego brakujące pliki w `docs/agents/` i w `AGENTS.md`.
 
 ## Open Code Review (`/open-code-review-delegate`)
