@@ -23,8 +23,9 @@ Dla osoby, która ma repo aplikacji i chce, żeby agent AI pracował w nim wedł
 ## Mapa samouczka
 
 - [Projekt „Lumen” krok po kroku](projekt.md): instalacja kita, wywiad, Profil, overlay, połączenie z designem, pierwszy ADR i to, co agent wie sam.
+- [Nowy pomysł: od pomysłu do merge](nowy-pomysl.md): jedna funkcja sklepu od `/grill-me` przez podział na karty i design do PR-a, ręcznie albo w nocy.
 
-Kolejne scenariusze (nowy pomysł, poprawka, logowanie, ściąga) dojdą jako osobne strony w tym katalogu.
+Kolejne scenariusze (poprawka, logowanie, ściąga) dojdą jako osobne strony w tym katalogu.
 
 ## Jak czytać samouczek
 

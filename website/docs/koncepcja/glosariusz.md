@@ -63,6 +63,10 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Hand-back**: końcowy raport subagenta dla agenta, który go uruchomił.
 - **Needs-human**: wynik ticketu, którego nie da się dokończyć bez człowieka. To status, nie etykieta.
 - **Finding blokujący**: finding o wadze High na osi Spec, nierozwiązany po poprawkach. Blokuje merge swojego ticketu.
+- **Etykieta stanu**: jedna z etykiet `ready-for-agent`, `ready-for-human`, `needs-info`, `needs-triage` albo `wontfix`. Z kolejki noc bierze tylko `ready-for-agent`.
+- **Needs-local**: etykieta `needs-local` na issue, którego nie da się sprawdzić na VPS, np. test na telefonie albo ręczna weryfikacja UI. Noc na `vps` takie issue pomija, na `local` bierze je normalnie.
+- **Blocked by** (`blocked_by`): relacja między issue w GitHubie. Zależne issue czeka na blokujące. Gdy blokujące kończy się needs-human, zależne issue dostaje needs-human z komentarzem „czeka na odpowiedzi z #N”.
+- **NIGHT-RUN REPORT**: raport na końcu nocy. Ma nagłówek z bazą i hostem oraz tabelę ticketów ze stanem, wykonawcą, review, modelem, dowodem i kosztem.
 
 ## Retro
 
