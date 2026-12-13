@@ -160,6 +160,10 @@ FILESYSTEM_ROOTS = frozenset(
 # istniejące w kicie.
 KIT_ONLY_ROOTS = frozenset({"templates", "modules", "manifest.yaml"})
 
+# Wyjścia komend kita (``design-link``, ``design-audit``): powstają dopiero po pierwszym
+# uruchomieniu, więc ich brak przed tym to nie rozjazd ścieżki.
+KIT_OUTPUT_PATHS = frozenset({".ai/design.json", "docs/design/audit.md"})
+
 # Katalogi pomijane przy szukaniu gołej nazwy pliku: zależności i artefakty
 # narzędzi (wolne, a plik z ``node_modules`` maskowałby brak w projekcie).
 SEARCH_SKIP_DIRS = frozenset(
@@ -262,9 +266,10 @@ _URL_CONTEXT = re.compile(
     r"|\b(?:GET|POST|PUT|PATCH|DELETE)\b"
 )
 # Komenda: `/nazwa` albo `/nazwa-z-myslnikami`. Odrzuca fragmenty ścieżek
-# (`src/foo`, `/dev/null`), wildcardy (`/kit-ai:review-*`) i URL-e (`https://`).
+# (`src/foo`, `/dev/null`, `$(git dir)/plik`), wildcardy (`/kit-ai:review-*`)
+# i URL-e (`https://`).
 _COMMAND = re.compile(
-    r"(?<![\w/.\-*?<>])/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?![-\w/.*:]|\s*-->)"
+    r"(?<![\w/.\-*?<>)\]}])/([a-z][a-z0-9]*(?:-[a-z0-9]+)*)(?![-\w/.*:]|\s*-->)"
 )
 _FILE_NAME = re.compile(r"[^/\\]+\.[A-Za-z][A-Za-z0-9]{0,5}")
 _DOMAIN = re.compile(
@@ -672,9 +677,12 @@ def _skip_path(
     AGENTS.md opisuje wszystkie warstwy naraz: ścieżki klientów spoza ``clients:``
     i pliki samego kita (``scripts/…``, ``manifest.yaml``) nie muszą tu istnieć.
     Gołe nazwy plików zależności (``bun.lock``, ``requirements.txt``) są
-    alternatywami, nie ścieżkami projektu.
+    alternatywami, nie ścieżkami projektu. Wyjścia komend kita (``KIT_OUTPUT_PATHS``)
+    powstają dopiero po ich uruchomieniu.
     """
     if "/" not in value and value in OPTIONAL_MANIFESTS:
+        return True
+    if value in KIT_OUTPUT_PATHS:
         return True
     client = CLIENT_DIRS.get(value.split("/", 1)[0])
     if client is not None and client not in clients:
