@@ -71,6 +71,8 @@ Lista produktów w kategorii pokazuje produkty stronami. „Następna strona” 
 - web: lista w Next.js z przyciskiem „następna strona”
 - mobile: lista w Expo z dociąganiem przy przewijaniu
 
+Poza zakresem: sortowanie i filtry (osobne issue).
+
 Design: teraz
 
 ## Kryterium ukończenia
@@ -103,7 +105,7 @@ Gdy plansza jest zaakceptowana, piszesz:
 /kit-ai:design-spec 103
 ```
 
-**Co się dzieje:** `design-link` pyta o slugi i zapisuje połączenie po Twojej akceptacji. `design-spec` zamienia planszę w spec layoutu w `docs/design/103.md` i zapisuje go commitem `docs(design): layout spec for #103`. Po merge speca przełącza issue na `ready-for-agent`, więc noc może je wziąć. Element planszy, którego API nie ma, idzie do sekcji „Poza zakresem”. Przykład: przycisk „skocz do strony 12” wymaga pola `total` w odpowiedzi API. Gdy go nie ma, przycisk trafia do „Poza zakresem”, bo „design nie dodaje funkcji bez backendu”. Martwe guziki na planszy nie szkodzą: plansza pokazuje wygląd, a spec mówi, co wchodzi do kodu.
+**Co się dzieje:** `design-link` pyta o slugi i zapisuje połączenie po Twojej akceptacji. `design-spec` zamienia planszę w spec layoutu w `docs/design/103.md` i zapisuje go commitem `docs(design): layout spec for #103`. Po merge speca przełącza issue na `ready-for-agent`, więc noc może je wziąć. Spec to osobny PR, więc implementację zaczynasz dopiero po jego merge. Element planszy, którego API nie ma, idzie do sekcji „Poza zakresem”. Przykład: przycisk „skocz do strony 12” wymaga pola `total` w odpowiedzi API. Gdy go nie ma, przycisk trafia do „Poza zakresem”, bo „design nie dodaje funkcji bez backendu”. Martwe guziki na planszy nie szkodzą: plansza pokazuje wygląd, a spec mówi, co wchodzi do kodu.
 
 **Dlaczego tak:** layout pochodzi z planszy zaakceptowanej przez człowieka, a nie z domysłów agenta. Stany paginacji są na planszy, więc pusta lista i błąd nie wychodzą dopiero na telefonie.
 
@@ -202,7 +204,7 @@ Wariant z [`/goal`](../start/narzedzia-zewnetrzne.md) kończy pracę, gdy noc sk
 /goal Wykonaj #101–#104 wg /kit-ai:night-run. Koniec, gdy w transkrypcie jest NIGHT-RUN REPORT, w którym każdy ticket ma: MERGED (wynik gh pr view --json state), needs-human (link do komentarza) albo skipped z powodem.
 ```
 
-**Co się dzieje:** [orchestrator](../koncepcja/glosariusz.md) bierze issue z etykietą `ready-for-agent`, w kolejności [`blocked_by`](../koncepcja/glosariusz.md): najpierw #101, potem #102 i #103. Dla każdego ticketu uruchamia świeżego subagenta, który robi git-start, test-first, PR, review i merge. Problem zamiast pytania kończy się komentarzem [needs-human](../koncepcja/glosariusz.md) i noc idzie dalej. Zależne issue zatrzymanego ticketu zostaje pominięte. Issue z `ready-for-human` albo `needs-info` noc pomija z wpisem w raporcie. Ticket #104 ma `needs-local`, więc na hoście `vps` noc go pomija z wpisem `skipped: needs-local`. Na hoście `local` bierze go normalnie.
+**Co się dzieje:** [orchestrator](../koncepcja/glosariusz.md) bierze issue z etykietą `ready-for-agent`, w kolejności [`blocked_by`](../koncepcja/glosariusz.md): najpierw #101, potem #102 i #103. Dla każdego ticketu uruchamia świeżego subagenta, który robi git-start, test-first, PR, review i merge. Problem zamiast pytania kończy się komentarzem [needs-human](../koncepcja/glosariusz.md) i noc idzie dalej. Zależne issue zatrzymanego ticketu dostaje needs-human z komentarzem „czeka na odpowiedzi z #N”, a noc idzie dalej z niezależnymi issue. Issue z `ready-for-human` albo `needs-info` noc pomija z wpisem w raporcie. Ticket #104 ma `needs-local`, więc na hoście `vps` noc go pomija z wpisem `skipped: needs-local`. Na hoście `local` bierze go normalnie.
 
 **Dlaczego tak:** noc robi to, co Ty w wersji ręcznej, ale nie czeka na Ciebie przy każdym kroku. Każdy ticket to osobny PR, więc rano przeglądasz małe zmiany.
 

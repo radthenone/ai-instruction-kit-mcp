@@ -92,6 +92,10 @@ Skille z `npx skills` dla Codexa, OpenCode, Copilota i Antigravity trafiają do 
 !!! warning "Antigravity CLI"
     `agy` czyta globalnie tylko `~/.gemini/config/skills/`, a `npx skills -g` kładzie skille w `~/.agents/skills/`. Po aktualizacji skopiuj skille ponownie.
 
+## `/goal` (Claude Code)
+
+`/goal` ustawia warunek zakończenia: sesja pracuje dalej, aż warunek zostanie uznany za spełniony. Sędzia widzi tylko transkrypt rozmowy, więc warunek musi żądać dowodów w rozmowie, np. wyniku `gh pr view --json state`. Przykład warunku dla nocnej pracy znajdziesz w [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).
+
 ## Rtk
 
 Rtk przepisuje komendy na `rtk …` i oszczędza tokeny. Brak rtk niczego nie psuje.

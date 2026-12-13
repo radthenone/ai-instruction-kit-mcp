@@ -96,8 +96,8 @@ class TestProjectPage(unittest.TestCase):
             self.assertIn(label, text)
 
 
-NOWY_POMYSL_PAGE = TUTORIAL_DIR / "nowy-pomysl.md"
-NOWY_POMYSL_COMMANDS = (
+NEW_IDEA_PAGE = TUTORIAL_DIR / "nowy-pomysl.md"
+NEW_IDEA_COMMANDS = (
     "/grill-me",
     "/kit-ai:create-task --split",
     "/kit-ai:design-spec",
@@ -107,7 +107,7 @@ NOWY_POMYSL_COMMANDS = (
 )
 # Komendy spoza kita linkują do narzędzi zewnętrznych, nie do opisu komend kita.
 EXTERNAL_COMMANDS = ("/grill-me", "/tdd", "/goal")
-NOWY_POMYSL_CONCEPTS = (
+NEW_IDEA_CONCEPTS = (
     "Design: teraz",
     "design: layout",
     "ready-for-human",
@@ -124,32 +124,32 @@ def _links_to(text: str, name: str, target_re: str) -> bool:
     return re.search(pattern, text) is not None
 
 
-class TestNowyPomyslPage(unittest.TestCase):
+class TestNewIdeaPage(unittest.TestCase):
     """Strona „Nowy pomysł” prowadzi od pomysłu do merge: ręcznie i agentowo (#676)."""
 
     def test_page_sits_in_tutorial_nav_section(self) -> None:
-        self.assertTrue(NOWY_POMYSL_PAGE.is_file())
+        self.assertTrue(NEW_IDEA_PAGE.is_file())
         nav = _read(NAV_FILE)
         section = nav[nav.index('"Samouczek"') : nav.index('"Koncepcja"')]
         self.assertIn('"samouczek/nowy-pomysl.md"', section)
 
     def test_page_names_required_commands(self) -> None:
-        text = _read(NOWY_POMYSL_PAGE)
-        for needle in NOWY_POMYSL_COMMANDS:
+        text = _read(NEW_IDEA_PAGE)
+        for needle in NEW_IDEA_COMMANDS:
             self.assertIn(needle, text)
 
     def test_page_has_manual_and_agentic_sections(self) -> None:
-        text = _read(NOWY_POMYSL_PAGE)
+        text = _read(NEW_IDEA_PAGE)
         self.assertRegex(text, r"(?m)^## Ręcznie")
         self.assertRegex(text, r"(?m)^## Agentowo")
 
     def test_page_covers_split_design_and_night_run_concepts(self) -> None:
-        text = _read(NOWY_POMYSL_PAGE)
-        for needle in NOWY_POMYSL_CONCEPTS:
+        text = _read(NEW_IDEA_PAGE)
+        for needle in NEW_IDEA_CONCEPTS:
             self.assertIn(needle, text)
 
     def test_every_command_links_to_its_description(self) -> None:
-        text = _read(NOWY_POMYSL_PAGE)
+        text = _read(NEW_IDEA_PAGE)
         commands = sorted(set(COMMAND_RE.findall(text)))
         self.assertTrue(commands)
         for command in commands:
@@ -159,7 +159,7 @@ class TestNowyPomyslPage(unittest.TestCase):
             )
 
     def test_external_commands_link_to_tools_page(self) -> None:
-        text = _read(NOWY_POMYSL_PAGE)
+        text = _read(NEW_IDEA_PAGE)
         for command in EXTERNAL_COMMANDS:
             self.assertTrue(
                 _links_to(text, command, r"narzedzia-zewnetrzne\.md"),
