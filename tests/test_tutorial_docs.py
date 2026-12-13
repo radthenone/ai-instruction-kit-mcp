@@ -298,6 +298,92 @@ class TestLoginPage(unittest.TestCase):
             )
 
 
+CHEAT_SHEET_PAGE = TUTORIAL_DIR / "sciaga.md"
+CHEAT_SHEET_TABLE_HEADER = (
+    "| Cel | Komendy po kolei | Ręcznie czy agentowo | Link do strony samouczka |"
+)
+CHEAT_SHEET_GOALS = (
+    "Nowa funkcja",
+    "Poprawka błędu",
+    "Zmiana wyglądu",
+    "Zmiana decyzji",
+    "Funkcja z auth lub płatnościami",
+    "Nowy ekran z designem",
+    "Zmiana stacku lub odstępstwo od kita",
+    "Praca na noc",
+    "Sprzątanie po sesji",
+)
+CHEAT_SHEET_SCENARIO_PAGES = ("projekt.md", "nowy-pomysl.md", "poprawka.md", "logowanie.md")
+CHEAT_SHEET_NEEDLES = (
+    "ready-for-agent",
+    "ready-for-human",
+    "needs-info",
+    "needs-local",
+    "design: layout",
+    "design: tokens",
+    ".ai/night-run-t3.md",
+    "link_pull_request",
+    "Zasady w T3",
+)
+# Komendy spoza kita linkują do narzędzi zewnętrznych, nie do opisu komend kita.
+CHEAT_SHEET_EXTERNAL_COMMANDS = ("/grill-me", "/tdd", "/goal", "/diagnosing-bugs")
+
+
+class TestCheatSheetPage(unittest.TestCase):
+    """Strona „Ściąga” mapuje cele na komendy kita w kolejności, ręcznie i agentowo (#679)."""
+
+    def test_page_is_last_in_tutorial_nav_section(self) -> None:
+        self.assertTrue(CHEAT_SHEET_PAGE.is_file())
+        nav = _read(NAV_FILE)
+        section = nav[nav.index('"Samouczek"') : nav.index('"Koncepcja"')]
+        self.assertEqual(
+            re.findall(r'"(samouczek/[^"]+)"', section)[-1], "samouczek/sciaga.md"
+        )
+
+    def test_index_lists_cheat_sheet(self) -> None:
+        self.assertIn("sciaga.md", _read(TUTORIAL_DIR / "index.md"))
+
+    def test_page_links_every_scenario_page(self) -> None:
+        text = _read(CHEAT_SHEET_PAGE)
+        for page in CHEAT_SHEET_SCENARIO_PAGES:
+            self.assertRegex(text, r"\]\(" + re.escape(page) + r"(#[^)]*)?\)", page)
+
+    def test_table_has_header_and_one_row_per_goal(self) -> None:
+        text = _read(CHEAT_SHEET_PAGE)
+        self.assertIn(CHEAT_SHEET_TABLE_HEADER, text)
+        for goal in CHEAT_SHEET_GOALS:
+            self.assertRegex(text, rf"(?m)^\| {re.escape(goal)} \|", f"brak wiersza „{goal}”")
+
+    def test_page_names_labels_and_t3_card(self) -> None:
+        text = _read(CHEAT_SHEET_PAGE)
+        for needle in CHEAT_SHEET_NEEDLES:
+            self.assertIn(needle, text)
+
+    def test_every_command_links_to_its_description(self) -> None:
+        text = _read(CHEAT_SHEET_PAGE)
+        commands = sorted(set(COMMAND_RE.findall(text)))
+        self.assertTrue(commands)
+        for command in commands:
+            self.assertTrue(
+                _links_to(text, command, r"(?:komendy/|design/komendy\.md)"),
+                f"brak linku do opisu {command}",
+            )
+
+    def test_external_commands_link_to_tools_page(self) -> None:
+        text = _read(CHEAT_SHEET_PAGE)
+        for command in CHEAT_SHEET_EXTERNAL_COMMANDS:
+            self.assertTrue(
+                _links_to(text, command, r"narzedzia-zewnetrzne\.md"),
+                f"{command} bez linku do narzędzi zewnętrznych",
+            )
+
+    def test_summary_box_has_three_to_five_points(self) -> None:
+        text = _read(CHEAT_SHEET_PAGE)
+        summary = text[text.index("## Co zapamiętać") :]
+        points = [line for line in summary.splitlines() if line.startswith("- ")]
+        self.assertTrue(3 <= len(points) <= 5, f"punktów w „Co zapamiętać”: {len(points)}")
+
+
 class TestHomeLinksTutorial(unittest.TestCase):
     """Strona główna kita ma przycisk do samouczka i punkt w mapie dokumentacji."""
 

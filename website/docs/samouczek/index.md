@@ -26,8 +26,7 @@ Dla osoby, która ma repo aplikacji i chce, żeby agent AI pracował w nim wedł
 - [Nowy pomysł: od pomysłu do merge](nowy-pomysl.md): jedna funkcja sklepu od `/grill-me` przez podział na karty i design do PR-a, ręcznie albo w nocy.
 - [Poprawka: błąd, wygląd i zmiana decyzji](poprawka.md): jak zmienić coś, co już działa w sklepie, ręcznie albo w nocy.
 - [Logowanie: auth w sklepie Lumen](logowanie.md): czemu logowanie idzie ostrożniej, jak zrobić je ręcznie albo w nocy i co zostaje dla człowieka.
-
-Kolejny scenariusz (ściąga) dojdzie jako osobna strona w tym katalogu.
+- [Ściąga: cel → komendy](sciaga.md): jedna tabela z celami, komendami po kolei i tym, co robisz ręcznie, a co zostaje w nocy.
 
 ## Jak czytać samouczek
 
