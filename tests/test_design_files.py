@@ -145,6 +145,20 @@ class TestDesignFilesPushGuard(unittest.TestCase):
         ):
             self.assertIn(needle, rows[0])
 
+    def test_push_normalizes_values_before_comparing(self) -> None:
+        rows = _rows(_section(_read(TEMPLATE), "## Tryb `push`"), "   - **Normalizacja:**")
+        self.assertEqual(len(rows), 1)
+        for needle in (
+            "`from-code.md`",
+            "(krok 4)",
+            "małymi literami",
+            "`{x}`",
+            "`calc()`",
+            "przed każdym porównaniem",
+            "osobno w każdym motywie",
+        ):
+            self.assertIn(needle, rows[0])
+
 
 class TestDesignFilesModule(unittest.TestCase):
     """`arch:design-link`: reguła tokenów, pull jako jedyna droga DS → repo, zapis `assets` przez `design-files pull`."""
