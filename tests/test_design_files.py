@@ -132,6 +132,19 @@ class TestDesignFilesPushGuard(unittest.TestCase):
         self.assertIn("`visual: design`", push)
         self.assertIn("`visual: code`", push)
 
+    def test_push_both_sides_changed_keeps_ds_value_and_asks_for_explicit_overwrite(self) -> None:
+        rows = _rows(_section(_read(TEMPLATE), "## Tryb `push`"), "   - **Zmieniony po obu stronach**")
+        self.assertEqual(len(rows), 1)
+        for needle in (
+            "DS / baza / repo",
+            "domyślnie",
+            "zostaje wartość DS",
+            "`@KIT_CMD_PREFIX@design-files pull`",
+            "po wyraźnym wyborze",
+            "DS = repo",
+        ):
+            self.assertIn(needle, rows[0])
+
 
 class TestDesignFilesModule(unittest.TestCase):
     """`arch:design-link`: reguła tokenów, pull jako jedyna droga DS → repo, zapis `assets` przez `design-files pull`."""
