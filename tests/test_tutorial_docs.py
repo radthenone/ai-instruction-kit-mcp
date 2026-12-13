@@ -96,6 +96,77 @@ class TestProjectPage(unittest.TestCase):
             self.assertIn(label, text)
 
 
+NOWY_POMYSL_PAGE = TUTORIAL_DIR / "nowy-pomysl.md"
+NOWY_POMYSL_COMMANDS = (
+    "/grill-me",
+    "/kit-ai:create-task --split",
+    "/kit-ai:design-spec",
+    "/kit-ai:git-start",
+    "/kit-ai:night-run",
+    "/goal",
+)
+# Komendy spoza kita linkują do narzędzi zewnętrznych, nie do opisu komend kita.
+EXTERNAL_COMMANDS = ("/grill-me", "/tdd", "/goal")
+NOWY_POMYSL_CONCEPTS = (
+    "Design: teraz",
+    "design: layout",
+    "ready-for-human",
+    "blocked_by",
+    "needs-local",
+    "Poza zakresem",
+    "NIGHT-RUN REPORT",
+)
+
+
+def _links_to(text: str, name: str, target_re: str) -> bool:
+    """Czy tekst ma link markdown, którego tekst zawiera `name`, a cel pasuje do `target_re`."""
+    pattern = r"\[[^\]]*" + re.escape(name) + r"[^\]]*\]\([^)]*" + target_re
+    return re.search(pattern, text) is not None
+
+
+class TestNowyPomyslPage(unittest.TestCase):
+    """Strona „Nowy pomysł” prowadzi od pomysłu do merge: ręcznie i agentowo (#676)."""
+
+    def test_page_sits_in_tutorial_nav_section(self) -> None:
+        self.assertTrue(NOWY_POMYSL_PAGE.is_file())
+        nav = _read(NAV_FILE)
+        section = nav[nav.index('"Samouczek"') : nav.index('"Koncepcja"')]
+        self.assertIn('"samouczek/nowy-pomysl.md"', section)
+
+    def test_page_names_required_commands(self) -> None:
+        text = _read(NOWY_POMYSL_PAGE)
+        for needle in NOWY_POMYSL_COMMANDS:
+            self.assertIn(needle, text)
+
+    def test_page_has_manual_and_agentic_sections(self) -> None:
+        text = _read(NOWY_POMYSL_PAGE)
+        self.assertRegex(text, r"(?m)^## Ręcznie")
+        self.assertRegex(text, r"(?m)^## Agentowo")
+
+    def test_page_covers_split_design_and_night_run_concepts(self) -> None:
+        text = _read(NOWY_POMYSL_PAGE)
+        for needle in NOWY_POMYSL_CONCEPTS:
+            self.assertIn(needle, text)
+
+    def test_every_command_links_to_its_description(self) -> None:
+        text = _read(NOWY_POMYSL_PAGE)
+        commands = sorted(set(COMMAND_RE.findall(text)))
+        self.assertTrue(commands)
+        for command in commands:
+            self.assertTrue(
+                _links_to(text, command, r"(?:komendy/|design/komendy\.md)"),
+                f"brak linku do opisu {command}",
+            )
+
+    def test_external_commands_link_to_tools_page(self) -> None:
+        text = _read(NOWY_POMYSL_PAGE)
+        for command in EXTERNAL_COMMANDS:
+            self.assertTrue(
+                _links_to(text, command, r"narzedzia-zewnetrzne\.md"),
+                f"{command} bez linku do narzędzi zewnętrznych",
+            )
+
+
 class TestHomeLinksTutorial(unittest.TestCase):
     """Strona główna kita ma przycisk do samouczka i punkt w mapie dokumentacji."""
 
