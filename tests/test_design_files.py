@@ -228,7 +228,7 @@ class TestDesignFilesPullDerivedFiles(unittest.TestCase):
         pull = _section(_read(TEMPLATE), "## Tryb `pull`")
         intro = pull[pull.index("4. **Pliki pochodne") : pull.index("**Klucz jest:**")]
         for needle in (
-            "git status --porcelain -uall",
+            "status --porcelain -z -uall",
             "design-tokens-before",
             "design-tokens-after",
             "Przed komendą",
@@ -242,15 +242,53 @@ class TestDesignFilesPullDerivedFiles(unittest.TestCase):
         text = _read(TEMPLATE)
         pull = _section(text, "## Tryb `pull`")
         success = pull[pull.index("**Klucz jest:**") : pull.index("**Komenda pada**")]
+        self.assertNotIn("`*lock*`", pull)
         for needle in (
-            "`*lock*`",
+            "basename",
             "`bun.lock`",
+            "`bun.lockb`",
             "`package-lock.json`",
+            "`npm-shrinkwrap.json`",
+            "`yarn.lock`",
+            "`pnpm-lock.yaml`",
             "`uv.lock`",
+            "`poetry.lock`",
+            "`Cargo.lock`",
+            "`Gemfile.lock`",
+            "`composer.lock`",
+            "`*.lock`",
             "nieoczekiwane zmiany komendy",
         ):
             self.assertIn(needle, success)
         self.assertIn("nieoczekiwane zmiany komendy", _section(text, "## Hand-back"))
+
+    def test_status_snapshot_is_nul_separated_and_unquoted(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        intro = pull[pull.index("4. **Pliki pochodne") : pull.index("**Klucz jest:**")]
+        for needle in ("core.quotePath=false", "-z", "NUL"):
+            self.assertIn(needle, intro)
+
+    def test_restore_comes_from_head_in_index_and_worktree(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        failed = pull[pull.index("**Komenda pada**") : pull.index("**Klucza nie ma:**")]
+        for needle in (
+            "git restore --staged --worktree --source=HEAD --",
+            "git rm --cached --ignore-unmatch --",
+            "rm --",
+        ):
+            self.assertIn(needle, failed)
+
+    def test_empty_revert_list_runs_no_restore_or_rm(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        failed = pull[pull.index("**Komenda pada**") : pull.index("**Klucza nie ma:**")]
+        self.assertIn("lista cofania jest pusta", failed)
+        self.assertIn("nie wołasz ani `git restore`, ani `rm`", failed)
+
+    def test_collision_on_failure_rewrites_pull_value_instead_of_restoring(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        failed = pull[pull.index("**Komenda pada**") : pull.index("**Klucza nie ma:**")]
+        for needle in ("kolizj", "z DS", "kroku 1", "nie wracają do HEAD"):
+            self.assertIn(needle, failed)
 
     def test_docs_name_build_key(self) -> None:
         komendy = _read(DESIGN_DOCS / "komendy.md")
