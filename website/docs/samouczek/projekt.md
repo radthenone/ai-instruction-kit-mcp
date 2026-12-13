@@ -33,7 +33,9 @@ Decyzje architektoniczne zapisujesz jako [ADR](../koncepcja/decyzje-adr.md) w `d
 kit-ai install
 ```
 
-**Co się dzieje:** kit wpisuje serwer MCP i instrukcje do konfiguracji wybranych klientów. Profilu (zob. [glosariusz](../koncepcja/glosariusz.md)) jeszcze nie ma, bo wybory projektu robi agent w kroku 2.
+Potem zrestartuj T3 Code, bo serwer MCP i komendy ładują się przy starcie.
+
+**Co się dzieje:** kit pyta o język i klientów (flagi `--language` i `--clients` pomijają te pytania), wpisuje serwer MCP i instrukcje do konfiguracji wybranych klientów oraz tworzy Profil (`.ai/project.profile.yaml`, zob. [glosariusz](../koncepcja/glosariusz.md)) z pustymi [Tierami](../konfiguracja/tiery-i-stacki.md). Stacki wybiera agent w kroku 2.
 
 **Dlaczego tak:** agent dostaje reguły z serwera MCP na żądanie, a nie z kopii rozsianych po repo i narzędziach.
 
@@ -112,7 +114,7 @@ base: dev
 - test-fast web: `pnpm --dir frontend/web test -- <ścieżki>`
 ```
 
-**Co się dzieje:** agent czyta overlay przez `get_overlay` przed pierwszą edycją. Po pierwszym zapisie kit go nie nadpisuje. `kit-ai doctor` ostrzega, jeśli ścieżka z `## Ścieżki` nie istnieje w repo.
+**Co się dzieje:** agent czyta overlay przez `get_overlay` przed pierwszą edycją. Po pierwszym zapisie kit go nie nadpisuje. `kit-ai doctor` ostrzega, jeśli ścieżka z `## Ścieżki` nie istnieje w repo. Po wywiadzie mogą pojawić się też klucze `routes-web` i `routes-mobile`. Tego przykładu nie rozpisujemy.
 
 **Co to jest i czemu tak:** overlay zawiera fakty tylko tego repo: ścieżki, porty, nazwy zadań i komendy testów. Ścieżka `design-tokens` wskazuje paczkę tokenów, która w kodzie jest jedynym źródłem tokenów (zob. [Claude Design](../design/przeglad.md)).
 
@@ -150,7 +152,7 @@ Po zapisie plik `.ai/design.json` wygląda mniej więcej tak (skrót):
 
 **Co to jest i czemu tak:** `.ai/design.json` mówi repo, które artefakty Claude są źródłem designu i które plansze odpowiadają ekranom. `"visual": "design"` znaczy, że na etapie szukania marki wygląd wyznacza artefakt w Claude. Po zamrożeniu marki zmieniasz to pole na `code`, bo wtedy wygląd wyznacza kod. Szczegóły w sekcji [Claude Design](../design/przeglad.md).
 
-**Dlaczego tak:** plik łączący jest jedyną informacją, który artefakt jest źródłem wyglądu. Bez niego agent tego nie wie.
+**Dlaczego tak:** plik mówi, który artefakt jest źródłem wyglądu. Bez niego agent tego nie wie.
 
 **Czemu nie inaczej:** kopiowanie kolorów i krojów pisma ręcznie do kodu. Różnica między designem a kodem wychodzi dopiero przy przeglądzie, po wielu zmianach.
 
@@ -160,13 +162,13 @@ Po zapisie plik `.ai/design.json` wygląda mniej więcej tak (skrót):
 
 **Co robisz:** zapisujesz pierwszą decyzję architektoniczną jako plik w `docs/adr/`, np. `docs/adr/0001-mobile-w-expo-tokeny-w-jednej-paczce.md`. Plik ma kontekst i uzasadnienie, jak ADR-y kita. Możesz też poprosić agenta: „zapisz ADR: mobile w Expo, tokeny w jednej paczce dla web i mobile”.
 
-**Co się dzieje:** plik jest zwykłym dokumentem w repo. Agent przed zaproponowaniem zmiany architektury sprawdza, czy decyzja już zapadła. Zob. [Decyzje ADR](../koncepcja/decyzje-adr.md).
+**Co się dzieje:** plik jest zwykłym dokumentem w repo. Komenda `/kit-ai:teacher-architecture` zagląda do `docs/adr/`, zanim podpowie opcje, bo decyzja mogła już zapaść. Zob. [komendy: nauka i subagenty](../komendy/nauka-subagenty-narzedzia.md).
 
 **Dlaczego tak:** za pół roku nikt nie będzie pamiętał, czemu mobile jest w Expo, a tokeny leżą w jednej paczce. ADR mówi to wprost i ma stałe miejsce.
 
 **Czemu nie inaczej:** komentarz w kodzie nie ma numeru ani stałego miejsca. Dokument poza repo szybko przestaje być zgodny z kodem.
 
-**Więcej:** [Decyzje ADR kita](../koncepcja/decyzje-adr.md).
+**Więcej:** [Decyzje ADR w kicie](../koncepcja/decyzje-adr.md), czyli jak kit prowadzi własne ADR-y.
 
 ## 7. Co agent wie sam
 

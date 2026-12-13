@@ -19,6 +19,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Profile**: pełny zestaw wyborów projektu: język, klienci, stacki w Tierach, Capabilities, Patterns, Decisions.
 - **Tier**: warstwa produktu: `backend`, `web` albo `mobile`. Zawiera dokładnie jeden stack albo nic.
 - **Decision**: wybór jednej technologii dla jednego Slotu, np. `queue: rabbitmq`.
+- **ADR**: zapis decyzji architektonicznej z kontekstem i uzasadnieniem. Kit prowadzi własne ADR-y w `docs/adr/` swojego repo, zob. [Decyzje ADR](decyzje-adr.md).
 - **Slot**: punkt zmienności technologicznej, który kit potrafi obsłużyć: `database`, `cache`, `queue`, `storage`, `tasks`, `search`, `auth`.
 - **Capability**: funkcja produktu, która jest albo jej nie ma: autoryzacja, pliki, płatności.
 - **Variant**: bardziej konkretny moduł, który dołącza się obok ogólnego, np. `capability:auth:jwt` obok `capability:auth`. Ogólny zostaje.
@@ -31,7 +32,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Target**: wpis `targets.<klient>.<model tier>` w Profilu, z `providerInstanceId`, `model` i `options`.
 - **Provider option**: ustawienie przyjmowane przez dostawcę modelu, np. `effort` (Claude), `reasoningEffort` (Codex).
 - **Codegen**: sposób generowania klienta API z kontraktu backendu: `orval`, `graphql` albo `none`. Bez pary backend i klient efektywny codegen to zawsze `none`. Zob. [Język i codegen](../konfiguracja/jezyk-i-codegen.md).
-- **Design tokens**: ścieżka `design-tokens` w overlayu, czyli katalog z paczką tokenów designu w repo. W kodzie paczka jest jedynym źródłem tokenów. Design system dostaje tokeny przez `/kit-ai:design-files push`.
+- **Design tokens**: ścieżka `design-tokens` w overlayu, czyli katalog albo plik z paczką tokenów designu w repo. W kodzie paczka jest jedynym źródłem tokenów. Design system dostaje tokeny przez `/kit-ai:design-files push` albo wbudowany `/design-sync`.
 - **Claude Design**: artefakty designu w Claude (design system i canvas z planszami), z którymi repo łączy się przez `/kit-ai:design-link`. Zob. [Przegląd Claude Design](../design/przeglad.md).
 
 ## Dystrybucja

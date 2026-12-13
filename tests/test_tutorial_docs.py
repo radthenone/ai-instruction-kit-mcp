@@ -51,7 +51,7 @@ class TestTutorialNav(unittest.TestCase):
 class TestTutorialPages(unittest.TestCase):
     """Strony samouczka istnieją, mają etykiety kroku i linkują opisy komend."""
 
-    def test_index_and_projekt_pages_exist(self) -> None:
+    def test_index_and_project_pages_exist(self) -> None:
         self.assertTrue((TUTORIAL_DIR / "index.md").is_file())
         self.assertTrue((TUTORIAL_DIR / "projekt.md").is_file())
 
@@ -77,10 +77,10 @@ class TestTutorialPages(unittest.TestCase):
         self.assertIn("Jak czytać samouczek", _read(TUTORIAL_DIR / "index.md"))
 
 
-class TestProjektPage(unittest.TestCase):
+class TestProjectPage(unittest.TestCase):
     """Strona „Projekt” prowadzi przez konfigurację Lumen w T3 i pokazuje układ kroku."""
 
-    def test_projekt_covers_setup_commands_and_files(self) -> None:
+    def test_project_page_covers_setup_commands_and_files(self) -> None:
         text = _read(TUTORIAL_DIR / "projekt.md")
         for needle in (
             "/kit-ai:kit-project-begin",
@@ -90,7 +90,7 @@ class TestProjektPage(unittest.TestCase):
         ):
             self.assertIn(needle, text)
 
-    def test_projekt_steps_use_step_layout(self) -> None:
+    def test_project_page_steps_use_step_layout(self) -> None:
         text = _read(TUTORIAL_DIR / "projekt.md")
         for label in ("Co robisz", "Co się dzieje", "Więcej"):
             self.assertIn(label, text)
