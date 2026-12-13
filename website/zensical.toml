@@ -14,6 +14,10 @@ nav = [
     "start/aktualizacja.md",
     "start/narzedzia-zewnetrzne.md",
   ] },
+  { "Samouczek" = [
+    "samouczek/index.md",
+    "samouczek/projekt.md",
+  ] },
   { "Koncepcja" = [
     "koncepcja/jak-dziala-kit.md",
     "koncepcja/warstwy-ai.md",

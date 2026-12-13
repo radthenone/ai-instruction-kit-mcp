@@ -4,6 +4,7 @@
   <p class="kit-lead">Reguły pracy z agentami AI w każdym repo: stack, konwencje gita, review i Managed Worktree. Agent pobiera je z serwera MCP na żądanie, a projekt dostaje konfigurację i instrukcje.</p>
   <div class="kit-actions">
     <a class="kit-btn kit-btn--primary" href="start/instalacja/">Zainstaluj</a>
+    <a class="kit-btn" href="samouczek/">Zobacz kit w akcji</a>
     <a class="kit-btn" href="https://github.com/radthenone/ai-instruction-kit-mcp">Repozytorium</a>
   </div>
 </section>
@@ -21,6 +22,7 @@ Potem w kliencie AI uruchom `/kit-ai:kit-project-begin` (Claude Code; w OpenCode
 ## Mapa dokumentacji
 
 - **Start**: [instalacja](start/instalacja.md), [pierwsza konfiguracja](start/pierwsza-konfiguracja.md), [aktualizacja](start/aktualizacja.md), [narzędzia zewnętrzne](start/narzedzia-zewnetrzne.md).
+- **Samouczek**: [sklep Lumen w T3](samouczek/index.md), [projekt krok po kroku](samouczek/projekt.md).
 - **Koncepcja**: [jak działa kit](koncepcja/jak-dziala-kit.md), [warstwy AI](koncepcja/warstwy-ai.md), [przepływ zmiany](koncepcja/przeplyw-zmiany.md), [Managed Worktree](koncepcja/managed-worktree.md), [glosariusz](koncepcja/glosariusz.md).
 - **Konfiguracja**: [profil](konfiguracja/profil.md), [tiery i stacki](konfiguracja/tiery-i-stacki.md), [overlay](konfiguracja/overlay.md), [moduły i bundle](konfiguracja/moduly-i-bundle.md), [klienci](konfiguracja/klienci.md).
 - **Hosty**: [Windows](hosty/windows.md), [Linux VPS](hosty/linux-vps.md), [server guard](hosty/server-guard.md).
