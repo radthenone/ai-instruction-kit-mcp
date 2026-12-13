@@ -19,6 +19,7 @@ nav = [
     "samouczek/projekt.md",
     "samouczek/nowy-pomysl.md",
     "samouczek/poprawka.md",
+    "samouczek/logowanie.md",
   ] },
   { "Koncepcja" = [
     "koncepcja/jak-dziala-kit.md",
