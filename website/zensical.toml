@@ -14,6 +14,14 @@ nav = [
     "start/aktualizacja.md",
     "start/narzedzia-zewnetrzne.md",
   ] },
+  { "Samouczek" = [
+    "samouczek/index.md",
+    "samouczek/projekt.md",
+    "samouczek/nowy-pomysl.md",
+    "samouczek/poprawka.md",
+    "samouczek/logowanie.md",
+    "samouczek/sciaga.md",
+  ] },
   { "Koncepcja" = [
     "koncepcja/jak-dziala-kit.md",
     "koncepcja/warstwy-ai.md",
@@ -52,6 +60,8 @@ nav = [
     "design/design-json.md",
     "design/proces.md",
     "design/komendy.md",
+    "design/synchronizacja.md",
+    "design/scenariusz.md",
     "design/t3.md",
   ] },
   { "MCP" = [

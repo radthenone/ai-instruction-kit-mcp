@@ -8,7 +8,7 @@ tier: client
 
 ## Reguły wspólne
 
-Przestrzegaj `AGENTS.md`. Zapisujesz **wyłącznie** `.ai/design.json` w repo projektu oraz w artefaktach designu jedną linię: w README design systemu i w notatce na canvasie (każda po osobnej zgodzie). Schemat pliku, reguły rozstrzygania i stany wyliczane czytasz z modułu `arch:design-link` (MCP `get_module`), nie z tego szablonu. Pól `screens.*.spec`, `decisions` i `components.*.polish` nie piszesz — należą do innych komend. Bez akceptacji karty nic nie zapisujesz.
+Przestrzegaj `AGENTS.md`. Zapisujesz **wyłącznie** `.ai/design.json` w repo projektu oraz w artefaktach designu jedną linię: w README design systemu i w notatce na canvasie (każda po osobnej zgodzie). Schemat pliku, reguły rozstrzygania i stany wyliczane czytasz z modułu `arch:design-link` (MCP `get_module`), nie z tego szablonu. Pól `decisions` i `components.*.polish` nie piszesz — należą do innych komend. `screens.*.spec` piszesz tylko przy podpięciu istniejącego speca z karty; nowego speca nie tworzysz (to `design-spec`). Bez akceptacji karty nic nie zapisujesz.
 
 Język odpowiedzi, statusy i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.
 
@@ -42,12 +42,15 @@ Jeden przebieg: artefakty → karta → `.ai/design.json` → linki zwrotne (oso
    artifacts.canvas.<klucz>: <slug canvasu>
    + screens.login-web:    { "canvas": "<klucz>", "board": "Main.dc.html", "view": "login" }
    + screens.register-web: { "canvas": "<klucz>", "board": "Main.dc.html", "view": "register" }
+   + screens.login-web.spec: 496 (docs/design/496.md)
    Akceptujesz? [tak / popraw nazwy / anuluj]
    ```
 
    Assety: pary po `source_sha256` (sha256 pliku repo równe `source_sha256` assetu DS), także gdy nazwy się różnią. Każdą parę pokaż na karcie jako `+ assets."assets/<Grupa>/<nazwa>": "<ścieżka>"`. Asset bez pary zostaje na karcie do nazwania albo bez wpisu.
 
-4. **Zapis `.ai/design.json`** — dopiero po akceptacji karty. Plik nie istnieje → utwórz go. Pole `visual` pytasz raz (`design` albo `code`, domyślnie `design`); w trybie ponownym `visual` zostaje, nie pytasz o nie. Zapisujesz tylko `artifacts`, `assets` i `screens` (bez `spec`). W trybie ponownym dopisujesz brakujące wpisy; istniejących `screens`, `assets`, `decisions` i `components` nie ruszasz. Plik zostaje śledzony w gicie — nie dopisuj go do `.gitignore`. Po zapisie sprawdź, że plik parsuje się jako JSON.
+   Specy: dla ekranu bez `spec` szukasz w `docs/design/*.md` pliku, którego linia `- Plansza:` ma tę samą planszę (`board`) i ten sam widok (`view`) co ekran; wartości zapisane jak w `design-spec`, `view: null` porównujesz jako `null`, `view: "*"` jako `*`. Jeden trafiony plik `docs/design/<N>.md` → na karcie `+ screens.<ekran>.spec: N`. Brak trafienia → karta nie proponuje speca; więcej trafień → wypisujesz wszystkie i czekasz na wybór. Ten sam plik pasuje do więcej niż jednego ekranu (ta sama plansza i widok w kilku canvasach) → wypisujesz wszystkie trafione ekrany i czekasz na wybór; nie przypisujesz go automatycznie. Ekran z już ustawionym `spec` pomijasz — istniejącego `spec` nie nadpisujesz, nawet gdy inny plik pasuje. Stan issue (otwarte albo zamknięte) nie blokuje podpięcia. Stan `spec` albo `implemented` wylicza się później z GitHuba.
+
+4. **Zapis `.ai/design.json`** — dopiero po akceptacji karty. Plik nie istnieje → utwórz go. Pole `visual` pytasz raz (`design` albo `code`, domyślnie `design`); w trybie ponownym `visual` zostaje, nie pytasz o nie. Zapisujesz `artifacts`, `assets` i `screens`; pole `spec` zapisujesz tylko z pozycji `+ screens.<ekran>.spec` zaakceptowanej na karcie. W trybie ponownym dopisujesz brakujące wpisy: nowe ekrany oraz brakujące pole `spec` istniejącego ekranu. Istniejących wartości `screens`, `assets`, `decisions` i `components` nie ruszasz. Plik zostaje śledzony w gicie — nie dopisuj go do `.gitignore`. Po zapisie sprawdź, że plik parsuje się jako JSON.
 
 5. **Linki zwrotne (osobna zgoda).** Najpierw odczytaj `project/design-system.json` (MCP artefaktów `read_file`). Gdy `"editing": "code"`, DS jest z syncu z kodu: następny sync usunąłby linię z README, więc README pomijasz, pytasz tylko o notatkę na canvasie, a w hand-backu piszesz, że README pominięto. W pozostałych przypadkach zapytaj osobno: „Dopisać linię „Repo: `<owner>/<repo>`, `.ai/design.json`” w README design systemu i w notatce na canvasie?”. `<owner>/<repo>` weź z `git remote get-url origin`. Tak → dopisz tylko tę jedną linię przez MCP artefaktów (`edit_version`), reszty dokumentu nie zmieniaj. Nie → pomiń i zaznacz to w hand-backu. Bez zgody nie zapisujesz nic w artefaktach.
 
@@ -55,8 +58,8 @@ Jeden przebieg: artefakty → karta → `.ai/design.json` → linki zwrotne (oso
 
 ## Poza zakresem
 
-`design-audit` (pole `decisions`), `design-spec` (`screens.*.spec`) i czyszczenie UI (`components.*.polish`) to osobne komendy. Gdy użytkownik o nie prosi, wskaż właściwą komendę. Nie udostępniasz i nie publikujesz artefaktów — to robi człowiek w claude.ai.
+`design-audit` (pole `decisions`), `design-spec` (pisanie nowego speca `docs/design/<N>.md`) i czyszczenie UI (`components.*.polish`) to osobne komendy. Gdy użytkownik o nie prosi, wskaż właściwą komendę. Nie udostępniasz i nie publikujesz artefaktów — to robi człowiek w claude.ai.
 
 ## Hand-back
 
-Stan (zapisane / pominięte / zatrzymane); branch; zmienione pliki; liczba ekranów; pary assetów (liczba); karta zaakceptowana (tak / nie); linki zwrotne (zapisane / pominięte; README pominięte przy `editing: code`).
+Stan (zapisane / pominięte / zatrzymane); branch; zmienione pliki; liczba ekranów; pary assetów (liczba); podpięte specy (liczba); karta zaakceptowana (tak / nie); linki zwrotne (zapisane / pominięte; README pominięte przy `editing: code`).

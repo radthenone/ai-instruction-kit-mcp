@@ -37,7 +37,7 @@ Reguły stałe, niezależne od `visual`:
 
 - **Układ = spec.** Układ ekranu wyznacza `docs/design/<N>.md`.
 - **Zachowanie = kod.** Design nie dodaje funkcji bez backendu.
-- **Tokeny z kodu.** Paczka tokenów w kodzie jest jedynym źródłem. Design system dostaje tokeny przez `/design-sync`, nigdy w drugą stronę.
+- **Tokeny z kodu.** Paczka tokenów w kodzie jest jedynym źródłem. Design system dostaje tokeny przez `/design-sync` albo `design-files push`. Jedyna droga DS → repo to `design-files pull`, zawsze PR-em kita.
 - **Wyjątki w `decisions`.** Wyjątek od reguły powstaje po grillowaniu i trafia do `decisions`.
 
 ## Ekran = plansza + widok
@@ -49,9 +49,19 @@ Ekran to plansza (plik w canvasie, np. `Main.dc.html`) plus widok w interaktywny
 
 Planszy nie dzielisz na osobne pliki ekranów: prototyp traci wtedy nawigację i wspólny układ.
 
+## Stan obecny
+
+- **Assety.** `assets` w `.ai/design.json` paruje pliki repo z assetami DS po `source_sha256`. Źródłem assetów jest repo. Asset tylko na planszy zgłasza `/kit-ai:design-audit`.
+- **`design-files`.** `/kit-ai:design-files push` wysyła tokeny, fonty i assety do DS po akceptacji karty. `/kit-ai:design-files pull` przenosi assety, fonty i tokeny do repo PR-em kita. Obie komendy odmawiają przy `"editing": "code"`.
+- **Podpięcie speców.** `/kit-ai:design-link` podpina istniejące pliki `docs/design/<N>.md` do ekranów przez `screens.*.spec` i nie nadpisuje istniejącego pola. Nowy spec pisze `/kit-ai:design-spec`.
+
+Kierunki wymiany i tabelę „sytuacja → komenda → gdzie” opisuje [Synchronizacja](synchronizacja.md).
+
 ## Dalej
 
+- [Scenariusz](scenariusz.md): krok po kroku od instalacji kita do zamrożenia marki.
 - [.ai/design.json](design-json.md): schemat i kto zapisuje które pole.
 - [Proces](proces.md): tor od pustego canvasu do polishu.
-- [Komendy](komendy.md): `design-link`, `design-audit`, `design-spec`, `/design-sync`.
+- [Synchronizacja](synchronizacja.md): kierunki wymiany i tabela „sytuacja → komenda → gdzie”.
+- [Komendy](komendy.md): `design-link`, `design-audit`, `design-spec`, `design-files`, `/design-sync`.
 - [T3 Code](t3.md): synchronizacja i komentarze `@claude` w T3.

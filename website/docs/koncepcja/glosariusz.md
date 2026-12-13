@@ -19,6 +19,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Profile**: pełny zestaw wyborów projektu: język, klienci, stacki w Tierach, Capabilities, Patterns, Decisions.
 - **Tier**: warstwa produktu: `backend`, `web` albo `mobile`. Zawiera dokładnie jeden stack albo nic.
 - **Decision**: wybór jednej technologii dla jednego Slotu, np. `queue: rabbitmq`.
+- **ADR**: zapis decyzji architektonicznej z kontekstem i uzasadnieniem. Kit prowadzi własne ADR-y w `docs/adr/` swojego repo, zob. [Decyzje ADR](decyzje-adr.md).
 - **Slot**: punkt zmienności technologicznej, który kit potrafi obsłużyć: `database`, `cache`, `queue`, `storage`, `tasks`, `search`, `auth`.
 - **Capability**: funkcja produktu, która jest albo jej nie ma: autoryzacja, pliki, płatności.
 - **Variant**: bardziej konkretny moduł, który dołącza się obok ogólnego, np. `capability:auth:jwt` obok `capability:auth`. Ogólny zostaje.
@@ -30,6 +31,12 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Model tier**: klasa modelu dla agenta lub zadania: `light`, `standard`, `heavy`, `takeover`.
 - **Target**: wpis `targets.<klient>.<model tier>` w Profilu, z `providerInstanceId`, `model` i `options`.
 - **Provider option**: ustawienie przyjmowane przez dostawcę modelu, np. `effort` (Claude), `reasoningEffort` (Codex).
+- **Codegen**: sposób generowania klienta API z kontraktu backendu: `orval`, `graphql` albo `none`. Bez pary backend i klient efektywny codegen to zawsze `none`. Zob. [Język i codegen](../konfiguracja/jezyk-i-codegen.md).
+- **Design tokens**: ścieżka `design-tokens` w overlayu, czyli katalog albo plik z paczką tokenów designu w repo. W kodzie paczka jest jedynym źródłem tokenów. Design system dostaje tokeny przez `/kit-ai:design-files push` albo wbudowany `/design-sync`.
+- **Claude Design**: artefakty designu w Claude (design system i canvas z planszami), z którymi repo łączy się przez `/kit-ai:design-link`. Zob. [Przegląd Claude Design](../design/przeglad.md).
+- **Faza designu**: wartość `visual` w `.ai/design.json`. `design` znaczy, że wygląd wyznacza Claude Design, a `code`, że po zamrożeniu wygląd wyznacza kod.
+- **Decyzja designu** (`D<n>`): wyjątek od reguły wyglądu, zapisany po grillowaniu w `decisions` w `.ai/design.json`. Nie to samo co Decision z Profilu.
+- **Odstępstwo od modułu**: świadomie inna zasada projektu niż reguła modułu kita. Zapisuje ją `/kit-ai:kit-project-edit` w sekcji `## Odstępstwa od modułów` w `.ai/project.md`.
 
 ## Dystrybucja
 
@@ -59,6 +66,11 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Hand-back**: końcowy raport subagenta dla agenta, który go uruchomił.
 - **Needs-human**: wynik ticketu, którego nie da się dokończyć bez człowieka. To status, nie etykieta.
 - **Finding blokujący**: finding o wadze High na osi Spec, nierozwiązany po poprawkach. Blokuje merge swojego ticketu.
+- **Etykieta stanu**: jedna z etykiet `ready-for-agent`, `ready-for-human`, `needs-info`, `needs-triage` albo `wontfix`. Z kolejki noc bierze tylko `ready-for-agent`.
+- **Needs-local**: etykieta `needs-local` na issue, którego nie da się sprawdzić na VPS, np. test na telefonie albo ręczna weryfikacja UI. Noc na `vps` takie issue pomija, na `local` bierze je normalnie.
+- **Etykieta designu**: `design: layout` (układ ekranu, spec w `docs/design/<N>.md`) albo `design: tokens` (tokeny). Noc bierze `design: layout` ze specem na bazie, a `design: tokens` pomija.
+- **Blocked by** (`blocked_by`): relacja między issue w GitHubie. Zależne issue czeka na blokujące. Gdy blokujące kończy się needs-human, zależne issue dostaje needs-human z komentarzem „czeka na odpowiedzi z #N”.
+- **NIGHT-RUN REPORT**: raport na końcu nocy. Ma nagłówek z bazą i hostem oraz tabelę ticketów ze stanem, wykonawcą, review, modelem, dowodem i kosztem.
 
 ## Retro
 

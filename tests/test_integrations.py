@@ -1298,7 +1298,7 @@ class TestDesignT3CardInstall(unittest.TestCase):
 
         sys.path.insert(0, str(KIT_ROOT / "scripts"))
         try:
-            from command_prefix import resolve
+            from command_prefix import read_values, resolve
         finally:
             sys.path.remove(str(KIT_ROOT / "scripts"))
 
@@ -1312,7 +1312,12 @@ class TestDesignT3CardInstall(unittest.TestCase):
             self.assertTrue(night_run.is_file())
             self.assertTrue(design.is_file(), f"Brak pliku {design} obok {night_run}")
             template = KIT_ROOT / "templates" / "shared" / "design" / "t3.md"
-            self.assertEqual(design.read_text(encoding="utf-8"), resolve(template.read_text(encoding="utf-8")))
+            # Karta designu idzie przez cel claude (#658), nie shared.
+            sigil, namespace, name_prefix = read_values(KIT_ROOT / "manifest.yaml", "claude")
+            expected = resolve(
+                template.read_text(encoding="utf-8"), sigil=sigil, namespace=namespace, name_prefix=name_prefix
+            )
+            self.assertEqual(design.read_text(encoding="utf-8"), expected)
 
             self._write_profile(workspace, "[]")
             run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")

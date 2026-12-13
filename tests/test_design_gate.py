@@ -174,9 +174,9 @@ class TestBootstrapGate(_BootstrapTestCase):
             self._run(workspace, "claude")
             text = (workspace / HANDOFF).read_text(encoding="utf-8")
             for command in ("design-link", "design-audit", "design-spec <N>"):
-                self.assertIn(f"/{command}", text)
+                self.assertIn(f"/kit-ai:{command}", text)
             self.assertIn("Człowiek:", text)
-            self.assertIn("Komenda `/design-spec`:", text)
+            self.assertIn("Komenda `/kit-ai:design-spec`:", text)
             self.assertNotIn("gh issue edit", text)
             self.assertNotIn("@KIT_", text)
 

@@ -23,6 +23,8 @@ Nie mieszaj warstw: kit jest prawdą o stacku i nazwach branchy, Matt o procesie
 - **Codex, OpenCode, VS Code**: `npx skills@latest add mattpocock/skills -a <id>`.
 - **Antigravity per projekt**: `npx skills@latest add mattpocock/skills -a antigravity -s '*' -y`.
 
+`/diagnosing-bugs` z tej samej paczki prowadzi pętlę diagnozy trudnego błędu albo spadku wydajności. Używasz go, gdy przyczyna nie jest znana, zanim powstanie karta poprawki.
+
 W repo z kitem setup Matta nie jest potrzebny. `kit-ai reload` tworzy jego brakujące pliki w `docs/agents/` i w `AGENTS.md`.
 
 ## Open Code Review (`/open-code-review-delegate`)
@@ -91,6 +93,10 @@ Skille z `npx skills` dla Codexa, OpenCode, Copilota i Antigravity trafiają do 
 
 !!! warning "Antigravity CLI"
     `agy` czyta globalnie tylko `~/.gemini/config/skills/`, a `npx skills -g` kładzie skille w `~/.agents/skills/`. Po aktualizacji skopiuj skille ponownie.
+
+## `/goal` (Claude Code)
+
+`/goal` ustawia warunek zakończenia: sesja pracuje dalej, aż warunek zostanie uznany za spełniony. Sędzia widzi tylko transkrypt rozmowy, więc warunek musi żądać dowodów w rozmowie, np. wyniku `gh pr view --json state`. Przykład warunku dla nocnej pracy znajdziesz w [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).
 
 ## Rtk
 
