@@ -238,6 +238,66 @@ class TestFixPage(unittest.TestCase):
             )
 
 
+LOGIN_PAGE = TUTORIAL_DIR / "logowanie.md"
+LOGIN_NEEDLES = (
+    "Niska pewność",
+    "Nie dotyka auth",
+    "ready-for-human",
+    "skipped: ready-for-human",
+    "needs-local",
+    "needs-human",
+    "MFA",
+    "Context7",
+    "/kit-ai:create-task --split",
+    "/kit-ai:git-start",
+    "/kit-ai:review-security",
+    "/kit-ai:night-run",
+)
+# Komendy spoza kita linkują do narzędzi zewnętrznych, nie do opisu komend kita.
+LOGIN_EXTERNAL_COMMANDS = ("/grill-me", "/tdd")
+
+
+class TestLoginPage(unittest.TestCase):
+    """Strona „Logowanie” pokazuje, jak kit prowadzi funkcję wrażliwą (auth): ręcznie i agentowo (#678)."""
+
+    def test_page_sits_in_tutorial_nav_section(self) -> None:
+        self.assertTrue(LOGIN_PAGE.is_file())
+        nav = _read(NAV_FILE)
+        section = nav[nav.index('"Samouczek"') : nav.index('"Koncepcja"')]
+        self.assertIn('"samouczek/logowanie.md"', section)
+
+    def test_index_lists_login_page(self) -> None:
+        self.assertIn("logowanie.md", _read(TUTORIAL_DIR / "index.md"))
+
+    def test_page_names_required_states_and_commands(self) -> None:
+        text = _read(LOGIN_PAGE)
+        for needle in LOGIN_NEEDLES:
+            self.assertIn(needle, text)
+
+    def test_page_has_manual_and_agentic_sections(self) -> None:
+        text = _read(LOGIN_PAGE)
+        self.assertRegex(text, r"(?m)^## Ręcznie")
+        self.assertRegex(text, r"(?m)^## Agentowo")
+
+    def test_every_command_links_to_its_description(self) -> None:
+        text = _read(LOGIN_PAGE)
+        commands = sorted(set(COMMAND_RE.findall(text)))
+        self.assertTrue(commands)
+        for command in commands:
+            self.assertTrue(
+                _links_to(text, command, r"(?:komendy/|design/komendy\.md)"),
+                f"brak linku do opisu {command}",
+            )
+
+    def test_external_commands_link_to_tools_page(self) -> None:
+        text = _read(LOGIN_PAGE)
+        for command in LOGIN_EXTERNAL_COMMANDS:
+            self.assertTrue(
+                _links_to(text, command, r"narzedzia-zewnetrzne\.md"),
+                f"{command} bez linku do narzędzi zewnętrznych",
+            )
+
+
 class TestHomeLinksTutorial(unittest.TestCase):
     """Strona główna kita ma przycisk do samouczka i punkt w mapie dokumentacji."""
 
