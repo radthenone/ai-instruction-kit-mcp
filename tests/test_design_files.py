@@ -99,6 +99,40 @@ class TestDesignFilesTemplate(unittest.TestCase):
         self.assertIn("repo jest tylko do odczytu", _section(_read(TEMPLATE), "## Tryb `push`"))
 
 
+class TestDesignFilesPushGuard(unittest.TestCase):
+    """Strażnik `push` przy `visual: design` (#673): trzy stany tokenu wobec bazy `meta.ref`, domyślne pominięcie tokenów zmienionych w DS."""
+
+    def test_push_compares_three_states_against_meta_ref_base(self) -> None:
+        push = _section(_read(TEMPLATE), "## Tryb `push`")
+        for needle in (
+            "`meta.ref`",
+            "`git show <sha>:<ścieżka>`",
+            "DS teraz",
+            "baza",
+            "repo teraz",
+            "zmieniony w DS",
+            "zmieniony po obu stronach",
+        ):
+            self.assertIn(needle, push)
+
+    def test_push_skips_ds_changed_tokens_by_default_and_points_to_pull(self) -> None:
+        push = _section(_read(TEMPLATE), "## Tryb `push`")
+        self.assertIn("domyślnie", push)
+        self.assertIn("`@KIT_CMD_PREFIX@design-files pull`", push)
+        self.assertIn("po wyraźnym wyborze", push)
+
+    def test_push_without_meta_ref_has_no_base_and_asks_before_writing(self) -> None:
+        push = _section(_read(TEMPLATE), "## Tryb `push`")
+        self.assertIn("brak `meta.ref`", push)
+        self.assertIn("bez bazy", push)
+        self.assertIn("zanim zapisze", push)
+
+    def test_guard_limited_to_visual_design(self) -> None:
+        push = _section(_read(TEMPLATE), "## Tryb `push`")
+        self.assertIn("`visual: design`", push)
+        self.assertIn("`visual: code`", push)
+
+
 class TestDesignFilesModule(unittest.TestCase):
     """`arch:design-link`: reguła tokenów, pull jako jedyna droga DS → repo, zapis `assets` przez `design-files pull`."""
 
