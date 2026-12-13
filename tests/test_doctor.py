@@ -162,6 +162,16 @@ class TestPathFindings(unittest.TestCase):
 
             self.assertEqual(run_doctor(workspace, KIT_ROOT, clients="claude").warnings, ())
 
+    def test_kit_output_paths_are_silent_before_first_run(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            _write(
+                workspace / "BUGBOT.md",
+                "Raport `docs/design/audit.md`, dane z `.ai/design.json`.\n",
+            )
+
+            self.assertEqual(_report(workspace).warnings, ())
+
     def test_bare_filename_in_node_modules_does_not_count(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
@@ -986,6 +996,17 @@ class TestBugbotPathKeys(unittest.TestCase):
 
 
 class TestCommands(unittest.TestCase):
+    def test_path_after_shell_substitution_is_not_command(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            _write(
+                workspace / "BUGBOT.md",
+                'Zapisz stan do `"$(git rev-parse --git-dir)/design-tokens-before"` '
+                'albo `"${HOME}/design-tokens-before"`.\n',
+            )
+
+            self.assertEqual(_report(workspace).warnings, ())
+
     def test_command_without_agent_warns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
