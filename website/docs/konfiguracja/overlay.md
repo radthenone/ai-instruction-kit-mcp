@@ -52,6 +52,14 @@ web: frontend/web/
 
 Kroki testowe z CI nie trafiają do bramek lokalnych. Bez wpisu `test-fast` bramką testów jest domyślnie `pytest <pliki dotknięte ticketem>`, więc w projekcie bez Pythona dopisz własny `test-fast`.
 
+## Klucz `design-tokens-build`
+
+Opcjonalny klucz w `## Komendy`. `design-files pull` uruchamia tę komendę po zapisie paczki `design-tokens`, żeby odświeżyć pliki wygenerowane z tej paczki:
+
+- design-tokens-build: `bun run --cwd frontend/web tokens`
+
+Komenda działa w katalogu głównym repo, a zmienione przez nią pliki idą do tego samego PR-a co paczka. Bez klucza `pull` pisze w hand-backu „pliki pochodne: brak komendy `design-tokens-build`”. Gdy komenda padnie, PR zostaje z samą paczką, a body PR dostaje „pliki pochodne nieodświeżone: <pierwsza linia błędu>” i etykietę `needs-local`.
+
 ## Doctor sprawdza overlay
 
 `kit-ai doctor` czyta overlay i porównuje ścieżki z drzewem repo. Ścieżka, której nie ma, daje ostrzeżenie `stale-path`. Zob. [Doctor](../diagnostyka/doctor.md).

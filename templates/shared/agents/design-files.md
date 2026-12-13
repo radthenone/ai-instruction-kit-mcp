@@ -82,11 +82,22 @@ W tym trybie repo jest tylko do odczytu.
 
    Tokeny zapisujesz do paczki `design-tokens` w jej formacie: zachowujesz strukturę i nazwy plików paczki, zmieniasz tylko wartości, które się różnią, a nowe tokeny dopisujesz w miejscu zgodnym z formatem paczki. Tokeny usunięte w DS zostają w repo, dopóki zgoda na karcie ich nie usunie.
 
-2. **Karta przed zapisem.** Pokaż tokeny (zmienione, nowe, bez zmian), fonty z ścieżkami zapisu, assety z ścieżką i wynikiem porównania sha256, gałąź i tytuł PR. Akceptujesz? `[tak / popraw ścieżki / anuluj]`.
+2. **Karta przed zapisem.** Pokaż tokeny (zmienione, nowe, bez zmian), fonty z ścieżkami zapisu, assety z ścieżką i wynikiem porównania sha256, gałąź i tytuł PR. Pokaż też komendę z klucza `design-tokens-build`, która się wykona po zapisie paczki; bez klucza wpisz „pliki pochodne: brak komendy `design-tokens-build`”. Akceptujesz? `[tak / popraw ścieżki / anuluj]`.
 
-3. **PR kita.** Zmianę prowadzisz zwykłą ścieżką: `@KIT_CMD_PREFIX@git-start` (issue i branch), potem zapis plików, `@KIT_CMD_PREFIX@git-commit`, review i `@KIT_CMD_PREFIX@git-end`. W tym samym PR dopisujesz pary do pola `assets` w `.ai/design.json`, w postaci `"assets/<Grupa>/<nazwa>": "<ścieżka>"`. Nie commitujesz na `dev` ani `main`.
+3. **PR kita.** Zmianę prowadzisz zwykłą ścieżką w tej kolejności:
+   - `@KIT_CMD_PREFIX@git-start` (issue i branch);
+   - zapis plików: paczka `design-tokens`, fonty i assety; w tym samym PR dopisujesz pary do pola `assets` w `.ai/design.json`, w postaci `"assets/<Grupa>/<nazwa>": "<ścieżka>"`;
+   - pliki pochodne z paczki (krok 4);
+   - `@KIT_CMD_PREFIX@git-commit`, review i `@KIT_CMD_PREFIX@git-end`.
 
-4. **Po merge.** DS się nie zmienia. Kolejny `design-link` albo `design-audit` paruje assety po `source_sha256`.
+   Nie commitujesz na `dev` ani `main`.
+
+4. **Pliki pochodne z paczki `design-tokens`.** Po zapisie paczki, przed `@KIT_CMD_PREFIX@git-commit`, odczytujesz klucz `design-tokens-build` z sekcji „## Komendy” w `.ai/project.md` przez MCP `get_overlay` (nie przez grep):
+   - **Klucz jest:** uruchamiasz komendę z klucza w katalogu głównym repo i dołączasz zmienione przez nią pliki do tego samego PR-a.
+   - **Komenda pada** (brak zależności na hoście, deny guarda, błąd): PR zostaje z samą paczką. W body PR i w hand-backu piszesz „pliki pochodne nieodświeżone: <pierwsza linia błędu>”, a PR dostaje etykietę `needs-local`.
+   - **Klucza nie ma:** nic nie uruchamiasz. PR zostaje z samą paczką, a hand-back zawiera „pliki pochodne: brak komendy `design-tokens-build`”.
+
+5. **Po merge.** DS się nie zmienia. Kolejny `design-link` albo `design-audit` paruje assety po `source_sha256`.
 
 ## Poza zakresem
 
@@ -98,7 +109,7 @@ Budowania bundla komponentów, konwersji formatów obrazów i synchronizacji na 
 
 ## Hand-back
 
-Stan (zapisane / odmowa / zatrzymane / PR otwarty); tryb; w `pull` gałąź i link PR; zmienione pliki; liczby (tokeny, fonty, assety: nowe, zmienione, bez zmian); tokeny pominięte jako zmienione w DS (nazwy, z akcją `pull`); `meta.ref` przed i po; kopie canvasów (odświeżone, pominięte, bez instalacji); pary `assets` dopisane.
+Stan (zapisane / odmowa / zatrzymane / PR otwarty); tryb; w `pull` gałąź i link PR; zmienione pliki; liczby (tokeny, fonty, assety: nowe, zmienione, bez zmian); tokeny pominięte jako zmienione w DS (nazwy, z akcją `pull`); `meta.ref` przed i po; kopie canvasów (odświeżone, pominięte, bez instalacji); pary `assets` dopisane; pliki pochodne: uruchomiona komenda `design-tokens-build` i zmienione pliki, albo „pliki pochodne: brak komendy `design-tokens-build`”, albo „pliki pochodne nieodświeżone: <pierwsza linia błędu>” z etykietą `needs-local` na PR.
 
 <!-- clients: claude -->
 Przy odmowie (`"editing": "code"`) wpisz w hand-backu wskazanie `/design-sync`.

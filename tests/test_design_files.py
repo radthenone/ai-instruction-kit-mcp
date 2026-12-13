@@ -172,6 +172,53 @@ class TestDesignFilesPushGuard(unittest.TestCase):
             self.assertIn(needle, rows[0])
 
 
+class TestDesignFilesPullDerivedFiles(unittest.TestCase):
+    """Pliki pochodne z paczki przy `pull` (#674): klucz `design-tokens-build`, komenda po zapisie paczki, gałęzie bez klucza i błędu."""
+
+    def test_pull_reads_build_key_from_komendy_via_get_overlay(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        for needle in ("`design-tokens-build`", "„## Komendy”", "get_overlay"):
+            self.assertIn(needle, pull)
+
+    def test_card_shows_build_command_before_write(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        card = pull[pull.index("2. **Karta przed zapisem.**") : pull.index("3. **PR kita.**")]
+        self.assertIn("design-tokens-build", card)
+        self.assertIn("komend", card)
+
+    def test_build_runs_after_package_write_and_before_commit(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        write = pull.index("zapis plików: paczka")
+        derived = pull.index("pliki pochodne z paczki (krok 4)")
+        commit = pull.index("`@KIT_CMD_PREFIX@git-commit`, review")
+        self.assertLess(write, derived)
+        self.assertLess(derived, commit)
+        step = pull[pull.index("4. **Pliki pochodne z paczki") :]
+        self.assertIn("Po zapisie paczki", step)
+        self.assertIn("przed `@KIT_CMD_PREFIX@git-commit`", step)
+
+    def test_branch_without_key_is_noted_on_card_and_hand_back(self) -> None:
+        text = _read(TEMPLATE)
+        phrase = "pliki pochodne: brak komendy `design-tokens-build`"
+        self.assertIn(phrase, _section(text, "## Tryb `pull`"))
+        self.assertIn(phrase, _section(text, "## Hand-back"))
+
+    def test_build_failure_keeps_package_and_marks_pr_needs_local(self) -> None:
+        text = _read(TEMPLATE)
+        phrase = "pliki pochodne nieodświeżone: <pierwsza linia błędu>"
+        pull = _section(text, "## Tryb `pull`")
+        self.assertIn(phrase, pull)
+        self.assertIn("body PR", pull)
+        self.assertIn("needs-local", pull)
+        self.assertIn(phrase, _section(text, "## Hand-back"))
+
+    def test_docs_name_build_key(self) -> None:
+        komendy = _read(DESIGN_DOCS / "komendy.md")
+        overlay = _read(KIT_ROOT / "website" / "docs" / "konfiguracja" / "overlay.md")
+        self.assertIn("design-tokens-build", komendy)
+        self.assertIn("design-tokens-build", overlay)
+
+
 class TestDesignFilesModule(unittest.TestCase):
     """`arch:design-link`: reguła tokenów, pull jako jedyna droga DS → repo, zapis `assets` przez `design-files pull`."""
 
