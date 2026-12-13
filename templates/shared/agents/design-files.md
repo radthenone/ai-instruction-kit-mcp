@@ -44,20 +44,29 @@ Gdy `meta.source` w `project/tokens.json` istnieje, DS jest zsynchronizowany z r
 W tym trybie repo jest tylko do odczytu.
 
 1. **Zakres bez promptu.** Trzy części:
-   - **Tokeny:** paczka z klucza `design-tokens` (sekcja „## Ścieżki” w `.ai/project.md`), czytana z `origin/<BASE>` po `git fetch origin`; `BASE` bierzesz z pola `base:` w `.ai/project.md`, a plik czytasz przez `git show origin/<BASE>:<ścieżka>`. Zamieniasz ją na tokeny wg `from-code.md` z typu Design System, sekcja Re-sync (kroki 3–4): motywy, nazwy, wartości jak w źródle, aliasy kolorów, typografia i odstępy. Wartości, których nie umiesz zapisać, zostają na karcie jako pominięte.
+   - **Tokeny:** paczka z klucza `design-tokens` (sekcja „## Ścieżki” w `.ai/project.md`), czytana z `origin/<BASE>` po `git fetch origin`; `BASE` bierzesz z pola `base:` w `.ai/project.md`, a plik czytasz przez `git show origin/<BASE>:<ścieżka>`. Zamieniasz ją na tokeny wg `from-code.md` z typu Design System, sekcja Re-sync (kroki 3–4): motywy, nazwy, wartości jak w źródle po normalizacji z kroku 2 („Normalizacja”), aliasy kolorów, typografia i odstępy. Wartości, których nie umiesz zapisać, zostają na karcie jako pominięte.
    - **Fonty:** pliki, które paczka deklaruje (`@font-face` albo `type.fonts` w źródle). Kopiujesz je do `fonts/<plik>` i dopisujesz wpis w `type.fonts`. Plik powyżej 1 MB idzie na kartę. Font hostowany zewnętrznie nie ma pliku, tylko nazwę w `type.families`.
    - **Assety:** katalogi z wartościami pola `assets` w `.ai/design.json` (także listy ścieżek) oraz nowe pliki graficzne w tych katalogach. Pliki kopiujesz bajt w bajt, bez konwersji. Bez pola `assets` proponujesz na karcie katalogi z plikami graficznymi do korekty, tak jak w `design-link`.
 
-2. **Karta przed zapisem.** Pokaż inwentarz: liczbę tokenów (kolory razy motywy, typografia, odstępy, promienie), fonty, assety (nowe, zmienione po `source_sha256`, bez zmian) oraz `meta.ref` przed i po. Osobno pokaż tokeny, których paczka już nie definiuje; ich usunięcie wymaga zgody. README i grupa `Pliki` zostają. Akceptujesz? `[tak / popraw nazwy / anuluj]`.
+2. **Strażnik zmian w DS.** Dotyczy tylko tokenów, tylko gdy `visual` z `.ai/design.json` to `design` (brak pola `visual` traktujesz jak `design`). Przy `visual: code` pomijasz ten krok: push zapisuje paczkę z repo bez zmian. Przy `visual: design` design wyznacza wygląd, więc push nie nadpisuje zmian zrobionych w DS:
+   - **Baza:** `meta.ref` z `project/tokens.json` (`<BASE>@<sha>`); `<sha>` to część po `@`. Przed odczytem wykonujesz `git fetch origin <BASE>`; gdy `git rev-parse --is-shallow-repository` zwraca `true`, wykonujesz też `git fetch --unshallow`. Pliki paczki `design-tokens` z tego commita czytasz przez `git show <sha>:<ścieżka>` (listę plików: `git ls-tree -r --name-only <sha> -- <ścieżka>`) i zamieniasz na tokeny tą samą drogą co w kroku 1. Gdy fetch albo `git show` dalej zawodzi, baza `<sha>` jest nieosiągalna: karta to mówi wprost (`baza <sha> nieosiągalna`) i traktuje sprawę jak brak `meta.ref` (bez bazy, pytanie przed zapisem). Nie przechodzisz na tę ścieżkę po cichu.
+   - **Normalizacja:** droga z kroku 1 normalizuje wartości wg `from-code.md` (krok 4): hex małymi literami, `var(--x)` jako alias `{x}`, długość albo cień z `var()` jako wartość literalna zmiennej. `calc()`, `color-mix()` i wyrażenia JS pomijasz i zapisujesz na karcie. Poza tym wartości zostają jak w źródle: `#fff` i `#ffffff` to różne zapisy, a `rgb()` nie zamienia się na hex. Tę samą normalizację stosujesz do wartości z DS i z bazy przed każdym porównaniem; kolory porównujesz osobno w każdym motywie.
+   - **Trzy stany każdego tokenu:** DS teraz (`project/tokens.json`), baza, repo teraz (krok 1). DS = baza → push zapisuje wartość z repo bez pytania. DS ≠ baza, repo = baza → **zmieniony w DS**. DS ≠ baza i repo ≠ baza → **zmieniony po obu stronach**.
+   - **Tokeny zmienione w DS** są domyślnie pomijane; w DS zostaje ich wartość DS. Karta pokazuje je z wartościami (DS / baza / repo) i akcją `@KIT_CMD_PREFIX@design-files pull`. Nadpisanie wartością z repo tylko po wyraźnym wyborze na karcie.
+   - **Zmieniony po obu stronach** (DS ≠ baza i repo ≠ baza): karta pokazuje DS / baza / repo, domyślnie zostaje wartość DS, a akcja to `@KIT_CMD_PREFIX@design-files pull`. Nadpisanie wartością z repo tylko po wyraźnym wyborze na karcie. Gdy DS = repo, to nie konflikt: push nie zmienia tokenu i nie pyta.
+   - **Gdy brak `meta.ref`** (DS edytowany ręcznie): bez bazy. Karta pokazuje każdy token o innej wartości w DS niż w repo (DS / repo) i pyta, zanim zapisze. Token bez odpowiedzi zostaje z wartością DS.
 
-3. **Zapis po akceptacji.** Kolejność i wywołania wg `SKILL.md` typu Design System (sekcje „A system kept in files” i „Revising a system”):
+3. **Karta przed zapisem.** Pokaż inwentarz: liczbę tokenów (kolory razy motywy, typografia, odstępy, promienie), fonty, assety (nowe, zmienione po `source_sha256`, bez zmian) oraz `meta.ref` przed i po. Osobno pokaż tokeny, których paczka już nie definiuje; ich usunięcie wymaga zgody. README i grupa `Pliki` zostają. Tokeny z kroku 2 pokazujesz z wartościami; nadpisujesz z nich tylko nazwy, które użytkownik wskazał na karcie. Akceptujesz? `[tak / popraw nazwy / anuluj]`.
+
+4. **Zapis po akceptacji.** Kolejność i wywołania wg `SKILL.md` typu Design System (sekcje „A system kept in files” i „Revising a system”):
    - uploady nowych assetów (`upload_asset`), potem fonty i pliki tokenów w jednym `publish_files` (mode patch). Do tego zestawu należy `project/tokens.json` z polem `meta` (`"source": "github"`, `"repo"`, `"ref": "<BASE>@<skrót SHA>"`, `"package"`, `"paths"`, `"synced"`) oraz kopie generowane `project/tokens.css` i `api/tokens.md`, jeśli istnieją i są kopiami z `tokens.json` (linia 1 kończy się `generated from tokens.json */` albo `<!-- @generated … -->`);
+   - tokeny pominięte w kroku 2 zapisujesz z wartością DS, nie z repo; `meta.ref` wskazuje commit, z którego czytano paczkę.
    - indeks `project/design-system.json` na samym końcu: odczytany tuż przed zapisem, z wpisami `assetGroups` dla nowych assetów i z `lastChange` (`by`: użytkownik, `via`: `design-files push`, `note`: `re-sync z <owner>/<repo>@<skrót SHA>`).
    - README (`project/README.md`) i grupy `Pliki` nie ruszasz.
 
-4. **Stan po zapisie.** `meta.ref` wskazuje `<BASE>@<skrót SHA>`, a `meta.source` jest ustawione. DS jest w stanie „sync z repo” (#654).
+5. **Stan po zapisie.** `meta.ref` wskazuje `<BASE>@<skrót SHA>`, a `meta.source` jest ustawione. DS jest w stanie „sync z repo” (#654).
 
-5. **Kopie DS w canvasach (osobna zgoda).** Po zapisie zapytaj jednym zdaniem, czy odświeżyć kopię DS w każdym canvasie z `artifacts.canvas`. Bez zgody kończysz ten krok i piszesz w hand-backu „kopie: pominięte”. Tak → dla każdego canvasu:
+6. **Kopie DS w canvasach (osobna zgoda).** Po zapisie zapytaj jednym zdaniem, czy odświeżyć kopię DS w każdym canvasie z `artifacts.canvas`. Bez zgody kończysz ten krok i piszesz w hand-backu „kopie: pominięte”. Tak → dla każdego canvasu:
    - `read_file` na `project/canvas.json`. Szukasz rekordu w `designSystems` z `artifact` równym slugowi DS. Brak rekordu → canvas nie ma instalacji tego DS; pomijasz go i piszesz o tym w hand-backu;
    - `copy_file` z DS: `project/tokens.json` i `project/tokens.css` (jeśli DS je serwuje) do `project/ds/<folder>/`, gdzie `<folder>` to `namespace` z rekordu. Robisz to według kroku 4 „Install” w `SKILL.md` typu Design (`describe_type`);
    - na końcu `publish_files` (mode patch) z `project/canvas.json`: `designSystems[].version` ustawiasz na aktualny identyfikator wersji DS, `copiedAt` na teraz. Resztę canvasu zostawiasz bez zmian.
@@ -89,7 +98,7 @@ Budowania bundla komponentów, konwersji formatów obrazów i synchronizacji na 
 
 ## Hand-back
 
-Stan (zapisane / odmowa / zatrzymane / PR otwarty); tryb; w `pull` gałąź i link PR; zmienione pliki; liczby (tokeny, fonty, assety: nowe, zmienione, bez zmian); `meta.ref` przed i po; kopie canvasów (odświeżone, pominięte, bez instalacji); pary `assets` dopisane.
+Stan (zapisane / odmowa / zatrzymane / PR otwarty); tryb; w `pull` gałąź i link PR; zmienione pliki; liczby (tokeny, fonty, assety: nowe, zmienione, bez zmian); tokeny pominięte jako zmienione w DS (nazwy, z akcją `pull`); `meta.ref` przed i po; kopie canvasów (odświeżone, pominięte, bez instalacji); pary `assets` dopisane.
 
 <!-- clients: claude -->
 Przy odmowie (`"editing": "code"`) wpisz w hand-backu wskazanie `/design-sync`.
