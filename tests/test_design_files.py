@@ -159,6 +159,18 @@ class TestDesignFilesPushGuard(unittest.TestCase):
         ):
             self.assertIn(needle, rows[0])
 
+    def test_push_names_unreachable_base_on_card(self) -> None:
+        rows = _rows(_section(_read(TEMPLATE), "## Tryb `push`"), "   - **Baza:**")
+        self.assertEqual(len(rows), 1)
+        for needle in (
+            "`git fetch origin <BASE>`",
+            "`git rev-parse --is-shallow-repository`",
+            "`git fetch --unshallow`",
+            "nieosiągalna",
+            "po cichu",
+        ):
+            self.assertIn(needle, rows[0])
+
 
 class TestDesignFilesModule(unittest.TestCase):
     """`arch:design-link`: reguła tokenów, pull jako jedyna droga DS → repo, zapis `assets` przez `design-files pull`."""
