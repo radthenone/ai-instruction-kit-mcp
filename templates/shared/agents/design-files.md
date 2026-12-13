@@ -92,9 +92,12 @@ W tym trybie repo jest tylko do odczytu.
 
    Nie commitujesz na `dev` ani `main`.
 
-4. **Pliki pochodne z paczki `design-tokens`.** Po zapisie paczki, przed `@KIT_CMD_PREFIX@git-commit`, odczytujesz klucz `design-tokens-build` z sekcji „## Komendy” w `.ai/project.md` przez MCP `get_overlay` (nie przez grep):
-   - **Klucz jest:** uruchamiasz komendę z klucza w katalogu głównym repo i dołączasz zmienione przez nią pliki do tego samego PR-a.
-   - **Komenda pada** (brak zależności na hoście, deny guarda, błąd): PR zostaje z samą paczką. W body PR i w hand-backu piszesz „pliki pochodne nieodświeżone: <pierwsza linia błędu>”, a PR dostaje etykietę `needs-local`.
+4. **Pliki pochodne z paczki `design-tokens`.** Po zapisie paczki, przed `@KIT_CMD_PREFIX@git-commit`, odczytujesz klucz `design-tokens-build` z sekcji „## Komendy” w `.ai/project.md` przez MCP `get_overlay` (nie przez grep).
+
+   Przed komendą zapisujesz stan drzewa do `design-tokens-before`: `git status --porcelain -uall > "$(git rev-parse --git-dir)/design-tokens-before"` i liczysz `sha256sum` plików z tej listy. Po komendzie, także po błędzie, robisz to samo do `design-tokens-after`. Pliki pochodne to różnica obu zapisów: ścieżki z `-after`, których nie ma w `-before` (porównujesz ścieżki, bez kodu statusu). Pliki zapisane przez pull są w `-before`, więc do różnicy nie wchodzą. Plik z `-before`, którego `sha256sum` po komendzie się zmienił, to kolizja: nie cofasz go i wpisujesz do hand-backu jako „kolizja: <ścieżka>”.
+
+   - **Klucz jest:** uruchamiasz komendę z klucza w katalogu głównym repo. Ścieżki z różnicy pasujące do `*lock*` (`bun.lock`, `package-lock.json`, `uv.lock` i inne lockfile) to nieoczekiwane zmiany komendy: cofasz je jak przy błędzie i wpisujesz do hand-backu jako „nieoczekiwane zmiany komendy: <ścieżki>”. Resztę różnicy dołączasz do tego samego PR-a.
+   - **Komenda pada** (brak zależności na hoście, deny guarda, błąd): cofasz całą różnicę, także zmiany zrobione przez komendę przed błędem. Śledzone pliki wracają przez `git restore -- <ścieżki>`, nowe pliki usuwasz pojedynczo przez `rm -- <ścieżka>`. Nie używasz `git checkout .` ani `git clean -f`, bo guard je blokuje. Robisz to przed `@KIT_CMD_PREFIX@git-commit`. PR zostaje z samą paczką. W body PR i w hand-backu piszesz „pliki pochodne nieodświeżone: <pierwsza linia błędu>”, a PR dostaje etykietę `needs-local`.
    - **Klucza nie ma:** nic nie uruchamiasz. PR zostaje z samą paczką, a hand-back zawiera „pliki pochodne: brak komendy `design-tokens-build`”.
 
 5. **Po merge.** DS się nie zmienia. Kolejny `design-link` albo `design-audit` paruje assety po `source_sha256`.
@@ -109,7 +112,7 @@ Budowania bundla komponentów, konwersji formatów obrazów i synchronizacji na 
 
 ## Hand-back
 
-Stan (zapisane / odmowa / zatrzymane / PR otwarty); tryb; w `pull` gałąź i link PR; zmienione pliki; liczby (tokeny, fonty, assety: nowe, zmienione, bez zmian); tokeny pominięte jako zmienione w DS (nazwy, z akcją `pull`); `meta.ref` przed i po; kopie canvasów (odświeżone, pominięte, bez instalacji); pary `assets` dopisane; pliki pochodne: uruchomiona komenda `design-tokens-build` i zmienione pliki, albo „pliki pochodne: brak komendy `design-tokens-build`”, albo „pliki pochodne nieodświeżone: <pierwsza linia błędu>” z etykietą `needs-local` na PR.
+Stan (zapisane / odmowa / zatrzymane / PR otwarty); tryb; w `pull` gałąź i link PR; zmienione pliki; liczby (tokeny, fonty, assety: nowe, zmienione, bez zmian); tokeny pominięte jako zmienione w DS (nazwy, z akcją `pull`); `meta.ref` przed i po; kopie canvasów (odświeżone, pominięte, bez instalacji); pary `assets` dopisane; pliki pochodne: uruchomiona komenda `design-tokens-build` i zmienione pliki, cofnięte zmiany komendy, „nieoczekiwane zmiany komendy: <ścieżki>”, „kolizja: <ścieżki>”, albo „pliki pochodne: brak komendy `design-tokens-build`”, albo „pliki pochodne nieodświeżone: <pierwsza linia błędu>” z etykietą `needs-local` na PR.
 
 <!-- clients: claude -->
 Przy odmowie (`"editing": "code"`) wpisz w hand-backu wskazanie `/design-sync`.

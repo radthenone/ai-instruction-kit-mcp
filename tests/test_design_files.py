@@ -212,6 +212,46 @@ class TestDesignFilesPullDerivedFiles(unittest.TestCase):
         self.assertIn("needs-local", pull)
         self.assertIn(phrase, _section(text, "## Hand-back"))
 
+    def test_failed_build_reverts_command_changes_before_commit(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        failed = pull[pull.index("**Komenda pada**") : pull.index("**Klucza nie ma:**")]
+        for needle in (
+            "git restore --",
+            "rm --",
+            "przed `@KIT_CMD_PREFIX@git-commit`",
+            "`git checkout .`",
+            "`git clean -f`",
+        ):
+            self.assertIn(needle, failed)
+
+    def test_snapshots_separate_command_output_from_pull_files(self) -> None:
+        pull = _section(_read(TEMPLATE), "## Tryb `pull`")
+        intro = pull[pull.index("4. **Pliki pochodne") : pull.index("**Klucz jest:**")]
+        for needle in (
+            "git status --porcelain -uall",
+            "design-tokens-before",
+            "design-tokens-after",
+            "Przed komendą",
+            "różnic",
+            "sha256sum",
+            "kolizj",
+        ):
+            self.assertIn(needle, intro)
+
+    def test_unexpected_command_changes_stay_out_of_pr(self) -> None:
+        text = _read(TEMPLATE)
+        pull = _section(text, "## Tryb `pull`")
+        success = pull[pull.index("**Klucz jest:**") : pull.index("**Komenda pada**")]
+        for needle in (
+            "`*lock*`",
+            "`bun.lock`",
+            "`package-lock.json`",
+            "`uv.lock`",
+            "nieoczekiwane zmiany komendy",
+        ):
+            self.assertIn(needle, success)
+        self.assertIn("nieoczekiwane zmiany komendy", _section(text, "## Hand-back"))
+
     def test_docs_name_build_key(self) -> None:
         komendy = _read(DESIGN_DOCS / "komendy.md")
         overlay = _read(KIT_ROOT / "website" / "docs" / "konfiguracja" / "overlay.md")
