@@ -276,6 +276,64 @@ class SignalTests(unittest.TestCase):
         keys = {s.key for s in parsed.signals if s.kind == "tool_error"}
         self.assertEqual(len(keys), 2)
 
+    def test_tool_result_repeated_in_api_request_blob_counts_once(self) -> None:
+        result = _tool_result("t1", "Exit code 1\nfatal: not a git repository", is_error=True)
+        blob = {
+            "type": "api-request-blob",
+            "sessionId": SESSION,
+            "message": {"role": "user", "content": list(result["message"]["content"])},
+        }
+        parsed = self._parse(
+            _assistant("m1", _tool_use("t1", "Bash", {"command": "git status"})),
+            result,
+            blob,
+        )
+        [finding] = [f for f in retro.build_findings(parsed.signals, replay=lambda _: "n/a") if f.kind == "tool_error"]
+        self.assertEqual(finding.count, 1)
+
+    def test_search_without_match_is_not_a_tool_error(self) -> None:
+        for command in (
+            "grep -c foo notes.txt",
+            "egrep -q foo notes.txt",
+            "fgrep foo notes.txt",
+            "rg foo src",
+            "ugrep foo notes.txt",
+            "rtk grep -c foo notes.txt",
+            "cat notes.txt | grep foo",
+        ):
+            parsed = self._parse(
+                _assistant("m1", _tool_use("t1", "Bash", {"command": command})),
+                _tool_result("t1", "Exit code 1", is_error=True),
+            )
+            self.assertNotIn("tool_error", self._kinds(parsed), command)
+
+    def test_comparison_without_match_is_not_a_tool_error(self) -> None:
+        for command in ("diff a.txt b.txt", "cmp a.txt b.txt", "test -f x.txt", "[ -f x.txt ]"):
+            parsed = self._parse(
+                _assistant("m1", _tool_use("t1", "Bash", {"command": command})),
+                _tool_result("t1", "Exit code 1", is_error=True),
+            )
+            self.assertNotIn("tool_error", self._kinds(parsed), command)
+
+    def test_exit_code_one_from_non_search_pipeline_command_is_a_tool_error(self) -> None:
+        parsed = self._parse(
+            _assistant("m1", _tool_use("t1", "Bash", {"command": "grep foo notes.txt | wc -l"})),
+            _tool_result("t1", "Exit code 1", is_error=True),
+        )
+        self.assertIn("tool_error", self._kinds(parsed))
+
+    def test_exit_codes_from_other_commands_stay_tool_errors(self) -> None:
+        parsed = self._parse(
+            _assistant(
+                "m1",
+                _tool_use("t1", "Bash", {"command": "git status"}),
+                _tool_use("t2", "Bash", {"command": "ls x"}),
+            ),
+            _tool_result("t1", "Exit code 1\nfatal: not a git repository", is_error=True),
+            _tool_result("t2", "Exit code 2\nls: cannot access 'x'", is_error=True),
+        )
+        self.assertEqual(len([s for s in parsed.signals if s.kind == "tool_error"]), 2)
+
     def test_guard_deny_on_mcp_tool_with_hyphen_is_recognized(self) -> None:
         deny = "PreToolUse:mcp__kit-ai-mcp__get_bundle hook error: server-guard: zablokowane"
         parsed = self._parse(_tool_result("t1", deny, is_error=True))
