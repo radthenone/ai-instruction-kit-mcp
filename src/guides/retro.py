@@ -51,6 +51,8 @@ _UUID = re.compile(r"\b[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{
 _LONG_HEX = re.compile(r"\b[0-9a-fA-F]{12,}\b")
 _DIGITS = re.compile(r"\d+")
 _EXIT_CODE = re.compile(r"^Exit code -?\d+$")
+# Kod 1 tych komend znaczy „brak dopasowania”, nie błąd (#693).
+_NO_MATCH_COMMANDS = frozenset({"grep", "egrep", "fgrep", "rg", "ugrep", "diff", "cmp", "test", "["})
 
 
 def mask(text: str) -> str:
@@ -139,6 +141,7 @@ class _FileState:
     unseen_edits: int = 0
     first_unseen: str = ""
     seen_tool_ids: set[str] = field(default_factory=set)
+    seen_result_ids: set[str] = field(default_factory=set)
     repeats: dict[str, int] = field(default_factory=dict)
 
 
@@ -196,7 +199,7 @@ def _scan_file(path: Path, scan: _Scan, *, session_id: str = "") -> None:
             if block.get("type") == "tool_use":
                 _on_tool_use(block, scan, state)
             elif block.get("type") == "tool_result":
-                _on_tool_result(block, scan)
+                _on_tool_result(block, scan, state)
     if state.unseen_edits:
         key = f"missing-get_overlay-before-edit:{agent_id}"
         ev = f"{agent_id}: {state.first_unseen}"
@@ -290,12 +293,28 @@ def _is_json(text: str) -> bool:
     return False
 
 
-def _on_tool_result(block: dict, scan: _Scan) -> None:
+def _no_match_only(command: str) -> bool:
+    """Czy ostatnia komenda potoku traktuje kod 1 jako „brak dopasowania” (#693)."""
+    words = command.rsplit("|", 1)[-1].split()
+    if not words:
+        return False
+    head = os.path.basename(words[0].strip("\"'"))
+    if head in _NO_MATCH_COMMANDS:
+        return True
+    return head == "rtk" and len(words) > 1 and words[1] == "grep"
+
+
+def _on_tool_result(block: dict, scan: _Scan, state: _FileState) -> None:
     text = _flatten(block.get("content"))
     lines = text.strip().splitlines()
     first = lines[0] if lines else ""
     is_error = block.get("is_error") is True
     tool_use_id = str(block.get("tool_use_id") or "")
+    # Ten sam wynik wraca drugi raz w rekordzie `api-request-blob` (#693).
+    if tool_use_id:
+        if tool_use_id in state.seen_result_ids:
+            return
+        state.seen_result_ids.add(tool_use_id)
     tool_name, tool_input = scan.tool_uses.get(tool_use_id, ("", None))
     hook = _HOOK_DENY.match(first)
     if hook and is_error:
@@ -330,6 +349,9 @@ def _on_tool_result(block: dict, scan: _Scan) -> None:
         )
         return
     if is_error and first:
+        command = tool_input.get("command") if isinstance(tool_input, dict) else None
+        if first == "Exit code 1" and isinstance(command, str) and _no_match_only(command):
+            return
         # Bash zaczyna błąd od „Exit code N” — bez tego wszystkie błędy Bash zlałyby się w jedno Znalezisko.
         detail = next((line for line in lines[1:] if line.strip()), "") if _EXIT_CODE.match(first) else ""
         line = f"{first}: {detail}" if detail else first
