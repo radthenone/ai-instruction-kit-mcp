@@ -46,14 +46,18 @@ _PATH_RE = re.compile(
 _BACKTICK_RE = re.compile(r"`([^`]+)`")
 _DIR_PATH_RE = re.compile(r"^(?:[A-Za-z0-9_.\-]+/)+$")
 _SCOPE_HEADER_RE = re.compile(r"^#{1,6}\s+Zakres\b", re.IGNORECASE)
-_SPEC_RE = re.compile(r"docs/design/\S+\.md|^#{1,6}\s+Spec\b|\bspecyfikacja[:\s]", re.IGNORECASE | re.MULTILINE)
 _PARENT_RE = re.compile(
     r"(?:parent|epic|nadrz[ęe]dne(?:\s+issue)?)[:\s#]*#?(\d+)", re.IGNORECASE
 )
 _DEP_RE = re.compile(
-    r"(?:zale[żz]y\s+od|wymaga|po|depends\s+on|blocked\s+by|prerequisite:?|parent:?|sub-issue\s+pod)\s+#?(\d+)",
+    r"(?:zale[żz]y\s+od|wymaga|po|depends\s+on|blocked\s+by|prerequisite:?|sub-issue\s+pod)\s+#?(\d+)",
     re.IGNORECASE,
 )
+_SPEC_PATH_RE = re.compile(r"docs/design/[^\s`\"'\)\]]+\.md")
+_NEGATION_RE = re.compile(
+    r"\b(brak|bez|nie\s+ma|missing|no\s+spec|not\s+found)\b", re.IGNORECASE
+)
+_SPEC_SECTION_RE = re.compile(r"^#{1,6}\s+(?:design\s+)?spec\b", re.IGNORECASE)
 
 
 def _clean_md(text: str) -> str:
@@ -61,13 +65,38 @@ def _clean_md(text: str) -> str:
     return text.replace("|", "/").strip()
 
 
+def _is_dir_path(path: str) -> bool:
+    """Czy ścieżka wygląda na katalog (``/`` na końcu albo ostatni segment bez kropki)."""
+    stripped = path.strip()
+    if stripped.endswith("/"):
+        return True
+    last = stripped.rstrip("/").rsplit("/", 1)[-1]
+    return "." not in last
+
+
 def _paths_overlap(left: str, right: str) -> bool:
-    """Czy dwie ścieżki się nakładają (równe albo jedna jest katalogiem drugiej)."""
-    a = left.strip().strip("/") + ("/" if left.endswith("/") else "")
-    b = right.strip().strip("/") + ("/" if right.endswith("/") else "")
+    """Czy dwie ścieżki się nakładają — z granicą separatora ``/``.
+
+    Args:
+        left: Pierwsza ścieżka/katalog/glob po normalizacji zakresu.
+        right: Druga ścieżka/katalog/glob.
+
+    Returns:
+        bool: ``True`` tylko przy równości albo zawieraniu katalogu
+        po granicy ``/`` (``src/guides`` nie koliduje z ``src/guides2``,
+        a ``src/a.py`` nie z ``src/a.py2``).
+    """
+    a = left.strip().rstrip("/")
+    b = right.strip().rstrip("/")
+    if not a or not b:
+        return False
     if a == b:
         return True
-    return a.startswith(b) or b.startswith(a)
+    if _is_dir_path(left) and b.startswith(a + "/"):
+        return True
+    if _is_dir_path(right) and a.startswith(b + "/"):
+        return True
+    return False
 
 
 def paths_collide(left: list[str], right: list[str]) -> bool:
@@ -110,7 +139,51 @@ def read_profile_tiers(workspace: Path) -> dict[str, str]:
     return tiers
 
 
-profile_tiers = read_profile_tiers
+def _has_design_spec(
+    body: str, *, number: int | None = None, workspace: Path | None = None
+) -> bool:
+    """Czy body/workspace dowodzą istnienia speca (nie sama wzmianka ścieżki).
+
+    Spec istnieje, gdy: sekcja ``## Spec``/``## Design Spec`` ma niepustą
+    treść, albo wskazany plik ``docs/design/*.md`` istnieje w ``workspace``
+    (w tym ``docs/design/<number>.md``), bez negacji w linii ze ścieżką.
+
+    Args:
+        body: Treść issue.
+        number: Numer issue (do ``docs/design/<N>.md``).
+        workspace: Repo, gdy znane; bez niego sprawdzenie pliku odpada.
+
+    Returns:
+        bool: Czy spec jest faktycznie dostępny.
+    """
+    if not body:
+        # Bez body plik <N>.md w workspace nadal może istnieć.
+        if workspace is not None and number is not None:
+            return (Path(workspace) / "docs" / "design" / f"{number}.md").is_file()
+        return False
+    lines = body.splitlines()
+    # Sekcja nagłówkowa Spec/Design Spec z niepustą treścią.
+    for idx, line in enumerate(lines):
+        if _SPEC_SECTION_RE.match(line.strip()):
+            for follow in lines[idx + 1:]:
+                stripped = follow.strip()
+                if re.match(r"^#{1,6}\s+", stripped):
+                    break
+                if stripped:
+                    return True
+    if workspace is not None:
+        candidates: list[str] = []
+        if number is not None:
+            candidates.append(f"docs/design/{number}.md")
+        for line in lines:
+            if _NEGATION_RE.search(line):
+                continue
+            for match in _SPEC_PATH_RE.finditer(line):
+                candidates.append(match.group(0).rstrip(".,;:"))
+        for rel in candidates:
+            if (Path(workspace) / rel).is_file():
+                return True
+    return False
 
 
 @dataclass
@@ -256,23 +329,49 @@ class IssueInfo:
         # Ścieżki w backtickach (też katalogi bez rozszerzenia) mają pierwszeństwo.
         for span in _BACKTICK_RE.finditer(source):
             inner = span.group(1).strip()
+            if "*" in inner:
+                # Glob: prefiks katalogu przed ``*`` (``src/guides/*.py`` -> ``src/guides/``).
+                prefix = inner.split("*", 1)[0]
+                if "/" in prefix:
+                    add(prefix[: prefix.rfind("/") + 1])
+                continue
             if _DIR_PATH_RE.match(inner):
+                add(inner)
+            elif "/" in inner and "." not in inner.rstrip("/").rsplit("/", 1)[-1]:
+                # Katalog bez końcowego ``/`` (``src/guides``).
                 add(inner)
             else:
                 for match in _PATH_RE.finditer(inner):
                     add(match.group(1).rstrip("."))
-        for match in _PATH_RE.finditer(_BACKTICK_RE.sub(" ", source)):
+        plain = _BACKTICK_RE.sub(" ", source)
+        for match in _PATH_RE.finditer(plain):
             add(match.group(1).rstrip("."))
+        # Katalogi/globy także poza backtickami (ostatni segment bez rozszerzenia).
+        for match in re.finditer(
+            r"(?<![\w./-])((?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+(?:/\*[\w.*-]*)?|\*{1,2}/[\w.*/-]+)",
+            plain,
+        ):
+            token = match.group(1).rstrip(".,;")
+            if "*" in token:
+                prefix = token.split("*", 1)[0]
+                if "/" in prefix:
+                    add(prefix[: prefix.rfind("/") + 1])
+            elif "." not in token.rstrip("/").rsplit("/", 1)[-1]:
+                add(token)
         return paths
 
     def host_reasons(
-        self, snapshot_paths: list[str] | None = None
+        self,
+        snapshot_paths: list[str] | None = None,
+        *,
+        workspace: Path | None = None,
     ) -> tuple[str, list[str]]:
         """Klasyfikacja hosta: ``("vps"|"local", powody)``.
 
         Args:
             snapshot_paths: Klucze ``reload_snapshot.json`` (repo kita) do wykrycia
                 zmian wymagających reloadu/snapshotu.
+            workspace: Repo do sprawdzenia istniejącego ``docs/design/*.md``.
 
         Returns:
             tuple[str, list[str]]: Klasa hosta i lista ludzkich powodów.
@@ -280,7 +379,9 @@ class IssueInfo:
         reasons: list[str] = []
         if self.needs_local:
             reasons.append("etykieta `needs-local`")
-        if self.design_labels and not _SPEC_RE.search(self.body or ""):
+        if self.design_labels and not _has_design_spec(
+            self.body or "", number=self.number, workspace=workspace
+        ):
             reasons.append(f"etykieta `{self.design_labels[0]}` bez speca (brak `docs/design/*.md`)")
         if snapshot_paths and _touches_reload_snapshot(self.scope_paths, snapshot_paths):
             reasons.append("zmiany objęte `reload_snapshot.json` (wymaga snapshotu/reloadu)")
@@ -468,6 +569,63 @@ def _gh_edit_command(issue: IssueInfo, action: str) -> str:
     return f"gh issue edit {issue.number}"
 
 
+def _find_cycle_members(candidates: list[IssueInfo]) -> dict[int, list[int]]:
+    """Mapowanie numer -> członkowie cyklu, dla węzłów w cyklu ``blocked_by``.
+
+    Args:
+        candidates: Issues brane pod uwagę (zależności spoza listy ignorowane).
+
+    Returns:
+        dict[int, list[int]]: Każdy numer w cyklu i posortowana lista cyklu.
+    """
+    by_num = {i.number: i for i in candidates}
+    result: dict[int, list[int]] = {}
+    for issue in candidates:
+        # DFS od zależności issue: czy da się wrócić do issue.number?
+        stack = [d for d in issue.dependencies if d in by_num]
+        seen: set[int] = set()
+        cycle: set[int] = {issue.number}
+        while stack:
+            cur = stack.pop()
+            if cur == issue.number:
+                # Zbierz osiągalne z cyklu węzły, które też prowadzą z powrotem.
+                result[issue.number] = sorted(cycle | _cycle_reachable(issue.number, by_num))
+                break
+            if cur in seen:
+                continue
+            seen.add(cur)
+            cycle.add(cur)
+            stack.extend(d for d in by_num[cur].dependencies if d in by_num)
+    return result
+
+
+def _cycle_reachable(start: int, by_num: dict[int, IssueInfo]) -> set[int]:
+    """Węzły osiągalne z ``start`` i mogące do niego wrócić (członkowie tego samego cyklu)."""
+    # Węzły, z których ``start`` jest osiągalny (odwrotny graf), przecięte z osiągalnymi.
+    forward: set[int] = set()
+    stack = [start]
+    while stack:
+        cur = stack.pop()
+        for dep in by_num.get(cur, IssueInfo(start, "")).dependencies:
+            if dep in by_num and dep not in forward:
+                forward.add(dep)
+                stack.append(dep)
+    reverse: dict[int, list[int]] = {n: [] for n in by_num}
+    for num, iss in by_num.items():
+        for dep in iss.dependencies:
+            if dep in reverse:
+                reverse[dep].append(num)
+    backward: set[int] = set()
+    stack = [start]
+    while stack:
+        cur = stack.pop()
+        for prev in reverse.get(cur, []):
+            if prev not in backward:
+                backward.add(prev)
+                stack.append(prev)
+    return (forward & backward) | {start}
+
+
 def _sort_with_dependencies(ready: list[IssueInfo]) -> list[IssueInfo]:
     """Sortuj zadania gotowe uwzględniając zależności, a następnie nakład prac (S przed M przed L)."""
     ready_by_num = {i.number: i for i in ready}
@@ -530,6 +688,7 @@ class WavePlan:
     host: str = "auto"
     tiers: dict[str, str] = field(default_factory=dict)
     snapshot_paths: list[str] | None = None
+    workspace: Path | None = None
     commands: dict[str, Any] = field(default_factory=dict)
 
     @property
@@ -549,11 +708,11 @@ class WavePlan:
 
     def host_of(self, issue: IssueInfo) -> str:
         """Klasa hosta issue z uwzględnieniem snapshotu reloadu."""
-        return issue.host_reasons(self.snapshot_paths)[0]
+        return issue.host_reasons(self.snapshot_paths, workspace=self.workspace)[0]
 
     def host_reasons_of(self, issue: IssueInfo) -> list[str]:
         """Powody klasyfikacji hosta issue."""
-        return issue.host_reasons(self.snapshot_paths)[1]
+        return issue.host_reasons(self.snapshot_paths, workspace=self.workspace)[1]
 
 
 def _load_snapshot_paths(workspace: Path | None) -> list[str] | None:
@@ -590,7 +749,6 @@ def build_wave_plan(
     *,
     host: str = "auto",
     tiers: dict[str, str] | None = None,
-    profile_tiers_arg: dict[str, str] | None = None,
     snapshot_paths: list[str] | None = None,
     workspace: Path | None = None,
     numbers: list[int] | None = None,
@@ -615,7 +773,7 @@ def build_wave_plan(
     """
     if snapshot_paths is None and workspace is not None:
         snapshot_paths = _load_snapshot_paths(Path(workspace))
-    resolved_tiers = tiers or profile_tiers_arg
+    resolved_tiers = tiers
     if resolved_tiers is None and workspace is not None:
         resolved_tiers = read_profile_tiers(Path(workspace))
     host_key = (host or "auto").strip().lower()
@@ -650,10 +808,23 @@ def build_wave_plan(
     if host_key == "vps":
         kept: list[IssueInfo] = []
         for issue in candidates:
-            klass, why = issue.host_reasons(snapshot_paths)
+            klass, why = issue.host_reasons(snapshot_paths, workspace=workspace)
             if klass == "local":
                 excluded.append(issue)
                 reasons[issue.number] = "local-only: " + "; ".join(why)
+            else:
+                kept.append(issue)
+        candidates = kept
+
+    # Cykl blocked_by: nie rozrywaj cicho — wyklucz członków cyklu z powodem.
+    cycles = _find_cycle_members(candidates)
+    if cycles:
+        kept = []
+        for issue in candidates:
+            if issue.number in cycles:
+                members = " <-> ".join(f"#{n}" for n in cycles[issue.number])
+                excluded.append(issue)
+                reasons[issue.number] = f"cykl zależności blocked_by: {members}"
             else:
                 kept.append(issue)
         candidates = kept
@@ -688,15 +859,9 @@ def build_wave_plan(
         host=host_key,
         tiers=resolved_tiers or {},
         snapshot_paths=snapshot_paths,
+        workspace=Path(workspace) if workspace is not None else None,
         commands=_wave_commands(waves),
     )
-
-
-# Aliasy pod różne nazwy oczekiwane przez wołających/testy.
-plan_waves = build_wave_plan
-build_issue_waves = build_wave_plan
-compute_waves = build_wave_plan
-group_into_waves = build_wave_plan
 
 
 def wave_plan_to_dict(plan: WavePlan | list[IssueInfo]) -> dict[str, Any]:
@@ -845,10 +1010,6 @@ def render_wave_plan(
     lines.append("```")
     lines.append("")
     return "\n".join(lines)
-
-
-render_waves_markdown = render_wave_plan
-render_issue_waves = render_wave_plan
 
 
 def render_report(

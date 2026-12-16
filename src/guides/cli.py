@@ -773,11 +773,16 @@ def main(argv: list[str] | None = None) -> int:
                 )
         elif args.command == "issue":
             if args.issue_command == "waves":
-                numbers = [
-                    int(m.group(1))
-                    for raw in args.numbers
-                    if (m := re.fullmatch(r"#?(\d+)", raw.strip()))
+                invalid = [
+                    raw for raw in args.numbers if not re.fullmatch(r"#?\d+", raw.strip())
                 ]
+                if invalid:
+                    issue_waves_parser.error(
+                        "nieprawidłowe numery issues: "
+                        + ", ".join(invalid)
+                        + " (oczekiwano #N albo N)"
+                    )
+                numbers = [int(raw.strip().lstrip("#")) for raw in args.numbers]
                 host = args.host if args.host != "auto" else get_host_profile()
                 print(
                     run_issue_waves(
