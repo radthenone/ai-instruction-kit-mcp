@@ -33,7 +33,7 @@ class TestNightRunArgs(unittest.TestCase):
 
     def test_args_syntax(self) -> None:
         self.assertIn(
-            '/night-run #N1 #N2 [implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>] [/headless <wykonawca> [--model …] [--timeout …] [--heartbeat …] "<treść>"] [/review-* …]',
+            '/night-run [--parallel] #N1 #N2 [implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>] [/headless <wykonawca> [--model …] [--timeout …] [--heartbeat …] "<treść>"] [/review-* …]',
             self.text,
         )
         self.assertIn("flagi wrappera przekazujesz bez zmian", self.text)
@@ -133,6 +133,25 @@ class TestNightRunArgs(unittest.TestCase):
         """#598: zdjęcie zakazu skilli procesowych dla skilla implementacji wskazanego w celu i ścieżka 1 bez wskazania."""
         self.assertIn("Zakaz skilli procesowych nie obejmuje skilla implementacji wskazanego jawnie w celu", self.ticket)
         self.assertIn("bez wskazania zostaje ścieżka 1 (test-first w sesji ticketu)", self.ticket)
+
+    def test_parallel_flag_uses_waves_json_and_inherits_targets(self) -> None:
+        """#709: --parallel bierze fale z kit-ai issue waves --format json i dziedziczy targets/agents oraz nadpisania."""
+        self.assertIn("`--parallel`", self.text)
+        self.assertIn("`kit-ai issue waves #N1 #N2 --format json`", self.text)
+        self.assertIn("`waves[].numbers`", self.text)
+        self.assertIn("Dziedziczy `targets:` / `agents:`", self.text)
+        self.assertIn("nadpisania `implementacja:`, `review:`, `<krok>: target ...` bez zmian", self.text)
+        order = self.text.split("### 5. Kolejność", 1)[1].split("### 6.", 1)[0]
+        self.assertIn("`kit-ai issue waves --format json`", order)
+        self.assertIn("`excluded` planu fal", order)
+
+    def test_parallel_degrades_outside_t3_and_keeps_safeguards(self) -> None:
+        """#709: poza T3 --parallel degraduje do szeregowego z wpisem w raporcie; bezpieczniki i zwykły tryb bez zmian."""
+        self.assertIn("Poza T3 Code (brak karty w użyciu) `--parallel` bezpiecznie degraduje do trybu szeregowego", self.text)
+        self.assertIn("Tryb: --parallel niedostępny poza T3 Code — tryb szeregowy", self.text)
+        self.assertIn("Tryb: <szeregowy / --parallel (fale:", self.text)
+        self.assertIn("pule 5+6, bezpieczniki pętli, `Clean Slate`, `needs-human`", self.text)
+        self.assertIn("Bez `--parallel` zachowanie zwykłego `night-run` bez zmian", self.text)
 
     def test_reload_refreshed_client_copies(self) -> None:
         for rel in COPIES:

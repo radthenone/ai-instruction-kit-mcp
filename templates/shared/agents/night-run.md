@@ -63,7 +63,7 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
 ## Argumenty
 
 ```text
-@KIT_CMD_PREFIX@night-run #N1 #N2 [implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>] [@KIT_CMD_PREFIX@headless <wykonawca> [--model …] [--timeout …] [--heartbeat …] "<treść>"] [@KIT_CMD_PREFIX@review-* …]
+@KIT_CMD_PREFIX@night-run [--parallel] #N1 #N2 [implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>] [@KIT_CMD_PREFIX@headless <wykonawca> [--model …] [--timeout …] [--heartbeat …] "<treść>"] [@KIT_CMD_PREFIX@review-* …]
 ```
 
 `/goal` opcjonalny: noc działa sama. Wznawianie nocy = watchdog `.ai/night-run-watchdog.sh`
@@ -73,6 +73,7 @@ halt C) albo `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, 
 
 - **Składnia `krok: wartość` (`implementacja:`, `review:`, `effort:`), spójna z `<komenda>: model <nazwa>` oraz `<krok|skill>: target <klient>.<tier>` (np. `implementacja: target antigravity.light`, `git-start: target claude.light`, `/kit-ai:review-edge: target claude.heavy`). Forma `target` ma pierwszeństwo przed tierem. Podanie `<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz → konflikt obu form: `needs-human` na starcie nocy.**
 - **`clean-slate: on`** — włącza procedurę Clean Slate dla nocy (domyślnie wyłączona; bez tego parametru Clean Slate nie rusza, nawet gdy Profil ma blok `night-run.clean-slate`). Z `clean-slate: on` Clean Slate przysługuje raz na ticket, gdy wyczerpie się pula 5 albo 6 rund lub zadziała bezpiecznik pętli, przed needs-human. Twardy sufit kosztu: 12 delegacji na ticket (5 + 6 + 1 Clean Slate); bez `clean-slate: on` sufit wynosi 11 delegacji (5 + 6). Po nim zawsze stop.
+- **`--parallel`** — fale równoległe w T3 Code (karta T3 w użyciu, §0 karty): plan fal daje `kit-ai issue waves #N1 #N2 --format json` (bez listy numerów — plan backlogu `ready-for-agent`); kolejność nocy zastępują `waves[].numbers` z wyniku JSON (fale po kolei, tickety wewnątrz fali niezależne) — szczegóły transportu (równoległe worktree, szeregowa kolejka merge) w karcie T3 §8. Dziedziczy `targets:` / `agents:` z Profilu oraz istniejące nadpisania `implementacja:`, `review:`, `<krok>: target ...` bez zmian (nadpisanie nadal ma pierwszeństwo przed tierem). Poza T3 Code (brak karty w użyciu) `--parallel` bezpiecznie degraduje do trybu szeregowego z krótką informacją w raporcie (`Tryb: --parallel niedostępny poza T3 Code — tryb szeregowy`); bieg idzie dalej zwykłym łańcuchem. Wszystkie bezpieczniki nocy obowiązują bez zmian także dla ticketów z fali: pule 5+6, bezpieczniki pętli, `Clean Slate`, `needs-human`, jeden NIGHT-RUN REPORT na noc. Bez `--parallel` zachowanie zwykłego `night-run` bez zmian.
 - **Lista issue** — `#N` przed pierwszym argumentem z `/` lub prefiksem kroku. Brak → kolejka (krok 4).
 - **`implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>`** — wykonawca implementacji z łańcuchem modeli albo z wolnego tekstu celu, który nazywa wykonawcę (wolny tekst celu np. „antigravity wykonuje implementację”). Średnik rozdziela wykonawców, przecinek modele jednego wykonawcy; `@poziom` (np. `@high`) kit tłumaczy na nazwę/parametr danego transportu. Każdy wskazany wykonawca jest sprawdzany raz na starcie nocy przeciw `clients:` w `.ai/project.profile.yaml`: wykonawca spoza `clients:` → `needs-human na starcie nocy` — żaden ticket nie startuje, NIGHT-RUN REPORT z `needs-human: nieznany wykonawca <nazwa>`, koniec.
 - **Skill implementacji w argumentach (`<skill>: target <klient>.<tier>` z #597 albo sam `<skill>`, np. `/tdd: target claude.standard` lub `/tdd`)** — wykonuje kroki 2–3 ticketu jako wykonawca (pole `Wykonawca` w zleceniu ticketu przyjmuje skill). Walidacja startowa: skill musi być na liście skilli klienta z targetu (nie hosta), pod nazwą wg mapowania komend w T3 (tabela „Mapowanie komend kita” / sekcja T3); brak na liście skilli klienta z targetu → `needs-human` na starcie nocy — żaden ticket nie startuje, NIGHT-RUN REPORT z `needs-human: nieznany skill implementacji <nazwa>`, koniec. Skill z `disable-model-invocation` (np. `/implement`) wskazany w celu → `needs-human` na starcie nocy — żaden ticket nie startuje, NIGHT-RUN REPORT z `needs-human: skill z disable-model-invocation <nazwa>`, koniec.
@@ -188,7 +189,7 @@ nazwy domyślne — wstawiaj nazwy z `triage-labels.md` projektu, nie dosłownie
 ### 5. Kolejność
 
 Per issue: `gh api repos/<owner>/<repo>/issues/<N>/dependencies/blocked_by --jq '.[].number'`.
-Kolejność topologiczna, przy remisie z celu. Otwarty blokujący spoza listy nocy: sprawdź, czy ma powiązany PR w stanie CLEAN (`gh pr list --state open ...` / checks pass, brak konfliktów i draft); jeśli tak → dobierz go do kolejki nocy przed bieżącym ticketem w celu domknięcia (weryfikacja checks i merge istniejącego CLEAN PR zamiast ponownej implementacji od zera); w przeciwnym razie oznacz zależny ticket w raporcie jako `skipped: blocked` (bez needs-human).
+Kolejność topologiczna, przy remisie z celu. Z `--parallel` w T3 Code (karta T3 w użyciu) kolejność topologiczną zastępują fale `waves[].numbers` z `kit-ai issue waves --format json` (argument powyżej); reguły `skipped:` z kroku 4 (etykiety stanu, design, `needs-local`, ticket w innej nocy) i `blocked` poniżej obowiązują nadal dla każdego ticketu fali, a tickety z `excluded` planu fal trafiają do raportu z powodem planu zamiast startować. Poza T3 Code `--parallel` degraduje do powyższej kolejności szeregowej (informacja w raporcie, argument `--parallel`). Otwarty blokujący spoza listy nocy: sprawdź, czy ma powiązany PR w stanie CLEAN (`gh pr list --state open ...` / checks pass, brak konfliktów i draft); jeśli tak → dobierz go do kolejki nocy przed bieżącym ticketem w celu domknięcia (weryfikacja checks i merge istniejącego CLEAN PR zamiast ponownej implementacji od zera); w przeciwnym razie oznacz zależny ticket w raporcie jako `skipped: blocked` (bez needs-human).
 
 ### 6. Plik kontekstu nocy
 
@@ -557,6 +558,7 @@ Przed wysłaniem raportu:
 Baza: <BASE> — <powód>
 Host: <vps | local> (z `kit-ai host`; nagłówek CTX)
 Sufiks CTX: <brak / z celu: <sufiks> / automatyczny: <sufiks> (noc w toku w <katalog>)>
+Tryb: <szeregowy / --parallel (fale: <indeks>: #<N>, #<M>> / --parallel niedostępny poza T3 Code — tryb szeregowy>
 Bramki szybkie: <lista> (źródło: CI / overlay / założenie) · pełny zestaw: CI
 Model ticketu: <MODEL> albo per ticket: #N <model> — <powód>
 Wykonawca: <EXEC / subagent / subagent (brak @KIT_CMD_PREFIX@headless) / <skill>> · Review: <skille z argumentów / domyślne>

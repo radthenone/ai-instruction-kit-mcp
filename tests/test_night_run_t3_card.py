@@ -941,5 +941,53 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         assert_order(self.agent_text[report_start:report_end], "agents/night-run.md NIGHT-RUN REPORT")
 
 
+    def test_parallel_waves_section_contract(self) -> None:
+        """#709 §8: N równoległych delegate_task worktree/async na falę; dziecko PR przez git-end bez watch/merge."""
+        section = self._card_section("## 8. Fale równoległe (`--parallel`)")
+        for token in (
+            "N równoległych `delegate_task(isolation: \"worktree\", mode: \"async\")`",
+            "każdy w osobnym worktree",
+            "dziedziczy `targets:` / `agents:`",
+            "`implementacja:`, `review:`, `<krok>: target ...`",
+            "tworzy PR wyłącznie przez `/git-end`",
+            "dziecko **nie** woła `watch_pull_request` ani `gh pr merge`",
+            "pule 5+6, bezpieczniki pętli, Clean Slate (§7), needs-human, NIGHT-RUN REPORT",
+            "bez flagi transport jak w §1–§7, bez zmian",
+        ):
+            self.assertIn(token, section)
+
+    def test_parallel_serial_merge_queue_order_and_resync(self) -> None:
+        """#709 §8: kolejka merge szeregowo: link -> watch(until merged) -> re-sync origin/<BASE> -> gh pr merge --merge -> gh issue close; następna fala po kolejce."""
+        section = self._card_section("## 8. Fale równoległe (`--parallel`)")
+        queue = section.split("**Szeregowa kolejka merge", 1)[1]
+        idx_link = queue.index("`link_pull_requests`")
+        idx_watch = queue.index("`watch_pull_request(until: \"merged\")`")
+        idx_resync = queue.index("re-sync z `origin/<BASE>`")
+        idx_merge = queue.index("`gh pr merge --merge`")
+        idx_close = queue.index("`gh issue close <N>`")
+        self.assertLess(idx_link, idx_watch)
+        self.assertLess(idx_watch, idx_merge)
+        self.assertLess(idx_resync, idx_merge)
+        self.assertLess(idx_merge, idx_close)
+        self.assertIn("przy konflikcie (`CONFLICTING`) albo rozjeździe", queue)
+        self.assertIn("po poprzednim merge", queue)
+        nxt = section.split("**Następna fala**", 1)[1]
+        self.assertIn("dopiero po opróżnieniu kolejki merge bieżącej fali", nxt)
+
+    def test_parallel_state_lines_in_stan(self) -> None:
+        """#709 §8: stan równoległych ticketów w ## Stan — fala:, per ticket ticket:/postep:/brak-postepu:, merge-kolejka:."""
+        section = self._card_section("## 8. Fale równoległe (`--parallel`)")
+        for token in (
+            "`fala: <indeks>/<liczba fal> #<N> #<M> ...`",
+            "`ticket: #<N> taskId: <taskId> childThreadId: <childThreadId>`",
+            "`postep: #<N> <odcisk> <ISO UTC>`",
+            "`brak-postepu: #<N> <k>`",
+            "`merge-kolejka: #<N> <URL PR> (pozycja <k>)`",
+        ):
+            self.assertIn(token, section)
+        self.assertIn("`fala:` i `merge-kolejka:`", self.card_text)
+        self.assertIn("`kit-ai issue waves --format json`", self.agent_text)
+
+
 if __name__ == "__main__":
     unittest.main()
