@@ -28,7 +28,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from command_prefix import read_values, resolve
+from command_prefix import filter_client_blocks, read_values, resolve, skill_prefix_for
 from render_agent_commands import DEST_SUFFIX, RENDERERS
 
 MANIFEST = Path(__file__).resolve().parents[1] / "manifest.yaml"
@@ -136,6 +136,28 @@ def _remove_link(path: Path) -> None:
         path.unlink()
 
 
+def _resolve_for_client(raw: str, client: str) -> str:
+    """Podstaw placeholdery prefiksu i odfiltruj bloki klienta dla ``client``."""
+    sigil, namespace, name_prefix = "/", "", ""
+    if MANIFEST.is_file():
+        try:
+            sigil, namespace, name_prefix = read_values(MANIFEST, client)
+        except ValueError:
+            pass
+    text = raw
+    if "@KIT_" in text:
+        text = resolve(
+            text,
+            sigil=sigil,
+            namespace=namespace,
+            name_prefix=name_prefix,
+            skill_prefix=skill_prefix_for(client, sigil, namespace),
+        )
+    if client != "shared" and "<!-- clients" in text:
+        text = filter_client_blocks(text, client)
+    return text
+
+
 def install_native(skill_dir: Path, dest_dir: Path, client: str = "shared") -> None:
     dest = dest_dir / skill_dir.name
     if _is_link(dest):
@@ -143,32 +165,19 @@ def install_native(skill_dir: Path, dest_dir: Path, client: str = "shared") -> N
     elif dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(skill_dir, dest)
-    if MANIFEST.is_file():
-        try:
-            sigil, namespace, name_prefix = read_values(MANIFEST, client)
-        except ValueError:
-            sigil, namespace, name_prefix = "/", "", ""
-        for p in dest.rglob("*.md"):
-            if p.is_file():
-                raw = p.read_text(encoding="utf-8")
-                if "@KIT_" in raw:
-                    p.write_text(
-                        resolve(raw, sigil=sigil, namespace=namespace, name_prefix=name_prefix),
-                        encoding="utf-8",
-                        newline="\n",
-                    )
+    for p in dest.rglob("*.md"):
+        if p.is_file():
+            raw = p.read_text(encoding="utf-8")
+            resolved = _resolve_for_client(raw, client)
+            if resolved != raw:
+                p.write_text(resolved, encoding="utf-8", newline="\n")
 
 
 def install_degraded(skill_dir: Path, dest_dir: Path, fmt: str | None, client: str = "shared") -> None:
     src = skill_dir / "SKILL.md"
-    text = src.read_text(encoding="utf-8")
-    if MANIFEST.is_file():
-        try:
-            sigil, namespace, name_prefix = read_values(MANIFEST, client)
-        except ValueError:
-            sigil, namespace, name_prefix = "/", "", ""
-        if "@KIT_" in text:
-            text = resolve(text, sigil=sigil, namespace=namespace, name_prefix=name_prefix)
+    raw = src.read_text(encoding="utf-8")
+    target = client if client != "shared" else (fmt or "shared")
+    text = _resolve_for_client(raw, target)
     dropped = [name for name in BUNDLED_DIRS if (skill_dir / name).is_dir()]
     if dropped:
         print(

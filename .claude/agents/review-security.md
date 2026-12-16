@@ -2,6 +2,7 @@
 name: review-security
 description: "Reviewer bezpieczeństwa — auth, sesje, ACL, webhooki, sekrety. Use when zmiana dotyka uwierzytelniania, uprawnień, płatności lub sekretów. Wywołuj jako /kit-ai:review-security."
 readonly: true
+disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: claude-opus-5-5
 effort: medium
 ---

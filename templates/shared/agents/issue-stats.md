@@ -1,6 +1,6 @@
 ---
 name: @KIT_NAME_PREFIX@issue-stats
-description: Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (@KIT_CMD_PREFIX@night-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Wywołuj jako @KIT_CMD_PREFIX@issue-stats.
+description: Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (@KIT_CMD_PREFIX@night-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Use when @KIT_CMD_PREFIX@issue-stats, "przegląd backlogu", "jakie issue do night-run", "kolejność zadań". Wywołuj jako @KIT_CMD_PREFIX@issue-stats.
 model-tier: light
 classification: procedure
 ---

@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-Prefiks komend per klient (#525): podstawienie @KIT_CMD_PREFIX@ i @KIT_NAME_PREFIX@.
+Prefiks komend per klient (#525): podstawienie @KIT_CMD_PREFIX@, @KIT_NAME_PREFIX@ i @KIT_SKILL_PREFIX@.
 
 Wartości czyta z sekcji ``command_prefixes`` w manifest.yaml. Czyta jednoliniowe wpisy
 bez PyYAML, bo bootstrap działa też na czystym python3. Zgodność z ``load_manifest``
@@ -19,14 +19,68 @@ from pathlib import Path
 
 CMD_PLACEHOLDER = "@KIT_CMD_PREFIX@"
 NAME_PLACEHOLDER = "@KIT_NAME_PREFIX@"
+SKILL_PLACEHOLDER = "@KIT_SKILL_PREFIX@"
 ALLOWED_SIGILS = ("/", "$")
+_CLIENT_BLOCK = re.compile(r"<!-- clients: ([\w ,-]+) -->\n(.*?)<!-- /clients -->\n?", re.DOTALL)
 # shortcut: czyta tylko wpisy command_prefixes w jednej linii, bez PyYAML (bootstrap działa na czystym python3); przejść na yaml.safe_load, gdy bootstrap zawsze dostaje KIT_PYTHON z PyYAML. Zgodność z load_manifest pilnuje test_reader_returns_same_values_as_load_manifest.
 _ENTRY = re.compile(
     r'^  ([A-Za-z0-9_-]+): \{sigil: "([^"]*)", namespace: "([^"]*)", name_prefix: "([^"]*)"\}\s*$'
 )
 
 
-def resolve(text: str, *, sigil: str = "/", namespace: str = "", name_prefix: str = "") -> str:
+def skill_prefix_for(target: str, sigil: str = "/", namespace: str = "") -> str:
+    """
+    Wyznacz prefiks wywołania wspólnych skilli (``templates/shared/skills``) dla celu.
+
+    W OpenCode wspólne skille lądują w ``.opencode/commands/kit-ai/`` jako ``/kit-ai/<nazwa>``,
+    podczas gdy u pozostałych klientów (w tym Claude Code ``.claude/skills/``) zachowują ``/``.
+
+    Args:
+        target: Nazwa celu (klient albo ``shared``).
+        sigil: Znak wywołania (``/`` albo ``$``).
+        namespace: Przestrzeń nazw komend celu.
+
+    Returns:
+        str: Prefiks wywołania wspólnego skilla.
+    """
+    return f"{sigil}{namespace}" if target == "opencode" else sigil
+
+
+def filter_client_blocks(text: str, client: str) -> str:
+    """
+    Odfiltruj bloki ``<!-- clients: a,b -->…<!-- /clients -->`` dla konkretnego klienta.
+
+    Args:
+        text: Treść szablonu.
+        client: Identyfikator klienta docelowego (np. ``claude``, ``codex``).
+
+    Returns:
+        str: Treść bez znaczników ``<!-- clients: … -->``; bloki spoza ``client`` są usunięte.
+
+    Raises:
+        ValueError: Gdy blok jest niedomknięty albo zagnieżdżony.
+    """
+    if "<!-- clients" not in text and "<!-- /clients" not in text:
+        return text
+
+    def gate(match: re.Match[str]) -> str:
+        names = {name.strip() for name in match.group(1).split(",")}
+        return match.group(2) if client in names else ""
+
+    filtered = _CLIENT_BLOCK.sub(gate, text)
+    if "<!-- clients" in filtered or "<!-- /clients" in filtered:
+        raise ValueError("niedomknięty albo zagnieżdżony blok <!-- clients: … -->")
+    return filtered
+
+
+def resolve(
+    text: str,
+    *,
+    sigil: str = "/",
+    namespace: str = "",
+    name_prefix: str = "",
+    skill_prefix: str | None = None,
+) -> str:
     """
     Podstaw placeholdery prefiksu w tekście.
 
@@ -35,11 +89,17 @@ def resolve(text: str, *, sigil: str = "/", namespace: str = "", name_prefix: st
         sigil: Znak wywołania (``/`` albo ``$``).
         namespace: Przestrzeń nazw w treści.
         name_prefix: Przestrzeń nazw we frontmatter ``name:``.
+        skill_prefix: Prefiks wspólnych skilli (domyślnie ``sigil``).
 
     Returns:
         str: Treść bez placeholderów prefiksu.
     """
-    return text.replace(CMD_PLACEHOLDER, sigil + namespace).replace(NAME_PLACEHOLDER, name_prefix)
+    resolved_skill = sigil if skill_prefix is None else skill_prefix
+    return (
+        text.replace(CMD_PLACEHOLDER, sigil + namespace)
+        .replace(NAME_PLACEHOLDER, name_prefix)
+        .replace(SKILL_PLACEHOLDER, resolved_skill)
+    )
 
 
 def read_values(manifest: Path, target: str) -> tuple[str, str, str]:
@@ -78,9 +138,9 @@ def read_values(manifest: Path, target: str) -> tuple[str, str, str]:
 
 def copy_template(manifest: Path, target: str, src: Path, dest: Path) -> None:
     """
-    Skopiuj szablon do ``dest``, podstawiając prefiks celu.
+    Skopiuj szablon do ``dest``, podstawiając prefiks celu i filtrując bloki klienta.
 
-    Pliki bez placeholderów idą bajt w bajt, tak jak ``cp``.
+    Pliki bez placeholderów i bez bloków klienta idą bajt w bajt, tak jak ``cp``.
 
     Args:
         manifest: Ścieżka do manifest.yaml.
@@ -89,13 +149,27 @@ def copy_template(manifest: Path, target: str, src: Path, dest: Path) -> None:
         dest: Miejsce docelowe.
 
     Raises:
-        ValueError: Gdy cel nie ma wpisu w manifeście.
+        ValueError: Gdy cel nie ma wpisu w manifeście albo blok klienta jest błędny.
     """
     sigil, namespace, name_prefix = read_values(manifest, target)
     raw = src.read_bytes()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    if CMD_PLACEHOLDER.encode() in raw or NAME_PLACEHOLDER.encode() in raw:
-        text = resolve(raw.decode("utf-8"), sigil=sigil, namespace=namespace, name_prefix=name_prefix)
+    has_client_blocks = target != "shared" and b"<!-- clients" in raw
+    if (
+        CMD_PLACEHOLDER.encode() in raw
+        or NAME_PLACEHOLDER.encode() in raw
+        or SKILL_PLACEHOLDER.encode() in raw
+        or has_client_blocks
+    ):
+        text = resolve(
+            raw.decode("utf-8"),
+            sigil=sigil,
+            namespace=namespace,
+            name_prefix=name_prefix,
+            skill_prefix=skill_prefix_for(target, sigil, namespace),
+        )
+        if has_client_blocks:
+            text = filter_client_blocks(text, target)
         dest.write_bytes(text.encode("utf-8"))
     else:
         shutil.copyfile(src, dest)

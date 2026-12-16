@@ -552,6 +552,7 @@ try:
         tiers=set(os.environ["TIERS"].split()),
         clients=set(os.environ["CLIENTS"].split()),
         headless_enabled=os.environ["HEADLESS"] == "1",
+        preserve_client_blocks=True,
     )
 except ValueError as exc:
     raise SystemExit(str(exc)) from exc
@@ -635,6 +636,16 @@ install_headless() {
 
 # Watchdog nocy /kit-ai:night-run (#249): skrypt odpalany przez Bash w tle — tylko z klientem claude
 # (tam działa `run_in_background`). Bez claude albo z --skip-agents: usuwany przy reloadzie.
+# Materiały referencyjne procedury /kit-ai:night-run (wszyscy klienci, #701).
+install_night_run_reference() {
+  if [[ "$SKIP_AGENTS" -ne 0 ]]; then
+    kit_rm .ai/night-run-reference.md
+    return 0
+  fi
+  copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/reference.md" "$TARGET/.ai/night-run-reference.md"
+  echo "  + .ai/night-run-reference.md (referencje /kit-ai:night-run)"
+}
+
 install_night_run_watchdog() {
   if ! client_enabled claude || [[ "$SKIP_AGENTS" -ne 0 ]]; then
     kit_rm .ai/night-run-watchdog.sh
@@ -1228,6 +1239,7 @@ remove_kit() {
     --remove-hook "$TARGET" || true
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
     --remove "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || true
+  kit_rm .ai/night-run-reference.md
   kit_rm .ai/night-run-watchdog.sh
   kit_rm .ai/night-run-t3.md
   kit_rm .ai/design-t3.md
@@ -1310,6 +1322,7 @@ for c in "${CLIENTS_LIST[@]}"; do
 done
 
 install_headless
+install_night_run_reference
 install_night_run_watchdog
 install_night_run_t3
 install_design_handoff

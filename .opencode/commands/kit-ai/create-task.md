@@ -306,13 +306,6 @@ osi nie zgadujesz — pomijasz ją i dajesz jedną linijkę „brak etykiety X �
   - ręcznej weryfikacji UI,
   - sprzętu albo czegokolwiek, czego CI repo nie uruchamia.
   Etykieta trafia na issue tylko po akceptacji karty, jak pozostałe. Nie jest etykietą stanu triage — issue może mieć jednocześnie `ready-for-agent` i `needs-local`.
-- **design** — sesja designu w Claude Code (Claude Design; przebieg w
-  `docs/agents/design-handoff.md`):
-  - karta dotyka Tieru web/mobile i dodaje **nowy ekran** → na karcie linia
-    `Design: teraz | później (domyślnie)`. `później` → bez `design: *`, layout domyślny
-    (`stack:frontend:ui-structure`). `teraz` → `design: layout` + stan wymuszony
-    `ready-for-human` („czeka na sesję designu w Claude Code”), niezależnie od bloku Gotowość;
-  - zmiana wyłącznie wyglądu całej aplikacji → `design: tokens` + `ready-for-human`.
 
 ## Zakazy
 

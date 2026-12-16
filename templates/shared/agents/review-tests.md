@@ -1,6 +1,6 @@
 ---
 name: @KIT_NAME_PREFIX@review-tests
-description: Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use after „zrobione”. Wywołuj jako @KIT_CMD_PREFIX@review-tests.
+description: Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use when @KIT_CMD_PREFIX@review-tests, użytkownik mówi „zrobione” lub „przetestowane”, albo trzeba potwierdzić przejście testów przed merge. Wywołuj jako @KIT_CMD_PREFIX@review-tests.
 readonly: true
 model-tier: heavy
 classification: procedure
