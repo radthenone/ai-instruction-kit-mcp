@@ -101,6 +101,43 @@ Jawnie podane pole (np. model) nadpisuje tylko to pole wpisu `targets.<wykonawca
 
 Gdy wykonawca padnie na limicie (kod `75` wrappera), orkiestrator rozstrzyga dwie wartości z tekstu celu: `limit: przejmij` (domyślne) albo `limit: czekaj`, oraz `przejęcie: <alias>` — alias modelu przejęcia (tylko ta noc; spoza `haiku`/`sonnet`/`opus`/`fable` → model sesji z wpisem w raporcie). Bez `przejęcie:` alias bierze Profil (`targets.<klient sesji ticketu>.takeover`, brak wpisu = kopia `standard`), a bez niego model sesji. Przejęcie to subagent z tą samą treścią zadania i raportem wrappera; effort dziedziczy po sesji. Przejęcie, które też pada, kończy ticket jako needs-human.
 
+## Fale równoległe: `--parallel`
+
+Flaga `--parallel` podmienia kolejność nocy na fale z planu `kit-ai issue waves`: orkiestrator pobiera plan (`kit-ai issue waves #N1 #N2 --format json`, bez listy numerów — plan backlogu `ready-for-agent`) i zamiast kolejności topologicznej idzie po `waves[].numbers` — fale po kolei, tickety wewnątrz fali niezależne. Transport fal określa karta T3 §8; wszystkie bezpieczniki nocy obowiązują per ticket bez zmian: pule 5+6, bezpieczniki pętli, Clean Slate, `needs-human`, jeden NIGHT-RUN REPORT na noc.
+
+- **Start fali.** Dla bieżącej fali orkiestrator uruchamia równolegle po jednym `delegate_task(isolation: "worktree", mode: "async")` na ticket, każdy w osobnym worktree; `target` per ticket dziedziczy `targets:`/`agents:` z Profilu (`targets.<host>.<tier>` dla tiera procedury), a nadpisania z celu mają pierwszeństwo przed tierem. Niezależne tickety fali nie czekają na siebie; ticket z `needs-human` nie blokuje pozostałych ticketów fali spoza relacji `blocked_by`.
+- **Dziecko delegowane.** Tworzy PR wyłącznie przez `/kit-ai:git-end` i zwraca URL PR w hand-backu; nie woła `watch_pull_request` ani merge (delegated children never watch).
+- **Kolejka merge (szeregowa, wątek główny, jeden PR naraz).** Po hand-backach fali kolejka merge rusza w kolejności z planu fal: orkiestrator linkuje PR-y kolejki (`link_pull_request` z pełnym URL każdego PR), dla bieżącego PR woła `watch_pull_request` i obserwuje tylko ten PR. Przed merge każdego kolejnego PR robi re-sync z `origin/<BASE>` (przy konflikcie `t3_thread_send` do dziecka z poleceniem re-syncu + push, potem wraca do obserwacji na nowym head). Merge dopiero po wybudzeniu z zielonymi checks i po bramce Spec; potem Final report, zamknięcie issue, `unwatch_pull_request` i sprzątanie. Czerwone CI i uwagi CodeRabbit idą jak zwykle per ticket, do dziecka ticketu.
+- **Następna fala** startuje dopiero po opróżnieniu kolejki merge bieżącej fali: każdy jej PR jest `MERGED` albo zamknięty decyzją `needs-human` (PR otwarty bez merge). Ticket fali N+1, którego blocker z fali N zakończył się `needs-human`, dostaje `skipped: blocked` i nie startuje. Przy żywym PR z fali N w kolejce następnej fali nie startujesz.
+- **Stan.** W `## Stan` CTX jedna linia `fala: <indeks>/<liczba fal> #<N> …`, per aktywny ticket linie `ticket:`/`postep:`/`brak-postepu:`, dla PR w kolejce merge jedna linia `merge-kolejka: #<N> <URL PR>, …` z całą kolejką fali oraz `pr-watch: <URL PR>` dla aktualnie obserwowanego PR. Wznowienie po restarcie odtwarza falę i kolejkę merge z tych linii.
+- **Poza T3 Code** (brak karty w użyciu: brak `T3CODE_THREAD_ID` albo pliku `.ai/night-run-t3.md`) `--parallel` bezpiecznie degraduje do trybu szeregowego z krótką informacją w raporcie: `Tryb: --parallel niedostępny poza T3 Code — tryb szeregowy`. Bieg idzie dalej zwykłym łańcuchem; tickety `excluded` z planu (np. local-only na hoście `vps`) trafiają do raportu z powodem planu. Bez flagi zachowanie zwykłego `night-run` bez zmian.
+
+Lżejszy, dzienny odpowiednik tej flagi z potwierdzeniem fal na starcie to [`wave-run`](wave-run.md) (tylko T3 Code; poza T3 się zatrzymuje, zamiast degradować) — różnice nadzoru i narzutu są w tabeli na tamtej stronie. Plan fal dla obu trybów generuje [`issue-stats`](nauka-subagenty-narzedzia.md#issue-stats-i-pr-stats).
+
+### Przykłady copy-paste
+
+Domyślne z `targets:`/`agents:` (model i effort z Profilu per krok, bez nadpisań):
+
+```text
+/kit-ai:night-run --parallel #150 #151
+```
+
+Nadpisanie 1 etapu (tylko ten etap, reszta z Profilu):
+
+```text
+/kit-ai:night-run --parallel #150 #151 implementacja: target antigravity.light
+/kit-ai:night-run --parallel #150 #151 implementacja: opencode <model-id> @high
+/kit-ai:night-run --parallel #150 #151 git-start: model haiku
+```
+
+Nadpisanie wielu etapów naraz (każdy etap niezależnie, reszta z `targets:`/`agents:`):
+
+```text
+/kit-ai:night-run --parallel #150 #151 implementacja: target antigravity.light /kit-ai:review-edge: target claude.heavy git-start: model haiku
+```
+
+Zasady pierwszeństwa i walidacji nadpisań są te same co wyżej (forma `target` przed tierem, konflikt `model:`/`target:` dla tej samej komendy → `needs-human` na starcie nocy); flagę `--parallel` dokładaj przed listą numerów.
+
 ## Review z argumentów
 
 Jeden lub kilka skilli review w argumentach nocy zastępuje domyślny łańcuch review i idzie w kolejności z argumentów, z własnymi flagami:
@@ -232,6 +269,8 @@ Gdy któryś krok utknie na auth, ACL, migracji albo niejasnej specyfikacji, rę
 
 ## Zobacz też
 
+- [`wave-run`](wave-run.md) — lekki, dzienny odpowiednik `--parallel` z potwierdzeniem fal w T3 Code.
+- [`issue-stats`](nauka-subagenty-narzedzia.md#issue-stats-i-pr-stats) — plan fal, VPS vs local i gotowe komendy uruchomienia.
 - [Praca nocna i headless](praca-nocna-i-headless.md) — skrócony opis procedury i wrappera `headless`.
 - [Przegląd komend](przeglad.md) — mapa komend kita.
 - [Ściąga samouczka](../samouczek/sciaga.md) — cel → komendy po kolei.

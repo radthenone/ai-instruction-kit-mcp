@@ -384,6 +384,54 @@ class TestCheatSheetPage(unittest.TestCase):
         self.assertTrue(3 <= len(points) <= 5, f"punktów w „Co zapamiętać”: {len(points)}")
 
 
+WAVE_RUN_PAGE = DOCS / "komendy" / "wave-run.md"
+WAVE_RUN_NEEDLES = (
+    "/kit-ai:wave-run #150 #151",
+    "/kit-ai:wave-run #150 #151 --auto",
+    "--auto",
+    "[t] start / [a] anuluj",
+    "kit-ai issue waves",
+    "targets.<host>.<tier>",
+    "agents:",
+    "implementacja: target antigravity.light",
+    "implementacja: opencode <model-id> @high",
+    "git-start: model haiku",
+    "/kit-ai:review-edge: target claude.heavy",
+    "T3CODE_THREAD_ID",
+    ".ai/night-run-t3.md",
+    "delegate_task",
+    "kolejka merge",
+    "night-run --parallel",
+    "@KIT_CMD_PREFIX@",
+)
+NIGHT_RUN_PARALLEL_NEEDLES = (
+    "--parallel",
+    "kit-ai issue waves",
+    "waves[].numbers",
+    "kolejka merge",
+    "Tryb: --parallel niedostępny poza T3 Code — tryb szeregowy",
+    "/kit-ai:night-run --parallel #150 #151",
+    "targets.<host>.<tier>",
+    "implementacja: target antigravity.light",
+    "implementacja: opencode <model-id> @high",
+    "git-start: model haiku",
+    "/kit-ai:review-edge: target claude.heavy",
+    "wave-run.md",
+)
+ISSUE_STATS_PAGE = DOCS / "komendy" / "nauka-subagenty-narzedzia.md"
+ISSUE_STATS_WAVE_NEEDLES = (
+    "kit-ai issue waves",
+    "VPS vs local",
+    "Kolejność krok po kroku",
+    "## Fale",
+    "/kit-ai:night-run --parallel #150 #151",
+    "/kit-ai:wave-run #150 #151",
+    "targets.<host>.<tier>",
+    "implementacja: target antigravity.light",
+    "implementacja: opencode <model-id> @high",
+    "git-start: model haiku",
+)
+
 NIGHT_RUN_PAGE = DOCS / "komendy" / "night-run.md"
 NIGHT_RUN_NEEDLES = (
     "/kit-ai:night-run #150 #151",
@@ -461,6 +509,47 @@ class TestNightRunPage(unittest.TestCase):
             CHEAT_SHEET_PAGE,
         ):
             self.assertIn("night-run.md", _read(page), page.name)
+
+
+class TestWaveRunPage(unittest.TestCase):
+    """Strona „wave-run” obok „night-run” w sekcji Komendy (#711)."""
+
+    def test_page_sits_next_to_night_run_in_commands_nav_section(self) -> None:
+        self.assertTrue(WAVE_RUN_PAGE.is_file())
+        nav = _read(NAV_FILE)
+        section = nav[nav.index('"Komendy"') : nav.index('"Claude Design"')]
+        self.assertIn('"komendy/wave-run.md"', section)
+        self.assertLess(
+            section.index('"komendy/night-run.md"'),
+            section.index('"komendy/wave-run.md"'),
+        )
+
+    def test_page_names_modes_overrides_and_merge_queue(self) -> None:
+        text = _read(WAVE_RUN_PAGE)
+        for needle in WAVE_RUN_NEEDLES:
+            if needle == "@KIT_CMD_PREFIX@":
+                self.assertNotIn(needle, text)
+            else:
+                self.assertIn(needle, text)
+
+    def test_overview_cheat_sheet_and_night_work_link_to_page(self) -> None:
+        for page in (
+            DOCS / "komendy" / "przeglad.md",
+            DOCS / "komendy" / "praca-nocna-i-headless.md",
+            CHEAT_SHEET_PAGE,
+            NIGHT_RUN_PAGE,
+        ):
+            self.assertIn("wave-run.md", _read(page), page.name)
+
+    def test_night_run_page_documents_parallel_mode(self) -> None:
+        text = _read(NIGHT_RUN_PAGE)
+        for needle in NIGHT_RUN_PARALLEL_NEEDLES:
+            self.assertIn(needle, text)
+
+    def test_issue_stats_page_documents_wave_planner(self) -> None:
+        text = _read(ISSUE_STATS_PAGE)
+        for needle in ISSUE_STATS_WAVE_NEEDLES:
+            self.assertIn(needle, text)
 
 
 class TestHomeLinksTutorial(unittest.TestCase):

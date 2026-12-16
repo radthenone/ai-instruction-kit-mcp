@@ -34,10 +34,68 @@ Szuka zbędnych plików zostawionych po weryfikacji: skryptów scratch, testów 
 
 ## `issue-stats` i `pr-stats`
 
-- `issue-stats` analizuje otwarte issues pod kątem gotowości do pracy autonomicznej. Daje raport statusu, roadmapę i segmentację.
+- `issue-stats` analizuje otwarte issues pod kątem gotowości do pracy autonomicznej. Daje raport statusu, roadmapę, metodykę per zadanie i segmentację.
 - `pr-stats` sprawdza otwarte PR-y: stan CI, ryzyka, konflikty i blokery merge.
 
 Te same raporty z terminala: `kit-ai issue stats` i `kit-ai pr stats`.
+
+### Sekcja 5: plan fal, VPS vs local i rekomendacja uruchomienia
+
+Do raportu `issue-stats` dokleja deterministyczny plan fal z komendy repo kita:
+
+```bash
+kit-ai issue waves            # markdown: fale, VPS vs local, kolejność, gotowe komendy
+kit-ai issue waves #A #B      # tylko wskazane issues
+kit-ai issue waves --format json --host vps   # plan tylko dla VPS-ready (+ waves[].numbers)
+kit-ai issue waves --host local               # wszystko (host local wykona też local-only)
+```
+
+`kit-ai issue waves` pobiera otwarte issues (`gh`), relacje `blocked_by`, parent/epiki, etykiety (`ready-for-agent`, `needs-local`, `design:*`) oraz ścieżki z sekcji `## Zakres`, a potem grupuje tickety w fale równoległe (brak `blocked_by` i brak przecięć ścieżek) oraz fale szeregowe (kolizja plikowa albo zależność wymusza osobną falę). Nakład liczy z `## Kryterium ukończenia` i `## Plan skrócony`, nie tylko z „Kryteriów akceptacji”; review domenowe dobiera do faktycznych Tierów Profilu (przy samych `none` zostaje tylko `review-bugbot`).
+
+Wynik ma cztery części — w raporcie `issue-stats` ujmij go jako sekcję 5 „Plan fal, VPS vs local i rekomendacja uruchomienia” (albo wskaż `kit-ai issue waves` jako źródło planu):
+
+### Fale
+
+Tabela `Fala | Tryb | Issues | Host | Ścieżki zakresu` — fale równoległe i szeregowe z numerami ticketów. Numeracja fal i numery w falach przejmujesz bez przeliczania; tickety spoza planu (zmergowane, etykieta blokująca, brak `ready-for-agent`, cykl `blocked_by`, numer nieistniejący) lądują w sekcji „Odrzucone z planu” z powodem.
+
+### VPS vs local
+
+Ocena per issue: **VPS-ready** albo **local-only** wraz z powodem (`needs-local`, `design:*` bez speca w `docs/design/*.md`; w repo kita dodatkowo zmiany objęte `tests/fixtures/reload_snapshot.json`). Flaga `--host vps` odrzuca local-only do `excluded` (zależne od nich też wypadają z planu); `--host local` planuje wszystko; `auto` tylko klasyfikuje, bez filtrowania (w raporcie: „bezpieczne na VPS”).
+
+### Kolejność krok po kroku
+
+Numerowana lista ticketów w kolejności wynikającej z zależności i nakładu — to jest kolejność zwykłego, szeregowego `night-run`. Fale powyżej mówią, które tickety mogą iść równolegle naraz, a kolejność mówi, w jakiej kolejności idą PR-y w kolejce merge.
+
+### Gotowe komendy uruchomienia
+
+Trzy komendy copy-paste dla tego samego planu: zwykły `night-run` (szeregowo), `night-run --parallel` (fale równoległe) i `wave-run` (fala po fali, T3 Code). Sam planner fal w T3 Code nie wykonuje — to robią tryby uruchomienia; planner tylko je układa.
+
+### Od `issue-stats` do uruchomienia: przykłady
+
+Domyślnie, z `targets:`/`agents:` Profilu (model i effort per krok dziedziczy target `targets.<host>.<tier>`):
+
+```text
+/kit-ai:night-run #150 #151
+/kit-ai:night-run --parallel #150 #151
+/kit-ai:wave-run #150 #151
+```
+
+Z jednorazowym nadpisaniem 1 etapu (tylko ten etap, reszta z Profilu):
+
+```text
+/kit-ai:wave-run #150 #151 implementacja: target antigravity.light
+/kit-ai:wave-run #150 #151 implementacja: opencode <model-id> @high
+/kit-ai:wave-run #150 #151 git-start: model haiku
+```
+
+I wieloma etapami naraz — składnia nadpisań jest wspólna dla `night-run --parallel` i `wave-run`:
+
+```text
+/kit-ai:wave-run #150 #151 implementacja: target antigravity.light /kit-ai:review-edge: target claude.heavy git-start: model haiku
+/kit-ai:night-run --parallel #150 #151 implementacja: target antigravity.light /kit-ai:review-edge: target claude.heavy git-start: model haiku
+```
+
+Szczegóły trybów: [`wave-run`](wave-run.md) i [`night-run --parallel`](night-run.md).
 
 ## `kit-retro`
 
