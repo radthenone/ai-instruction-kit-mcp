@@ -9,6 +9,25 @@ kit-ai reload                   # odśwież pliki kita w projekcie
 
 Inny ref, np. `dev`: `uv tool install --force git+https://github.com/radthenone/ai-instruction-kit-mcp@dev`, a potem `kit-ai reload`.
 
+## Wersje i tagi
+
+Wydania są tagowane `vX.Y.Z` (np. `v0.1.0`), a lista zmian trafia do
+`CHANGELOG.md` w repozytorium. Jedyne źródło wersji pakietu to `version`
+w `pyproject.toml` — tag wydania musi się z nią zgadzać (workflow
+`release.yml` to sprawdza, buduje koło i tworzy GitHub Release; publikacji
+na PyPI nie ma).
+
+Aby przypiąć konkretną wersję albo przejść na nowsze wydanie:
+
+```bash title="Git Bash · bash"
+uv tool install --force git+https://github.com/radthenone/ai-instruction-kit-mcp@v0.1.0
+kit-ai reload
+```
+
+Bez dopisku `@<ref>` instalowana jest gałąź domyślna (`master`), z `@dev` —
+najnowsze, jeszcze niewydane zmiany. `uv tool upgrade guides-mcp` działa dla
+instalacji wykonanej z gita.
+
 ## Kiedy aktualizować
 
 Narzędzie MCP `check_kit_status` porównuje commit kita zapisany przy bootstrapie (`.ai/.kit-bootstrap.json`) z aktualnym. Mówi, co się zmieniło, które pliki bootstrap wciągnie sam, a które trzeba przenieść ręcznie.
