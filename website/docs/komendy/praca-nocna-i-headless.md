@@ -1,6 +1,6 @@
 # Praca nocna i headless
 
-Za dnia grillujesz issue: kryteria akceptacji, relacje blocked-by. W nocy `/kit-ai:night-run` pracuje sam. Wznawia go heartbeat, a `/goal` jest opcjonalny.
+Za dnia grillujesz issue: kryteria akceptacji, relacje blocked-by. W nocy [`/kit-ai:night-run`](night-run.md) pracuje sam. Wznawia go heartbeat, a `/goal` jest opcjonalny. Wszystkie warianty wywołania — tryby implementacji, modele i targety per krok, review z argumentów, parametry budżetu i przykład ręcznego łańcucha bez nocy — są na dedykowanej stronie [`night-run`](night-run.md).
 
 ## `night-run`
 

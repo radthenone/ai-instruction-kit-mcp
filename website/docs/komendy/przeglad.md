@@ -57,11 +57,11 @@ Szczegóły: [Zadania, skille i konfiguracja](zadania-i-konfiguracja.md).
 
 | Komenda | Co robi |
 |---|---|
-| `night-run` | nocna praca na liście issue: orkiestrator i subagent na ticket |
+| [`night-run`](night-run.md) | nocna praca na liście issue: orkiestrator i subagent na ticket; warianty wywołania, modele/targety per krok, ręczny odpowiednik bez nocy |
 | `night-run-ticket` | subagent pojedynczego ticketu, używany przez `night-run` |
 | `headless` | zleca zadanie innemu klientowi bez interfejsu |
 
-Szczegóły: [Praca nocna i headless](praca-nocna-i-headless.md).
+Szczegóły: [Praca nocna i headless](praca-nocna-i-headless.md), [night-run](night-run.md) (wszystkie warianty wywołania).
 
 ## Nauka, subagenty i narzędzia
 

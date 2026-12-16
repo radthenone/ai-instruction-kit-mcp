@@ -53,6 +53,7 @@ nav = [
     "komendy/review.md",
     "komendy/zadania-i-konfiguracja.md",
     "komendy/praca-nocna-i-headless.md",
+    "komendy/night-run.md",
     "komendy/nauka-subagenty-narzedzia.md",
   ] },
   { "Claude Design" = [
