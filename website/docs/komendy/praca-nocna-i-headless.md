@@ -1,6 +1,6 @@
 # Praca nocna i headless
 
-Za dnia grillujesz issue: kryteria akceptacji, relacje blocked-by. W nocy [`/kit-ai:night-run`](night-run.md) pracuje sam. Wznawia go heartbeat, a `/goal` jest opcjonalny. Wszystkie warianty wywołania — tryby implementacji, modele i targety per krok, review z argumentów, parametry budżetu i przykład ręcznego łańcucha bez nocy — są na dedykowanej stronie [`night-run`](night-run.md).
+Za dnia grillujesz issue: kryteria akceptacji, relacje blocked-by. W nocy [`/kit-ai:night-run`](night-run.md) pracuje sam. Wznawia go heartbeat, a `/goal` jest opcjonalny. Wszystkie warianty wywołania — tryby implementacji, modele i targety per krok, review z argumentów, parametry budżetu i przykład ręcznego łańcucha bez nocy — są na dedykowanej stronie [`night-run`](night-run.md) (w tym tryb `--parallel`: fale równoległe w T3 Code). Za dnia, z Tobą obecnym w wątku, falę równolegle prowadzi [`/kit-ai:wave-run`](wave-run.md): plan fal do potwierdzenia, kolejka merge, tylko T3 Code.
 
 ## `night-run`
 
@@ -59,6 +59,17 @@ Uwagi dopisujesz za warunkiem, np. `#155 bez PDF` albo `model: sonnet`. Poleceni
 ### Na VPS
 
 Kroki odrzucone przez server guard idą jako „tylko CI”. Brak checków CI oznacza brak merge. Zob. [Server guard](../hosty/server-guard.md).
+
+### Fale równoległe za dnia (`wave-run`) i nocą (`night-run --parallel`)
+
+Plan fal (`kit-ai issue waves`, sekcja 5 raportu [`issue-stats`](nauka-subagenty-narzedzia.md#issue-stats-i-pr-stats): fale, VPS vs local, kolejność krok po kroku, gotowe komendy) wykonują dwa tryby w T3 Code — równoległe worktree per ticket, szeregowa kolejka merge w wątku głównym:
+
+```text
+/kit-ai:wave-run #150 #151              # za dnia z potwierdzeniem fal [t] start / [a] anuluj (--auto: bez pytania)
+/kit-ai:night-run --parallel #150 #151  # noc autonomiczna falami; poza T3 degraduje do szeregowego
+```
+
+`wave-run` pyta przy wątpliwościach Ciebie w wątku i działa tylko w T3 Code; `night-run --parallel` idzie dalej z `needs-human`. Pełny opis, różnice i przykłady nadpisań modeli/targetów: [`wave-run`](wave-run.md), [`night-run --parallel`](night-run.md) (sekcja „Fale równoległe: `--parallel`”).
 
 ## `headless`
 
