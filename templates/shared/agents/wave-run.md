@@ -48,7 +48,8 @@ Wątku głównego nie obciążaj treścią ticketów: trzymasz tylko jedną lini
 
 ## Krok 2 — review i kolejka merge (karta §4, §4a, §5, §8 pkt 3)
 
-Review robi wątek główny wg karty §1a (skille/procedury z argumentów i nadpisań `review:`, wynik w tabeli `Severity | Location | Finding | Fix`); findingi wracają do dziecka ticketu (`t3_thread_send`), nie do kolejki merge.
+Review robi wątek główny wg karty §1a (skille/procedury z argumentów i nadpisań `review:`, wynik w tabeli `Severity | Location | Finding | Fix`); findingi wracają do dziecka ticketu (`t3_thread_send`), nie do kolejki merge. Przy braku skilli review w argumentach obowiązuje domyślny łańcuch review z karty §1a, spójny z `@KIT_CMD_PREFIX@night-run` — bez powtarzania go tutaj.
+Przy starcie z domyślnym łańcuchem, gdy diff dotyka plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`), zweryfikuj obecność `/open-code-review-delegate` i komendę `command -v ocr`; brak któregoś nie jest cichym pominięciem — zastosuj fallback jak w `night-run` (review niezaliczone → `needs-human`), z uwzględnieniem nadzorowanego trybu `wave-run`: najpierw dopytaj użytkownika w tym wątku, a bez jego jawnej decyzji nie merguj.
 
 Po hand-backach fali prowadź szeregową kolejkę merge na `BASE`, jeden PR naraz, w kolejności z planu fal:
 

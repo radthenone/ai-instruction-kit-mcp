@@ -648,6 +648,26 @@ class TestNightRunT3CardContract(unittest.TestCase):
             with self.subTest(token=token):
                 self.assertIn(token, section)
 
+    def test_default_review_chain_fallback_in_card_1a(self) -> None:
+        """#720: brak skilli review w argumentach -> domyślny łańcuch z night-run: bugbot zawsze; +delegate i security/stack/edge na wykonywalnych; tylko bugbot na tekstowych; maks. 3, bez /code-review i --fix; przepisanie severity delegate i fail-closed bez ocr."""
+        section = " ".join(self.card_text.split("## 1a.", 1)[1].split("## 2.", 1)[0].split())
+        for token in (
+            "brak skilli review w argumentach",
+            "domyślny łańcuch review",
+            "`/review-bugbot` zawsze",
+            "`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`",
+            "`/open-code-review-delegate` (`--from origin/$BASE`, bez `--analysis`, bez poprawek)",
+            "`/review-security` > review stacku (gdy Tier ≠ `none`) > `/review-edge`",
+            "dla samych plików tekstowych (`*.md`, docs, szablony procedur) tylko `/review-bugbot`",
+            "maks. 3 review",
+            "bez `/code-review` i `--fix`",
+            "`critical` i `high` → High, `medium` → Medium, `low` → Low",
+            "niepewny, chyba że potwierdzony w kodzie",
+            "Brak wyniku albo błąd `/open-code-review-delegate` (np. brak `ocr`): review niezaliczone, needs-human",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, section)
+
     def test_resume_ticket_session_via_t3_thread_send_in_card(self) -> None:
         """Pkt 1: wznowienie sesji ticketu z tabelą findingów przez t3_thread_send na childThreadId, zamiast SendMessage."""
         section = self.card_text.split("## 1a.", 1)[1].split("## 2.", 1)[0]
