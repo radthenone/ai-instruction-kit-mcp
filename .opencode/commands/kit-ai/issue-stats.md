@@ -63,3 +63,24 @@ Raport musi zawierać dokładnie 4 sekcje:
 2. `## 2. Rekomendowana kolejność prac (Roadmapa)` — graf zależności (ASCII/Mermaid), uzasadnienie kolejności i tabela priorytetów.
 3. `## 3. Podejście, skille i metodyka per zadanie` — procedury `/grill-me`, `/kit-ai/git-start`, `/tdd`, commit, review (`/kit-ai/review-bugbot` + stack), `/kit-ai/git-end`.
 4. `## 4. Przegląd gotowości issues pod night-run` — tabela gotowości, instrukcje zdjęcia blokad (`gh issue edit`), segmentacja i łączna komenda `/kit-ai/night-run`.
+
+### 5. Plan fal, VPS vs local i rekomendacja uruchomienia
+
+Po raportowaniu backlogu wygeneruj deterministyczny plan fal komendą repo kita:
+
+```bash
+kit-ai issue waves            # markdown: fale, VPS vs local, kolejność, gotowe komendy
+kit-ai issue waves #A #B      # tylko wskazane issues
+kit-ai issue waves --format json --host vps   # plan tylko dla VPS-ready
+kit-ai issue waves --host local               # wszystko (host local wykona też local-only)
+```
+
+`kit-ai issue waves` pobiera otwarte issues (`gh`), relacje `blocked_by`, parent/epiki, etykiety (`ready-for-agent`, `needs-local`, `design:*`) oraz ścieżki z sekcji `## Zakres`, a potem:
+
+- grupuje tickety w **fale równoległe** (brak `blocked_by` i brak przecięć ścieżek) oraz **fale szeregowe** (kolizja plikowa albo `blocked_by` wymusza osobną falę);
+- klasyfikuje każde issue jako **VPS-ready** albo **local-only** (`needs-local`, `design:*` bez speca w `docs/design/*.md`, w repo kita zmiany objęte `tests/fixtures/reload_snapshot.json`);
+- liczy nakład z `## Kryterium ukończenia` i `## Plan skrócony` (nie tylko `## Kryteria akceptacji`) — nie raportuj wszędzie `S (0 kryteriów)`, gdy te sekcje mają treść;
+- dobiera review domenowe do faktycznych Tierów Profilu (`.ai/project.profile.yaml`): przy `backend`/`web`/`mobile = none` nie podpowiadaj `/kit-ai/review-backend` ani `/kit-ai/review-frontend` (zostaje `/kit-ai/review-bugbot`);
+- podaje rekomendowaną kolejność krok po kroku oraz gotowe komendy copy-paste dla trzech trybów: `/kit-ai/night-run` (szeregowo), `/kit-ai/night-run --parallel` (fale równoległe) i tryb `wave-run` (fala po fali). Sam planner nie wykonuje fal w T3 Code — to robią osobne tickety na `--parallel` i `wave-run`.
+
+W raporcie issue-stats ujmij wynik planner’a jako sekcję 5. „Plan fal, VPS vs local i rekomendacja uruchomienia” (tabela fal, podział VPS/local, kolejność, trzy gotowe komendy) albo wskaż komendę `kit-ai issue waves` jako źródło tego planu.
