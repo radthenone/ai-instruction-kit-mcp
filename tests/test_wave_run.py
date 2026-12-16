@@ -147,6 +147,24 @@ class TestWaveRunContract(unittest.TestCase):
         self.assertLess(queue.index("watch_pull_request"), queue.index("gh pr merge"))
         self.assertLess(queue.index("gh pr merge"), queue.index("unwatch_pull_request"))
 
+    def test_default_review_chain_fallback_and_ocr_preflight_in_step2(self) -> None:
+        """#720: brak skilli review w argumentach -> domyślny łańcuch z karty §1a spójny z night-run; przy starcie z nim na plikach wykonywalnych weryfikacja /open-code-review-delegate i command -v ocr, fallback jak w night-run w trybie nadzorowanym."""
+        step2 = self.text.split("## Krok 2", 1)[1].split("## Krok 3", 1)[0]
+        flat = " ".join(step2.split())
+        for token in (
+            "braku skilli review w argumentach",
+            "domyślny łańcuch review z karty §1a",
+            "spójny z `/night-run`",
+            "Przed uruchomieniem domyślnego łańcucha review na diffie dotykającym plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`)",
+            "obecność `/open-code-review-delegate`",
+            "`command -v ocr`",
+            "fallback jak w `night-run` (review niezaliczone → `needs-human`)",
+            "nadzorowanego trybu `wave-run`",
+            "dopytaj użytkownika w tym wątku",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, flat)
+
     def test_no_heavy_night_run_overhead_and_final_table(self) -> None:
         """Lekki tryb: bez watchdog.sh/CronCreate/headless/Clean Slate; następna fala po kolejce; zwięzła tabela końcowa."""
         self.assertIn("nie używasz `watchdog.sh`, `CronCreate`", self.text)
