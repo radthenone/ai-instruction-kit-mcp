@@ -384,6 +384,85 @@ class TestCheatSheetPage(unittest.TestCase):
         self.assertTrue(3 <= len(points) <= 5, f"punktów w „Co zapamiętać”: {len(points)}")
 
 
+NIGHT_RUN_PAGE = DOCS / "komendy" / "night-run.md"
+NIGHT_RUN_NEEDLES = (
+    "/kit-ai:night-run #150 #151",
+    "ready-for-agent",
+    "--dry-run",
+    "/kit-ai:headless opencode --model <id> --timeout 90 --heartbeat 10",
+    "/kit-ai:headless <wykonawca> --model <model>",
+    "implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>",
+    "/tdd: target claude.standard",
+    "model: <nazwa>",
+    "git-start: model haiku",
+    "git-start: target claude.light",
+    "/kit-ai:review-edge: target claude.heavy",
+    "/kit-ai:review-edge",
+    "/kit-ai:review-bugbot",
+    "/kit-ai:review-security",
+    "/review [effort] [--fix] [--comment]",
+    "/code-review",
+    "/open-code-review",
+    "/open-code-review-delegate",
+    "pauzy: N",
+    "koniec: HH:MM",
+    "watchdog: próg N, życie M",
+    "ctx: <sufiks>",
+    "clean-slate: on",
+    "bez merge, same PR-y",
+    "merge-mimo-spec",
+    "merge-mimo-wątków",
+    "/goal",
+    "vps",
+    "local",
+    "T3CODE_THREAD_ID",
+    ".ai/night-run-t3.md",
+    "delegate_task",
+    "@KIT_CMD_PREFIX@",
+)
+# Ręczny łańcuch bez nocy: komendy w kolejności od git-start do merge/CI.
+NIGHT_RUN_MANUAL_CHAIN = (
+    "/kit-ai:git-start",
+    "/implement",
+    "/kit-ai:git-commit",
+    "/kit-ai:review-bugbot",
+    "/kit-ai:git-end",
+    "gh pr merge <PR> --merge",
+)
+
+
+class TestNightRunPage(unittest.TestCase):
+    """Strona „night-run” w sekcji Komendy zbiera warianty wywołania i ręczny łańcuch (#702)."""
+
+    def test_page_sits_in_commands_nav_section(self) -> None:
+        self.assertTrue(NIGHT_RUN_PAGE.is_file())
+        nav = _read(NAV_FILE)
+        section = nav[nav.index('"Komendy"') : nav.index('"Claude Design"')]
+        self.assertIn('"komendy/night-run.md"', section)
+
+    def test_page_names_invocation_modes_and_overrides(self) -> None:
+        text = _read(NIGHT_RUN_PAGE)
+        for needle in NIGHT_RUN_NEEDLES:
+            if needle == "@KIT_CMD_PREFIX@":
+                self.assertNotIn(needle, text)
+            else:
+                self.assertIn(needle, text)
+
+    def test_manual_chain_without_night_run_is_ordered(self) -> None:
+        text = _read(NIGHT_RUN_PAGE)
+        manual = text[text.index("1. **Branch.**") :]
+        positions = [manual.index(command) for command in NIGHT_RUN_MANUAL_CHAIN]
+        self.assertEqual(positions, sorted(positions))
+
+    def test_overview_and_cheat_sheet_link_to_page(self) -> None:
+        for page in (
+            DOCS / "komendy" / "praca-nocna-i-headless.md",
+            DOCS / "komendy" / "przeglad.md",
+            CHEAT_SHEET_PAGE,
+        ):
+            self.assertIn("night-run.md", _read(page), page.name)
+
+
 class TestHomeLinksTutorial(unittest.TestCase):
     """Strona główna kita ma przycisk do samouczka i punkt w mapie dokumentacji."""
 
