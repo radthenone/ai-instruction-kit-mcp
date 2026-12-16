@@ -149,7 +149,11 @@ class TestNightRunArgs(unittest.TestCase):
         """#709: poza T3 --parallel degraduje do szeregowego z wpisem w raporcie; bezpieczniki i zwykły tryb bez zmian."""
         self.assertIn("Poza T3 Code (brak karty w użyciu) `--parallel` bezpiecznie degraduje do trybu szeregowego", self.text)
         self.assertIn("Tryb: --parallel niedostępny poza T3 Code — tryb szeregowy", self.text)
-        self.assertIn("Tryb: <szeregowy / --parallel (fale:", self.text)
+        self.assertIn(
+            "Tryb: <szeregowy | --parallel (fale: <indeks>: #<N>, #<M>) | --parallel niedostępny poza T3 Code — tryb szeregowy>",
+            self.text,
+        )
+        self.assertNotIn("#<M>>", self.text)
         self.assertIn("pule 5+6, bezpieczniki pętli, `Clean Slate`, `needs-human`", self.text)
         self.assertIn("Bez `--parallel` zachowanie zwykłego `night-run` bez zmian", self.text)
 

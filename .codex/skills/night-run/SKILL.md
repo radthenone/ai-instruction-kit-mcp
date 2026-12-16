@@ -554,7 +554,7 @@ Przed wysłaniem raportu:
 Baza: <BASE> — <powód>
 Host: <vps | local> (z `kit-ai host`; nagłówek CTX)
 Sufiks CTX: <brak / z celu: <sufiks> / automatyczny: <sufiks> (noc w toku w <katalog>)>
-Tryb: <szeregowy / --parallel (fale: <indeks>: #<N>, #<M>> / --parallel niedostępny poza T3 Code — tryb szeregowy>
+Tryb: <szeregowy | --parallel (fale: <indeks>: #<N>, #<M>) | --parallel niedostępny poza T3 Code — tryb szeregowy>
 Bramki szybkie: <lista> (źródło: CI / overlay / założenie) · pełny zestaw: CI
 Model ticketu: <MODEL> albo per ticket: #N <model> — <powód>
 Wykonawca: <EXEC / subagent / subagent (brak /headless) / <skill>> · Review: <skille z argumentów / domyślne>
