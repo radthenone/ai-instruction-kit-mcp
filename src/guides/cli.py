@@ -50,7 +50,7 @@ from guides.retro import (
     scan_command,
 )
 from guides.retro_report import report_command
-from guides.issue_stats import run_issue_stats
+from guides.issue_stats import run_issue_stats, run_issue_waves
 from guides.pr_stats import run_pr_stats
 
 DEFAULT_GIT_SOURCE = "git+https://github.com/radthenone/ai-instruction-kit-mcp.git"
@@ -704,6 +704,18 @@ def main(argv: list[str] | None = None) -> int:
         "stats", help="Analiza i priorytetyzacja otwartych issues (#453)"
     )
     issue_stats_parser.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
+    issue_waves_parser = issue_sub.add_parser(
+        "waves", help="Plan fal równoległych/szeregowych, VPS vs local i komendy (#708)"
+    )
+    issue_waves_parser.add_argument(
+        "numbers", nargs="*", help="Numery issues do zaplanowania (#N albo N; puste = backlog)"
+    )
+    issue_waves_parser.add_argument("--format", choices=("md", "json"), default="md", help="Format wyniku")
+    issue_waves_parser.add_argument(
+        "--host", choices=("auto", "vps", "local"), default="auto",
+        help="auto = wykryty host; vps = tylko VPS-ready; local = wszystko",
+    )
+    issue_waves_parser.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
 
     pr = sub.add_parser("pr", help="Narzędzia do analizy PR-ów")
     pr_sub = pr.add_subparsers(dest="pr_command", required=True)
@@ -760,7 +772,25 @@ def main(argv: list[str] | None = None) -> int:
                     )
                 )
         elif args.command == "issue":
-            print(run_issue_stats(workspace))
+            if args.issue_command == "waves":
+                invalid = [
+                    raw for raw in args.numbers if not re.fullmatch(r"#?\d+", raw.strip())
+                ]
+                if invalid:
+                    issue_waves_parser.error(
+                        "nieprawidłowe numery issues: "
+                        + ", ".join(invalid)
+                        + " (oczekiwano #N albo N)"
+                    )
+                numbers = [int(raw.strip().lstrip("#")) for raw in args.numbers]
+                host = args.host if args.host != "auto" else get_host_profile()
+                print(
+                    run_issue_waves(
+                        workspace, numbers=numbers or None, fmt=args.format, host=host
+                    )
+                )
+            else:
+                print(run_issue_stats(workspace))
         elif args.command == "pr":
             print(run_pr_stats(workspace))
         else:

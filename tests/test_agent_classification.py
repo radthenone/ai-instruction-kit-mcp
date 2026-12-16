@@ -115,6 +115,16 @@ class AgentClassificationTest(unittest.TestCase):
         self.assertIn("design-spec", agent_classifications(SHARED_AGENTS))
 
 
+class WaveRunClassificationTest(unittest.TestCase):
+    def test_wave_run_is_procedure_with_standard_tier(self) -> None:
+        """`wave-run` to procedura Tieru standard (#710): klasyfikacja `procedure`, `model-tier: standard`."""
+        agent = SHARED_AGENTS / "wave-run.md"
+        self.assertTrue(agent.is_file(), "Brak templates/shared/agents/wave-run.md")
+        self.assertEqual(get_agent_classification(agent), "procedure")
+        self.assertEqual(parse_frontmatter(agent.read_text(encoding="utf-8")).get("model-tier"), "standard")
+        self.assertIn("wave-run", agent_classifications(SHARED_AGENTS))
+
+
 class SharedClassificationModuleTest(unittest.TestCase):
     def test_unknown_or_missing_classification_raises(self) -> None:
         """Nieznana albo brakująca klasyfikacja to błąd, nie cichy fallback."""

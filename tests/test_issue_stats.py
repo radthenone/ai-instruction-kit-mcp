@@ -18,11 +18,14 @@ sys.path.insert(0, str(ROOT / "src"))
 from guides.issue_stats import (
     SECTION_HEADERS,
     IssueInfo,
+    build_wave_plan,
     fetch_issues,
     generate_issue_stats_report,
     issue_stats_command,
     render_report,
+    render_wave_plan,
     run_issue_stats,
+    wave_plan_to_dict,
 )
 
 
@@ -270,6 +273,380 @@ class TestIssueStatsCommand(unittest.TestCase):
 
         result = issue_stats_command(Path("."), failing_gh)
         self.assertIn("Błąd GitHub CLI", result)
+
+
+class TestWavePlanner(unittest.TestCase):
+    """Planner fal: graf blocked_by, kolizje ścieżek, host, komendy."""
+
+    def test_criteria_count_includes_abbreviated_plan(self) -> None:
+        body = (
+            "## Plan skrócony\n1. Krok A\n2. Krok B\n3. Krok C\n\n"
+            "## Kryterium ukończenia\n- Ręczne sprawdzenie\n- Test automatyczny\n"
+        )
+        issue = IssueInfo(1, "X", body=body)
+        self.assertEqual(issue.acceptance_criteria_count, 5)
+        self.assertIn("L", issue.effort_label)
+
+    def test_blocked_by_forces_later_wave(self) -> None:
+        a = IssueInfo(1, "Baza", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        b = IssueInfo(
+            2, "Następne", labels=["ready-for-agent"],
+            body="## Zakres\n- `src/b.py`\n\nBlocked by #1\n",
+        )
+        plan = build_wave_plan([b, a])
+        wave_of = {n: i for i, w in enumerate(plan.waves) for n in w.numbers}
+        self.assertEqual(wave_of[2], wave_of[1] + 1)
+        self.assertEqual(plan.ordered_numbers, [1, 2])
+
+    def test_independent_issues_form_parallel_wave(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        plan = build_wave_plan([a, b])
+        self.assertEqual(len(plan.waves), 1)
+        self.assertEqual(plan.waves[0].kind, "parallel")
+        self.assertEqual(plan.waves[0].numbers, [1, 2])
+
+    def test_scope_path_collision_forces_serial_waves(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/issue_stats.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/issue_stats.py`\n")
+        plan = build_wave_plan([a, b])
+        self.assertEqual([w.numbers for w in plan.waves], [[1], [2]])
+        self.assertTrue(all(w.kind == "serial" for w in plan.waves))
+
+    def test_scope_directory_collision_forces_serial_waves(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/cli.py`\n")
+        plan = build_wave_plan([a, b])
+        self.assertEqual([w.numbers for w in plan.waves], [[1], [2]])
+
+    def test_scope_paths_extracted_from_zakres_section(self) -> None:
+        issue = IssueInfo(
+            1, "A", body="## Zakres\n- `src/guides/issue_stats.py` i `tests/test_issue_stats.py`\n\n"
+            "## Kryterium ukończenia\n- `docs/inne.md` w kryteriach\n",
+        )
+        self.assertEqual(
+            issue.scope_paths,
+            ["src/guides/issue_stats.py", "tests/test_issue_stats.py"],
+        )
+
+    def test_backticked_non_path_words_not_in_scope_paths(self) -> None:
+        """Słowa w backtickach bez ``/``/``.`` (``night-run``) nie są ścieżkami (#708)."""
+        a = IssueInfo(
+            1, "A", labels=["ready-for-agent"],
+            body="## Zakres\n- `night-run` i `ready-for-agent`\n- `src/a.py`\n",
+        )
+        b = IssueInfo(
+            2, "B", labels=["ready-for-agent"],
+            body="## Zakres\n- `night-run` i `ready-for-agent`\n- `src/b.py`\n",
+        )
+        self.assertEqual(a.scope_paths, ["src/a.py"])
+        self.assertEqual(b.scope_paths, ["src/b.py"])
+        plan = build_wave_plan([a, b])
+        self.assertEqual(len(plan.waves), 1)
+        self.assertEqual(plan.waves[0].numbers, [1, 2])
+
+    def test_needs_local_label_classifies_local_only_and_host_filter(self) -> None:
+        local = IssueInfo(1, "Lokal", labels=["ready-for-agent", "needs-local"], body="## Zakres\n- `src/a.py`\n")
+        vps = IssueInfo(2, "Chmurowy", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        self.assertEqual(local.host_classification, "local")
+        self.assertEqual(vps.host_classification, "vps")
+        plan_vps = build_wave_plan([local, vps], host="vps")
+        self.assertEqual(plan_vps.ordered_numbers, [2])
+        self.assertEqual([i.number for i in plan_vps.excluded], [1])
+        plan_local = build_wave_plan([local, vps], host="local")
+        self.assertEqual(sorted(plan_local.ordered_numbers), [1, 2])
+
+    def test_design_label_without_spec_is_local_only(self) -> None:
+        issue = IssueInfo(
+            1, "Layout", labels=["ready-for-agent", "design:layout"],
+            body="## Zakres\n- `src/front.ts`\n",
+        )
+        self.assertEqual(issue.host_classification, "local")
+        with_spec = IssueInfo(
+            2, "Layout ze specem", labels=["ready-for-agent", "design:layout"],
+            body="## Zakres\n- `src/front.ts`\n\n## Spec\nSpecyfikacja wyglądu.\n",
+        )
+        self.assertEqual(with_spec.host_classification, "vps")
+
+    def test_design_spec_negated_path_mention_is_local_only(self) -> None:
+        """Sama negowana wzmianka ``docs/design/...`` nie jest specem (#708)."""
+        issue = IssueInfo(
+            1, "Brak speca", labels=["ready-for-agent", "design:layout"],
+            body="brak `docs/design/2.md`\n",
+        )
+        self.assertEqual(issue.host_classification, "local")
+
+    def test_design_spec_path_mention_without_file_or_section_is_local(self) -> None:
+        """Wzmianka ścieżki bez pliku/sekcji nie wystarcza (#708)."""
+        issue = IssueInfo(
+            2, "Wzmianka", labels=["ready-for-agent", "design:layout"],
+            body="Spec: `docs/design/2.md`\n",
+        )
+        self.assertEqual(issue.host_classification, "local")
+
+    def test_design_spec_existing_workspace_file_is_vps(self) -> None:
+        """Istniejący ``docs/design/<N>.md`` w workspace wystarcza (#708)."""
+        import tempfile
+
+        issue = IssueInfo(
+            5, "Ze specem plikiem", labels=["ready-for-agent", "design:layout"],
+            body="Wymagany spec: `docs/design/5.md`\n",
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            self.assertEqual(issue.host_reasons(workspace=root)[0], "local")
+            (root / "docs" / "design").mkdir(parents=True)
+            (root / "docs" / "design" / "5.md").write_text("# Spec\n", encoding="utf-8")
+            self.assertEqual(issue.host_reasons(workspace=root)[0], "vps")
+            plan = build_wave_plan([issue], workspace=root)
+            self.assertEqual(plan.host_of(issue), "vps")
+
+    def test_scope_paths_detects_directory_without_slash_and_glob(self) -> None:
+        """Katalog bez ``/`` i glob wykrywane z ``## Zakres`` (#708)."""
+        dir_issue = IssueInfo(1, "A", body="## Zakres\n- `src/guides`\n")
+        self.assertEqual(dir_issue.scope_paths, ["src/guides"])
+        glob_issue = IssueInfo(2, "B", body="## Zakres\n- `src/guides/*.py`\n")
+        self.assertEqual(glob_issue.scope_paths, ["src/guides/"])
+        # Kolizja katalogu bez ``/`` z plikiem w nim wymusza fale szeregowe.
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/guides`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/cli.py`\n")
+        self.assertEqual([w.numbers for w in build_wave_plan([a, b]).waves], [[1], [2]])
+        c = IssueInfo(3, "C", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/*.py`\n")
+        self.assertEqual([w.numbers for w in build_wave_plan([b, c]).waves], [[2], [3]])
+
+    def test_similar_path_prefixes_do_not_collide(self) -> None:
+        """``src/guides`` vs ``src/guides2`` i ``a.py`` vs ``a.py2`` nie kolidują (#708)."""
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/cli.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides2/cli.py`\n")
+        plan = build_wave_plan([a, b])
+        self.assertEqual(len(plan.waves), 1)
+        self.assertEqual(plan.waves[0].kind, "parallel")
+        c = IssueInfo(3, "C", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        d = IssueInfo(4, "D", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py2`\n")
+        self.assertEqual(len(build_wave_plan([c, d]).waves), 1)
+
+    def test_blocked_by_cycle_excluded_with_reason(self) -> None:
+        """Cykl ``blocked_by`` trafia do ``excluded``, nie jest cicho rozrywany (#708)."""
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="Blocked by #2\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="Blocked by #1\n")
+        plan = build_wave_plan([a, b])
+        self.assertEqual(plan.ordered_numbers, [])
+        self.assertEqual(sorted(i.number for i in plan.excluded), [1, 2])
+        for num in (1, 2):
+            self.assertIn("cykl zależności blocked_by", plan.excluded_reasons[num])
+            self.assertIn("#1", plan.excluded_reasons[num])
+            self.assertIn("#2", plan.excluded_reasons[num])
+
+    def test_parent_and_epic_not_in_dependencies(self) -> None:
+        """``parent:``/``epic:`` to nie ``blocked_by``; ``parent_number`` osobno (#708)."""
+        issue = IssueInfo(2, "Sub", body="parent: #10\n")
+        self.assertEqual(issue.dependencies, [])
+        self.assertEqual(issue.parent_number, 10)
+        issue2 = IssueInfo(3, "Sub2", body="epic: #10\nBlocked by #4\n")
+        self.assertEqual(issue2.dependencies, [4])
+        self.assertEqual(issue2.parent_number, 10)
+        # Sub-issue nie jest wymuszane do późniejszej fali przez parenta.
+        parent = IssueInfo(10, "Epic", labels=["ready-for-agent"], body="## Zakres\n- `src/epic.py`\n")
+        sub = IssueInfo(2, "Sub", labels=["ready-for-agent"], body="parent: #10\n\n## Zakres\n- `src/sub.py`\n")
+        plan = build_wave_plan([parent, sub])
+        wave_of = {n: i for i, w in enumerate(plan.waves) for n in w.numbers}
+        self.assertEqual(wave_of[2], wave_of[10])
+
+    def test_dead_aliases_removed(self) -> None:
+        """Martwe aliasy API usunięte; kanoniczne nazwy zostają (#708)."""
+        import guides.issue_stats as mod
+
+        for name in (
+            "plan_waves", "build_issue_waves", "compute_waves", "group_into_waves",
+            "render_waves_markdown", "render_issue_waves", "profile_tiers",
+        ):
+            self.assertFalse(hasattr(mod, name), name)
+        for name in ("build_wave_plan", "wave_plan_to_dict", "render_wave_plan",
+                     "issue_waves_command", "run_issue_waves", "read_profile_tiers"):
+            self.assertTrue(hasattr(mod, name), name)
+        import inspect
+
+        self.assertNotIn("profile_tiers_arg", inspect.signature(mod.build_wave_plan).parameters)
+
+    def test_reload_snapshot_scope_is_local_only(self) -> None:
+        issue = IssueInfo(
+            1, "Szablon", labels=["ready-for-agent"],
+            body="## Zakres\n- `templates/shared/agents/issue-stats.md`\n",
+        )
+        plan = build_wave_plan(
+            [issue], snapshot_paths=[".agents/skills/issue-stats/SKILL.md"],
+        )
+        self.assertEqual(plan.host_of(issue), "local")
+
+    def test_commands_for_all_three_modes(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        c = IssueInfo(
+            3, "C", labels=["ready-for-agent"],
+            body="## Zakres\n- `src/a.py`\n\nBlocked by #1\n",
+        )
+        plan = build_wave_plan([a, b, c])
+        self.assertIn("/kit-ai:night-run #1 #2 #3", plan.commands["night_run"])
+        self.assertIn("/kit-ai:night-run --parallel #1 #2", plan.commands["night_run_parallel"][0])
+        self.assertIn("/kit-ai:wave-run #1 #2", plan.commands["wave_run"][0])
+        self.assertIn("/kit-ai:wave-run #3", plan.commands["wave_run"][1])
+
+    def test_render_wave_plan_markdown_and_json_dict(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent", "needs-local"], body="## Zakres\n- `src/a.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        text = render_wave_plan(build_wave_plan([a, b], host="local"))
+        self.assertIn("równoległ", text)
+        self.assertIn("local", text)
+        self.assertIn("/kit-ai:wave-run", text)
+        data = wave_plan_to_dict(build_wave_plan([a, b], host="local"))
+        self.assertEqual(data["waves"][0]["numbers"], [1, 2])
+        self.assertEqual(data["host"], "local")
+
+
+class TestReviewRound2Fixes(unittest.TestCase):
+    """Findingi review #708 runda 2: spec-placeholder, globy, brakujące numery (#708)."""
+
+    def test_spec_section_placeholder_is_not_a_spec(self) -> None:
+        """Sekcja Spec tylko z negacją/placeholderem nie jest specem (#708)."""
+        for content in ("Brak speca", "TODO", "TBD", "none", "n/a", "nie ma speca", "brak: do uzupełnienia"):
+            with self.subTest(content=content):
+                issue = IssueInfo(
+                    1, "Layout", labels=["ready-for-agent", "design:layout"],
+                    body=f"## Spec\n{content}\n",
+                )
+                self.assertEqual(issue.host_classification, "local")
+
+    def test_spec_section_positive_line_after_placeholder_is_a_spec(self) -> None:
+        """Pozytywna linia po placeholderze w sekcji Spec oznacza spec (#708)."""
+        issue = IssueInfo(
+            1, "Layout", labels=["ready-for-agent", "design:layout"],
+            body="## Design Spec\nTODO\nPrawdziwa specyfikacja wyglądu.\n",
+        )
+        self.assertEqual(issue.host_classification, "vps")
+
+    def test_plain_globs_without_backticks_are_scope_paths(self) -> None:
+        """Globy/katalogi w prozie bez backticków normalizują się do katalogów (#708)."""
+        cases = [
+            ("src/**/*.py", ["src/"]),
+            ("**/*.py", ["."]),
+            ("*.py", ["."]),
+        ]
+        for token, expected in cases:
+            with self.subTest(token=token):
+                issue = IssueInfo(1, "A", body=f"## Zakres\n- {token}\n")
+                self.assertEqual(issue.scope_paths, expected)
+
+    def test_root_glob_collides_with_any_repo_path(self) -> None:
+        """Glob od korzenia (``.``) koliduje z dowolną ścieżką w repo (#708)."""
+        root_glob = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- **/*.py\n")
+        other = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/cli.py`\n")
+        self.assertEqual([w.numbers for w in build_wave_plan([root_glob, other]).waves], [[1], [2]])
+        plain_glob = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- src/**/*.py\n")
+        self.assertEqual(
+            [w.numbers for w in build_wave_plan([plain_glob, other]).waves], [[1], [2]]
+        )
+
+    def test_single_segment_directory_backtick_and_slash(self) -> None:
+        """Goły ``src`` w backtickach i ``src/`` w prozie to katalogi zakresu (#708)."""
+        self.assertEqual(IssueInfo(1, "A", body="## Zakres\n- `src`\n").scope_paths, ["src"])
+        self.assertEqual(IssueInfo(1, "A", body="## Zakres\n- src/\n").scope_paths, ["src/"])
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/cli.py`\n")
+        self.assertEqual([w.numbers for w in build_wave_plan([a, b]).waves], [[1], [2]])
+
+    def test_missing_requested_numbers_reported_in_excluded(self) -> None:
+        """Jawnie żądane, nieobecne numery trafiają do ``excluded`` (#708)."""
+        present = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        plan = build_wave_plan([present], numbers=[1, 99])
+        self.assertEqual(plan.ordered_numbers, [1])
+        missing = [i for i in plan.excluded if i.number == 99]
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0].title, "")
+        self.assertIn("nie znaleziono wśród otwartych issues", plan.excluded_reasons[99])
+        data = wave_plan_to_dict(plan)
+        self.assertIn(99, [e["number"] for e in data["excluded"]])
+
+    def test_dependent_of_vps_excluded_propagates(self) -> None:
+        """Zależne od local-only odrzuconego przy ``--host vps`` idzie do ``excluded`` (#708)."""
+        local = IssueInfo(1, "Lokal", labels=["ready-for-agent", "needs-local"], body="Blocked by #5\n")
+        dependent = IssueInfo(2, "Zależne", labels=["ready-for-agent"], body="Blocked by #1\n")
+        transitive = IssueInfo(4, "Przechodnie", labels=["ready-for-agent"], body="Blocked by #2\n")
+        vps = IssueInfo(3, "Chmurowy", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        plan = build_wave_plan([local, dependent, transitive, vps], host="vps")
+        self.assertEqual(plan.ordered_numbers, [3])
+        self.assertIn("zale", plan.excluded_reasons[2])
+        self.assertIn("#1", plan.excluded_reasons[2])
+        self.assertIn("#2", plan.excluded_reasons[4])
+
+    def test_dependent_of_cycle_member_propagates(self) -> None:
+        """Zależne od członka cyklu idzie do ``excluded`` z czytelnym powodem (#708)."""
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="Blocked by #2\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="Blocked by #1\n")
+        dependent = IssueInfo(3, "Zależne", labels=["ready-for-agent"], body="Blocked by #1\n")
+        plan = build_wave_plan([a, b, dependent])
+        self.assertEqual(plan.ordered_numbers, [])
+        self.assertIn("zale", plan.excluded_reasons[3])
+        self.assertIn("#1", plan.excluded_reasons[3])
+
+    def test_empty_plan_night_run_command_is_empty_string(self) -> None:
+        """Pusty plan: ``commands.night_run == \"\"`` (#708)."""
+        plan = build_wave_plan([], host="vps")
+        self.assertEqual(plan.commands["night_run"], "")
+
+    def test_parent_and_dep_regex_word_boundary(self) -> None:
+        """``\\b`` w regexach parent/dep nie łapie środków słów (#708)."""
+        self.assertIsNone(IssueInfo(1, "A", body="xparent: #5").parent_number)
+        self.assertEqual(IssueInfo(1, "A", body="niezależy od #5").dependencies, [])
+        self.assertEqual(IssueInfo(1, "A", body="parent: #5").parent_number, 5)
+        self.assertEqual(IssueInfo(1, "A", body="Blocked by #5").dependencies, [5])
+
+
+class TestIssueWavesCliNumbers(unittest.TestCase):
+    """Nieprawidłowe numery CLI zgłaszają błąd zamiast planować backlog (#708)."""
+
+    def test_invalid_number_tokens_raise_system_exit(self) -> None:
+        from guides.cli import main
+
+        for argv in (
+            ["issue", "waves", "abc"],
+            ["issue", "waves", "#1", "foo", "--path", "."],
+            ["issue", "waves", "1x"],
+        ):
+            with self.assertRaises(SystemExit) as ctx:
+                main(argv)
+            self.assertNotEqual(ctx.exception.code, 0)
+
+    def test_valid_numbers_do_not_cause_parse_error(self) -> None:
+        """Poprawne ``#N``/``N`` przechodzą parsowanie (błąd ``gh`` to nie błąd parsowania)."""
+        import contextlib
+        import io
+
+        from guides.cli import main
+
+        # W repo bez ``gh`` wynik to komunikat błędu/plan, ale nie SystemExit parsowania.
+        try:
+            with contextlib.redirect_stdout(io.StringIO()):
+                result = main(["issue", "waves", "#1", "2", "--path", "."])
+        except SystemExit as err:  # pragma: no cover - tylko gdy argparse odrzuci
+            self.fail(f"nieoczekiwany SystemExit parsowania: {err.code}")
+        self.assertEqual(result, 0)
+
+
+class TestTierFiltering(unittest.TestCase):
+    """Review domenowy tylko dla tierów != none."""
+
+    def test_no_backend_frontend_review_when_tiers_none(self) -> None:
+        issue = IssueInfo(1, "X", labels=["ready-for-agent"], body=_body_with_criteria(2))
+        report = render_report([issue], tiers={"backend": "none", "web": "none", "mobile": "none"})
+        self.assertNotIn("review-backend", report)
+        self.assertNotIn("review-frontend", report)
+        self.assertIn("review-bugbot", report)
+
+    def test_backend_review_suggested_when_backend_tier_set(self) -> None:
+        issue = IssueInfo(1, "X", labels=["ready-for-agent"], body=_body_with_criteria(2))
+        report = render_report([issue], tiers={"backend": "django", "web": "none", "mobile": "none"})
+        self.assertIn("review-backend", report)
+        self.assertNotIn("review-frontend", report)
 
 
 if __name__ == "__main__":

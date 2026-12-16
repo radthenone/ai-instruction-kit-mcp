@@ -240,7 +240,7 @@ class TestTemplatesSharedPlaceholders(unittest.TestCase):
         "review-frontend", "review-security", "review-tests", "review-ui",
         "teacher-architecture", "teacher-backend", "teacher-frontend", "teacher-agent",
         "subagent-backend", "subagent-frontend",
-        "night-run-ticket", "night-run",
+        "night-run-ticket", "night-run", "wave-run",
         "create-skill", "create-task",
         "skill-authoring",
         "git-check", "git-commit", "git-end", "git-pr", "git-start",
