@@ -211,7 +211,7 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
 
     def test_stamp_escapes_special_chars_in_from_src(self) -> None:
         """Znaki specjalne w ``--from`` (cudzysłowy, backslashe) dają poprawny JSON w stampie."""
-        special = 'git+https://example.com/kit.git?label="quoted"'
+        special = 'git+https://example.com/kit.git?label="quoted"\\sub'
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
             workspace.mkdir()
@@ -226,6 +226,7 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
             stamp = json.loads((workspace / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8"))
             self.assertIn("quoted", stamp["kit_from"])
             self.assertIn('"', stamp["kit_from"])
+            self.assertIn("\\", stamp["kit_from"])
             if os.name != "nt":
                 self.assertEqual(stamp["kit_from"], special)
 

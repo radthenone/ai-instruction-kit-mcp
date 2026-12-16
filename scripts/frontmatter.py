@@ -75,6 +75,6 @@ def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
         meta[key] = " ".join(folded).strip()
 
     body = "".join(lines[end + 1 :])
-    while body.startswith("\n"):
-        body = body[1:]
+    while body.startswith(("\n", "\r\n")):
+        body = body.removeprefix("\r\n").removeprefix("\n")
     return meta, body

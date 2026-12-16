@@ -48,6 +48,12 @@ class TestFrontmatter(unittest.TestCase):
         )
         self.assertEqual(body, "Treść dokumentu\n")
 
+    def test_parses_crlf_and_strips_leading_blank_lines(self) -> None:
+        text = "---\r\nname: crlf\r\ndescription: >-\r\n  a\r\n  b\r\n---\r\n\r\n\r\nBody\r\n"
+        meta, body = frontmatter.parse_frontmatter(text)
+        self.assertEqual(meta, {"name": "crlf", "description": "a b"})
+        self.assertEqual(body, "Body\r\n")
+
     def test_find_frontmatter_end_errors(self) -> None:
         with self.assertRaises(ValueError):
             frontmatter.find_frontmatter_end([])
