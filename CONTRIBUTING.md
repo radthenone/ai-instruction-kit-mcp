@@ -50,8 +50,8 @@ Build koła: `uv build` (wheel musi zawierać `License` w `METADATA`).
 
 1. Podnieś `version` w `pyproject.toml` (jedyne źródło wersji) i dopisz w
    `CHANGELOG.md` sekcję `[X.Y.Z]` pod `[Unreleased]`.
-2. Zmerguj do `dev`, potem utwórz tag `vX.Y.Z` na commicie wydania
-   (`git tag vX.Y.Z && git push origin vX.Y.Z`).
+2. Zmerguj do `dev`, scal `dev` do `master`, a potem utwórz tag `vX.Y.Z`
+   na commicie wydania na `master` (`git tag vX.Y.Z && git push origin vX.Y.Z`).
 3. Workflow `release.yml` buduje koło (`uv build`), sprawdza zgodność tagu
    z wersją w `pyproject.toml` i tworzy GitHub Release z artefaktami.
    Publikacji na PyPI nie ma — instalacja pozostaje przez

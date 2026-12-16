@@ -29,7 +29,7 @@ Homepage = "https://github.com/radthenone/ai-instruction-kit-mcp"
 Repository = "https://github.com/radthenone/ai-instruction-kit-mcp"
 Documentation = "https://radthenone.github.io/ai-instruction-kit-mcp/"
 Issues = "https://github.com/radthenone/ai-instruction-kit-mcp/issues"
-Changelog = "https://github.com/radthenone/ai-instruction-kit-mcp/blob/dev/CHANGELOG.md"
+Changelog = "https://github.com/radthenone/ai-instruction-kit-mcp/blob/master/CHANGELOG.md"
 
 [project.scripts]
 guides-mcp = "guides.server:main"

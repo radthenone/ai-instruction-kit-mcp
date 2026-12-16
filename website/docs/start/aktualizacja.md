@@ -24,7 +24,7 @@ uv tool install --force git+https://github.com/radthenone/ai-instruction-kit-mcp
 kit-ai reload
 ```
 
-Bez dopisku `@<ref>` najlepsza jest gałąź domyślna (`master`), z `@dev` —
+Bez dopisku `@<ref>` instalowana jest gałąź domyślna (`master`), z `@dev` —
 najnowsze, jeszcze niewydane zmiany. `uv tool upgrade guides-mcp` działa dla
 instalacji wykonanej z gita.
 

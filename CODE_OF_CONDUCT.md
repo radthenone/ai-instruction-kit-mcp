@@ -31,8 +31,9 @@ projektu.
 
 ## Egzekwowanie
 
-Zgłoszenia naruszeń przyjmuje maintainer projektu prywatnie przez GitHub
-(prywatna wiadomość do konta `radthenone`). Każde zgłoszenie jest
+Zgłoszenia naruszeń przyjmuje maintainer projektu (`radthenone`) prywatnie
+przez [GitHub Security Advisories](https://github.com/radthenone/ai-instruction-kit-mcp/security/advisories/new)
+(jak w [`SECURITY.md`](SECURITY.md)). Każde zgłoszenie jest
 rozpatrywane i zostaje poufne. Konsekwencje zależą od powagi naruszenia: od prośby o korektę, przez
 ostrzeżenie, po blokadę udziału w projekcie.
 

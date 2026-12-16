@@ -13,6 +13,7 @@ permissions:
 jobs:
   release:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
       - uses: actions/checkout@v4
 
@@ -24,7 +25,7 @@ jobs:
       # Jedyne źródło wersji to pyproject.toml; tag musi sie z nia zgadzac.
       - name: Verify tag matches pyproject version
         run: |
-          uv run --no-sync python - <<'PY'
+          uv run --no-project python - <<'PY'
           import os, tomllib
           from pathlib import Path
 
