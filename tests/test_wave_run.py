@@ -155,7 +155,7 @@ class TestWaveRunContract(unittest.TestCase):
             "braku skilli review w argumentach",
             "domyślny łańcuch review z karty §1a",
             "spójny z `/night-run`",
-            "plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`)",
+            "Przed uruchomieniem domyślnego łańcucha review na diffie dotykającym plików wykonywalnych (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`)",
             "obecność `/open-code-review-delegate`",
             "`command -v ocr`",
             "fallback jak w `night-run` (review niezaliczone → `needs-human`)",

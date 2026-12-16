@@ -664,6 +664,7 @@ class TestNightRunT3CardContract(unittest.TestCase):
             "`critical` i `high` → High, `medium` → Medium, `low` → Low",
             "niepewny, chyba że potwierdzony w kodzie",
             "Brak wyniku albo błąd `/open-code-review-delegate` (np. brak `ocr`): review niezaliczone, needs-human",
+            "bez `/git-end` na ścieżce przed PR, a w `/wave-run` zakaz merge bez jawnej decyzji użytkownika",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, section)
