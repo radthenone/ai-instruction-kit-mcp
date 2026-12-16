@@ -18,11 +18,14 @@ sys.path.insert(0, str(ROOT / "src"))
 from guides.issue_stats import (
     SECTION_HEADERS,
     IssueInfo,
+    build_wave_plan,
     fetch_issues,
     generate_issue_stats_report,
     issue_stats_command,
     render_report,
+    render_wave_plan,
     run_issue_stats,
+    wave_plan_to_dict,
 )
 
 
@@ -270,6 +273,135 @@ class TestIssueStatsCommand(unittest.TestCase):
 
         result = issue_stats_command(Path("."), failing_gh)
         self.assertIn("Błąd GitHub CLI", result)
+
+
+class TestWavePlanner(unittest.TestCase):
+    """Planner fal: graf blocked_by, kolizje ścieżek, host, komendy."""
+
+    def test_criteria_count_includes_plan_skrocony(self) -> None:
+        body = (
+            "## Plan skrócony\n1. Krok A\n2. Krok B\n3. Krok C\n\n"
+            "## Kryterium ukończenia\n- Ręczne sprawdzenie\n- Test automatyczny\n"
+        )
+        issue = IssueInfo(1, "X", body=body)
+        self.assertEqual(issue.acceptance_criteria_count, 5)
+        self.assertIn("L", issue.effort_label)
+
+    def test_blocked_by_forces_later_wave(self) -> None:
+        a = IssueInfo(1, "Baza", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        b = IssueInfo(
+            2, "Następne", labels=["ready-for-agent"],
+            body="## Zakres\n- `src/b.py`\n\nBlocked by #1\n",
+        )
+        plan = build_wave_plan([b, a])
+        wave_of = {n: i for i, w in enumerate(plan.waves) for n in w.numbers}
+        self.assertEqual(wave_of[2], wave_of[1] + 1)
+        self.assertEqual(plan.ordered_numbers, [1, 2])
+
+    def test_independent_issues_form_parallel_wave(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        plan = build_wave_plan([a, b])
+        self.assertEqual(len(plan.waves), 1)
+        self.assertEqual(plan.waves[0].kind, "parallel")
+        self.assertEqual(plan.waves[0].numbers, [1, 2])
+
+    def test_scope_path_collision_forces_serial_waves(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/issue_stats.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/issue_stats.py`\n")
+        plan = build_wave_plan([a, b])
+        self.assertEqual([w.numbers for w in plan.waves], [[1], [2]])
+        self.assertTrue(all(w.kind == "serial" for w in plan.waves))
+
+    def test_scope_directory_collision_forces_serial_waves(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/cli.py`\n")
+        plan = build_wave_plan([a, b])
+        self.assertEqual([w.numbers for w in plan.waves], [[1], [2]])
+
+    def test_scope_paths_extracted_from_zakres_section(self) -> None:
+        issue = IssueInfo(
+            1, "A", body="## Zakres\n- `src/guides/issue_stats.py` i `tests/test_issue_stats.py`\n\n"
+            "## Kryterium ukończenia\n- `docs/inne.md` w kryteriach\n",
+        )
+        self.assertEqual(
+            issue.scope_paths,
+            ["src/guides/issue_stats.py", "tests/test_issue_stats.py"],
+        )
+
+    def test_needs_local_label_classifies_local_only_and_host_filter(self) -> None:
+        local = IssueInfo(1, "Lokal", labels=["ready-for-agent", "needs-local"], body="## Zakres\n- `src/a.py`\n")
+        vps = IssueInfo(2, "Chmurowy", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        self.assertEqual(local.host_classification, "local")
+        self.assertEqual(vps.host_classification, "vps")
+        plan_vps = build_wave_plan([local, vps], host="vps")
+        self.assertEqual(plan_vps.ordered_numbers, [2])
+        self.assertEqual([i.number for i in plan_vps.excluded], [1])
+        plan_local = build_wave_plan([local, vps], host="local")
+        self.assertEqual(sorted(plan_local.ordered_numbers), [1, 2])
+
+    def test_design_label_without_spec_is_local_only(self) -> None:
+        issue = IssueInfo(
+            1, "Layout", labels=["ready-for-agent", "design:layout"],
+            body="## Zakres\n- `src/front.ts`\n",
+        )
+        self.assertEqual(issue.host_classification, "local")
+        with_spec = IssueInfo(
+            2, "Layout ze specem", labels=["ready-for-agent", "design:layout"],
+            body="## Zakres\n- `src/front.ts`\n\nSpec: `docs/design/2.md`\n",
+        )
+        self.assertEqual(with_spec.host_classification, "vps")
+
+    def test_reload_snapshot_scope_is_local_only(self) -> None:
+        issue = IssueInfo(
+            1, "Szablon", labels=["ready-for-agent"],
+            body="## Zakres\n- `templates/shared/agents/issue-stats.md`\n",
+        )
+        plan = build_wave_plan(
+            [issue], snapshot_paths=[".agents/skills/issue-stats/SKILL.md"],
+        )
+        self.assertEqual(plan.host_of(issue), "local")
+
+    def test_commands_for_all_three_modes(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        c = IssueInfo(
+            3, "C", labels=["ready-for-agent"],
+            body="## Zakres\n- `src/a.py`\n\nBlocked by #1\n",
+        )
+        plan = build_wave_plan([a, b, c])
+        self.assertIn("/kit-ai:night-run #1 #2 #3", plan.commands["night_run"])
+        self.assertIn("/kit-ai:night-run --parallel #1 #2", plan.commands["night_run_parallel"][0])
+        self.assertIn("/kit-ai:wave-run #1 #2", plan.commands["wave_run"][0])
+        self.assertIn("/kit-ai:wave-run #3", plan.commands["wave_run"][1])
+
+    def test_render_wave_plan_markdown_and_json_dict(self) -> None:
+        a = IssueInfo(1, "A", labels=["ready-for-agent", "needs-local"], body="## Zakres\n- `src/a.py`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        text = render_wave_plan(build_wave_plan([a, b], host="local"))
+        self.assertIn("równoległ", text)
+        self.assertIn("local", text)
+        self.assertIn("/kit-ai:wave-run", text)
+        data = wave_plan_to_dict(build_wave_plan([a, b], host="local"))
+        self.assertEqual(data["waves"][0]["numbers"], [1, 2])
+        self.assertEqual(data["host"], "local")
+
+
+class TestTierFiltering(unittest.TestCase):
+    """Review domenowy tylko dla tierów != none."""
+
+    def test_no_backend_frontend_review_when_tiers_none(self) -> None:
+        issue = IssueInfo(1, "X", labels=["ready-for-agent"], body=_body_with_criteria(2))
+        report = render_report([issue], tiers={"backend": "none", "web": "none", "mobile": "none"})
+        self.assertNotIn("review-backend", report)
+        self.assertNotIn("review-frontend", report)
+        self.assertIn("review-bugbot", report)
+
+    def test_backend_review_suggested_when_backend_tier_set(self) -> None:
+        issue = IssueInfo(1, "X", labels=["ready-for-agent"], body=_body_with_criteria(2))
+        report = render_report([issue], tiers={"backend": "django", "web": "none", "mobile": "none"})
+        self.assertIn("review-backend", report)
+        self.assertNotIn("review-frontend", report)
 
 
 if __name__ == "__main__":
