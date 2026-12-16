@@ -365,8 +365,8 @@ class IssueInfo:
             elif "/" in inner and "." not in inner.rstrip("/").rsplit("/", 1)[-1]:
                 # Katalog bez końcowego ``/`` (``src/guides``).
                 add(inner)
-            elif "/" not in inner and "." not in inner:
-                # Goły katalog jednosegmentowy (``src``).
+            elif "/" not in inner and "." not in inner and inner in _KNOWN_ROOT_DIRS:
+                # Goły katalog jednosegmentowy (``src``); inne słowa (``night-run``) to nie ścieżki.
                 add(inner)
             else:
                 for match in _PATH_RE.finditer(inner):
@@ -798,6 +798,10 @@ def build_wave_plan(
     z ``## Zakres``. Kolizja plikowa albo zależność wymusza falę szeregową
     (kolejną). ``host="vps"`` odrzuca ``local-only`` do ``excluded``;
     ``"local"`` i ``"auto"`` (klasyfikacja bez filtrowania) planują wszystko.
+    Zależności spoza puli kandydatów (brakujące w ``issues`` lub wykluczone
+    przed planowaniem) są traktowane jako zewnętrzne/ignorowane; propagowane
+    są tylko wykluczenia w trakcie planowania (host ``vps``, cykle
+    ``blocked_by``) — patrz ``propagate_excluded``.
 
     Args:
         issues: Otwarte issues do zaplanowania.
@@ -850,7 +854,23 @@ def build_wave_plan(
         candidates = list(pool)
 
     def propagate_excluded(pool_candidates: list[IssueInfo], triggers: set[int]) -> list[IssueInfo]:
-        """Przenieś (transytywnie) zależne od ``triggers`` issues do ``excluded``."""
+        """Przenieś (transytywnie) zależne od ``triggers`` issues do ``excluded``.
+
+        Propagacja obejmuje wyłącznie ``triggers`` przekazane przez wywołującego
+        (wykluczenia hosta ``vps`` albo członków cyklu ``blocked_by`` odkryte
+        w trakcie planowania). Zależności spoza puli kandydatów — brakujące
+        w ``issues`` albo wykluczone przed planowaniem (zmergowane, etykieta
+        blokująca, brak ``ready-for-agent`` poza jawnym wyborem, numer spoza
+        ``numbers``) — nie trafiają do ``triggers``, więc są traktowane jako
+        zewnętrzne/ignorowane i nie wykluczają zależnych issues.
+
+        Args:
+            pool_candidates: Kandydaci do sprawdzenia zależności.
+            triggers: Numery issues wykluczonych w trakcie planowania.
+
+        Returns:
+            list[IssueInfo]: Kandydaci bez (transytywnych) zależności od ``triggers``.
+        """
         triggers = set(triggers)
         while True:
             kept_pool: list[IssueInfo] = []

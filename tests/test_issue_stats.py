@@ -278,7 +278,7 @@ class TestIssueStatsCommand(unittest.TestCase):
 class TestWavePlanner(unittest.TestCase):
     """Planner fal: graf blocked_by, kolizje ścieżek, host, komendy."""
 
-    def test_criteria_count_includes_plan_skrocony(self) -> None:
+    def test_criteria_count_includes_abbreviated_plan(self) -> None:
         body = (
             "## Plan skrócony\n1. Krok A\n2. Krok B\n3. Krok C\n\n"
             "## Kryterium ukończenia\n- Ręczne sprawdzenie\n- Test automatyczny\n"
@@ -328,6 +328,22 @@ class TestWavePlanner(unittest.TestCase):
             issue.scope_paths,
             ["src/guides/issue_stats.py", "tests/test_issue_stats.py"],
         )
+
+    def test_backticked_non_path_words_not_in_scope_paths(self) -> None:
+        """Słowa w backtickach bez ``/``/``.`` (``night-run``) nie są ścieżkami (#708)."""
+        a = IssueInfo(
+            1, "A", labels=["ready-for-agent"],
+            body="## Zakres\n- `night-run` i `ready-for-agent`\n- `src/a.py`\n",
+        )
+        b = IssueInfo(
+            2, "B", labels=["ready-for-agent"],
+            body="## Zakres\n- `night-run` i `ready-for-agent`\n- `src/b.py`\n",
+        )
+        self.assertEqual(a.scope_paths, ["src/a.py"])
+        self.assertEqual(b.scope_paths, ["src/b.py"])
+        plan = build_wave_plan([a, b])
+        self.assertEqual(len(plan.waves), 1)
+        self.assertEqual(plan.waves[0].numbers, [1, 2])
 
     def test_needs_local_label_classifies_local_only_and_host_filter(self) -> None:
         local = IssueInfo(1, "Lokal", labels=["ready-for-agent", "needs-local"], body="## Zakres\n- `src/a.py`\n")
