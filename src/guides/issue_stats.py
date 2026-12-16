@@ -47,15 +47,25 @@ _BACKTICK_RE = re.compile(r"`([^`]+)`")
 _DIR_PATH_RE = re.compile(r"^(?:[A-Za-z0-9_.\-]+/)+$")
 _SCOPE_HEADER_RE = re.compile(r"^#{1,6}\s+Zakres\b", re.IGNORECASE)
 _PARENT_RE = re.compile(
-    r"(?:parent|epic|nadrz[ęe]dne(?:\s+issue)?)[:\s#]*#?(\d+)", re.IGNORECASE
+    r"\b(?:parent|epic|nadrz[ęe]dne(?:\s+issue)?)[:\s#]*#?(\d+)", re.IGNORECASE
 )
 _DEP_RE = re.compile(
-    r"(?:zale[żz]y\s+od|wymaga|po|depends\s+on|blocked\s+by|prerequisite:?|sub-issue\s+pod)\s+#?(\d+)",
+    r"\b(?:zale[żz]y\s+od|wymaga|po|depends\s+on|blocked\s+by|prerequisite:?|sub-issue\s+pod)\s+#?(\d+)",
     re.IGNORECASE,
 )
 _SPEC_PATH_RE = re.compile(r"docs/design/[^\s`\"'\)\]]+\.md")
 _NEGATION_RE = re.compile(
     r"\b(brak|bez|nie\s+ma|missing|no\s+spec|not\s+found)\b", re.IGNORECASE
+)
+# Placeholder treści sekcji Spec (poza samą negacją): TODO/TBD/none/n/a.
+_SPEC_PLACEHOLDER_RE = re.compile(r"\b(todo|tbd|none|n/?a)\b", re.IGNORECASE)
+# Goły katalog jednosegmentowy w prozie rozpoznajemy tylko dla znanych katalogów
+# głównych repo, inaczej każde słowo byłoby ścieżką (#708).
+_KNOWN_ROOT_DIRS = {"src", "tests", "docs", "templates", "modules", "scripts"}
+# Glob ścieżkowy w prozie (też bez backticków): ``src/**/*.py``, ``**/*.py``, ``*.py``.
+_PLAIN_GLOB_RE = re.compile(
+    r"(?<![\w./*-])((?:(?:[A-Za-z0-9_.\-]+|\*\*|\*)/)*"
+    r"[A-Za-z0-9_.\-]*\*+[A-Za-z0-9_.\-]*(?:/[A-Za-z0-9_.\-*]+)*)"
 )
 _SPEC_SECTION_RE = re.compile(r"^#{1,6}\s+(?:design\s+)?spec\b", re.IGNORECASE)
 
@@ -90,6 +100,9 @@ def _paths_overlap(left: str, right: str) -> bool:
     b = right.strip().rstrip("/")
     if not a or not b:
         return False
+    # ``.`` = katalog główny repo (glob ``*.py``/``**/*.py``): koliduje ze wszystkim.
+    if a in (".", "./") or b in (".", "./"):
+        return True
     if a == b:
         return True
     if _is_dir_path(left) and b.startswith(a + "/"):
@@ -108,6 +121,8 @@ def _touches_reload_snapshot(paths: list[str], snapshot_paths: list[str]) -> boo
     """Czy zakres issue dotyka plików objętych snapshotem reloadu kita."""
     for path in paths:
         clean = path.strip("/")
+        if clean in (".", "") and path.strip().rstrip("/").endswith("."):
+            return True
         for snap in snapshot_paths:
             if clean == snap or snap.startswith(clean + "/") or clean.startswith(snap + "/"):
                 return True
@@ -169,7 +184,7 @@ def _has_design_spec(
                 stripped = follow.strip()
                 if re.match(r"^#{1,6}\s+", stripped):
                     break
-                if stripped:
+                if stripped and not _NEGATION_RE.search(stripped) and not _SPEC_PLACEHOLDER_RE.search(stripped):
                     return True
     if workspace is not None:
         candidates: list[str] = []
@@ -326,19 +341,32 @@ class IssueInfo:
             if token and token not in paths:
                 paths.append(token)
 
+        def add_glob(token: str) -> None:
+            """Dodaj katalog wynikający z globa (``.`` dla globów od korzenia repo)."""
+            token = token.strip().rstrip(".,;")
+            # Usuń wiodące segmenty ``**/`` — nie zawężają katalogu.
+            while token.startswith("**/"):
+                token = token[3:]
+            prefix = token.split("*", 1)[0]
+            if "/" in prefix:
+                add(prefix[: prefix.rfind("/") + 1])
+            else:
+                # ``*.py`` / ``**/*.py`` / ``*/x.py``: korzeń repo koliduje ze wszystkim.
+                add(".")
+
         # Ścieżki w backtickach (też katalogi bez rozszerzenia) mają pierwszeństwo.
         for span in _BACKTICK_RE.finditer(source):
             inner = span.group(1).strip()
             if "*" in inner:
-                # Glob: prefiks katalogu przed ``*`` (``src/guides/*.py`` -> ``src/guides/``).
-                prefix = inner.split("*", 1)[0]
-                if "/" in prefix:
-                    add(prefix[: prefix.rfind("/") + 1])
+                add_glob(inner)
                 continue
             if _DIR_PATH_RE.match(inner):
                 add(inner)
             elif "/" in inner and "." not in inner.rstrip("/").rsplit("/", 1)[-1]:
                 # Katalog bez końcowego ``/`` (``src/guides``).
+                add(inner)
+            elif "/" not in inner and "." not in inner:
+                # Goły katalog jednosegmentowy (``src``).
                 add(inner)
             else:
                 for match in _PATH_RE.finditer(inner):
@@ -346,18 +374,29 @@ class IssueInfo:
         plain = _BACKTICK_RE.sub(" ", source)
         for match in _PATH_RE.finditer(plain):
             add(match.group(1).rstrip("."))
-        # Katalogi/globy także poza backtickami (ostatni segment bez rozszerzenia).
+        # Globy także poza backtickami (``src/**/*.py``, ``**/*.py``, ``*.py``).
+        for match in _PLAIN_GLOB_RE.finditer(plain):
+            token = match.group(1)
+            # W prozie odrzuć markdownowe ``*`` (kursywa/listy): glob ma ``/`` albo ``*.ext``.
+            if "/" not in token and not re.fullmatch(r"\*+[A-Za-z0-9_.\-]*\.[A-Za-z0-9]+", token):
+                continue
+            add_glob(token)
+        # Katalogi także poza backtickami (ostatni segment bez rozszerzenia).
         for match in re.finditer(
             r"(?<![\w./-])((?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+(?:/\*[\w.*-]*)?|\*{1,2}/[\w.*/-]+)",
             plain,
         ):
             token = match.group(1).rstrip(".,;")
             if "*" in token:
-                prefix = token.split("*", 1)[0]
-                if "/" in prefix:
-                    add(prefix[: prefix.rfind("/") + 1])
+                continue  # Globy obsługuje _PLAIN_GLOB_RE powyżej (bez duplikatów).
             elif "." not in token.rstrip("/").rsplit("/", 1)[-1]:
                 add(token)
+        # Katalog jednosegmentowy z ``/`` (``src/``) oraz goły znany katalog główny.
+        for match in re.finditer(r"(?<![\w./-])([A-Za-z0-9_.\-]+/)(?![\w./-])", plain):
+            add(match.group(1))
+        for match in re.finditer(r"(?<![\w./-])([A-Za-z0-9_.\-]+)(?![\w./-])", plain):
+            if match.group(1) in _KNOWN_ROOT_DIRS:
+                add(match.group(1))
         return paths
 
     def host_reasons(
@@ -734,7 +773,7 @@ def _wave_commands(waves: list[Wave]) -> dict[str, Any]:
     ordered = [n for wave in waves for n in wave.numbers]
     nums = " ".join(f"#{n}" for n in ordered)
     return {
-        "night_run": f"/kit-ai:night-run {nums}".strip(),
+        "night_run": f"/kit-ai:night-run {nums}".strip() if nums else "",
         "night_run_parallel": [
             f"/kit-ai:night-run --parallel {' '.join(f'#{n}' for n in w.numbers)}" for w in waves
         ],
@@ -796,6 +835,11 @@ def build_wave_plan(
     if numbers:
         wanted = set(numbers)
         candidates = [i for i in pool if i.number in wanted]
+        # Jawnie żądane, ale nieobecne wśród otwartych issues: zgłoś, nie gub (#708).
+        found = {i.number for i in issues}
+        for num in sorted(wanted - found):
+            excluded.append(IssueInfo(number=num, title=""))
+            reasons[num] = "nie znaleziono wśród otwartych issues"
     elif any(i.is_ready for i in pool):
         candidates = [i for i in pool if i.is_ready]
         for issue in pool:
@@ -805,16 +849,37 @@ def build_wave_plan(
     else:
         candidates = list(pool)
 
+    def propagate_excluded(pool_candidates: list[IssueInfo], triggers: set[int]) -> list[IssueInfo]:
+        """Przenieś (transytywnie) zależne od ``triggers`` issues do ``excluded``."""
+        triggers = set(triggers)
+        while True:
+            kept_pool: list[IssueInfo] = []
+            changed = False
+            for issue in pool_candidates:
+                bad = sorted(set(issue.blocked_by) & triggers)
+                if bad:
+                    excluded.append(issue)
+                    reasons[issue.number] = f"zależne od wykluczonego #{bad[0]}"
+                    triggers.add(issue.number)
+                    changed = True
+                else:
+                    kept_pool.append(issue)
+            pool_candidates = kept_pool
+            if not changed:
+                return pool_candidates
+
     if host_key == "vps":
         kept: list[IssueInfo] = []
+        vps_excluded: set[int] = set()
         for issue in candidates:
             klass, why = issue.host_reasons(snapshot_paths, workspace=workspace)
             if klass == "local":
                 excluded.append(issue)
                 reasons[issue.number] = "local-only: " + "; ".join(why)
+                vps_excluded.add(issue.number)
             else:
                 kept.append(issue)
-        candidates = kept
+        candidates = propagate_excluded(kept, vps_excluded)
 
     # Cykl blocked_by: nie rozrywaj cicho — wyklucz członków cyklu z powodem.
     cycles = _find_cycle_members(candidates)
@@ -827,7 +892,7 @@ def build_wave_plan(
                 reasons[issue.number] = f"cykl zależności blocked_by: {members}"
             else:
                 kept.append(issue)
-        candidates = kept
+        candidates = propagate_excluded(kept, set(cycles))
 
     ordered = _sort_with_dependencies(candidates)
     waves: list[Wave] = []

@@ -487,6 +487,104 @@ class TestWavePlanner(unittest.TestCase):
         self.assertEqual(data["host"], "local")
 
 
+class TestReviewRound2Fixes(unittest.TestCase):
+    """Findingi review #708 runda 2: spec-placeholder, globy, brakujące numery (#708)."""
+
+    def test_spec_section_placeholder_is_not_a_spec(self) -> None:
+        """Sekcja Spec tylko z negacją/placeholderem nie jest specem (#708)."""
+        for content in ("Brak speca", "TODO", "TBD", "none", "n/a", "nie ma speca", "brak: do uzupełnienia"):
+            with self.subTest(content=content):
+                issue = IssueInfo(
+                    1, "Layout", labels=["ready-for-agent", "design:layout"],
+                    body=f"## Spec\n{content}\n",
+                )
+                self.assertEqual(issue.host_classification, "local")
+
+    def test_spec_section_positive_line_after_placeholder_is_a_spec(self) -> None:
+        """Pozytywna linia po placeholderze w sekcji Spec oznacza spec (#708)."""
+        issue = IssueInfo(
+            1, "Layout", labels=["ready-for-agent", "design:layout"],
+            body="## Design Spec\nTODO\nPrawdziwa specyfikacja wyglądu.\n",
+        )
+        self.assertEqual(issue.host_classification, "vps")
+
+    def test_plain_globs_without_backticks_are_scope_paths(self) -> None:
+        """Globy/katalogi w prozie bez backticków normalizują się do katalogów (#708)."""
+        cases = [
+            ("src/**/*.py", ["src/"]),
+            ("**/*.py", ["."]),
+            ("*.py", ["."]),
+        ]
+        for token, expected in cases:
+            with self.subTest(token=token):
+                issue = IssueInfo(1, "A", body=f"## Zakres\n- {token}\n")
+                self.assertEqual(issue.scope_paths, expected)
+
+    def test_root_glob_collides_with_any_repo_path(self) -> None:
+        """Glob od korzenia (``.``) koliduje z dowolną ścieżką w repo (#708)."""
+        root_glob = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- **/*.py\n")
+        other = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/cli.py`\n")
+        self.assertEqual([w.numbers for w in build_wave_plan([root_glob, other]).waves], [[1], [2]])
+        plain_glob = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- src/**/*.py\n")
+        self.assertEqual(
+            [w.numbers for w in build_wave_plan([plain_glob, other]).waves], [[1], [2]]
+        )
+
+    def test_single_segment_directory_backtick_and_slash(self) -> None:
+        """Goły ``src`` w backtickach i ``src/`` w prozie to katalogi zakresu (#708)."""
+        self.assertEqual(IssueInfo(1, "A", body="## Zakres\n- `src`\n").scope_paths, ["src"])
+        self.assertEqual(IssueInfo(1, "A", body="## Zakres\n- src/\n").scope_paths, ["src/"])
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src`\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/cli.py`\n")
+        self.assertEqual([w.numbers for w in build_wave_plan([a, b]).waves], [[1], [2]])
+
+    def test_missing_requested_numbers_reported_in_excluded(self) -> None:
+        """Jawnie żądane, nieobecne numery trafiają do ``excluded`` (#708)."""
+        present = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        plan = build_wave_plan([present], numbers=[1, 99])
+        self.assertEqual(plan.ordered_numbers, [1])
+        missing = [i for i in plan.excluded if i.number == 99]
+        self.assertEqual(len(missing), 1)
+        self.assertEqual(missing[0].title, "")
+        self.assertIn("nie znaleziono wśród otwartych issues", plan.excluded_reasons[99])
+        data = wave_plan_to_dict(plan)
+        self.assertIn(99, [e["number"] for e in data["excluded"]])
+
+    def test_dependent_of_vps_excluded_propagates(self) -> None:
+        """Zależne od local-only odrzuconego przy ``--host vps`` idzie do ``excluded`` (#708)."""
+        local = IssueInfo(1, "Lokal", labels=["ready-for-agent", "needs-local"], body="Blocked by #5\n")
+        dependent = IssueInfo(2, "Zależne", labels=["ready-for-agent"], body="Blocked by #1\n")
+        transitive = IssueInfo(4, "Przechodnie", labels=["ready-for-agent"], body="Blocked by #2\n")
+        vps = IssueInfo(3, "Chmurowy", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        plan = build_wave_plan([local, dependent, transitive, vps], host="vps")
+        self.assertEqual(plan.ordered_numbers, [3])
+        self.assertIn("zale", plan.excluded_reasons[2])
+        self.assertIn("#1", plan.excluded_reasons[2])
+        self.assertIn("#2", plan.excluded_reasons[4])
+
+    def test_dependent_of_cycle_member_propagates(self) -> None:
+        """Zależne od członka cyklu idzie do ``excluded`` z czytelnym powodem (#708)."""
+        a = IssueInfo(1, "A", labels=["ready-for-agent"], body="Blocked by #2\n")
+        b = IssueInfo(2, "B", labels=["ready-for-agent"], body="Blocked by #1\n")
+        dependent = IssueInfo(3, "Zależne", labels=["ready-for-agent"], body="Blocked by #1\n")
+        plan = build_wave_plan([a, b, dependent])
+        self.assertEqual(plan.ordered_numbers, [])
+        self.assertIn("zale", plan.excluded_reasons[3])
+        self.assertIn("#1", plan.excluded_reasons[3])
+
+    def test_empty_plan_night_run_command_is_empty_string(self) -> None:
+        """Pusty plan: ``commands.night_run == \"\"`` (#708)."""
+        plan = build_wave_plan([], host="vps")
+        self.assertEqual(plan.commands["night_run"], "")
+
+    def test_parent_and_dep_regex_word_boundary(self) -> None:
+        """``\\b`` w regexach parent/dep nie łapie środków słów (#708)."""
+        self.assertIsNone(IssueInfo(1, "A", body="xparent: #5").parent_number)
+        self.assertEqual(IssueInfo(1, "A", body="niezależy od #5").dependencies, [])
+        self.assertEqual(IssueInfo(1, "A", body="parent: #5").parent_number, 5)
+        self.assertEqual(IssueInfo(1, "A", body="Blocked by #5").dependencies, [5])
+
+
 class TestIssueWavesCliNumbers(unittest.TestCase):
     """Nieprawidłowe numery CLI zgłaszają błąd zamiast planować backlog (#708)."""
 
