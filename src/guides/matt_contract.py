@@ -254,9 +254,11 @@ def coding_standards(workspace: Path) -> str:
     Returns:
         str: Treść ``CODING_STANDARDS.md`` (LF).
     """
-    sources: list[tuple[str, str]] = []
-    if (workspace / "AGENTS.md").is_file():
-        sources.append(("AGENTS.md", "reguły pracy agentów w tym repo (najwyższy priorytet)"))
+    # Kanoniczna kolejność precedencji źródeł (#705) — zgodna z listą w
+    # templates/AGENTS.md i modules/core/repo-first.md; tu tylko pozycje
+    # istniejące w repo (warstwy procesowe: git-*/review-*, Matt,
+    # Superpowers, Autopilot, reguły Cursor żyją poza indeksem plików).
+    sources: list[tuple[str, str]] = [("Polecenie użytkownika", "bezpośrednie polecenie człowieka")]
     if (workspace / ".ai" / "project.md").is_file():
         sources.append(
             (
@@ -264,18 +266,20 @@ def coding_standards(workspace: Path) -> str:
                 "overlay projektu: nazewnictwo, konwencje API, biblioteka UI, ścieżki",
             )
         )
-    if (workspace / "BUGBOT.md").is_file():
-        sources.append(("BUGBOT.md", "reguły review, w tym blok `project:rules`"))
-    if (workspace / "docs" / "adr").is_dir():
-        sources.append(("docs/adr/", "decyzje architektoniczne wiążące dla zmian"))
-    if (workspace / "CONTEXT.md").is_file():
-        sources.append(("CONTEXT.md", "słownik domeny — nazwy pojęć i ich znaczenie"))
     sources.append(
         (
             "MCP `kit-ai-mcp`",
             "`get_bundle` (Stack i Tiery) oraz `get_overlay` (overlay projektu)",
         )
     )
+    if (workspace / "BUGBOT.md").is_file():
+        sources.append(("BUGBOT.md", "reguły review, w tym blok `project:rules`"))
+    if (workspace / "docs" / "adr").is_dir():
+        sources.append(("docs/adr/", "decyzje architektoniczne wiążące dla zmian"))
+    if (workspace / "CONTEXT.md").is_file():
+        sources.append(("CONTEXT.md", "słownik domeny — nazwy pojęć i ich znaczenie"))
+    if (workspace / "AGENTS.md").is_file():
+        sources.append(("AGENTS.md", "reguły pracy agentów w tym repo (ostatnia instancja)"))
 
     lines = [
         "# Coding standards",
@@ -286,7 +290,7 @@ def coding_standards(workspace: Path) -> str:
         "",
     ]
     lines.extend(
-        f"{number}. **`{name}`** — {role}" if not name.startswith("MCP ")
+        f"{number}. **`{name}`** — {role}" if not name.startswith(("MCP ", "Polecenie"))
         else f"{number}. **{name}** — {role}"
         for number, (name, role) in enumerate(sources, start=1)
     )

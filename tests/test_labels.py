@@ -95,6 +95,22 @@ class TestLabelSet(unittest.TestCase):
         self.assertEqual(state, set(triage_names(KIT_ROOT).values()))
         self.assertEqual(set(STATE_LABELS), set(triage_names(KIT_ROOT)))
 
+    def test_wayfinder_labels_used_by_issue_tracker_exist(self) -> None:
+        """Etykiety `wayfinder:*` z dokumentacji issue trackera są w `labels.tsv` (#705)."""
+        names = {label.name for label in read_label_set(KIT_ROOT)}
+        doc = (KIT_ROOT / "docs" / "agents" / "issue-tracker.md").read_text(encoding="utf-8")
+        expected = {
+            "wayfinder:map", "wayfinder:research", "wayfinder:prototype",
+            "wayfinder:grilling", "wayfinder:task",
+        }
+        self.assertLessEqual(expected, names)
+        self.assertIn("wayfinder:map", doc)
+        for suffix in ("research", "prototype", "grilling", "task"):
+            self.assertTrue(
+                f"wayfinder:{suffix}" in doc or f"`{suffix}`" in doc,
+                suffix,
+            )
+
     def test_create_task_mentions_needs_local_criteria_and_split(self) -> None:
         """Procedura create-task wymienia kryteria propozycji `needs-local` i podział z blocked_by."""
         text = (AGENTS / "create-task.md").read_text(encoding="utf-8")

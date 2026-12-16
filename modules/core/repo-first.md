@@ -18,9 +18,20 @@ Stosuj instrukcje w tej kolejności:
 
 1. Bezpośrednie polecenie użytkownika.
 2. Overlay projektu (`.ai/project.md`) — unikalne dla tego repo.
-3. Bundle z instruction-kit (MCP `kit-ai-mcp`).
-4. Lokalny `AGENTS.md` (cienki bootstrap).
-5. Reguły Cursor (bootstrap `use-guides.mdc`).
+3. Bundle z instruction-kit (MCP `kit-ai-mcp`: `get_bundle`, `get_overlay`).
+4. Procedury kita: `git-*` / `review-*` / `git-branch-pr`.
+5. `BUGBOT.md` (reguły review, blok `project:rules`).
+6. `docs/adr/` (decyzje architektoniczne wiążące dla zmian).
+7. `CONTEXT.md` (słownik domeny).
+8. Matt (`/grill-me`, `/tdd`).
+9. Superpowers (worktree, finishing, debug…).
+10. Autopilot (po otwarciu PR).
+11. Reguły Cursor (bootstrap `use-guides.mdc`).
+12. Lokalny `AGENTS.md` (cienki bootstrap — ostatnia instancja).
+
+Ta kolejność jest kanoniczna dla repo: tę samą listę (w tej samej kolejności
+warstw) niosą `templates/AGENTS.md`, generowane `AGENTS.md` i indeks
+`CODING_STANDARDS.md`.
 
 Jeśli instrukcje są sprzeczne, pierwszeństwo ma poziom wyższy.
 

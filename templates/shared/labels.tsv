@@ -21,3 +21,8 @@ bug	D73A4A	Coś nie działa — kategoria triage, obok type: fix / type: securit
 enhancement	A2EEEF	Nowa funkcja lub ulepszenie — kategoria triage, obok type: feature / type: performance	always
 design: layout	F9A8D4	Układ ekranu do zaprojektowania przed implementacją	web,mobile
 design: tokens	F9A8D4	Zmiana design tokenów (fonty, kolory, spacing) dla całej aplikacji	web,mobile
+wayfinder:map	5319E7	Mapa wayfindingu — pojedyncze issue z Notatkami, Decyzjami i Mgłą	always
+wayfinder:research	5319E7	Ticket wayfindingu: research (zebranie informacji przed decyzją)	always
+wayfinder:prototype	5319E7	Ticket wayfindingu: prototyp do sprawdzenia pomysłu	always
+wayfinder:grilling	5319E7	Ticket wayfindingu: grilling — dociekanie decyzji i trade-offów	always
+wayfinder:task	5319E7	Ticket wayfindingu: zadanie wykonawcze z mapy	always
