@@ -179,6 +179,8 @@ skills-lock.json
 !.agents/skills/teacher-agent/**
 !.agents/skills/teacher-architecture/
 !.agents/skills/teacher-architecture/**
+!.agents/skills/wave-run/
+!.agents/skills/wave-run/**
 skills-lock.json
 # <<< instruction-kit <<<
 .codegraph/
