@@ -15,7 +15,7 @@ Przestrzegaj `.cursor/rules/git-branch-pr.mdc` i `AGENTS.md`. Chronione: `main` 
 
 ## Bramka T3
 
-Karta T3 w użyciu = zmienna `T3CODE_THREAD_ID` ustawiona i plik `.ai/night-run-t3.md` istnieje (karta §0). Poza T3 Code (brak zmiennej albo brak karty) zatrzymujesz się na pierwszym kroku i zwracasz jasny komunikat:
+Karta T3 w użyciu = zmienna `T3CODE_THREAD_ID` ustawiona i plik `.ai/night-run-t3.md` istnieje (karta §0). Brak pliku `.ai/night-run-t3.md` jest traktowany tak samo jak brak T3 (brak zmiennej). Poza T3 Code zatrzymujesz się na pierwszym kroku i zwracasz jasny komunikat:
 
 > `@KIT_CMD_PREFIX@wave-run` działa tylko w T3 Code. Poza T3 użyj `@KIT_CMD_PREFIX@night-run` albo pracy pojedynczej nad jednym issue.
 
@@ -40,7 +40,9 @@ Nic wtedy nie delegujesz i nie tworzysz planu fal.
 
 ## Krok 1 — fala równolegle (karta §8 pkt 1–2)
 
-Dla bieżącej fali uruchom równolegle po jednym `delegate_task(isolation: "worktree", mode: "async")` na ticket (parametry jak karta §1: `clientRequestId` per ticket, `title` = branch ticketu `<typ>/<N>-<slug>`, target z `targets:` / `agents:` albo nadpisania powyżej). `task` dziecka wskazuje procedurę `night-run-ticket` z parametrami zlecenia (baza `<BASE>`, treść issue, handoffy blokujących z tej fali, nadpisania kroków, `Język wyjścia: <language>`) i wprost zezwala na dalszą delegację. Dziecko tworzy PR wyłącznie przez `@KIT_CMD_PREFIX@git-end` i zwraca URL PR w hand-backu; dziecko **nie** woła `watch_pull_request` ani `gh pr merge` (delegated children never watch).
+Przed pierwszą falą utwórz raz kontekst przebiegu: `CTX_DIR=$HOME/.cache/wave-run-<repo>-<data>/`, `<CTX>=$HOME/.cache/wave-run-<repo>-<data>/context.md`; nagłówek `<CTX>` utwórz przez `kit-ai night-ctx` (wynik bez zmian na początek pliku). Po merge każdego ticketu zapisz jego hand-back do `$CTX_DIR/handoff-<N>.md` (fakty dla następcy) i dopisz indeks `#N → handoff-<N>.md` w `<CTX>`.
+
+Dla bieżącej fali uruchom równolegle po jednym `delegate_task(isolation: "worktree", mode: "async")` na ticket (parametry jak karta §1: `clientRequestId` per ticket, `title` = branch ticketu `<typ>/<N>-<slug>`, target z `targets:` / `agents:` albo nadpisania powyżej). `task` dziecka wskazuje procedurę `night-run-ticket` z parametrami zlecenia (baza `<BASE>`, treść issue, ścieżka kontekstu `<CTX>` utworzonego przed falą przez `kit-ai night-ctx` w `$HOME/.cache/wave-run-<repo>-<data>/context.md`, handoffy blokujących z poprzednich fal (tylko po ich merge): pliki `$CTX_DIR/handoff-<B>.md` zmergowanych blokujących, zapisywane po merge blokujących, nadpisania kroków, `Język wyjścia: <language>`) i wprost zezwala na dalszą delegację. Dziecko tworzy PR wyłącznie przez `@KIT_CMD_PREFIX@git-end` i zwraca URL PR w hand-backu; dziecko **nie** woła `watch_pull_request` ani `gh pr merge` (delegated children never watch).
 
 Wątku głównego nie obciążaj treścią ticketów: trzymasz tylko jedną linię stanu per ticket (`#N: <stan> <PR>`). W razie niejasności specyfikacji, rozjazdu z planem fal albo konfliktu nadpisań dopytaj użytkownika w tym wątku i poczekaj na odpowiedź dla tego ticketu — pozostałe, niezależne tickety fali idą dalej. Nie odpytywuj w pętli i nie używaj `sleep` (karta §4): po delegacji kończysz turę i budzisz się na hand-back, wybudzenie PR albo odpowiedź użytkownika.
 
@@ -57,7 +59,7 @@ Po hand-backach fali prowadź szeregową kolejkę merge na `BASE`, jeden PR nara
 
 ## Krok 3 — następna fala i tabela końcowa (karta §8 pkt 4)
 
-Falę N+1 startuj dopiero po opróżnieniu kolejki merge fali N: każdy jej PR jest `MERGED` albo zamknięty decyzją `needs-human`. Ticket fali N+1, którego blocker z fali N nie jest `MERGED`, oznacz `skipped: blocked` i nie deleguj. Nigdy nie startuj następnej fali przy żywym PR poprzedniej fali w kolejce.
+Falę N+1 startuj dopiero po opróżnieniu kolejki merge fali N. Kolejkę zwalniają wyłącznie PR-terminalne: `MERGED` oraz `needs-human` (PR otwarty bez merge, po `unwatch_pull_request`). Zakaz startu przy żywym PR dotyczy wyłącznie PR w kolejce oczekujących na checks/merge — nigdy nie startuj następnej fali przy takim PR. Ticket fali N+1 zależny od blockera nie-`MERGED` (w tym od `needs-human`) z fali N oznacz `skipped: blocked` i nie deleguj.
 
 Na końcu pokaż zwięzłą tabelę końcową (jedna linia per ticket, także pominięte i `excluded` z planu):
 

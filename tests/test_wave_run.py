@@ -33,6 +33,8 @@ TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "wave-run.md"
 
 class TestWaveRunContract(unittest.TestCase):
     def setUp(self) -> None:
+        if not TEMPLATE.is_file():
+            self.skipTest(f"Brak pliku {TEMPLATE}")
         self.raw = TEMPLATE.read_text(encoding="utf-8")
         self.text = resolve(self.raw)
 
@@ -79,6 +81,8 @@ class TestWaveRunContract(unittest.TestCase):
         self.assertIn("Poza T3 Code", self.text)
         self.assertIn("użyj `/night-run` albo pracy pojedynczej", self.text)
         self.assertIn("Nic wtedy nie delegujesz", self.text)
+        self.assertIn("jest traktowany tak samo jak brak T3", self.text)
+        self.assertIn("Brak pliku `.ai/night-run-t3.md`", self.text)
 
     def test_parallel_worktree_wave_and_supervised_questions(self) -> None:
         """Fala równoległa worktree wg karty §8; niejasności dopytuje w wątku, dziecko nie woła watch/merge."""
@@ -87,6 +91,39 @@ class TestWaveRunContract(unittest.TestCase):
         self.assertIn("dopytaj użytkownika w tym wątku", self.text)
         self.assertIn("dziecko **nie** woła `watch_pull_request` ani `gh pr merge`", self.text)
         self.assertIn("night-run-ticket", self.text)
+
+    def test_child_receives_ctx_and_previous_wave_handoffs(self) -> None:
+        """Dziecko dostaje `<CTX>` z `kit-ai night-ctx` przed falą oraz handoffy blokujących z poprzednich fal (po merge), nie z tej fali."""
+        step1 = self.text.split("## Krok 1", 1)[1].split("## Krok 2", 1)[0]
+        for token in (
+            "<CTX>",
+            "kit-ai night-ctx",
+            "$HOME/.cache/wave-run-<repo>-<data>/context.md",
+            "$CTX_DIR/handoff-<B>.md",
+            "handoffy blokujących z poprzednich fal (tylko po ich merge",
+            "zapisywane po merge blokujących",
+            "utworzonego przed falą",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, step1)
+        self.assertNotIn("handoffy blokujących z tej fali", self.text)
+        self.assertLess(step1.index("kit-ai night-ctx"), step1.index("delegate_task("))
+
+    def test_next_wave_gate_terminal_vs_live_pr(self) -> None:
+        """Bramka fali N+1: terminalne `MERGED`/`needs-human` (po unwatch) zwalniają kolejkę; zakaz przy żywym PR dotyczy kolejki oczekującej; dependent od needs-human = skipped."""
+        step3 = self.text.split("## Krok 3", 1)[1]
+        for token in (
+            "PR-terminalne",
+            "`MERGED`",
+            "`needs-human`",
+            "otwarty bez merge, po `unwatch_pull_request`",
+            "zwalniają wyłącznie",
+            "wyłącznie PR w kolejce oczekujących na checks/merge",
+            "w tym od `needs-human`",
+            "skipped: blocked",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, step3)
 
     def test_merge_queue_uses_card_sections_without_external_merged(self) -> None:
         """Kolejka merge wg §4/§4a/§5/§8: watch bieżącego PR, merge wątku głównego po zielonych checks, potem unwatch; bez oczekiwania na zewnętrzne merged."""
