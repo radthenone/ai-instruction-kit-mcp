@@ -18,7 +18,7 @@ import yaml
 from _shell import posix_path, resolve_bash
 from test_bootstrap import KIT_ROOT, _BootstrapTestCase, _snapshot
 
-from guides import cli, server
+from guides import cli, get_version, server
 
 
 def _quiet_main(*argv: str) -> tuple[int, str]:
@@ -587,6 +587,38 @@ class TestKitRepoAsWorkspace(unittest.TestCase):
             cli.install_workspace(KIT_ROOT, self.wheel, language="pl", clients="claude")
         with self.assertRaisesRegex(cli.SetupError, "repo kita"):
             cli.remove_workspace(KIT_ROOT, self.wheel, dry_run=True)
+
+
+class TestVersionAndLogging(unittest.TestCase):
+    def test_version_flag_prints_to_stdout(self) -> None:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            cli.main(["--version"])
+
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertIn("kit-ai", stdout.getvalue())
+        self.assertIn(get_version(), stdout.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
+
+    def test_error_is_logged_to_stderr_via_logging(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            stdout, stderr = io.StringIO(), io.StringIO()
+            with contextlib.redirect_stdout(stdout), contextlib.redirect_stderr(stderr):
+                code = cli.main(["reload", tmp])
+
+            self.assertEqual(code, 1)
+            self.assertEqual(stdout.getvalue(), "")
+            self.assertIn("kit-ai install", stderr.getvalue())
+
+            with self.assertLogs("guides.cli", level="ERROR") as logs:
+                code = cli.main(["reload", tmp])
+
+            self.assertEqual(code, 1)
+            self.assertTrue(any("kit-ai install" in msg for msg in logs.output))
 
 
 if __name__ == "__main__":

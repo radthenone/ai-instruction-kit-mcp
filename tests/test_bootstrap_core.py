@@ -209,6 +209,26 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
             self.assertIn('"--from"', text)
             self.assertNotIn("--kit-root", text)
 
+    def test_stamp_escapes_special_chars_in_from_src(self) -> None:
+        """Znaki specjalne w ``--from`` (cudzysłowy, backslashe) dają poprawny JSON w stampie."""
+        special = 'git+https://example.com/kit.git?label="quoted"'
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            workspace.mkdir()
+
+            run_bootstrap(
+                target=workspace,
+                kit_root=KIT_ROOT,
+                clients="claude",
+                from_src=special,
+            )
+
+            stamp = json.loads((workspace / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8"))
+            self.assertIn("quoted", stamp["kit_from"])
+            self.assertIn('"', stamp["kit_from"])
+            if os.name != "nt":
+                self.assertEqual(stamp["kit_from"], special)
+
     def test_gitattributes_installed_only_when_missing(self) -> None:
         """Brak pliku → szablon z LF; własny plik projektu zostaje nietknięty."""
         with tempfile.TemporaryDirectory() as tmp:

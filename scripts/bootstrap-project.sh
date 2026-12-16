@@ -1364,17 +1364,41 @@ install_integrations
 KIT_COPIES_JSON="$(KIT_WORKSPACE="$WORKSPACE_PATH" PYTHONPATH="$KIT_ROOT/src" \
   "$PYTHON_BIN" -m guides.kit_copies stamp "$TARGET" "$KIT_RUN_MARK")" || KIT_COPIES_JSON="{}"
 rm -f "$KIT_RUN_MARK"
-cat > "$TARGET/.ai/.kit-bootstrap.json" <<JSON
-{
-  "kit_commit": "${KIT_COMMIT}",
-  "kit_from": "${FROM_SRC}",
-  "kit_version": "${KIT_VERSION:-}",
-  "bootstrapped_at": "${BOOTSTRAPPED_AT}",
-  "language": "${LANGUAGE}",
-  "clients": "${CLIENTS_ARG}",
-  "copies": ${KIT_COPIES_JSON}
+KIT_COMMIT="$KIT_COMMIT" \
+FROM_SRC="$FROM_SRC" \
+KIT_VERSION="${KIT_VERSION:-}" \
+BOOTSTRAPPED_AT="$BOOTSTRAPPED_AT" \
+LANGUAGE="$LANGUAGE" \
+CLIENTS_ARG="$CLIENTS_ARG" \
+KIT_COPIES_JSON="$KIT_COPIES_JSON" \
+"$PYTHON_BIN" - "$TARGET/.ai/.kit-bootstrap.json" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+try:
+    copies = json.loads(os.environ.get("KIT_COPIES_JSON") or "{}")
+except json.JSONDecodeError:
+    copies = {}
+if not isinstance(copies, dict):
+    copies = {}
+
+stamp = {
+    "kit_commit": os.environ["KIT_COMMIT"],
+    "kit_from": os.environ["FROM_SRC"],
+    "kit_version": os.environ["KIT_VERSION"],
+    "bootstrapped_at": os.environ["BOOTSTRAPPED_AT"],
+    "language": os.environ["LANGUAGE"],
+    "clients": os.environ["CLIENTS_ARG"],
+    "copies": copies,
 }
-JSON
+Path(sys.argv[1]).write_text(
+    json.dumps(stamp, indent=2, ensure_ascii=False) + "\n",
+    encoding="utf-8",
+    newline="\n",
+)
+PY
 echo "  + .ai/.kit-bootstrap.json (stamp dla check_kit_status)"
 
 warn_tracked_machine_files
