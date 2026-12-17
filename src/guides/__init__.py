@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+import sys
 import tomllib
 from importlib import metadata
 from pathlib import Path
@@ -61,3 +63,50 @@ def _resolve_version(start: Path | None = None) -> str:
 
 
 __version__ = _resolve_version()
+
+
+def get_version() -> str:
+    """
+    Zwróć wersję pakietu ``guides-mcp``.
+
+    Returns:
+        str: Numer wersji pakietu z ``__version__``.
+    """
+    return __version__
+
+
+class _StderrHandler(logging.StreamHandler):
+    """Handler logujący zawsze na bieżący ``sys.stderr`` (działa też z ``redirect_stderr``)."""
+
+    def __init__(self) -> None:
+        super().__init__()
+
+    @property
+    def stream(self):
+        return sys.stderr
+
+    @stream.setter
+    def stream(self, _value) -> None:
+        pass
+
+
+def configure_logging(level: int = logging.INFO) -> logging.Logger:
+    """
+    Skonfiguruj logger ``guides`` na ``stderr`` (``stdout`` zostaje czysty dla MCP stdio).
+
+    Wielokrotne wywołanie nie dubluje handlerów.
+
+    Args:
+        level: Poziom logowania (domyślnie ``logging.INFO``).
+
+    Returns:
+        logging.Logger: Główny logger pakietu ``guides``.
+    """
+    log = logging.getLogger("guides")
+    log.setLevel(level)
+    log.propagate = False
+    if not any(isinstance(h, _StderrHandler) for h in log.handlers):
+        handler = _StderrHandler()
+        handler.setFormatter(logging.Formatter("%(levelname)s %(name)s: %(message)s"))
+        log.addHandler(handler)
+    return log
