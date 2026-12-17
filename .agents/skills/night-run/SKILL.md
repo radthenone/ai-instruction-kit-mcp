@@ -23,12 +23,6 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
   kodu i nie odpalasz testów: Twój kontekst ma zostać mały.
 - **Komendy kitu uruchamiasz według klienta** (`/git-*`, `/review-*` i inne z argumentów
   lub promptu ticketu), by działały na modelu z frontmattera agenta, nie sesji:
-  - **Claude Code:** agent o nazwie komendy jest w `.claude/agents/<nazwa>.md` → **Agent**
-    tego typu bez parametru `model` (model bierze się z frontmattera); brak agenta →
-    **Skill**. Subagent ticketu uruchamiasz typem `night-run-ticket` (nie `general-purpose`). Subagent uruchamia kolejne komendy-agentów (do 3 poziomów,
-    `CLAUDE_CODE_MAX_SUBAGENT_SPAWN_DEPTH`), więc `/git-*` zostają wewnątrz subagenta
-    ticketu, a orkiestrator nie dostaje z nich tur. Sam `/night-run` działa w głównej
-    sesji (w Claude uruchamiany Skillem, nie Agentem): potrzebuje `CronCreate` i watchdoga.
   - **opencode:** komenda `/<nazwa>` z `.opencode/commands/kit-ai/` (model z frontmattera; `targets.opencode`); brak `model:` → model sesji.
   - **klienci bez modelu per agent** (Cursor, Codex, VS Code, Kiro, Kilo, Antigravity) →
     w T3 Code (karta T3 w użyciu) komendy kita (`/git-*`, `/review-*`, inne z `agents:`) działają na `targets.<host>.<tier>` z bloku `agents:` w Profilu; różny `providerInstanceId` lub `model` od targetu sesji → `delegate_task` (`isolation: shared`, `mode: wait`); równe `providerInstanceId` i `model` (różnica tylko w `options`) → inline, bez nowego wątku (w raporcie `options sesji`). Poza T3 Antigravity i Codex bez zmian (model sesji, zapisane jawnie); dla klientów bez typu agenta (Codex, VS Code, Antigravity, inline): wczytaj `night-run-ticket` (skill albo prompt klienta) i wykonaj go z parametrami zlecenia.
@@ -62,8 +56,8 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
 /night-run [--parallel] #N1 #N2 [implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>] [/headless <wykonawca> [--model …] [--timeout …] [--heartbeat …] "<treść>"] [/review-* …]
 ```
 
-`/goal` opcjonalny: noc działa sama. Wznawianie nocy = watchdog `.ai/night-run-watchdog.sh`
-+ tik `CronCreate` co 4 h (krok 7), nie warunek `/goal`. Domyślnie bez limitu pauz i bez
+`/goal` opcjonalny: noc działa sama. 
+ Domyślnie bez limitu pauz i bez
 końca nocy; cel z `pauzy: N` (po N-tej pauzie halt C), `koniec: HH:MM` (teraz ≥ koniec →
 halt C) albo `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, krok 6) je włącza. Pod `/goal` jego tekst to cel (niżej „Polecenia z tekstu celu”).
 
@@ -114,22 +108,7 @@ w `.ai/project.md`, jeśli jest; inaczej `dev` tylko wtedy, gdy `origin/dev` ist
 w tyle** za gałęzią domyślną (nie jest jej ścisłym przodkiem); inaczej gałąź domyślna repo.
 Gdy ostatnie scalone PR-y szły gdzie indziej — jedna linijka ostrzeżenia, wybór bez zmian.
 
-```bash
-git fetch --all --prune
-DEFAULT=$(gh repo view --json defaultBranchRef -q .defaultBranchRef.name)
-BASE=$(sed -n 's/^base:[[:space:]]*\([^[:space:]]*\).*/\1/p' .ai/project.md 2>/dev/null | head -1)
-if [ -z "$BASE" ]; then
-  BASE=$DEFAULT
-  if git rev-parse -q --verify origin/dev >/dev/null \
-     && ! { git merge-base --is-ancestor origin/dev "origin/$DEFAULT" \
-            && [ "$(git rev-parse origin/dev)" != "$(git rev-parse "origin/$DEFAULT")" ]; }; then
-    BASE=dev
-  fi
-fi
-LAST=$(gh pr list --state merged --limit 5 --json baseRefName -q '.[].baseRefName' \
-  | sort | uniq -c | sort -rn | awk 'NR==1{print $2}')
-[ -n "$LAST" ] && [ "$LAST" != "$BASE" ] && echo "uwaga: baza $BASE, ostatnie scalone PR-y szły do $LAST"
-```
+Pełny skrypt sprawdzenia: `.ai/night-run-reference.md` §1.
 
 `BASE` i powód („base: z project.md” / „dev aktywny” / „dev w tyle” / „brak dev”) → NIGHT-RUN REPORT.
 
@@ -196,7 +175,8 @@ nigdy tam (ani CTX, ani `## Stan`, ani logi pracy w tle).
 
 - **Sufiks CTX dla równoległych nocy:** dwie noce w tym samym repo i dniu (równoległe workspace'y)
   mają osobne katalogi CTX, `## Stan`, watchdogi i cron, i nie ruszają nawzajem swoich ticketów.
-  - **Cel `ctx: <sufiks>`** (np. `ctx: a`, `ctx: b`, `ctx: test`) → `CTX_DIR=~/.cache/night-run-<repo>-<data>-<sufiks>/`. Gdy katalog ten już istnieje, a jego `## Stan` ma krok ≠ `koniec`: jeśli wznawiasz przerwaną noc (ten sam proces/sesja lub cel ze wznowieniem) → kontynuujesz pracę od kroku z `## Stan`; jeśli to nowy start równoległej sesji, a trwa inna aktywna noc na tym sufiksie → zatrzymujesz start tej sesji — nie wykonujesz `CronDelete`, `TaskStop` ani `--report` dla tego katalogu (katalog CTX zajęty przez inną aktywną noc).
+  - **Cel `ctx: <sufiks>`** (np. `ctx: a`, `ctx: b`, `ctx: test`) → `CTX_DIR=~/.cache/night-run-<repo>-<data>-<sufiks>/`. Gdy katalog ten już istnieje, a jego `## Stan` ma krok ≠ `koniec`: jeśli wznawiasz przerwaną noc (ten sam proces/sesja lub cel ze wznowieniem) → kontynuujesz pracę od kroku z `## Stan`; jeśli to nowy start równoległej sesji, a trwa inna aktywna noc na tym sufiksie → zatrzymujesz start tej sesji — nie wykonujesz `--report`
+  dla tego katalogu (katalog CTX zajęty przez inną aktywną noc).
   - **Bez `ctx:`:** jeśli katalog dnia `~/.cache/night-run-<repo>-<data>/` istnieje, a jego `## Stan` ma krok ≠ `koniec` (noc w toku), to przydzielasz automatyczny sufiks `-b`, `-c`… (`CTX_DIR=~/.cache/night-run-<repo>-<data>-b/`, `...-c/` itd. — katalog tworzysz przez `mkdir`; jeśli już istnieje i jest w toku, sprawdzasz kolejny wolny lub z krokiem `koniec`) z linią w raporcie (`Sufiks CTX: automatyczny <sufiks> (noc w toku w <katalog>)`). Gdy katalog dnia nie istnieje lub ma krok `koniec`, to używasz bazowego `CTX_DIR=~/.cache/night-run-<repo>-<data>/` bez sufiksu.
 
 - **Nagłówek:** uruchom raz na noc w repo `kit-ai night-ctx` i wklej wynik **bez zmian** na
@@ -220,49 +200,6 @@ nigdy tam (ani CTX, ani `## Stan`, ani logi pracy w tle).
   oraz `coderabbit-rundy: #<N> <R>` (licznik rund po pushu ticketu #N w puli 6 rund wspólnej dla czerwonego CI i CodeRabbit; jedna linia, zastępowana przy każdym zapisie; zwiększany o jeden (`R+1`) przed każdym pushem naprawczym po czerwonym CI oraz przed pushem naprawczym z poprawkami po review CodeRabbit; cykle bez pusha, np. same odpowiedzi z uzasadnieniem, resolve nieaktualnych wątków lub bezpiecznik minor/nit, nie zwiększają `R`; linia innego ticketu nie dotyczy bieżącego ticketu, wtedy R = 0; przetrwa wznowienie i Clean Slate). Na starcie nowego ticketu (nie przy wznowieniu ani fallbacku tego samego ticketu) w tym zapisie ustaw `coderabbit-rundy: #<N> 0`; wartość zachowaj tylko przy wznowieniu i Clean Slate tego samego ticketu. Nadpisujesz **Ty**
   przy każdej zmianie kroku; tik czyta ją jako pierwszą. Przy każdym nadpisaniu `## Stan` najpierw czytasz aktualny plik i zachowujesz linie `coderabbit-rundy:`, `orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:` i `pr-watch:`.
 
-### 7. Watchdog i cron (tylko Claude Code)
-
-Orkiestrator budzi się tylko wtedy, gdy jest co robić. Tik kosztuje turę i cały kontekst,
-więc nie jest mechanizmem oczekiwania.
-
-- **Watchdog w tle (`.ai/night-run-watchdog.sh`, instalowany przy kliencie claude):** Wymaga `kit-ai` w PATH (weryfikacja `kit-ai host`; na VPS bez `uvx`). Bash
-  `run_in_background` z **jawnym `timeout: 7200000`** i pełną ścieżką repo: `bash "$(git rev-parse --show-toplevel)/.ai/night-run-watchdog.sh" "$CTX" 60 110`
-  (domyślnie próg anomalii 60 min, życie 110 min; cel `watchdog: próg N, życie M` (min)
-  zamienia te liczby, życie ≤ 110). Bez `timeout` Bash w tle dostaje domyślne 30 min
-  (1 800 000 ms) i ginie przed końcem życia — watchdog przestaje pilnować w kroku dłuższym
-  niż 30 min. Zależność: życie ≤ 110 min < `timeout` (7 200 000 ms = 2 h, maksimum Bash w tle). Skrypt śpi i
-  **nie budzi orkiestratora**, dopóki idzie praca: postępem jest zapis w katalogu CTX albo
-  w transkrypcie subagenta z `subagent: <id>`. Kończy się, czyli budzi orkiestratora
-  powiadomieniem o zakończeniu, tylko gdy:
-  - exit 1 `anomalia` — brak postępu > 60 min (subagent failed/bez hand-backu też → tik);
-  - exit 0 `halt` — nagłówek CTX bez znacznika generatora, brak `kit-ai` w PATH (dodaj do PATH; na VPS bez `uvx kit-ai`) albo `host=` ≠ `kit-ai host`
-    (sprawdzane przy każdym starcie i odnowieniu) → halt C z powodem z linii `halt:`;
-  - exit 0 `życie` — minęło 110 min → odnów (niżej);
-  - exit 0 `koniec nocy` — w `## Stan` jest `krok: koniec`;
-  - exit 0 `wznowienie po pauzie limitu` — wykrył komunikat limitu (429 / „session limit”)
-    w transkrypcie subagenta, zapisał otwartą pauzę do `## Stan` i spał do godziny resetu
-    z komunikatu + 5 min (bez godziny: co 30 min, przedłużane, gdy przyjdzie nowa linia
-    limitu). Zamyka pauzę `do <ts>` sam watchdog. Pauza limitu **nie jest** anomalią.
-- **Odnowienie w tej samej turze co start:** przy starcie ticketu, review, wznowienia i każdym
-  hand-backu, w tym samym wywołaniu narzędzi co Agent/Bash: `TaskStop` starego watchdoga
-  (`watchdog:` z `## Stan`, jeśli żyje), start nowego `run_in_background` z `timeout: 7200000`, zapis
-  `watchdog: <id>` do `## Stan`. Po wybudzeniu z pauzy sprawdź, że otwarta pauza ma
-  już `do <ts>` (zamyka ją watchdog); jeśli nie — dopisz `pauza limitu od X do <teraz>`, potem odnów.
-- **Jeden watchdog naraz:** przed odnowieniem sprawdź listę zadań w tle; działa → `TaskStop`,
-  nie dubluj.
-- **Cron co 4 h jako siatka:** cron łapie to, co ginie razem z sesją (watchdog) i pauzę
-  dłuższą niż życie watchdoga. **`CronList` przed `CronCreate`** — obowiązkowo, także przy wznowieniu sesji (cron przeżywa wznowienie i działa obok nowego): jest już cron dla tej nocy (dla tego `<CTX>`) o tym
-  harmonogramie → nic nie tworzysz. Inaczej `CronCreate`, recurring `57 */4 * * *`, z promptem
-  i wpisaną na sztywno ścieżką CTX: `night-run tik: przeczytaj sekcję „Tick watchdoga i crona” w /night-run
-  i „## Stan” w <CTX>, działaj wg niej.` Tik crona to tura z kontekstem, więc nie częściej niż co 4 h.
-- Bez `CronCreate` u klienta → ten krok pomiń (watchdog zostaje, jeśli jest Bash w tle).
-- Każde zakończenie nocy (wszystko MERGED, halt, raport) zaczyna się od `CronDelete`
-  i `TaskStop` watchdoga.
-
-**Powiadomienie „is waiting on its own background work” (tylko Claude Code):** gdy przyjdzie,
-orkiestrator **nie wywołuje żadnych narzędzi** i odpowiada jedną linią, np.
-`ok — czekam na koniec pracy w tle`. To nie jest sygnał do statusu, `## Stan` ani
-`ListAgents`; kolejkę napędza powiadomienie o zakończeniu subagenta; watchdog i cron łapią tylko anomalie.
 
 ## Łańcuch na ticket — dokładnie ten
 
@@ -330,32 +267,9 @@ Nadpisania: merge-mimo-spec, merge-mimo-wątków | brak
 Polecenia z celu dla ticketu: <tekst | brak>
 Język wyjścia: <language>
 ```
-## Testy — piramida po zależności, nie po warstwie
+## Testy i VPS
 
-Poziomy: **unit** (bez bazy) · **integration-db** (`django_db`: ORM, endpointy, webhooki) ·
-**integration** (żywe usługi, marker `integration`) · **e2e** (Playwright lub runner z repo).
-
-- Zewnętrzne API płatności i podobne zawsze atrapą.
-- **Nowe e2e** tylko gdy issue tego wymaga **i** runner jest w repo; inaczej „test przepływu
-  na API”, tak nazwany w raporcie. Na VPS piszesz, ale nie uruchamiasz (guard) —
-  „nieuruchomione lokalnie (VPS), weryfikuje CI” w raporcie i PR.
-- Liczby **z komend**: `pytest <pliki> -m <marker> --co -q`; brak markerów → per plik
-  + „brak markerów”. Do opisu PR i `Final report`.
-
-## VPS (tylko przy `Host: vps` w nagłówku CTX)
-
-- Krok odrzucony przez guard (`server-guard:`) → w CTX „tylko CI”, lokalnie idzie reszta.
-- Nowa zależność: aktualizujesz **tylko lockfile** formą dozwoloną przez guard —
-  `uv lock --no-build`, `uv add|remove <pkg> --no-sync --no-build`,
-  `npm install --package-lock-only --ignore-scripts`,
-  `pnpm install --lockfile-only --ignore-scripts`,
-  `bun install` / `i` / `add` / `remove` z `--lockfile-only --ignore-scripts`. Każda inna forma to deny; nie
-  obchodzisz go instalacją. Yarn nie ma trybu lock-only — nowa zależność yarn idzie
-  przez `needs-local`.
-- Gdy aktualizacja samego locka pada, bo paczka wymaga builda (uv „no build”,
-  odpowiednik npm/pnpm/bun) → traktujesz to jak blokujący deny z #315: `needs-local`
-  i komentarz z nazwą paczki i powodem. Nie próbujesz `uv sync` / pełnej instalacji.
-- Brak CI = brak merge (krok 6 w `night-run-ticket`); nowe e2e: sekcja „Testy”.
+Piramida testów (unit → integration-db → integration → e2e) oraz reguły pracy na VPS (`Host: vps` — zakaz e2e, formy lock-only dla zależności, `uv run --no-sync`, obsługa `server-guard:` i `needs-local`): `.ai/night-run-reference.md` §2–§3. Na VPS e2e piszesz, ale nie uruchamiasz („nieuruchomione lokalnie (VPS), weryfikuje CI” w raporcie i PR).
 
 ## Zakazy
 
@@ -395,7 +309,7 @@ Przy wyczerpaniu puli 5 lub 6 albo zadziałaniu bezpiecznika pętli: przy `clean
 
 **halt** (przypadek C): czerwona gałąź bazowa, awaria CI/infrastruktury, brak sekretów,
 nagłówek CTX bez znacznika `kit-ai night-ctx` albo `host=` ≠ `kit-ai host` (zgłasza watchdog).
-U klientów bez `CronCreate` także limit API; w Claude Code limit API to przypadek D, nie C.
+U klientów bez `CronCreate` także limit API;
 
 **Limity:** pauzy limitu bez limitu liczby, chyba że cel ustawia `pauzy: N` (po N-tej → halt C); 2 wznowienia na ticket (inne przyczyny) → needs-human.
 
@@ -427,15 +341,8 @@ tickety B i C są w zasięgu.
 - **A — tylko ten ticket:** raport na issue, bez merge, następny ticket.
 - **B — część listy:** raport na issue + na każdym zależnym `needs-human: czeka na
   odpowiedzi z #N`; robisz tylko tickety spoza zasięgu.
-- **C — wszystko:** `CronDelete` i stop watchdoga, potem `night-run halted: <powód>` na pierwszym issue,
-  NIGHT-RUN REPORT, koniec.
-- **D — pauza limitu (tylko Claude Code, 429 / „session limit”):** watchdog zapisał otwartą
-  pauzę do `## Stan` i spał; budzi Cię powiadomienie „wznowienie po pauzie limitu”. Zamknij
-  pauzę w `## Stan` (`do <teraz>`), sprawdź limit z celu (`pauzy: N`, przekroczony → halt C)
-  i `koniec:` (teraz ≥ koniec → halt C); inaczej odnów watchdoga i wznów łańcuch od kroku
-  z `## Stan`. Bez zmiany stanu w CTX nie wznawiaj ticketu, który już ma MERGED.
-  Hand-back „pauza wykonawcy do <ISO>” (kod 75 wrappera): zapisz pauzę jak wyżej i odnów watchdoga;
-  po wznowieniu ponowny `/headless` dla tego ticketu od kroku 2–3 w `night-run-ticket`. Pauza wykonawcy nie liczy się do wznowień ticketu.
+- **C — wszystko:**
+  `night-run halted: <powód>` na pierwszym issue, NIGHT-RUN REPORT, koniec.
 
 - **E — finding blokujący i pule rund** (Spec High niezałatwiony po ponownym sprawdzeniu; potwierdzona, nierozwiązana uwaga review orkiestratora po wyczerpaniu sufitu 5 (E); otwarte wątki bota CodeRabbit po wyczerpaniu sufitu 6 (E); R = 6 bez review bieżącego head po limicie (E); bezpiecznik oscylacji (E)): PR zostaje otwarty bez merge, issue zostaje otwarte, krok 8 w `night-run-ticket` pominięty. Komentarz na issue `needs-human: …` (zawiera link do PR) pisze orkiestrator. Etykieta: `ready-for-agent` → `ready-for-human`, zgodnie z regułą „pozostałe przypadki needs-human” niżej. Zasięg jak w „Zasięg”: zależne tickety dostają `needs-human: czeka na odpowiedzi z #N` (jak B), kolejne niezależne idą dalej.
 
@@ -456,77 +363,10 @@ Niejasność odwracalna (nazwa, kształt odpowiedzi endpointu, wartość domyśl
 pieniędzy, danych osobowych ani migracji usuwającej dane → najbezpieczniejsze założenie, jako
 Q z przyjętą odpowiedzią w opisie PR. Blokuje tylko to, czego nie da się cofnąć.
 
-### Format raportu needs-human (komentarz na issue)
+### Format raportu needs-human i Karta eskalacji
 
-```markdown
-needs-human: <jedno zdanie, co stoi>
+Szablony komentarza `needs-human — #<N>` oraz `Karty eskalacji` (przy wyczerpanym sufcie rund albo circuit breakerze; pola: `Co zaimplementowano`, `Na czym utknął`, `Hipoteza`, `PR`, `Wątek T3`): `.ai/night-run-reference.md` §5–§6. Po needs-human orkiestrator od razu bierze kolejne niezależne issue; blokuje tylko relacja `blocked_by`.
 
-Q1. <pytanie>
-- Opcje: a) … b) …
-- Moja rekomendacja: … bo …
-- Konsekwencja wyboru: …
-
-Q2. …
-
-Sprawdzone: <pliki, ADR, testy, komendy z wynikiem>
-Wpływ: blokuje #X, #Y · nie blokuje #Z
-Stan kodu: branch <nazwa> wypchnięty / porzucony
-Wywołanie headless: <wiersz JSON z ostatniej linii wyjścia wrappera; bez wywołania → n/d>
-```
-
-### Karta eskalacji
-
-Przy wyczerpanym sufcie rund albo circuit breakerze komentarz na issue to karta, nie zrzut logów:
-
-```markdown
-needs-human: <jedno zdanie, co stoi>
-
-Co zaimplementowano: <zmiany i commity na branchu>
-Na czym utknął: <dokładny błąd albo test>
-Hipoteza: <prawdopodobna przyczyna, np. brak mocka, brak migracji>
-PR: <link do pull requesta ticketu>
-Wątek T3: <link wątku sesji ticketu; poza T3 Code → n/d>
-```
-
-Po needs-human orkiestrator od razu bierze kolejne niezależne issue; blokuje tylko relacja `blocked_by`.
-
-## Tick watchdoga i crona (tylko Claude Code)
-
-Gdy watchdog skończy się (anomalia, życie, wznowienie po pauzie, halt) albo cron wywoła tik,
-robisz tik. To jedyny moment, w którym orkiestrator budzi się bez pracy do wykonania.
-Najpierw zaległe powiadomienia, potem status subagenta z `## Stan` (`ListAgents`):
-
-- watchdog `halt` (nagłówek CTX nie z generatora / rozjazd Host) → przypadek C z powodem
-  z linii `halt:`; nie odnawiasz watchdoga;
-- watchdog `życie` albo tik crona, a subagent działa → odnów watchdoga
-  (`TaskStop` + start z `timeout: 7200000` + `watchdog:` w `## Stan`); cron bez zmian: jedna linia „ok”, koniec tiku;
-- wznowienie po pauzie → zamknij pauzę w `## Stan`, potem jak w przypadku D i odpala watchdoga;
-- hand-back „pauza wykonawcy do <ISO>” → jak w przypadku D (pauza w `## Stan`, odnów watchdoga);
-  po wznowieniu ponowny `/headless` dla tego ticketu (krok 2–3 w `night-run-ticket`), pauza nie liczy się do wznowień ticketu;
-- failed albo zakończony bez hand-backu → `SendMessage` na jego id; gdy się nie da → nowy
-  subagent ticketu „kontynuuj z brancha `<branch>`: sprawdź `git log` / PR, dokończ od kroku X”
-  (fallback obowiązkowy — `SendMessage` po 429 może nie zadziałać);
-- działa, ale bez zmian w gicie i PR dłużej niż próg anomalii watchdoga (§7) (`git log -1 --format=%ct` na branchu +
-  ostatni check) → `TaskStop`, potem wznowienie jak wyżej;
-- nic nie działa, a noc nieskończona (także przerwana tura orkiestratora) → łańcuch od kroku
-  z `## Stan` (przypadek D).
-- restart hosta / `kill` sesji: CTX i `## Stan` przetrwały w `~/.cache` — łańcuch od kroku
-  z `## Stan`, praca od ostatniego commitu. Wznów sesję (`claude --continue`) albo nowy
-  `/night-run`: czyta `## Stan`, `CronList` przed `CronCreate`, odpala watchdoga, gdy go nie ma.
-
-## Pomiar kosztu ticketu (tylko Claude Code)
-
-Po tickecie mierzysz koszt sesji pojedynczym poleceniem `kit-ai retro scan`:
-
-```bash
-kit-ai retro scan --session <sesja>
-```
-
-Wynik podaje koszt tokenów Sesji (tury, wejście, cache, wyjście, maks. kontekst) i zapisuje metryki w `${XDG_CACHE_HOME:-~/.cache}/kit-ai/retro/<repo>/<sesja>.jsonl` jako jedyne źródło kosztu Sesji (#409).
-Model per krok: `meta.json` subagenta (`$HOME/.claude/projects/<projekt>/<sesja>/subagents/agent-<id>.meta.json`) i transkrypt (`message.model`) → kolumna `Model` w NIGHT-RUN REPORT; fallback jako `<komenda>: skill (sesja)`.
-Czas = wall-clock. Inny klient → „brak transkryptu”. Z `/headless` albo review z argumentów dopisz „koszt bez wykonawcy headless i review w sesji głównej”.
-
-**Orkiestrator:** to samo wywołanie `kit-ai retro scan --session <sesja_orkiestratora>` na sesji głównej; do raportu idą jego tury i `cache_read`.
 
 ## Retro
 
@@ -606,18 +446,5 @@ przeciw tym ścieżkom. Lista do decyzji człowieka; issue nie zakładasz. Brak 
 
 **Design-files push:** gdy `.ai/design.json` istnieje, a PR zmergowany tej nocy zmienił pliki w ścieżce klucza `design-tokens` (`.ai/project.md ## Ścieżki`) albo w katalogach ścieżek z `assets` (`.ai/design.json`), wpisz do pola „Design: wymaga design-files push” numer PR i zmienione pliki. Pliki PR: `gh api repos/<owner>/<repo>/pulls/<PR>/files --jq '.[].filename'`, przeciw tym ścieżkom. Brak takich PR → „brak”; brak `.ai/design.json` → „n/d — brak .ai/design.json”. Brak klucza `design-tokens` w `## Ścieżki` → część tokenową opisz jako „n/d — brak `design-tokens` w ## Ścieżki”, a część z `assets` sprawdź normalnie. Nowego issue nie zakładasz, wzorem follow-upu `design: layout`; `design-files push` uruchamia człowiek, a zapis do DS wymaga akceptacji karty.
 
-**Follow-up „zaprojektuj layout”** (sesję designu robi człowiek w Claude Code — Claude Design,
-`/design-sync`; przebieg w `docs/agents/design-handoff.md`). Zmergowany ticket **bez**
-`design: *` dodał plik w `routes-web` / `routes-mobile` → po merge'u zakładasz issue:
-
-- tytuł: `refactor: design layout for <ekran>` (`refactor` ↔ `type: refactor` ↔ branch
-  `refactor/N-…`);
-- body: link do PR, route, komponenty sekcji z diffa, odnośnik do formatu speca w bundlu
-  (`stack:frontend:ui-structure`), linia „Sesja designu: Claude Code”;
-- etykiety (tylko istniejące w `gh label list --limit 200`): `design: layout`,
-  `ready-for-human`, `type: refactor`, `scope: frontend:web` albo `scope: frontend:mobile`.
-
-Brak `routes-*`, etykiety `design: layout` albo `--dry-run` → tylko wiersz w „Nowe ekrany”;
-tam kolumna `Follow-up` z numerem issue.
 
 Każdy ticket z listy ma w tabeli dokładnie jeden wiersz. Brak dowodu = ticket nie jest skończony.

@@ -1,6 +1,6 @@
 ---
 name: @KIT_NAME_PREFIX@pr-stats
-description: Inspekcja otwartych PR-ów — tabela stanu CI/checks, analiza ryzyk i konfliktów, rekomendowane akcje i blokery merge. Wywołuj jako @KIT_CMD_PREFIX@pr-stats.
+description: Inspekcja otwartych PR-ów — tabela stanu CI/checks, analiza ryzyk i konfliktów, rekomendowane akcje i blokery merge. Use when @KIT_CMD_PREFIX@pr-stats, "status PR-ów", "co wisi na PR", "sprawdź otwarte PR-y". Wywołuj jako @KIT_CMD_PREFIX@pr-stats.
 model-tier: light
 classification: procedure
 ---

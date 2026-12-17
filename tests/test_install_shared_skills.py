@@ -21,6 +21,7 @@ from install_shared_skills import (  # noqa: E402
     DEGRADED_CLIENTS,
     NATIVE_CLIENTS,
     install_degraded,
+    _resolve_for_client,
     install_native,
     iter_skills,
     parse_frontmatter,
@@ -198,6 +199,22 @@ class TestInstall(unittest.TestCase):
 
         covered = NATIVE_CLIENTS | set(DEGRADED_CLIENTS)
         self.assertEqual(sorted(covered), sorted(KNOWN_CLIENTS))
+
+
+    def test_resolve_for_client_resolves_skill_prefix_and_client_blocks(self) -> None:
+        """``_resolve_for_client`` podstawia ``@KIT_SKILL_PREFIX@`` i filtruje bloki klienta."""
+        raw = "Użyj @KIT_SKILL_PREFIX@kit-retro\n<!-- clients: claude -->\nTylko Claude\n<!-- /clients -->\n"
+        opencode_out = _resolve_for_client(raw, "opencode")
+        self.assertIn("Użyj /kit-ai/kit-retro", opencode_out)
+        self.assertNotIn("Tylko Claude", opencode_out)
+        claude_out = _resolve_for_client(raw, "claude")
+        self.assertIn("Użyj /kit-retro", claude_out)
+        self.assertIn("Tylko Claude", claude_out)
+
+    def test_resolve_for_client_rejects_orphaned_closing_tag(self) -> None:
+        """Osierocony ``<!-- /clients -->`` w skillu podnosi ``ValueError``."""
+        with self.assertRaises(ValueError):
+            _resolve_for_client("A\n<!-- /clients -->\n", "codex")
 
 
 if __name__ == "__main__":

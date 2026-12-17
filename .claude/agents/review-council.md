@@ -1,6 +1,8 @@
 ---
 name: review-council
 description: "Rada trzech delegatów dyskutujących w rundach o zmianie lub architekturze. Use when /kit-ai:review-council, council, rada modeli. Wywołuj jako /kit-ai:review-council."
+readonly: true
+disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: claude-haiku-5-5
 effort: max
 ---

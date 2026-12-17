@@ -57,7 +57,7 @@ Zanim cokolwiek powiesz, czytaj. Nie pytaj o nic, czego możesz dowiedzieć się
 | Co | Po co | Komenda |
 | --- | --- | --- |
 | Istniejące skille | Czy to już jest; jak wyglądają sąsiedzi | `ls templates/shared/skills/ templates/cursor/skills/` |
-| Agenci | Kolizja nazw — u pięciu klientów lądują w tym samym katalogu | `ls templates/shared/agents/` |
+| Agenci | Kolizja nazw — u 4 z 5 docelowych klientów (6 z 8 wspieranych) lądują w tym samym katalogu | `ls templates/shared/agents/` |
 | Konwencje repo | Czy pomysł nie łamie ustalonych zasad | `cat AGENTS.md` |
 | Istniejące issue | Czy to już zgłoszone | `gh issue list --state all --search "<słowa>" --limit 20` |
 | Etykiety | Żeby nie wymyślać nieistniejących | `gh label list --limit 50` |
@@ -137,7 +137,7 @@ Assignee   @me                            [brak przy --no-assign]
 Rodzic     brak                           [#88 przy --parent]
 Katalog    templates/shared/skills/<name>/
 Zasoby     brak | references/ scripts/ assets/
-Klienci    wszyscy (3 natywnie, 5 przez degradacje do komendy)
+Klienci    docelowi (5: 3 natywnie, 2 przez degradacje; all: 8 — 4 natywnie, 4 degradacja)
 ──────────────────────── TRESC ─────────────────────────────────
 
 ## Co ma dzialac

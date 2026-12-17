@@ -46,7 +46,7 @@ class NightRunRetroStepTests(unittest.TestCase):
     def test_retro_is_last_step_before_report(self) -> None:
         step = retro_step(self.text)
         self.assertEqual(re.findall(r"^## ", step[len("## Retro") :], re.MULTILINE), [])
-        self.assertLess(self.text.index("## Pomiar kosztu ticketu"), self.text.index(RETRO_HEADING))
+        self.assertLess(self.text.index("## Tick watchdoga i crona oraz Pomiar kosztu"), self.text.index(RETRO_HEADING))
 
     def test_step_scans_then_classifies_with_skill(self) -> None:
         step = retro_step(self.text)

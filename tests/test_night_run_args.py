@@ -91,7 +91,7 @@ class TestNightRunArgs(unittest.TestCase):
         self.assertIn("findingi review w języku Profilu", prompt_sec)
 
     def test_cost_note_for_headless_and_inline_review(self) -> None:
-        self.assertIn("koszt bez wykonawcy headless i review w sesji głównej", self.text)
+        self.assertIn("koszt bez wykonawcy headless i review w sesji głównej", (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8"))
 
     def test_report_lists_executor_and_review(self) -> None:
         self.assertIn("| Ticket | Stan | Wykonawca | Review | Model | Dowód |", self.text)

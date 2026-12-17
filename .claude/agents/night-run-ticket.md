@@ -1,6 +1,6 @@
 ---
 name: night-run-ticket
-description: "Subagent ticketu dla procedury /kit-ai:night-run — wykonuje pojedyncze issue pod nadzorem orkiestratora."
+description: "Subagent ticketu dla procedury /kit-ai:night-run — wykonuje pojedyncze issue pod nadzorem orkiestratora. Nie wywołuj samodzielnie w głównej sesji — uruchamiany wyłącznie przez orkiestratora /kit-ai:night-run."
 model: claude-haiku-5-5
 effort: max
 ---
@@ -148,6 +148,7 @@ Kroki:
 - **Przed pushem: 5 rund.** Licznik rusza tylko przy findingu High/Medium z `review-bugbot`, `/open-code-review-delegate`, `review-edge` albo Spec. Uwagi Low idą do listy w body PR i nie zużywają rundy z tej puli. Wyczerpanie puli 5 rund przy nierozwiązanych uwagach High/Medium → przy `clean-slate: on` hand-back `clean-slate` (Clean Slate przed needs-human); bez `clean-slate: on` → needs-human (przypadek E) z kartą eskalacji.
 - **Po pushu: 6 rund dla czerwonego CI.** Runda to push z poprawką. Czerwone CI dzieli pulę 6 rund po pushu; wątki CodeRabbit wchodzą do tej puli tylko przy `integrations: coderabbit`. Wyczerpanie puli 6 rund z otwartymi wątkami albo czerwonym CI → przy `clean-slate: on` hand-back `clean-slate` (Clean Slate przed needs-human); bez `clean-slate: on` → needs-human (przypadek E, w tym R = 6 bez review bieżącego head po limicie) z kartą eskalacji. Po wyczerpaniu sufitu zero otwartych wątków przy zielonym CI kończy rundy bez eskalacji; czerwone CI po wyczerpaniu sufitu → przy `clean-slate: on` hand-back `clean-slate`; bez `clean-slate: on` lub po wyczerpaniu Clean Slate: czerwone CI po wyczerpaniu sufitu → needs-human, nawet bez otwartych wątków.
 - **Twardy sufit kosztu:** domyślnie 11 delegacji na ticket (5 + 6). Z `clean-slate: on` 12 delegacji na ticket (5 + 6 + 1 Clean Slate). Po nim zawsze stop.
+**Sufit napraw per ticket (przed przejściem do Clean Slate):** domyślnie 11 delegacji na ticket (5 + 6); z `clean-slate: on` 12 delegacji na ticket (5 + 6 + 1 Clean Slate).
 **Cztery bezpieczniki przeciw pętli (zatrzymują pracę przed 6. rundą):**
 Każdy z nich zatrzymuje pracę przed wyczerpaniem puli 6 rund po pushu:
 1. ten sam plik i miejsce wraca w nowym wątku 2 razy (oscylacja) → przy `clean-slate: on` hand-back `clean-slate`; bez niego needs-human (przypadek E / bezpiecznik oscylacji);

@@ -15,7 +15,7 @@ import json
 import sys
 from pathlib import Path
 
-from command_prefix import read_values, resolve
+from command_prefix import filter_client_blocks, read_values, resolve, skill_prefix_for
 from frontmatter import parse_frontmatter
 
 MANIFEST = Path(__file__).resolve().parents[1] / "manifest.yaml"
@@ -50,6 +50,8 @@ def render_opencode(meta: dict[str, str], body: str) -> str:
 def render_claude(meta: dict[str, str], body: str) -> str:
     # Skill pluginu skills-dir: .claude/skills/kit-ai/skills/<name>/SKILL.md,
     # wywołanie /kit-ai:<name>. `readonly:` to pole subagentów, nie skilli.
+    # Skille pluginu działają w głównej sesji, więc celowo nie dostają `model:`, `effort:`
+    # ani `disallowedTools:` — w przeciwieństwie do subagentów `.claude/agents/*.md` (ADR-0018).
     lines = []
     for key, value in meta.items():
         if key == "readonly":
@@ -101,8 +103,15 @@ def main(argv: list[str]) -> int:
             dest = dest_dir / "skills" / src.stem / "SKILL.md"
         else:
             dest = dest_dir / (src.stem + suffix if suffix else src.name)
-        text = resolve(
-            src.read_text(encoding="utf-8"), sigil=sigil, namespace=namespace, name_prefix=name_prefix
+        text = filter_client_blocks(
+            resolve(
+                src.read_text(encoding="utf-8"),
+                sigil=sigil,
+                namespace=namespace,
+                name_prefix=name_prefix,
+                skill_prefix=skill_prefix_for(fmt, sigil, namespace),
+            ),
+            fmt,
         )
         meta, body = parse_frontmatter(text)
         out = renderer(meta, body)

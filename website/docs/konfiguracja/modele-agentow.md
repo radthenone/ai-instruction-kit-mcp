@@ -47,11 +47,12 @@ Reload dopisuje brakujących agentów kita do klasy z szablonu i usuwa nazwy spo
 
 | Klient | Obsługa | Gdzie | Format nazwy |
 |---|---|---|---|
-| Claude Code | tak | frontmatter `.claude/agents/<agent>.md` | id modelu albo alias: `haiku`, `sonnet`, `opus`, `fable` |
+| Claude Code (subagenty) | tak | frontmatter `.claude/agents/<agent>.md` | id modelu albo alias: `haiku`, `sonnet`, `opus`, `fable` |
+| Claude Code (skille pluginu) | nie (celowo) | `.claude/skills/kit-ai/skills/<agent>/SKILL.md` | działa w sesji głównej; dziedziczy jej `model` i `effort` (bez `model:`, `effort:`, `disallowedTools:`) |
 | opencode | tak | `.opencode/commands/kit-ai/<agent>.md` | `provider/model`, a przy `variant` sufiks `#<variant>` |
 | Cursor, Codex, VS Code, Kiro, Kilo, Antigravity | nie | pole pomijane | |
 
-Claude przyjmuje alias wyprowadzany z id modelu. Nieznane id oznacza model sesji. Opcje dostawcy: `effort` (Claude), `variant` (opencode), `thought_level` (Antigravity), `reasoningEffort` (Codex).
+Claude przyjmuje alias wyprowadzany z id modelu. Nieznane id oznacza model sesji. Opcje dostawcy: `effort` (Claude), `variant` (opencode), `thought_level` (Antigravity), `reasoningEffort` (Codex). Dla agentów z `readonly: true` kopia w `.claude/agents/<agent>.md` dostaje także `disallowedTools: Write, Edit, MultiEdit, NotebookEdit`.
 
 ## Błędy, które przerywają reload
 

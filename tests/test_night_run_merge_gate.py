@@ -136,15 +136,17 @@ class TestNightRunMergeGate(unittest.TestCase):
         self.assertIn("hand-back z Q1/Q2", self.prompt)
 
     def test_escalation_card_sections(self) -> None:
-        card = _section(self.text, "### Karta eskalacji", "## Tick watchdoga")
+        ref_text = (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
+        card = _section(ref_text, "## 6. Karta eskalacji", "## 7. Watchdog")
         for field in ("Co zaimplementowano:", "Na czym utknął:", "Hipoteza:", "Wątek T3:"):
             self.assertIn(field, card)
         self.assertRegex(card, r"(?:^| )PR: <[^>]*pull request[^>]*>")
 
     def test_queue_continues_after_needs_human(self) -> None:
-        card = _section(self.text, "### Karta eskalacji", "## Tick watchdoga")
-        self.assertIn("od razu bierze kolejne niezależne issue", card)
-        self.assertIn("blokuje tylko relacja `blocked_by`", card)
+        ref_text = (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
+        card = _section(ref_text, "## 6. Karta eskalacji", "## 7. Watchdog")
+        self.assertIn("od razu bierze kolejne niezależne issue", self.text)
+        self.assertIn("blokuje tylko relacja `blocked_by`", self.text)
 
     def test_escalation_after_ceiling_requires_open_threads(self) -> None:
         self.assertIn("Wyczerpanie puli 6 rund z otwartymi wątkami albo czerwonym CI", self.prompt)

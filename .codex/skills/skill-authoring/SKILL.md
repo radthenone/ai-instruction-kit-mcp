@@ -29,8 +29,10 @@ templates/shared/skills/<nazwa>/
 skilli — nie pole `name:` z frontmatter. Trzymaj oba zgodne, żeby skill nazywał
 się tak samo wszędzie.
 
-Nazwa nie może kolidować z agentem z `templates/shared/agents/` — u pięciu klientów
-obie rzeczy lądują w tym samym katalogu komend i druga nadpisze pierwszą.
+Nazwa nie może kolidować z agentem z `templates/shared/agents/` — u czterech z pięciu
+docelowych klientów (`codex`, `vscode`, `antigravity`, `opencode`) oraz u `kiro` i `kilo`
+(łącznie u sześciu z ośmiu wspieranych) obie rzeczy lądują w tym samym katalogu komend
+i druga nadpisze pierwszą.
 
 ## Frontmatter
 
@@ -122,23 +124,24 @@ projektu. Skill opisany zdaniem musi dać się z tego zdania w całości przewid
 
 ## Co się stanie z twoim skillem u innych klientów
 
-`scripts/install_shared_skills.py` rozkłada `templates/shared/skills/` na osiem
-klientów. Cztery czytają skille natywnie, cztery nie mają takiego formatu:
+`scripts/install_shared_skills.py` rozkłada `templates/shared/skills/` na ośmiu
+wspieranych klientów (w tym pięciu docelowych: `claude`, `codex`, `vscode`, `antigravity`, `opencode` —
+trzej z nich czytają skille natywnie, dwaj przez degradację):
 
 | Klient | Gdzie ląduje | Jak działa |
 | --- | --- | --- |
 | claude | `.claude/skills/` | natywnie, z zasobami |
-| cursor | `.cursor/skills/` | natywnie, z zasobami |
-| antigravity | `.agents/skills/` | natywnie, z zasobami |
 | codex | `.codex/skills/` | natywnie, z zasobami |
+| antigravity | `.agents/skills/` | natywnie, z zasobami |
 | vscode | `.github/prompts/` | degradacja: komenda `/nazwa` |
-| kiro | `.kiro/agents/` | degradacja: komenda `/nazwa` |
-| kilo | `.kilocode/workflows/` | degradacja: komenda `/nazwa` |
 | opencode | `.opencode/commands/kit-ai/` | degradacja: komenda `/kit-ai/nazwa` |
+| cursor (wspierany) | `.cursor/skills/` | natywnie, z zasobami |
+| kiro (wspierany) | `.kiro/agents/` | degradacja: komenda `/nazwa` |
+| kilo (wspierany) | `.kilocode/workflows/` | degradacja: komenda `/nazwa` |
 
 Degradacja ma dwa skutki, z którymi trzeba pisać: skill przestaje odpalać się sam
 (ktoś musi wpisać `/nazwa`) i **gubi wszystko poza `SKILL.md`** — komenda to jeden
-plik. Skill, którego sens leży w `scripts/`, będzie w połowie klientów wydmuszką.
+plik. Skill, którego sens leży w `scripts/`, będzie u klientów bez natywnych skilli wydmuszką.
 Jeśli tak wychodzi, przemyśl, czy to nie powinien być agent.
 
 Instalator ostrzega o gubionych katalogach na stderr. Traktuj to ostrzeżenie jako
@@ -151,4 +154,4 @@ sygnał projektowy, nie szum.
 - `SKILL.md` poniżej ~500 linii, nadmiar w `references/`
 - treść nie powtarza warunków odpalenia
 - skill przeżywa degradację do jednego pliku, albo świadomie z niej rezygnuje
-- `bootstrap-project.sh --clients all` instaluje go u wszystkich ośmiu klientów
+- `bootstrap-project.sh --clients all` instaluje go u wszystkich wspieranych klientów (w tym u pięciu docelowych)
