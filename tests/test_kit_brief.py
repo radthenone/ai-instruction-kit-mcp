@@ -59,7 +59,7 @@ class TestKitBrief(unittest.TestCase):
 
         instructions = server.build_instructions(resolved)
 
-        self.assertRegex(instructions, r"Zadanie kodowe:\*\*.*src/.*tests/")
+        self.assertRegex(instructions, r"Zadanie kodowe:\*\*.*plików projektu.*kod, testy")
         self.assertRegex(instructions, r"Zadanie proceduralne:\*\*.*git-\*.*review-\*.*night-run")
 
         self.assertRegex(instructions, r"pierwszą edycją.*get_overlay")
@@ -84,7 +84,7 @@ class TestKitBrief(unittest.TestCase):
         instructions = server.build_instructions(resolved)
 
         self.assertIn("## Task classification and MCP rules (#307, #324)", instructions)
-        self.assertRegex(instructions, r"Coding task:\*\*.*src/.*tests/")
+        self.assertRegex(instructions, r"Coding task:\*\*.*project files.*code, tests")
         self.assertRegex(instructions, r"Procedural task:\*\*.*git-\*.*review-\*.*night-run")
         self.assertIn("get_overlay", instructions)
         self.assertIn("in English", instructions)
@@ -134,7 +134,7 @@ class TestKitBrief(unittest.TestCase):
         self.assertIn("Host: `vps`", output)
         self.assertIn("get_overlay", output)
         self.assertIn("Args/Returns", output)
-        self.assertIn("src/", output)
+        self.assertIn("plików projektu", output)
         self.assertIn("git-*", output)
         self.assertIn("lockfile-only", output)
 

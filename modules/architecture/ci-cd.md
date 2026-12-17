@@ -70,7 +70,7 @@ jobs:
     steps:
       - name: Verify OpenAPI / generated client
         run: |
-          task ovral:generate
+          task orval:generate
           git diff --exit-code frontend/src/api/generated/
 ```
 
@@ -79,7 +79,7 @@ jobs:
 Po zmianie serializerów / viewsetów:
 
 1. Backend generuje / aktualizuje schema.
-2. `task ovral:generate`
+2. `task orval:generate`
 3. CI: `git diff --exit-code` na `frontend/src/api/generated/` — brak driftu.
 
 Zapobiega mergowi PR z rozjechanym kontraktem FE/BE.

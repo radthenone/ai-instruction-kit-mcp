@@ -2,12 +2,6 @@
 
 This supplements the root `AGENTS.md` with a repo-local ECC baseline.
 
-## Repo Skill
-
-- Repo-generated Codex skill: `.agents/skills/ai-instruction-kit-mcp/SKILL.md`
-- Claude-facing companion skill: `.claude/skills/ai-instruction-kit-mcp/SKILL.md`
-- Keep user-specific credentials and private MCPs in `~/.codex/config.toml`, not in this repo.
-
 ## MCP Baseline
 
 Treat `.codex/config.toml` as the default ECC-safe baseline for work in this repository.

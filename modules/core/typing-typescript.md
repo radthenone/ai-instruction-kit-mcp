@@ -13,7 +13,7 @@
 frontend/src/api/generated/   ← NIE edytuj ręcznie
 ```
 
-- Po zmianie schema: `task ovral:generate` → `task lints:frontend:typecheck`.
+- Po zmianie schema: `task orval:generate` → `task lints:frontend:typecheck`.
 - Hooki TanStack Query typują `data` z generated types:
 
 ```typescript

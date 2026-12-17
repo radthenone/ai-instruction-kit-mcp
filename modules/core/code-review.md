@@ -108,7 +108,7 @@ Szablon dla projektów: `templates/cursor/BUGBOT.md`.
 Przykłady reguł (dashboard lub BUGBOT.md):
 
 - Zmiana `backend/**` bez testów → blocking bug.
-- Zmiana serializerów/viewsetów bez `task ovral:generate` → blocking bug.
+- Zmiana serializerów/viewsetów bez `task orval:generate` → blocking bug.
 - `eval()`, `exec()`, hardcoded secrets → blocking bug.
 - Import GPL w lockfile → compliance bug.
 
@@ -148,7 +148,7 @@ Wymagane checks:
 | Drobna poprawka, 1–2 pliki | lint + typecheck + `@KIT_CMD_PREFIX@review-bugbot` |
 | Feature / refactor | Bugbot + stack review (BE/FE) przed pushem |
 | Auth, ACL, płatności, webhooki | `@KIT_CMD_PREFIX@review-security` + Bugbot na PR |
-| Kontrakt API (`codegen: orval`) | lint + `task ovral:generate` + api-contract CI |
+| Kontrakt API (`codegen: orval`) | lint + `task orval:generate` + api-contract CI |
 | Kontrakt API (`manual`/`none`) | spójność ręcznego klienta — bez Orval |
 | Merge do main | CI green + Bugbot + (opcjonalnie) człowiek |
 

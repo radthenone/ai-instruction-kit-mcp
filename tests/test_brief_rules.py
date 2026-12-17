@@ -277,5 +277,51 @@ class TestBriefDocumentation(unittest.TestCase):
         self.assertTrue(found_adr, "Brak linku do ADR-0010 w ADR-0009")
 
 
+class TestIssue698Artifacts(unittest.TestCase):
+    """Reguły briefu bez ścieżek kita, gałąź EN hooka po angielsku, brak literówki w nazwie orval (#698)."""
+
+    def test_brief_rules_have_no_kit_internal_paths(self) -> None:
+        """Definicja zadania kodowego jest ogólna (bez `templates/` i `modules/`) w obu językach."""
+        from guides.brief_rules import get_brief_rules, get_hook_rules
+
+        for lang in ("pl", "en"):
+            for text in (get_brief_rules(lang), get_hook_rules(lang)):
+                self.assertNotIn("templates/", text, f"{lang}: wyciek ścieżki templates/")
+                self.assertNotIn("modules/", text, f"{lang}: wyciek ścieżki modules/")
+
+    def test_hook_en_branch_has_no_polish_priority(self) -> None:
+        """Gałąź `en` hooka nie zawiera polskiej zdania priority ani starych nazw komend."""
+        hook_text = HOOK_TEMPLATE.read_text(encoding="utf-8")
+        en_branch = hook_text.split('if (language === "en")', 1)[1].split("} else {", 1)[0]
+        self.assertNotIn("Priorytet:", en_branch)
+        self.assertNotIn("stoją wyżej", en_branch)
+
+    def test_hook_priority_en_block_has_no_polish(self) -> None:
+        """`priorityEn` (przed gałęzią `en`) nie zawiera polskiego zdania priority (#698 review)."""
+        hook_text = HOOK_TEMPLATE.read_text(encoding="utf-8")
+        start = hook_text.index("const priorityEn")
+        block = hook_text[start:hook_text.index("const rulesPl", start)]
+        for marker in ("Priorytet:", "stoją wyżej", "nie zwalnia z procedur"):
+            self.assertNotIn(marker, block)
+        self.assertEqual(hook_text.count("Priorytet:"), 1)
+
+    def test_hook_uses_kit_ai_command_names(self) -> None:
+        """Hook używa form `/kit-ai:*`, nie gołych `/git-commit` ani `/kit-project-edit`."""
+        hook_text = HOOK_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn("/kit-ai:git-commit", hook_text)
+        self.assertIn("/kit-ai:kit-project-edit", hook_text)
+        self.assertNotIn("commit przez /git-commit", hook_text)
+        self.assertNotIn("przez /kit-project-edit", hook_text)
+
+    def test_no_typo_in_templates_and_modules(self) -> None:
+        """Szablony i moduły używają poprawnej nazwy taska orval, nie literówki."""
+        offenders = []
+        for root in (KIT_ROOT / "templates", KIT_ROOT / "modules"):
+            for path in root.rglob("*"):
+                if path.is_file() and "ov" "ral" in path.read_text(encoding="utf-8", errors="ignore"):
+                    offenders.append(str(path.relative_to(KIT_ROOT)))
+        self.assertEqual(offenders, [])
+
+
 if __name__ == "__main__":
     unittest.main()

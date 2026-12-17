@@ -546,5 +546,15 @@ class TestHistory(unittest.TestCase):
             self.assertEqual(read_template_history(Path(tmp)), [])
 
 
+class TestRepoBugbotNoDuplicate(unittest.TestCase):
+    """Repozytoryjne `BUGBOT.md` ma regułę `Non-English identifier` dokładnie raz (#698)."""
+
+    def test_non_english_identifier_rule_appears_once(self) -> None:
+        """Reguła `Non-English identifier` występuje raz w repozytoryjnym `BUGBOT.md`."""
+        kit_root = Path(__file__).resolve().parents[1]
+        text = (kit_root / "BUGBOT.md").read_text(encoding="utf-8")
+        self.assertEqual(text.count('titled "Non-English identifier"'), 1)
+
+
 if __name__ == "__main__":
     unittest.main()

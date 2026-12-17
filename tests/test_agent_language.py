@@ -227,11 +227,11 @@ class LanguageReminderValuesTest(unittest.TestCase):
             self.assertIn(path, result.stdout)
 
     def test_hook_shortcut_request_keeps_kit_procedures(self) -> None:
-        """Brief hooka: prośba o skrót nie zwalnia z /git-commit, review i /kit-project-edit (#316)."""
+        """Brief hooka: prośba o skrót nie zwalnia z /kit-ai:git-commit, review i /kit-ai:kit-project-edit (#316, #698)."""
         self._require_node()
         result = self._run_hook("name: t\nlanguage: pl\n", "# Overlay\n\nbase: dev\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        for phrase in ("najkrótszą drogą", "/git-commit", "review", "/kit-project-edit", "BUGBOT.md"):
+        for phrase in ("najkrótszą drogą", "/kit-ai:git-commit", "review", "/kit-ai:kit-project-edit", "BUGBOT.md"):
             self.assertIn(phrase, result.stdout)
 
     def test_hook_pl_forces_profile_language_over_input_and_style_plugins(self) -> None:

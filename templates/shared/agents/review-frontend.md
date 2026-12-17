@@ -55,7 +55,7 @@ Jesteś reviewerem frontendu. Stack web/mobile bierzesz z `get_bundle("frontend"
 
 - gdy `codegen: orval`: ręczne edycje w katalogu generowanego klienta = **high**;
 - gdy `codegen: orval` i w PR jest zmiana API (schema/serializer/URL) bez regeneracji / bez commita outputu Orval = **high**;
-- komenda z overlay/Taskfile (np. `task ovral:generate`) — wskaż ją w kolumnie Fix.
+- komenda z overlay/Taskfile (np. `task orval:generate`) — wskaż ją w kolumnie Fix.
 
 **Pozostałe:**
 
