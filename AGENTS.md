@@ -67,12 +67,17 @@ Profil (Tiery backend/web/mobile + `codegen:`) w `.ai/project.profile.yaml`; ove
 ## Priorytet źródeł
 
 1. Polecenie użytkownika  
-2. `.ai/project.md` + bundle MCP  
-3. `git-*` / `review-*` / `git-branch-pr`  
-4. Matt (`/grill-me`, `/tdd`)  
-5. Superpowers (worktree, finishing, debug…)  
-6. Autopilot (po otwarciu PR)  
-7. Ten plik  
+2. `.ai/project.md` (overlay projektu)  
+3. Bundle MCP (`get_bundle`, `get_overlay`)  
+4. `git-*` / `review-*` / `git-branch-pr`  
+5. `BUGBOT.md` (reguły review, blok `project:rules`)  
+6. `docs/adr/` (decyzje architektoniczne wiążące dla zmian)  
+7. `CONTEXT.md` (słownik domeny)  
+8. Matt (`/grill-me`, `/tdd`)  
+9. Superpowers (worktree, finishing, debug…)  
+10. Autopilot (po otwarciu PR)  
+11. Reguły Cursor (bootstrap `use-guides.mdc`)  
+12. `AGENTS.md` (ten plik — lokalny bootstrap, ostatnia instancja)  
 
 Konflikt TDD: Matt `/tdd` *albo* Superpowers TDD — nie oba. Domyślnie Matt na nowe feature’e.
 

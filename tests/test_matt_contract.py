@@ -281,13 +281,16 @@ class TestCodingStandards(unittest.TestCase):
             (workspace / "CONTEXT.md").write_text("# Słownik\n", encoding="utf-8")
 
             text = coding_standards(workspace)
+            # Kanoniczna kolejność precedencji (#705): użytkownik → overlay →
+            # bundle MCP → BUGBOT → ADR → CONTEXT → AGENTS.md (ostatnia instancja).
             order = [
-                text.index("`AGENTS.md`"),
+                text.index("Polecenie użytkownika"),
                 text.index("`.ai/project.md`"),
+                text.index("kit-ai-mcp"),
                 text.index("`BUGBOT.md`"),
                 text.index("`docs/adr/`"),
                 text.index("`CONTEXT.md`"),
-                text.index("kit-ai-mcp"),
+                text.index("`AGENTS.md`"),
             ]
             self.assertEqual(order, sorted(order))
 
