@@ -329,8 +329,10 @@ class TestDesignFilesAuditActions(unittest.TestCase):
             self.assertIn(state, text)
 
     def test_only_in_ds_points_to_design_files_pull(self) -> None:
-        bullet = next(line for line in _read(AUDIT).splitlines() if "**Tylko w DS**" in line)
-        self.assertIn("design-files pull", bullet)
+        lines = _read(AUDIT).splitlines()
+        idx = next(i for i, line in enumerate(lines) if "**Tylko w DS**" in line)
+        section = "\n".join(lines[idx : idx + 5])
+        self.assertIn("design-files pull", section)
 
 
 class TestDesignFilesDocs(unittest.TestCase):

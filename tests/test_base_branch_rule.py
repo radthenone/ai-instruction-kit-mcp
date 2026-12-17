@@ -76,10 +76,19 @@ class BaseBranchRuleTest(unittest.TestCase):
                 self.assertNotIn(old, text, name)
 
     def test_same_block_everywhere(self):
-        blocks = {n: base_block((AGENTS / n).read_text(encoding="utf-8")) for n in FILES}
-        first = blocks[FILES[0]]
+        inline_files = [n for n in FILES if n != "night-run.md"]
+        blocks = {n: base_block((AGENTS / n).read_text(encoding="utf-8")) for n in inline_files}
+        first = blocks[inline_files[0]]
         for name, block in blocks.items():
             self.assertEqual(block, first, name)
+        # night-run.md odsyła do .ai/night-run-reference.md §1, gdzie mieszka ten sam blok ```bash.
+        nr_text = (AGENTS / "night-run.md").read_text(encoding="utf-8")
+        self.assertIn("Baza (ta sama reguła", nr_text)
+        self.assertIn(".ai/night-run-reference.md` §1", nr_text)
+        ref_text = (KIT_ROOT / "templates" / "shared" / "night-run" / "reference.md").read_text(encoding="utf-8")
+        ref_bash = ref_text[ref_text.index("```bash") : ref_text.index("```\n", ref_text.index("```bash") + 7)]
+        first_bash = first[first.index("```bash") :]
+        self.assertEqual(ref_bash, first_bash, "night-run/reference.md")
         for needle in ("^base:", "merge-base --is-ancestor origin/dev", "baseRefName"):
             self.assertIn(needle, first)
 

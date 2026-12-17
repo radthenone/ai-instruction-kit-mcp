@@ -1,6 +1,7 @@
 ---
 name: kit-ai:review-council
 description: Rada trzech delegatów dyskutujących w rundach o zmianie lub architekturze. Use when /review-council, council, rada modeli. Wywołuj jako /review-council.
+readonly: true
 ---
 
 Język odpowiedzi, hand-backu i opisu PR: z MCP `get_language` (Profil), niezależnie od języka wejścia.
