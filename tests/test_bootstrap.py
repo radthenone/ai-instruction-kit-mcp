@@ -512,6 +512,29 @@ class TestAgentSelectionUnit(unittest.TestCase):
                 )
 
 
+    def test_stage_shared_agents_preserve_client_blocks_keeps_valid_tags(self) -> None:
+        """``preserve_client_blocks=True`` zachowuje bloki klientów do dalszego renderowania."""
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src"
+            dest = Path(tmp) / "dest"
+            src.mkdir()
+            (src / "sample.md").write_text(
+                "---\nname: sample\n---\n<!-- clients: claude -->\nC\n<!-- /clients -->\n",
+                encoding="utf-8",
+            )
+            stage_shared_agents(
+                src_dir=src,
+                dest_dir=dest,
+                tiers=set(),
+                clients={"claude", "codex"},
+                headless_enabled=False,
+                preserve_client_blocks=True,
+            )
+            out = (dest / "sample.md").read_text(encoding="utf-8")
+            self.assertIn("<!-- clients: claude -->", out)
+            self.assertIn("<!-- /clients -->", out)
+
+
 class TestOpencodeDefaultModelUnit(unittest.TestCase):
     """Dziedziczenie ``model`` z globalnego configu OpenCode w Pythonie (#167)."""
 

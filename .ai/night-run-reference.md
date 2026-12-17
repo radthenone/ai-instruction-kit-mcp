@@ -94,3 +94,27 @@ Wątek T3: <link wątku sesji ticketu; poza T3 Code → n/d>
   - działa, ale bez zmian w gicie i PR dłużej niż próg anomalii watchdoga (`git log -1 --format=%ct` na branchu + ostatni check) → `TaskStop`, potem wznowienie jak wyżej;
   - nic nie działa, a noc nieskończona (także przerwana tura orkiestratora) → łańcuch od kroku z `## Stan` (przypadek D);
   - restart hosta / `kill` sesji: CTX i `## Stan` przetrwały w `~/.cache` — wznów sesję (`claude --continue`) albo nowy `/night-run`: czyta `## Stan`, `CronList` przed `CronCreate`, odpala watchdoga, gdy go nie ma.
+
+## 8. Pomiar kosztu ticketu (tylko Claude Code)
+
+Po tickecie mierzysz koszt sesji pojedynczym poleceniem `kit-ai retro scan`:
+
+```bash
+kit-ai retro scan --session <sesja>
+```
+
+Wynik podaje koszt tokenów Sesji (tury, wejście, cache, wyjście, maks. kontekst) i zapisuje metryki w `${XDG_CACHE_HOME:-~/.cache}/kit-ai/retro/<repo>/<sesja>.jsonl` jako jedyne źródło kosztu Sesji (#409).
+Model per krok: `meta.json` subagenta (`$HOME/.claude/projects/<projekt>/<sesja>/subagents/agent-<id>.meta.json`) i transkrypt (`message.model`) → kolumna `Model` w NIGHT-RUN REPORT; fallback jako `<komenda>: skill (sesja)`.
+Czas = wall-clock. Inny klient → „brak transkryptu”. Z `/headless` albo review z argumentów dopisz „koszt bez wykonawcy headless i review w sesji głównej”.
+
+**Orkiestrator:** to samo wywołanie `kit-ai retro scan --session <sesja_orkiestratora>` na sesji głównej; do raportu idą jego tury i `cache_read`.
+
+## 9. Follow-up „zaprojektuj layout” (tylko Claude Code)
+
+Sesję designu robi człowiek w Claude Code (Claude Design, `/design-sync`; przebieg w `docs/agents/design-handoff.md`). Gdy zmergowany ticket **bez** `design: *` dodał plik w `routes-web` / `routes-mobile` → po merge'u zakładasz issue:
+
+- tytuł: `refactor: design layout for <ekran>` (`refactor` ↔ `type: refactor` ↔ branch `refactor/N-…`);
+- body: link do PR, route, komponenty sekcji z diffa, odnośnik do formatu speca w bundlu (`stack:frontend:ui-structure`), linia „Sesja designu: Claude Code”;
+- etykiety (tylko istniejące w `gh label list --limit 200`): `design: layout`, `ready-for-human`, `type: refactor`, `scope: frontend:web` albo `scope: frontend:mobile`.
+
+Brak `routes-*`, etykiety `design: layout` albo `--dry-run` → tylko wiersz w „Nowe ekrany”; tam kolumna `Follow-up` z numerem issue.

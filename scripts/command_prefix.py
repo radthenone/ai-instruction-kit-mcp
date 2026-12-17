@@ -154,7 +154,7 @@ def copy_template(manifest: Path, target: str, src: Path, dest: Path) -> None:
     sigil, namespace, name_prefix = read_values(manifest, target)
     raw = src.read_bytes()
     dest.parent.mkdir(parents=True, exist_ok=True)
-    has_client_blocks = target != "shared" and b"<!-- clients" in raw
+    has_client_blocks = target != "shared" and (b"<!-- clients" in raw or b"<!-- /clients" in raw)
     if (
         CMD_PLACEHOLDER.encode() in raw
         or NAME_PLACEHOLDER.encode() in raw

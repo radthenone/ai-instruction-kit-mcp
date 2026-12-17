@@ -153,7 +153,7 @@ def _resolve_for_client(raw: str, client: str) -> str:
             name_prefix=name_prefix,
             skill_prefix=skill_prefix_for(client, sigil, namespace),
         )
-    if client != "shared" and "<!-- clients" in text:
+    if client != "shared" and ("<!-- clients" in text or "<!-- /clients" in text):
         text = filter_client_blocks(text, client)
     return text
 

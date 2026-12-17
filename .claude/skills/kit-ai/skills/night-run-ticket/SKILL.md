@@ -76,7 +76,7 @@ Kroki:
      ten sam ticket od kroku 2–3 (`/kit-ai:headless` od nowa, ten sam branch).
      **Przejęcie zamiast czekania (#257).** Wartości `LIMIT` i `PRZEJĘCIE` z linii kroku 2–3
      ustawia orkiestrator (łańcuch, krok 1). `LIMIT: czekaj` → zostaje powyższa pauza do resetu
-     (zachowanie z #250). `LIMIT: przejmij` (domyślnny) → kod 75 nie czeka: uruchamiasz
+     (zachowanie z #250). `LIMIT: przejmij` (domyślny) → kod 75 nie czeka: uruchamiasz
      **subagenta przejęcia** (Agent z parametrem `model` = model z `PRZEJĘCIE`) z DOSŁOWNIE tą samą treścią z
      cudzysłowu `/kit-ai:headless <wykonawca> [flagi] "<treść>"` oraz raportem wrappera (commity,
      `git status`, ostatnie linie) i stanem brancha. Effort: bez parametru — subagent przejęcia

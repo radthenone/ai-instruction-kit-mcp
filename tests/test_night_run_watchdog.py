@@ -73,7 +73,8 @@ class TestNightRunWatchdog(unittest.TestCase):
         watchdog = self._section("### 7. Watchdog i cron", "## Łańcuch na ticket")
         self.assertIn("Jeden watchdog naraz", watchdog)
         self.assertIn("pauza limitu od", watchdog)
-        tick = self.text.split("## Tick watchdoga i crona", 1)[1]
+        ref = (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
+        tick = ref.split("## 7. Watchdog, cron i tick", 1)[1]
         self.assertIn("odpala watchdoga", tick)
 
     def test_watchdog_bash_sets_explicit_timeout_above_lifetime(self) -> None:
@@ -84,8 +85,9 @@ class TestNightRunWatchdog(unittest.TestCase):
         self.assertIn("życie ≤ 110 min < `timeout`", flat)
         renewal = flat.split("**Odnowienie w tej samej turze co start:**", 1)[1]
         self.assertIn("`timeout: 7200000`", renewal.split("- **", 1)[0])
-        tick = " ".join(self.text.split("## Tick watchdoga i crona", 1)[1].split())
-        self.assertIn("`timeout: 7200000`", tick.split("## Pomiar kosztu", 1)[0])
+        ref = (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
+        tick = " ".join(ref.split("## 7. Watchdog, cron i tick", 1)[1].split())
+        self.assertIn("`timeout: 7200000`", tick.split("## 8. Pomiar kosztu", 1)[0])
 
     def test_subagent_waits_with_foreground_bash(self) -> None:
         self.assertIn("pierwszoplanowym Bash z limitem czasu", self.ticket)
@@ -99,22 +101,23 @@ class TestNightRunWatchdog(unittest.TestCase):
     def test_report_counts_orchestrator_turns_and_cache_read(self) -> None:
         report = self.text.split("## NIGHT-RUN REPORT", 1)[1]
         self.assertIn("Orkiestrator (tylko Claude Code): <tury> tur / <cache_read> cache_read", report)
-        measurement = self._section("## Pomiar kosztu ticketu", "## NIGHT-RUN REPORT")
-        self.assertIn("kit-ai retro scan --session <sesja_orkiestratora>", measurement)
+        ref = (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
+        measurement = ref.split("## 8. Pomiar kosztu ticketu", 1)[1]
+        self.assertIn("kit-ai retro scan --session", measurement)
         self.assertIn("na sesji głównej", measurement)
 
     def test_claude_only_rules_are_labelled(self) -> None:
         watchdog = self._section("### 7. Watchdog i cron", "## Łańcuch na ticket")
         self.assertIn(CLAUDE_ONLY, watchdog.splitlines()[0])
         measurement_heading = next(
-            ln for ln in self.text.splitlines() if ln.startswith("## Pomiar kosztu ticketu")
+            ln for ln in self.text.splitlines() if ln.startswith("## Tick watchdoga i crona oraz Pomiar kosztu")
         )
         self.assertIn(CLAUDE_ONLY, measurement_heading)
 
     def test_reload_refreshed_client_copies(self) -> None:
         import sys
         sys.path.insert(0, str(KIT_ROOT / "scripts"))
-        from command_prefix import read_values, resolve
+        from command_prefix import filter_client_blocks, read_values, resolve, skill_prefix_for
 
         def body(text: str) -> str:
             lines = text.split("\n---\n", 1)[1].strip().splitlines()
@@ -127,7 +130,7 @@ class TestNightRunWatchdog(unittest.TestCase):
                 client_raw = rel.strip(".").split("/")[0]
                 client = "vscode" if client_raw == "github" else client_raw
                 sigil, ns, pfx = read_values(manifest, client)
-                expected = body(resolve(raw_template, sigil=sigil, namespace=ns, name_prefix=pfx))
+                expected = body(filter_client_blocks(resolve(raw_template, sigil=sigil, namespace=ns, name_prefix=pfx, skill_prefix=skill_prefix_for(client, sigil, ns)), client))
                 copy = (KIT_ROOT / rel).read_text(encoding="utf-8")
                 self.assertIn(expected, body(copy))
 

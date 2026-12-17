@@ -38,7 +38,7 @@ class NightRunHeadlessRowsTemplateTest(unittest.TestCase):
         _assert_has(self, text, "headless-rows.jsonl")
 
     def test_needs_human_comment_carries_call_row(self) -> None:
-        text = _read("night-run.md")
+        text = _read("night-run.md") + "\n" + (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
         _assert_has(self, text, "Wywołanie headless:")
 
     def test_headless_md_documents_ctx_flag_and_row_buffer(self) -> None:

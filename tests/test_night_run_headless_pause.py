@@ -34,7 +34,8 @@ class NightRunHeadlessPauseTest(unittest.TestCase):
         self.assertNotIn("bez `brak`", self.night)
 
     def test_executor_pause_is_handled_in_watchdog_tick_and_case_d(self) -> None:
-        self.assertGreaterEqual(self.night.count("pauza wykonawcy do") + self.ticket.count("pauza wykonawcy do"), 3)
+        ref = (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
+        self.assertGreaterEqual(self.night.count("pauza wykonawcy do") + ref.count("pauza wykonawcy do") + self.ticket.count("pauza wykonawcy do"), 3)
         self.assertIn("nie liczy się do wznowień ticketu", self.night)
 
     def test_headless_doc_describes_pause_exit_code(self) -> None:

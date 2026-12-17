@@ -77,8 +77,9 @@ class TestNightRunModels(unittest.TestCase):
     def test_report_has_model_column_and_meta(self) -> None:
         report = self.text.split("## NIGHT-RUN REPORT", 1)[1]
         self.assertIn(REPORT_HEADER, report)
-        self.assertIn("meta.json", self.text)
-        self.assertIn("message.model", self.text)
+        ref = (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
+        self.assertIn("meta.json", ref)
+        self.assertIn("message.model", ref)
         self.assertIn("Fallback modelu", report)
 
     def test_no_brak_model_session_sentence(self) -> None:

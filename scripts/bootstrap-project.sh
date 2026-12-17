@@ -643,6 +643,21 @@ install_night_run_reference() {
     return 0
   fi
   copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/reference.md" "$TARGET/.ai/night-run-reference.md"
+  local ref_client="non-claude"
+  if client_enabled claude; then
+    ref_client="claude"
+  fi
+  local ref_win="$TARGET/.ai/night-run-reference.md"
+  if command -v cygpath >/dev/null 2>&1; then
+    ref_win="$(cygpath -m "$ref_win")"
+  fi
+  (cd "$KIT_ROOT/scripts" && "$PYTHON_BIN" -c '
+import sys
+from pathlib import Path
+from command_prefix import filter_client_blocks
+p = Path(sys.argv[1])
+p.write_text(filter_client_blocks(p.read_text(encoding="utf-8"), sys.argv[2]), encoding="utf-8", newline="\n")
+' "$ref_win" "$ref_client")
   echo "  + .ai/night-run-reference.md (referencje /kit-ai:night-run)"
 }
 
