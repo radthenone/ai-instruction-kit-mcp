@@ -71,9 +71,8 @@ jeden po drugim, aż każde jest **zmergowane** albo ma komentarz **needs-human*
 Wznawianie nocy = watchdog `.ai/night-run-watchdog.sh`
 + tik `CronCreate` co 4 h (krok 7), nie warunek `/goal`.
 <!-- /clients -->
- Domyślnie bez limitu pauz i bez
-końca nocy; cel z `pauzy: N` (po N-tej pauzie halt C), `koniec: HH:MM` (teraz ≥ koniec →
-halt C) albo `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, krok 6) je włącza. Pod `/goal` jego tekst to cel (niżej „Polecenia z tekstu celu”).
+ Domyślny globalny sufit nocy: max `8h` od startu nocy oraz max `3` pauzy limitu (`bez-limitu: on` wyłącza oba; `pauzy: N` zmienia liczbę pauz — po N-tej halt C; `koniec: HH:MM` zastępuje sufit 8h czasem bezwzględnym — teraz ≥ koniec →
+halt C). Start nocy zapisujesz jako linię `noc-start: <ISO UTC>` w `## Stan` (przy wznowieniu jej nie zmieniasz, zachowujesz przy każdym nadpisaniu `## Stan` jak linie z kroku 6); liczbę pauz liczysz z linii `pauza limitu od` w `## Stan`. Sufit sprawdzasz w tych samych miejscach, co dotychczasowe `koniec:` i limit pauz (przypadek D, tik watchdoga/crona) — bez osobnego mechanizmu. `ctx: <sufiks>` (osobny katalog CTX nocy dla równoległych sesji, krok 6) działa jak dotąd. Pod `/goal` jego tekst to cel (niżej „Polecenia z tekstu celu”).
 
 - **Składnia `krok: wartość` (`implementacja:`, `review:`, `effort:`), spójna z `<komenda>: model <nazwa>` oraz `<krok|skill>: target <klient>.<tier>` (np. `implementacja: target antigravity.light`, `git-start: target claude.light`, `/kit-ai:review-edge: target claude.heavy`). Forma `target` ma pierwszeństwo przed tierem. Podanie `<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz → konflikt obu form: `needs-human` na starcie nocy.**
 - **`clean-slate: on`** — włącza procedurę Clean Slate dla nocy (domyślnie wyłączona; bez tego parametru Clean Slate nie rusza, nawet gdy Profil ma blok `night-run.clean-slate`). Z `clean-slate: on` Clean Slate przysługuje raz na ticket, gdy wyczerpie się pula 5 albo 6 rund lub zadziała bezpiecznik pętli, przed needs-human. Twardy sufit kosztu: 12 delegacji na ticket (5 + 6 + 1 Clean Slate); bez `clean-slate: on` sufit wynosi 11 delegacji (5 + 6). Po nim zawsze stop.
@@ -210,12 +209,12 @@ nigdy tam (ani CTX, ani `## Stan`, ani logi pracy w tle).
   poprzednich nocy (zakończonych z krokiem `koniec` lub rzeczywiście przerwanych — nigdy aktywnej nocy z krokiem ≠ `koniec`). Katalog z `headless-rows.jsonl` to bufor bez podsumowania, czyli noc przerwana przed
   raportem: `node .ai/headless.mjs --report --ctx <tamten katalog> > <CTX_DIR>/zalegle-<nazwa tamtego katalogu>.md`
   (wrapper kasuje bufor dopiero po wypisaniu). Plik wpisz do NIGHT-RUN REPORT jako `zaległe wywołania`.
-- **Stan (`## Stan` na końcu CTX):** linie `krok: ticket|review|resume|ci|koniec`,
+- **Stan (`## Stan` na końcu CTX):** linie `krok: ticket|review|resume|ci|koniec`, `noc-start: <ISO UTC>` (start nocy dla domyślnego sufitu 8h, zapisywana raz na starcie),
   `subagent: <id>` (transkrypt czyta watchdog), `watchdog: <id zadania w tle>` (w T3 Code zamiast niego linie `orchestrator-thread: <threadId>`, `okno-koniec: <ISO UTC>`, `watchdog-t3-start: <ISO UTC>` i `watchdog-t3: <id> (n=<n>, założony <ISO UTC>, interwał 30 min)` (z dopiskiem `, usunięty` po usunięciu) cyklicznego `schedule_task` oraz `pr-watch: <URL PR>` dla PR w obserwacji, karta T3 §4b), `wznowienia
   per ticket`, pauzy limitu: otwarta `pauza limitu od <ts>; wznowienie <ts> (epoch N)` (zapisuje
   ją watchdog), zamknięta `pauza limitu od <ts> do <ts>` (zamyka ją watchdog po wznowieniu; ty tylko sprawdzasz),
   oraz `coderabbit-rundy: #<N> <R>` (licznik rund po pushu ticketu #N w puli 6 rund wspólnej dla czerwonego CI i CodeRabbit; jedna linia, zastępowana przy każdym zapisie; zwiększany o jeden (`R+1`) przed każdym pushem naprawczym po czerwonym CI oraz przed pushem naprawczym z poprawkami po review CodeRabbit; cykle bez pusha, np. same odpowiedzi z uzasadnieniem, resolve nieaktualnych wątków lub bezpiecznik minor/nit, nie zwiększają `R`; linia innego ticketu nie dotyczy bieżącego ticketu, wtedy R = 0; przetrwa wznowienie i Clean Slate). Na starcie nowego ticketu (nie przy wznowieniu ani fallbacku tego samego ticketu) w tym zapisie ustaw `coderabbit-rundy: #<N> 0`; wartość zachowaj tylko przy wznowieniu i Clean Slate tego samego ticketu. Nadpisujesz **Ty**
-  przy każdej zmianie kroku; tik czyta ją jako pierwszą. Przy każdym nadpisaniu `## Stan` najpierw czytasz aktualny plik i zachowujesz linie `coderabbit-rundy:`, `orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:` i `pr-watch:`.
+  przy każdej zmianie kroku; tik czyta ją jako pierwszą. Przy każdym nadpisaniu `## Stan` najpierw czytasz aktualny plik i zachowujesz linie `coderabbit-rundy:`, `orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:`, `noc-start:` i `pr-watch:`.
 
 <!-- clients: claude -->
 ### 7. Watchdog i cron (tylko Claude Code)
@@ -346,7 +345,7 @@ U klientów bez `CronCreate` także limit API;
 w Claude Code limit API to przypadek D, nie C.
 <!-- /clients -->
 
-**Limity:** pauzy limitu bez limitu liczby, chyba że cel ustawia `pauzy: N` (po N-tej → halt C); 2 wznowienia na ticket (inne przyczyny) → needs-human.
+**Limity:** domyślny sufit nocy — max 8h od `noc-start:` w `## Stan` i max 3 pauzy limitu (nadpisania z celu: `koniec: HH:MM`, `pauzy: N`, `bez-limitu: on`; mechanizm: akapit przy argumentach i przypadek D). Po przekroczeniu dowolnego sufitu → halt C. 2 wznowienia na ticket (inne przyczyny) → needs-human. **Ścieżki nigdy-auto-merge:** PR dotykający `**/auth/**`, `**/acl/**`, `**/permissions/**`, `**/payments/**`, `**/stripe/**`, `**/migrations/**`, `.github/workflows/**`, `templates/shared/guards/**` ani `.env*` nie jest mergowany automatycznie — po zielonym CI zostaje otwarty z `ready-for-human` (bramka w `night-run-ticket` przed krokiem 7; wyjątki `merge-mimo-*` jej nie znoszą).
 
 ### Clean Slate — hand-back `clean-slate`
 
@@ -384,8 +383,8 @@ tickety B i C są w zasięgu.
 <!-- clients: claude -->
 - **D — pauza limitu (tylko Claude Code, 429 / „session limit”):** watchdog zapisał otwartą
   pauzę do `## Stan` i spał; budzi Cię powiadomienie „wznowienie po pauzie limitu”. Zamknij
-  pauzę w `## Stan` (`do <teraz>`), sprawdź limit z celu (`pauzy: N`, przekroczony → halt C)
-  i `koniec:` (teraz ≥ koniec → halt C); inaczej odnów watchdoga i wznów łańcuch od kroku
+  pauzę w `## Stan` (`do <teraz>`), sprawdź limit pauz (cel `pauzy: N`, domyślnie 3; przekroczony → halt C)
+  i koniec nocy (cel `koniec:`, domyślnie `noc-start:` + 8h; teraz ≥ koniec → halt C); inaczej odnów watchdoga i wznów łańcuch od kroku
   z `## Stan`. Bez zmiany stanu w CTX nie wznawiaj ticketu, który już ma MERGED.
   Hand-back „pauza wykonawcy do <ISO>” (kod 75 wrappera): zapisz pauzę jak wyżej i odnów watchdoga;
   po wznowieniu ponowny `@KIT_CMD_PREFIX@headless` dla tego ticketu od kroku 2–3 w `night-run-ticket`. Pauza wykonawcy nie liczy się do wznowień ticketu.

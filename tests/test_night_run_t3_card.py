@@ -859,7 +859,10 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         for token in ("task_status", "runAt", "pr-watch:", "75 min", "stat -c %Y", "t3_thread_read", "t3_thread_send", "mode: 'auto'"):
             self.assertIn(token, section)
         self.assertNotIn("wątek nie pracuje przy niezamkniętej nocy", section)
-        self.assertIn("pole i wartość w odpowiedzi niezweryfikowane", section)
+        # Pola potwierdzone sygnaturą narzędzi T3 w sesji (#706); wykrywanie zawieszenia jako całość nadal do potwierdzenia testem ręcznym.
+        self.assertIn("`thread.status`", section)
+        self.assertIn("`status: 'running'`", section)
+        self.assertNotIn("pole i wartość w odpowiedzi niezweryfikowane", section)
         self.assertIn("pr-watch: <URL PR>", self.card_text)
 
     def test_waiting_for_delegate_or_pr_is_not_stall(self) -> None:
@@ -917,7 +920,7 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
 
     def test_stan_overwrite_keeps_watchdog_lines_in_both_files(self) -> None:
         """Nadpisanie ## Stan zachowuje linie watchdoga, pr-watch i orchestrator-thread w karcie i w szablonie nocy."""
-        phrase = "`orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:` i `pr-watch:`"
+        phrase = "`orchestrator-thread:`, `watchdog-t3-start:`, `watchdog-t3:`, `okno-koniec:`, `noc-start:` i `pr-watch:`"
         self.assertIn(phrase, self.card_text)
         self.assertIn(phrase, self.agent_text)
 
@@ -929,7 +932,7 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
             "nie wygasa po `koniec` ani po 12 h",
             "z ostatniego wpisu z własnym `n=<n>`",
             "n=<n> decyzja=",
-            "brak pewności, że zadanie powstało, i niezweryfikowane nazwy pól wyniku",
+            "brak pewności, że zadanie powstało — bez zapisanej linii `watchdog-t3:` nie ma `scheduledTaskId`",
             "niezweryfikowane na T3: zwrócone `scheduledTaskId` może być istniejącym zadaniem z tym samym `clientRequestId`",
         ):
             self.assertIn(token, section)
