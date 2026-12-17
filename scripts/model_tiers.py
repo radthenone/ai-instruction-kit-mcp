@@ -21,6 +21,8 @@ import re
 import sys
 from pathlib import Path
 
+from frontmatter import find_frontmatter_end, parse_frontmatter
+
 TIERS = ("light", "standard", "heavy")
 _ALLOWED = ", ".join(TIERS)
 # Blok `targets:` (ADR-0018): klienci i tiery; `takeover` jest opcjonalny u każdego klienta (brak = kopia `standard`).
@@ -48,11 +50,9 @@ def template_tiers(agents_dir: Path) -> dict[str, str]:
     """Agent → `model-tier:` z frontmattera template."""
     tiers: dict[str, str] = {}
     for src in sorted(agents_dir.glob("*.md")):
-        lines = src.read_text(encoding="utf-8").splitlines()
-        end = lines.index("---", 1)
-        for line in lines[1:end]:
-            if line.startswith("model-tier:"):
-                tiers[src.stem] = line.partition(":")[2].strip()
+        meta, _ = parse_frontmatter(src.read_text(encoding="utf-8"))
+        if "model-tier" in meta:
+            tiers[src.stem] = meta["model-tier"]
     return tiers
 
 
@@ -470,7 +470,7 @@ def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:
             if not path.is_file():
                 continue
             lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-            end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+            end = find_frontmatter_end(lines)
             lines[end:end] = extra
             path.write_text("".join(lines), encoding="utf-8", newline="\n")
 

@@ -5,14 +5,16 @@ from __future__ import annotations
 import json
 import os
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
 from unittest import mock
 
+from _shell import posix_path
 from test_bootstrap import KIT_ROOT, _BootstrapTestCase, _snapshot
 
-from guides.bootstrap import BootstrapError, plan_bootstrap, run_bootstrap
+from guides.bootstrap import BootstrapError, find_bash, plan_bootstrap, run_bootstrap
 
 
 class TestDryRun(_BootstrapTestCase, unittest.TestCase):
@@ -208,6 +210,60 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
             self.assertIn('"uvx"', text)
             self.assertIn('"--from"', text)
             self.assertNotIn("--kit-root", text)
+
+    def test_stamp_escapes_quotes_in_from_src(self) -> None:
+        """Cudzysłowy w ``--from`` przez ``run_bootstrap`` dają poprawny JSON w stampie."""
+        special = 'git+https://example.com/kit.git?label="quoted"'
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            workspace.mkdir()
+
+            run_bootstrap(
+                target=workspace,
+                kit_root=KIT_ROOT,
+                clients="claude",
+                from_src=special,
+            )
+
+            stamp = json.loads((workspace / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8"))
+            self.assertIn("quoted", stamp["kit_from"])
+            self.assertIn('"', stamp["kit_from"])
+            if os.name != "nt":
+                self.assertEqual(stamp["kit_from"], special)
+
+    def test_stamp_escapes_backslash_in_direct_bash_from(self) -> None:
+        """Bezpośrednie wywołanie ``bootstrap-project.sh --from`` z ``\\`` daje poprawny JSON."""
+        special = r"git+https://example.com/kit.git?dir=a\b"
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            workspace.mkdir()
+
+            env = {
+                **os.environ,
+                "KIT_PYTHON": sys.executable.replace("\\", "/"),
+                "PYTHONUTF8": "1",
+            }
+            proc = subprocess.run(
+                [
+                    find_bash(),
+                    posix_path(KIT_ROOT / "scripts" / "bootstrap-project.sh"),
+                    posix_path(workspace),
+                    "--clients",
+                    "claude",
+                    "--from",
+                    special,
+                ],
+                capture_output=True,
+                text=True,
+                encoding="utf-8",
+                env=env,
+            )
+            self.assertEqual(proc.returncode, 0, proc.stderr)
+
+            stamp = json.loads((workspace / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8"))
+            self.assertIn("dir=a", stamp["kit_from"])
+            if os.name != "nt":
+                self.assertEqual(stamp["kit_from"], special)
 
     def test_gitattributes_installed_only_when_missing(self) -> None:
         """Brak pliku → szablon z LF; własny plik projektu zostaje nietknięty."""

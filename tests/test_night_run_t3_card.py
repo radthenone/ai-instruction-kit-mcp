@@ -423,9 +423,10 @@ class TestNightRunT3CardContract(unittest.TestCase):
             ("claude", "claudeAgent"),
             ("codex", "codex"),
             ("antigravity", "antigravity"),
-            ("opencode", "opencode"),
         ):
             self.assertIn(f"| `{executor}` | `{provider}` |", section)
+        # #718: opencode domyślnie opencode2 (priorytet), opencode jako zapas.
+        self.assertIn("| `opencode` | `opencode2` (priorytet), `opencode`", section)
         self.assertIn("thought_level", section)
         self.assertIn("reasoningEffort", section)
         self.assertIn("effort", section)
@@ -458,11 +459,38 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("`providerInstanceId` z wpisu profilu, a bez wpisu z tabeli", section)
 
     def test_disabled_default_provider_instance_is_needs_human(self) -> None:
-        """#500: wyłączona lub brakująca domyślna instancja → needs-human, bez zamiany na inną instancję."""
+        """#500/#718: dla pozostałych providerów wyłączona instancja → needs-human, bez zamiany na inną instancję."""
         section = self.card_text.split("## 2.", 1)[1].split("## 3.", 1)[0]
-        self.assertIn("wyłączona albo jej nie ma → needs-human", section)
+        self.assertIn("dla pozostałych wykonawców (`claudeAgent`, `codex`, `antigravity`) fail-closed bez zmian", section)
+        self.assertIn("ta instancja jest wyłączona albo jej nie ma → needs-human", section)
         self.assertIn("nie wybieraj innej instancji tego samego `driverKind`", section)
         self.assertNotIn("użyj jej i wpisz wybraną instancję do raportu", section)
+
+    def test_opencode2_has_priority_over_opencode_in_card(self) -> None:
+        """#718: opencode2 i opencode to jeden wykonawca opencode, opencode2 ma priorytet."""
+        section = self.card_text.split("## 2.", 1)[1].split("## 3.", 1)[0]
+        self.assertIn("instancje `opencode2` i `opencode` są jednym wykonawcą `opencode`", section)
+        self.assertIn("najpierw sprawdzasz `opencode2`", section)
+        self.assertLess(
+            section.index("najpierw sprawdzasz `opencode2`"),
+            section.index("a gdy ona jest wyłączona lub jej nie ma — `opencode`"),
+        )
+        self.assertIn("używasz pierwszej dostępnej instancji z tej pary (aktywna instancja)", section)
+
+    def test_opencode_interchangeable_from_invocation_and_profile(self) -> None:
+        """#718: para opencode2/opencode działa z parametrów wywołania, targets.opencode.* i bez wpisu."""
+        section = self.card_text.split("## 2.", 1)[1].split("## 3.", 1)[0]
+        self.assertIn("niezależnie od parametrów wywołania", section)
+        self.assertIn("wpisu `targets.opencode.*`", section)
+        self.assertIn('`providerInstanceId: "opencode"`', section)
+        self.assertIn('`providerInstanceId: "opencode2"`', section)
+        self.assertIn("albo brak wpisu", section)
+
+    def test_opencode_needs_human_only_when_both_instances_unavailable(self) -> None:
+        """#718: needs-human dla opencode dopiero gdy obie instancje niedostępne albo model poza aktywną."""
+        section = self.card_text.split("## 2.", 1)[1].split("## 3.", 1)[0]
+        self.assertIn("`needs-human` / blokada startu dopiero, gdy obie instancje `opencode2` i `opencode` są wyłączone albo nieobecne", section)
+        self.assertIn("wybrany model nie jest dostępny na aktywnej instancji", section)
 
     def test_reactive_pr_watch_in_card(self) -> None:
         """#500: nasłuch PR przez link/watch/unwatch_pull_request zamiast pętli gh pr checks --watch."""
@@ -616,6 +644,27 @@ class TestNightRunT3CardContract(unittest.TestCase):
             "worktree ticketu",
             "Język wyjścia: <language>",
             "Severity | Location | Finding | Fix",
+        ):
+            with self.subTest(token=token):
+                self.assertIn(token, section)
+
+    def test_default_review_chain_fallback_in_card_1a(self) -> None:
+        """#720: brak skilli review w argumentach -> domyślny łańcuch z night-run: bugbot zawsze; +delegate i security/stack/edge na wykonywalnych; tylko bugbot na tekstowych; maks. 3, bez /code-review i --fix; przepisanie severity delegate i fail-closed bez ocr."""
+        section = " ".join(self.card_text.split("## 1a.", 1)[1].split("## 2.", 1)[0].split())
+        for token in (
+            "brak skilli review w argumentach",
+            "domyślny łańcuch review",
+            "`/review-bugbot` zawsze",
+            "`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`",
+            "`/open-code-review-delegate` (`--from origin/$BASE`, bez `--analysis`, bez poprawek)",
+            "`/review-security` > review stacku (gdy Tier ≠ `none`) > `/review-edge`",
+            "dla samych plików tekstowych (`*.md`, docs, szablony procedur) tylko `/review-bugbot`",
+            "maks. 3 review",
+            "bez `/code-review` i `--fix`",
+            "`critical` i `high` → High, `medium` → Medium, `low` → Low",
+            "niepewny, chyba że potwierdzony w kodzie",
+            "Brak wyniku albo błąd `/open-code-review-delegate` (np. brak `ocr`): review niezaliczone, needs-human",
+            "bez `/git-end` na ścieżce przed PR, a w `/wave-run` zakaz merge bez jawnej decyzji użytkownika",
         ):
             with self.subTest(token=token):
                 self.assertIn(token, section)

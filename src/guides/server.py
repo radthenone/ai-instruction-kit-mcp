@@ -4,14 +4,15 @@ from __future__ import annotations
 
 import argparse
 import json
+import logging
 import os
-import sys
 from pathlib import Path
 
 from mcp.server.fastmcp import FastMCP
 
-from guides.brief_rules import get_brief_rules
+from guides import configure_logging, get_version
 from guides.bootstrap import BootstrapError, BootstrapPlan, plan_bootstrap, run_bootstrap
+from guides.brief_rules import get_brief_rules
 from guides.cli import (
     DOCTOR_FIX_COMMAND,
     SetupError,
@@ -40,6 +41,8 @@ from guides.resolver import (
     normalize_language,
     resolve_workspace_profile,
 )
+
+logger = logging.getLogger(__name__)
 
 _INSTRUCTIONS_RULES = get_brief_rules("pl")
 
@@ -123,12 +126,13 @@ def _set_instructions(text: str) -> None:
 
 def _apply_profile_instructions() -> None:
     """Ustaw instructions z Profilu; błąd (Profil, prywatne API ``mcp``) tylko logujemy."""
+    configure_logging()
     try:
         _set_instructions(build_instructions(_get_resolved()))
     except Exception as exc:
         # Uszkodzony Profil nie może zabić handshake'u; narzędzia zwrócą błąd przy wołaniu.
         # Log na stderr — stdout to kanał MCP (stdio).
-        print(f"guides: instrukcje z Profilu niedostępne: {exc!r}", file=sys.stderr)
+        logger.warning("guides: instrukcje z Profilu niedostępne: %r", exc)
 
 
 @mcp.tool()
@@ -676,12 +680,19 @@ def _register_bundle_resources() -> None:
         mcp.resource(f"guides://bundle/{bundle_name}")(make_handler(bundle_name))
 
 
-def main() -> None:
+def main(argv: list[str] | None = None) -> None:
     """Entrypoint CLI serwera MCP."""
     global _kit_root, _workspace_root, _extra_overlays
     global _language_override, _clients, _client, _legacy_config
 
-    parser = argparse.ArgumentParser(description="Instruction-kit MCP server")
+    configure_logging()
+    parser = argparse.ArgumentParser(prog="guides-mcp", description="Instruction-kit MCP server")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {get_version()}",
+        help="Pokaż wersję pakietu i zakończ",
+    )
     parser.add_argument(
         "--workspace",
         required=False,
@@ -735,7 +746,7 @@ def main() -> None:
             "kiro | kilo | antigravity | opencode. Służy do celowanego deliverowania instrukcji (np. codegraph)."
         ),
     )
-    args = parser.parse_args()
+    args = parser.parse_args(argv)
 
     if args.kit_root:
         _kit_root = Path(args.kit_root).resolve()
