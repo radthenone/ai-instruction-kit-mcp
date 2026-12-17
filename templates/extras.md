@@ -20,7 +20,7 @@ codegen: orval
 
 MCP `get_codegen` czyta ją wyłącznie z profilu (ADR-0007; bez pary backend + klient efektywny codegen to `none`).
 
-Gdy `orval`: po zmianie serializera/viewsetu/schema → `task ovral:generate` (lub task z Taskfile poniżej) → commit wygenerowanych plików.
+Gdy `orval`: po zmianie serializera/viewsetu/schema → `task orval:generate` (lub task z Taskfile poniżej) → commit wygenerowanych plików.
 
 ## Po wdrożeniu CLI
 

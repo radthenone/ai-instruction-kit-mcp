@@ -6,7 +6,7 @@ Backend definiuje kontrakt; frontend go konsumuje. Kolejność pracy:
 
 1. Zaprojektuj endpoint (serializer + viewset).
 2. Zaktualizuj schema OpenAPI (`drf-spectacular` → `schema.yaml`).
-3. Wygeneruj klienta TypeScript (`task ovral:generate` / Orval).
+3. Wygeneruj klienta TypeScript (`task orval:generate` / Orval).
 4. Użyj wygenerowanych typów w frontendzie.
 
 ## Backend
@@ -24,7 +24,7 @@ Backend definiuje kontrakt; frontend go konsumuje. Kolejność pracy:
 ## Sekwencja po zmianie API
 
 ```text
-backend (serializer/view/schema) → task ovral:generate → task lints:frontend:typecheck
+backend (serializer/view/schema) → task orval:generate → task lints:frontend:typecheck
 ```
 
 ## Testowanie bez frontendu

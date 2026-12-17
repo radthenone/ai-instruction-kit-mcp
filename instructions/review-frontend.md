@@ -14,7 +14,7 @@ Czego szuka:
 - `any` na nowych publicznych interfejsach bez uzasadnienia
 - TanStack Query (server state) mylone z Zustand (local state)
 
-W kolumnie Fix ma wskazać komendę z overlay — np. `task ovral:generate`.
+W kolumnie Fix ma wskazać komendę z overlay — np. `task orval:generate`.
 
 Zwraca standardową tabelę `Severity | Location | Finding | Fix` — patrz format
 w [review-bugbot](review-bugbot.md).

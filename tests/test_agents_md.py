@@ -210,5 +210,23 @@ class TestAgentsBriefRules(unittest.TestCase):
             self.assertNotIn("Zadanie kodowe", text)
 
 
+class TestRepoDocsIssue698(unittest.TestCase):
+    """Dokumenty repo mają działającą komendę testów modułów bez starego skilla (#698)."""
+
+    def test_module_test_command_uses_discover(self) -> None:
+        """`AGENTS.md` i `.ai/project.md` używają `discover -p`, nie `unittest tests.<moduł>`."""
+        kit_root = Path(__file__).resolve().parents[1]
+        for rel in ("AGENTS.md", ".ai/project.md"):
+            text = (kit_root / rel).read_text(encoding="utf-8")
+            self.assertIn('discover -s tests -p "test_<moduł>.py"', text, rel)
+            self.assertNotIn("unittest tests.<moduł>", text, rel)
+
+    def test_stale_typescript_skill_absent(self) -> None:
+        """W repo nie ma starego skilla `ai-instruction-kit-mcp` z przykładami TypeScriptu."""
+        kit_root = Path(__file__).resolve().parents[1]
+        self.assertFalse((kit_root / ".claude" / "skills" / "ai-instruction-kit-mcp").exists())
+        self.assertFalse((kit_root / ".agents" / "skills" / "ai-instruction-kit-mcp").exists())
+
+
 if __name__ == "__main__":
     unittest.main()

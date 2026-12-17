@@ -26,7 +26,7 @@ src/api/generated/allauth/   # z /_allauth/openapi.json, mutator: cookies/X-Sess
 src/api/generated/api/       # z DRF schema, mutator: standardowy
 ```
 
-`task ovral:generate` regeneruje oba (dwa wejścia w `orval.config.ts`).
+`task orval:generate` regeneruje oba (dwa wejścia w `orval.config.ts`).
 
 ## Powiązane
 
