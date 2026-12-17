@@ -48,11 +48,12 @@ class TestPrePushTaskfileBranch(unittest.TestCase):
     """Gałąź Taskfile: błąd testu blokuje push, a podobna nazwa zadania nie uruchamia testów."""
 
     def setUp(self) -> None:
-        self.bash = resolve_bash()
-        if self.bash is None:
+        bash = resolve_bash()
+        if bash is None:
             if is_ci():
                 self.fail("brak bash na CI")
             self.skipTest("brak bash w PATH")
+        self.bash = bash
         tmp = tempfile.TemporaryDirectory()
         self.addCleanup(tmp.cleanup)
         self.workdir = Path(tmp.name)

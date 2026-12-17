@@ -103,7 +103,8 @@ class TestLabelSet(unittest.TestCase):
         section = doc.split("## Wayfinding operations", 1)[1].split("\n## ", 1)[0]
         used = {f"wayfinder:{token}" for token in re.findall(r"wayfinder:([a-z]+)", section)}
         types = re.search(r"wayfinder:<type>`\s*\(([^)]*)\)", section)
-        self.assertIsNotNone(types, "brak listy typów przy `wayfinder:<type>`")
+        if types is None:
+            self.fail("brak listy typów przy `wayfinder:<type>`")
         used |= {f"wayfinder:{t}" for t in re.findall(r"`([a-z]+)`", types.group(1))}
         expected = {
             "wayfinder:map", "wayfinder:research", "wayfinder:prototype",
