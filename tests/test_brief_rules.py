@@ -296,6 +296,15 @@ class TestIssue698Artifacts(unittest.TestCase):
         self.assertNotIn("Priorytet:", en_branch)
         self.assertNotIn("stoją wyżej", en_branch)
 
+    def test_hook_priority_en_block_has_no_polish(self) -> None:
+        """`priorityEn` (przed gałęzią `en`) nie zawiera polskiego zdania priority (#698 review)."""
+        hook_text = HOOK_TEMPLATE.read_text(encoding="utf-8")
+        start = hook_text.index("const priorityEn")
+        block = hook_text[start:hook_text.index("const rulesPl", start)]
+        for marker in ("Priorytet:", "stoją wyżej", "nie zwalnia z procedur"):
+            self.assertNotIn(marker, block)
+        self.assertEqual(hook_text.count("Priorytet:"), 1)
+
     def test_hook_uses_kit_ai_command_names(self) -> None:
         """Hook używa form `/kit-ai:*`, nie gołych `/git-commit` ani `/kit-project-edit`."""
         hook_text = HOOK_TEMPLATE.read_text(encoding="utf-8")

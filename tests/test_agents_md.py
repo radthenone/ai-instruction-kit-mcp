@@ -227,6 +227,24 @@ class TestRepoDocsIssue698(unittest.TestCase):
         self.assertFalse((kit_root / ".claude" / "skills" / "ai-instruction-kit-mcp").exists())
         self.assertFalse((kit_root / ".agents" / "skills" / "ai-instruction-kit-mcp").exists())
 
+    def test_no_dead_references_to_deleted_skills(self) -> None:
+        """Żaden trackowany plik nie odwołuje się do skasowanych skilli (#698 review)."""
+        import subprocess
+
+        kit_root = Path(__file__).resolve().parents[1]
+        needle = "skills/" + "ai-instruction-kit-" + "mcp"
+        tracked = subprocess.run(
+            ["git", "ls-files"], cwd=kit_root, capture_output=True, text=True, check=True
+        ).stdout.splitlines()
+        offenders = []
+        for rel in tracked:
+            if rel == "tests/test_agents_md.py":
+                continue
+            path = kit_root / rel
+            if path.is_file() and needle in path.read_text(encoding="utf-8", errors="ignore"):
+                offenders.append(rel)
+        self.assertEqual(offenders, [])
+
 
 if __name__ == "__main__":
     unittest.main()
