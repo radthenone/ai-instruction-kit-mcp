@@ -36,9 +36,18 @@ def _finding(fingerprint: str, *, count: int = 1, replay: str = "deny") -> dict:
 
 
 def _write_session(
-    cache: Path, repo: str, session: str, findings: list[dict], *, kit_sha: str = "aaaaaaaaaaaa"
+    cache: Path,
+    repo: str,
+    session: str,
+    findings: list[dict],
+    *,
+    kit_sha: str = "aaaaaaaaaaaa",
+    scanned_at: str | None = None,
 ) -> Path:
-    records: list[dict] = [{"type": "session", "repo": repo, "session": session, "findings": len(findings)}]
+    session_record: dict = {"type": "session", "repo": repo, "session": session, "findings": len(findings)}
+    if scanned_at is not None:
+        session_record["scanned_at"] = scanned_at
+    records: list[dict] = [session_record]
     records += [{**finding, "repo": repo, "session": session, "kit_sha": kit_sha} for finding in findings]
     path = cache / repo / f"{session}.jsonl"
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -49,6 +58,15 @@ def _write_session(
 def _issues(*bodies: str) -> str:
     """Wyjście ``gh api --jq '.[].body'``: body kolejnych issue, linia po linii."""
     return "\n".join(bodies)
+
+
+def _issue_payload(
+    body: str, *, state: str = "open", labels: list[str] | None = None, closed_at: str | None = None
+) -> str:
+    """Jedna strona ``gh api --jq`` z issue: stan, etykiety, ``closed_at`` i body (format z #706)."""
+    return json.dumps(
+        [{"state": state, "closed_at": closed_at, "labels": [{"name": name} for name in labels or []], "body": body}]
+    )
 
 
 def _marker(fingerprint: str) -> str:
@@ -149,21 +167,21 @@ class DedupTests(unittest.TestCase):
 
     def test_issue_with_marker_drops_the_proposal(self) -> None:
         self._three_sessions(FP_GUARD)
-        report = self._report(_issues(_marker(FP_GUARD)))
+        report = self._report(_issue_payload(_marker(FP_GUARD)))
         self.assertNotIn(FP_GUARD, report)
         self.assertIn("pominięte (issue z markerem): 1", report)
         self.assertIn("propozycje 0", report)
 
     def test_other_fingerprints_are_still_proposed(self) -> None:
         self._three_sessions(FP_GUARD, FP_TOOL)
-        report = self._report(_issues(_marker(FP_GUARD)))
+        report = self._report(_issue_payload(_marker(FP_GUARD)))
         self.assertNotIn(FP_GUARD, report)
         self.assertIn(FP_TOOL, report)
         self.assertIn("pominięte (issue z markerem): 1", report)
 
     def test_marker_must_carry_a_full_fingerprint(self) -> None:
         self._three_sessions(FP_GUARD)
-        self.assertIn(FP_GUARD, self._report(_issues("<!-- retro-fingerprint: 0123 -->")))
+        self.assertIn(FP_GUARD, self._report(_issue_payload("<!-- retro-fingerprint: 0123 -->")))
 
     def test_github_is_asked_for_issues_in_every_state_across_pages(self) -> None:
         """ADR-0017: zamknięte issue też wyciszają, a lista nie jest ucinana na jednej stronie."""
@@ -174,13 +192,13 @@ class DedupTests(unittest.TestCase):
         argv, cwd = gh_run.call_args.args
         self.assertEqual(argv[:3], ["gh", "api", "--paginate"])
         self.assertIn("state=all", argv[3])
-        self.assertEqual(argv[argv.index("--jq") + 1], ".[].body")
+        self.assertEqual(argv[argv.index("--jq") + 1], retro_report._ISSUES_JQ)
         self.assertEqual(cwd, self.workspace)
 
     def test_markers_from_every_page_drop_their_proposals(self) -> None:
         """``--paginate`` skleja strony; marker z drugiej strony liczy się tak samo."""
         self._three_sessions(FP_GUARD, FP_TOOL)
-        pages = _issues(_marker(FP_GUARD), *["x"] * 99) + "\n" + _issues(_marker(FP_TOOL))
+        pages = _issue_payload(_marker(FP_GUARD)) + "\n" + _issue_payload(_marker(FP_TOOL))
         report = self._report(pages)
         self.assertNotIn(FP_GUARD, report)
         self.assertNotIn(FP_TOOL, report)
@@ -206,7 +224,7 @@ class DedupTests(unittest.TestCase):
     def test_gh_output_is_decoded_as_utf8_whatever_the_locale(self) -> None:
         """Body issue mają polskie znaki; dekodowanie kodowaniem systemu (cp1250) wywracało raport."""
         self._three_sessions(FP_GUARD)
-        done = subprocess.CompletedProcess([], 0, stdout=_marker(FP_GUARD), stderr="")
+        done = subprocess.CompletedProcess([], 0, stdout=_issue_payload(_marker(FP_GUARD)), stderr="")
         with mock.patch("guides.retro_report.subprocess.run", return_value=done) as run:
             report = retro_report.report_command(self.workspace, cache_root=self.cache)
         self.assertEqual(run.call_args.kwargs.get("encoding"), "utf-8")
@@ -223,6 +241,66 @@ class DedupTests(unittest.TestCase):
         self.assertIn("/kit-ai:create-task", report)
         self.assertIn("/kit-ai:kit-project-edit", report)
 
+    def test_closed_issue_silences_only_signals_before_closing(self) -> None:
+        for session in ("s1", "s2", "s3"):
+            _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)], scanned_at="2026-01-01T00:00:00+00:00")
+        report = self._report(_issue_payload(_marker(FP_GUARD), state="closed", closed_at="2026-02-01T00:00:00Z"))
+        self.assertNotIn(f"fingerprint {FP_GUARD}", report)
+        self.assertIn("pominięte (issue z markerem): 1", report)
+
+    def test_closed_issue_does_not_silence_regression_after_closing(self) -> None:
+        """Sygnały po zamknięciu (i z nowszego kit_sha) to powrót regresji: propozycja wraca (#706)."""
+        for session in ("s1", "s2", "s3"):
+            _write_session(
+                self.cache,
+                "alpha",
+                session,
+                [_finding(FP_GUARD)],
+                kit_sha="bbbbbbbbbbbb",
+                scanned_at="2026-03-01T00:00:00+00:00",
+            )
+        report = self._report(_issue_payload(_marker(FP_GUARD), state="closed", closed_at="2026-02-01T00:00:00Z"))
+        self.assertIn(f"fingerprint {FP_GUARD}", report)
+        self.assertIn("propozycje 1", report)
+
+    def test_mixed_signals_around_closing_still_propose_regression(self) -> None:
+        _write_session(self.cache, "alpha", "s1", [_finding(FP_GUARD)], scanned_at="2026-01-01T00:00:00+00:00")
+        _write_session(self.cache, "alpha", "s2", [_finding(FP_GUARD)], scanned_at="2026-01-15T00:00:00+00:00")
+        _write_session(self.cache, "alpha", "s3", [_finding(FP_GUARD)], scanned_at="2026-03-01T00:00:00+00:00")
+        report = self._report(_issue_payload(_marker(FP_GUARD), state="closed", closed_at="2026-02-01T00:00:00Z"))
+        self.assertIn(f"fingerprint {FP_GUARD}", report)
+
+    def test_wontfix_issue_silences_even_signals_after_closing(self) -> None:
+        for session in ("s1", "s2", "s3"):
+            _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)], scanned_at="2026-03-01T00:00:00+00:00")
+        payload = _issue_payload(
+            _marker(FP_GUARD), state="closed", labels=["wontfix"], closed_at="2026-02-01T00:00:00Z"
+        )
+        report = self._report(payload)
+        self.assertNotIn(f"fingerprint {FP_GUARD}", report)
+        self.assertIn("pominięte (issue z markerem): 1", report)
+
+    def test_closed_issue_without_scanned_at_silences_like_pre_close(self) -> None:
+        """Brak `scanned_at` w cache: nieznany wiek sygnału liczy się jak „sprzed zamknięcia” (#706)."""
+        for session in ("s1", "s2", "s3"):
+            _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)])
+        report = self._report(_issue_payload(_marker(FP_GUARD), state="closed", closed_at="2026-02-01T00:00:00Z"))
+        self.assertNotIn(f"fingerprint {FP_GUARD}", report)
+        self.assertIn("pominięte (issue z markerem): 1", report)
+
+    def test_closed_issue_without_closed_at_silences(self) -> None:
+        """`closed_at` nieznane (None): zamknięte issue wycisza, jak brak czasu sygnałów."""
+        for session in ("s1", "s2", "s3"):
+            _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)], scanned_at="2026-03-01T00:00:00+00:00")
+        report = self._report(_issue_payload(_marker(FP_GUARD), state="closed", closed_at=None))
+        self.assertNotIn(f"fingerprint {FP_GUARD}", report)
+
+    def test_open_issue_still_silences_signals_after_its_creation(self) -> None:
+        for session in ("s1", "s2", "s3"):
+            _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)], scanned_at="2026-03-01T00:00:00+00:00")
+        report = self._report(_issue_payload(_marker(FP_GUARD), state="open"))
+        self.assertNotIn(f"fingerprint {FP_GUARD}", report)
+
 
 class ParseIssueMarkersTests(unittest.TestCase):
     def test_collects_markers_from_every_issue_body(self) -> None:
@@ -231,6 +309,19 @@ class ParseIssueMarkersTests(unittest.TestCase):
 
     def test_output_without_markers_contributes_nothing(self) -> None:
         self.assertEqual(retro_report.parse_issue_markers("null\nbez markera"), set())
+
+    def test_parse_issues_reads_one_json_object_per_line(self) -> None:
+        """``gh --jq '.[] | {...}'`` zwraca obiekt na wiersz (potwierdzone na żywym gh, #706)."""
+        line_guard = json.dumps(
+            {"state": "closed", "closed_at": "2026-02-01T00:00:00Z", "labels": ["wontfix"], "body": _marker(FP_GUARD)}
+        )
+        line_tool = json.dumps({"state": "open", "closed_at": None, "labels": [], "body": _marker(FP_TOOL)})
+        markers = retro_report.parse_issues(f"{line_guard}\n{line_tool}")
+        self.assertEqual({m.fingerprint for m in markers}, {FP_GUARD, FP_TOOL})
+        by_fp = {m.fingerprint: m for m in markers}
+        self.assertEqual(by_fp[FP_GUARD].state, "closed")
+        self.assertEqual(by_fp[FP_GUARD].labels, frozenset({"wontfix"}))
+        self.assertEqual(by_fp[FP_GUARD].closed_at, "2026-02-01T00:00:00Z")
 
 
 def _run_cli(*argv: str, env: dict[str, str]) -> tuple[int, str]:
@@ -250,7 +341,7 @@ class RetroReportCliTests(unittest.TestCase):
             cache = xdg / "kit-ai" / "retro"
             _write_session(cache, "alpha", "s1", [_finding(FP_GUARD)])
             _write_session(cache, "beta", "s2", [_finding(FP_GUARD)])
-            with mock.patch("guides.retro_report.issue_fingerprints", return_value=set()) as dedup:
+            with mock.patch("guides.retro_report.issue_markers", return_value=[]) as dedup:
                 code, out = _run_cli("retro", "report", str(workspace), env={"XDG_CACHE_HOME": str(xdg)})
             self.assertEqual(code, 0, out)
             self.assertIn(FP_GUARD, out)
