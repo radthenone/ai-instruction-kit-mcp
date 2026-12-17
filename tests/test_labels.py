@@ -96,20 +96,21 @@ class TestLabelSet(unittest.TestCase):
         self.assertEqual(set(STATE_LABELS), set(triage_names(KIT_ROOT)))
 
     def test_wayfinder_labels_used_by_issue_tracker_exist(self) -> None:
-        """Etykiety `wayfinder:*` z dokumentacji issue trackera są w `labels.tsv` (#705)."""
+        """Każda etykieta `wayfinder:*` z sekcji Wayfinding trackera istnieje w `labels.tsv` (#705)."""
         names = {label.name for label in read_label_set(KIT_ROOT)}
         doc = (KIT_ROOT / "docs" / "agents" / "issue-tracker.md").read_text(encoding="utf-8")
+        self.assertIn("## Wayfinding operations", doc)
+        section = doc.split("## Wayfinding operations", 1)[1].split("\n## ", 1)[0]
+        used = {f"wayfinder:{token}" for token in re.findall(r"wayfinder:([a-z]+)", section)}
+        types = re.search(r"wayfinder:<type>`\s*\(([^)]*)\)", section)
+        self.assertIsNotNone(types, "brak listy typów przy `wayfinder:<type>`")
+        used |= {f"wayfinder:{t}" for t in re.findall(r"`([a-z]+)`", types.group(1))}
         expected = {
             "wayfinder:map", "wayfinder:research", "wayfinder:prototype",
             "wayfinder:grilling", "wayfinder:task",
         }
-        self.assertLessEqual(expected, names)
-        self.assertIn("wayfinder:map", doc)
-        for suffix in ("research", "prototype", "grilling", "task"):
-            self.assertTrue(
-                f"wayfinder:{suffix}" in doc or f"`{suffix}`" in doc,
-                suffix,
-            )
+        self.assertLessEqual(expected, used)
+        self.assertLessEqual(used, names, f"etykiety spoza labels.tsv: {sorted(used - names)}")
 
     def test_create_task_mentions_needs_local_criteria_and_split(self) -> None:
         """Procedura create-task wymienia kryteria propozycji `needs-local` i podział z blocked_by."""

@@ -29,9 +29,10 @@ Stosuj instrukcje w tej kolejności:
 11. Reguły Cursor (bootstrap `use-guides.mdc`).
 12. Lokalny `AGENTS.md` (cienki bootstrap — ostatnia instancja).
 
-Ta kolejność jest kanoniczna dla repo: tę samą listę (w tej samej kolejności
-warstw) niosą `templates/AGENTS.md`, generowane `AGENTS.md` i indeks
-`CODING_STANDARDS.md`.
+Ta kolejność jest kanoniczna dla repo: tę samą kolejność warstw niosą
+`templates/AGENTS.md` i generowany `AGENTS.md`. Indeks `CODING_STANDARDS.md`
+ma tę samą kolejność warstw plikowych, ale pomija warstwy procesowe — stąd
+przenumerowane pozycje (`BUGBOT.md` jako 4, `AGENTS.md` jako 7).
 
 Jeśli instrukcje są sprzeczne, pierwszeństwo ma poziom wyższy.
 

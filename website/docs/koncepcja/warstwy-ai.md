@@ -13,15 +13,20 @@ Każde narzędzie w tym systemie ma jedną rolę. Gdy warstwy się mieszają, ag
 
 ## Priorytet źródeł
 
-Gdy źródła się różnią, wygrywa wyższy wpis:
+Gdy źródła się różnią, wygrywa wyższy wpis (ta sama kolejność co w `AGENTS.md` repo):
 
 1. polecenie użytkownika,
-2. `.ai/project.md` i bundle MCP,
-3. `git-*`, `review-*`, `git-branch-pr`,
-4. Matt (`/grill-me`, `/tdd`),
-5. Superpowers (worktree, finishing, debug),
-6. Autopilot (po otwarciu PR),
-7. `AGENTS.md` w repo.
+2. `.ai/project.md` (overlay projektu),
+3. bundle MCP (`get_bundle`, `get_overlay`),
+4. `git-*`, `review-*`, `git-branch-pr`,
+5. `BUGBOT.md` (reguły review, blok `project:rules`),
+6. `docs/adr/` (decyzje architektoniczne wiążące dla zmian),
+7. `CONTEXT.md` (słownik domeny),
+8. Matt (`/grill-me`, `/tdd`),
+9. Superpowers (worktree, finishing, debug),
+10. Autopilot (po otwarciu PR),
+11. reguły Cursor (bootstrap `use-guides.mdc`),
+12. `AGENTS.md` w repo (lokalny bootstrap, ostatnia instancja).
 
 ## Konflikt TDD
 
