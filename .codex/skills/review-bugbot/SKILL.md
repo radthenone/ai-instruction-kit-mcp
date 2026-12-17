@@ -54,7 +54,7 @@ Jeśli pracujesz na branchu feature: `git diff <base>...HEAD` (baza z `git-branc
 
 `BUGBOT.md` to zwykły markdown z regułami w stylu "If \<warunek\>: Add a blocking/non-blocking finding \<tekst\>". Przeczytaj plik, dla każdej reguły sprawdź warunek względem zmienionych plików/diffa, dodaj finding do tabeli jeśli warunek spełniony.
 
-Nie wymyślaj reguł spoza pliku — trzymaj się dosłownie tego co tam napisane. Jeśli reguła odwołuje się do komendy (np. `task ovral:generate`, `python -m unittest discover`) — podaj ją w kolumnie Finding, nie uruchamiaj sam.
+Nie wymyślaj reguł spoza pliku — trzymaj się dosłownie tego co tam napisane. Jeśli reguła odwołuje się do komendy (np. `task orval:generate`, `python -m unittest discover`) — podaj ją w kolumnie Finding, nie uruchamiaj sam.
 
 ### 4. Sekrety (zawsze, niezależnie od BUGBOT.md)
 
