@@ -94,7 +94,8 @@ Gdy wynik skanu nie ma Znalezisk, podajesz tylko `Retro: 0 znalezisk.`
    oraz zamknięte z etykietą `wontfix` wyciszają propozycję na stałe. Zwykłe zamknięte issue
    wycisza tylko sygnały sprzed zamknięcia (`scanned_at` nie późniejszy niż `closed_at` issue;
    brak znanego `scanned_at` liczy się jak „sprzed zamknięcia”) — sygnały po zamknięciu, np. z nowszego
-   `kit_sha`, oznaczają powrót regresji i propozycja wraca do raportu.
+   `kit_sha`, oznaczają powrót regresji i propozycja wraca do raportu. Ograniczenie: `scanned_at` to czas skanu,
+   nie sygnału — ponowny skan sesji sprzed zamknięcia po zamknięciu wygląda jak regresja (ADR-0017).
 2. Każdą propozycję klasyfikujesz jak w sekcji Kategorie. Dowód bierz z `evidence`, `replay`
    i `kit` (commit kita z chwili skanu). Przy sprzeczności czytasz zapis sesji jak w punkcie 3
    z Wejścia. Starszy `kit` przy `replay=deny` oznacza, że problem mógł już zniknąć: „do

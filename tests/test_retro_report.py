@@ -280,6 +280,21 @@ class DedupTests(unittest.TestCase):
         self.assertNotIn(f"fingerprint {FP_GUARD}", report)
         self.assertIn("pominięte (issue z markerem): 1", report)
 
+    def test_closed_issue_without_scanned_at_silences_like_pre_close(self) -> None:
+        """Brak `scanned_at` w cache: nieznany wiek sygnału liczy się jak „sprzed zamknięcia” (#706)."""
+        for session in ("s1", "s2", "s3"):
+            _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)])
+        report = self._report(_issue_payload(_marker(FP_GUARD), state="closed", closed_at="2026-02-01T00:00:00Z"))
+        self.assertNotIn(f"fingerprint {FP_GUARD}", report)
+        self.assertIn("pominięte (issue z markerem): 1", report)
+
+    def test_closed_issue_without_closed_at_silences(self) -> None:
+        """`closed_at` nieznane (None): zamknięte issue wycisza, jak brak czasu sygnałów."""
+        for session in ("s1", "s2", "s3"):
+            _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)], scanned_at="2026-03-01T00:00:00+00:00")
+        report = self._report(_issue_payload(_marker(FP_GUARD), state="closed", closed_at=None))
+        self.assertNotIn(f"fingerprint {FP_GUARD}", report)
+
     def test_open_issue_still_silences_signals_after_its_creation(self) -> None:
         for session in ("s1", "s2", "s3"):
             _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)], scanned_at="2026-03-01T00:00:00+00:00")

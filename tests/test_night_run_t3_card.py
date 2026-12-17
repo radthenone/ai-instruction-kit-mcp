@@ -889,6 +889,9 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
         section = self._watchdog_section()
         for token in ("krok: koniec", "okno-koniec", "watchdog-t3-start", "12 h", "delete_scheduled_task", "watchdog-t3.log"):
             self.assertIn(token, section)
+        # Domyślny sufit 8h ma być zapisywany na starcie i egzekwowany halt-em w promptcie watchdoga (#706 review).
+        self.assertIn("`noc-start:` + 8h", self.card_text)
+        self.assertIn("halt: minął sufit nocy", section)
 
     def test_watchdog_deleted_before_recreate_on_resume_and_clean_slate(self) -> None:
         """Wznowienie i Clean Slate: najpierw usunięcie poprzedniego zadania, potem założenie z kolejnym n."""
@@ -933,7 +936,7 @@ class TestNightRunT3WatchdogSchedule(unittest.TestCase):
             "z ostatniego wpisu z własnym `n=<n>`",
             "n=<n> decyzja=",
             "brak pewności, że zadanie powstało — bez zapisanej linii `watchdog-t3:` nie ma `scheduledTaskId`",
-            "niezweryfikowane na T3: zwrócone `scheduledTaskId` może być istniejącym zadaniem z tym samym `clientRequestId`",
+            "zweryfikowane na żywym T3: drugie `schedule_task` z tym samym kluczem zwróciło ten sam `scheduledTaskId`",
         ):
             self.assertIn(token, section)
 

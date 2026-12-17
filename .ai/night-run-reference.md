@@ -86,6 +86,7 @@ Wątek T3: <link wątku sesji ticketu; poza T3 Code → n/d>
   - `exit 0 koniec nocy` — w `## Stan` jest `krok: koniec`;
   - `exit 0 wznowienie po pauzie limitu` — wykrył komunikat limitu (429 / „session limit”) w transkrypcie subagenta, zapisał otwartą pauzę do `## Stan` i spał do godziny resetu z komunikatu + 5 min (bez godziny: co 30 min, przedłużane przy nowej linii limitu). Zamyka pauzę `do <ts>` sam watchdog. Pauza limitu **nie jest** anomalią.
 - **Tick watchdoga i crona:** najpierw zaległe powiadomienia, potem status subagenta z `## Stan` (`ListAgents`):
+  - sufit nocy (domyślny, cel: `koniec: HH:MM`, `pauzy: N`, `bez-limitu: on`): teraz ≥ `okno-koniec:` (przy starcie nocy zapisujesz `okno-koniec:` = `noc-start:` + 8h, chyba że cel podał `koniec:`; przy `bez-limitu: on` warunek nie obowiązuje) albo liczba linii `pauza limitu od` w `## Stan` ≥ limit pauz (domyślnie 3, cel `pauzy: N`) → halt C (przypadek C), bez odnowienia watchdoga;
   - watchdog `halt` → przypadek C z powodem z `halt:`, bez odnowienia watchdoga;
   - watchdog `życie` albo tik crona, a subagent działa → odnów watchdoga (`TaskStop` + start z `timeout: 7200000` + `watchdog:` w `## Stan`); cron bez zmian: jedna linia „ok”, koniec tiku;
   - wznowienie po pauzie → zamknij pauzę w `## Stan`, potem jak w przypadku D i odpal watchdoga;
