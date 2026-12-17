@@ -29,6 +29,7 @@ import sys
 from pathlib import Path
 
 from command_prefix import filter_client_blocks, read_values, resolve, skill_prefix_for
+from frontmatter import parse_frontmatter
 from render_agent_commands import DEST_SUFFIX, RENDERERS
 
 MANIFEST = Path(__file__).resolve().parents[1] / "manifest.yaml"
@@ -64,49 +65,6 @@ RENAMED_SKILLS = {
         "Klasyfikacja znalezisk z wyniku skanu sesji agentów (`kit-ai retro scan`",
     )
 }
-
-
-def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
-    """Frontmatter skilla → (pola, treść).
-
-    Własny parser zamiast tego z render_agent_commands, bo skille używają
-    składanych bloków YAML (`description: >-` i wcięte linie pod spodem) —
-    parser liniowy `key: value` zwróciłby dla nich dosłowne ">-".
-    """
-    lines = text.splitlines(keepends=True)
-    if not lines or lines[0].strip() != "---":
-        raise ValueError("brak frontmatter")
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if end is None:
-        raise ValueError("niedomknięty frontmatter")
-
-    meta: dict[str, str] = {}
-    key: str | None = None
-    folded: list[str] = []
-    for line in lines[1:end]:
-        stripped = line.strip()
-        if key is not None and (line.startswith((" ", "\t")) or not stripped):
-            if stripped:
-                folded.append(stripped)
-            continue
-        if key is not None:
-            meta[key] = " ".join(folded).strip()
-            key, folded = None, []
-        if ":" not in line:
-            continue
-        name, _, val = line.partition(":")
-        name, val = name.strip(), val.strip()
-        if val in (">", ">-", "|", "|-"):
-            key, folded = name, []
-        else:
-            meta[name] = val
-    if key is not None:
-        meta[key] = " ".join(folded).strip()
-
-    body = "".join(lines[end + 1 :])
-    while body.startswith("\n"):
-        body = body[1:]
-    return meta, body
 
 
 def iter_skills(src_dir: Path) -> list[Path]:

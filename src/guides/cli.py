@@ -11,6 +11,7 @@ from __future__ import annotations
 import argparse
 import io
 import json
+import logging
 import os
 import re
 import sys
@@ -21,6 +22,7 @@ from typing import Any
 
 import yaml
 
+from guides import configure_logging, get_version
 from guides.bootstrap import (
     KIT_SURFACE,
     BootstrapError,
@@ -37,10 +39,12 @@ from guides.clients import (
 )
 from guides.doctor import run_doctor
 from guides.host_profile import get_host_profile
+from guides.issue_stats import run_issue_stats, run_issue_waves
 from guides.kit_status import STAMP_REL_PATH, _git, check_kit_updates, direct_url_info
 from guides.labels import LabelsError, ensure_labels
 from guides.manifest import find_kit_root, load_manifest
 from guides.night_ctx import render_night_ctx
+from guides.pr_stats import run_pr_stats
 from guides.resolver import PROFILE_REL_PATH, normalize_language
 from guides.retro import (
     default_cache_root,
@@ -50,8 +54,8 @@ from guides.retro import (
     scan_command,
 )
 from guides.retro_report import report_command
-from guides.issue_stats import run_issue_stats, run_issue_waves
-from guides.pr_stats import run_pr_stats
+
+logger = logging.getLogger(__name__)
 
 DEFAULT_GIT_SOURCE = "git+https://github.com/radthenone/ai-instruction-kit-mcp.git"
 SERVER_NAME = "kit-ai-mcp"
@@ -625,7 +629,14 @@ def main(argv: list[str] | None = None) -> int:
     for stream in (sys.stdout, sys.stderr):
         if isinstance(stream, io.TextIOWrapper):
             stream.reconfigure(encoding="utf-8", errors="replace")
-    parser =argparse.ArgumentParser(prog="kit-ai", description="Instalacja kita w repo aplikacji")
+    configure_logging()
+    parser = argparse.ArgumentParser(prog="kit-ai", description="Instalacja kita w repo aplikacji")
+    parser.add_argument(
+        "--version",
+        action="version",
+        version=f"%(prog)s {get_version()}",
+        help="Pokaż wersję pakietu i zakończ",
+    )
     sub = parser.add_subparsers(dest="command", required=True)
 
     install = sub.add_parser("install", help="Pierwsza instalacja kita w repo")
@@ -797,7 +808,7 @@ def main(argv: list[str] | None = None) -> int:
             print(check_kit_updates(kit_root=own_kit_root(workspace, kit_root), workspace_root=workspace))
             print(doctor_report(workspace, kit_root))
     except (SetupError, BootstrapError, LabelsError, ValueError) as exc:
-        print(f"kit-ai: {exc}", file=sys.stderr)
+        logger.error("kit-ai: %s", exc)
         return 1
     return 0
 

@@ -9,7 +9,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from guides import server
+from guides import get_version, server
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 
@@ -59,7 +59,6 @@ class TestServerInstructions(unittest.TestCase):
             server.mcp._mcp_server.instructions = saved_instructions
         self.assertEqual(options.instructions, text)
 
-
     def test_instruction_failure_is_logged_to_stderr(self) -> None:
         """Błąd prywatnego API ``mcp`` nie ginie po cichu, a stdout (kanał MCP) zostaje czysty."""
         stderr, stdout = io.StringIO(), io.StringIO()
@@ -75,7 +74,28 @@ class TestServerInstructions(unittest.TestCase):
         self.assertIn("AttributeError", stderr.getvalue())
         self.assertEqual(stdout.getvalue(), "")
 
+        with (
+            mock.patch.object(server, "_get_resolved"),
+            mock.patch.object(server, "build_instructions", return_value="x"),
+            mock.patch.object(server, "_set_instructions", side_effect=AttributeError("instructions")),
+            self.assertLogs("guides.server", level="WARNING") as logs,
+        ):
+            server._apply_profile_instructions()
 
+        self.assertTrue(any("AttributeError" in msg for msg in logs.output))
+
+    def test_version_flag_prints_to_stdout(self) -> None:
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            server.main(["--version"])
+
+        self.assertEqual(ctx.exception.code, 0)
+        self.assertIn(get_version(), stdout.getvalue())
+        self.assertEqual(stderr.getvalue(), "")
 
     def test_instructions_with_client_codegraph(self) -> None:
         """Instrukcje niosą sekcję codegraph tylko dla dopasowanego klienta (#365)."""
@@ -107,6 +127,7 @@ class TestServerInstructions(unittest.TestCase):
                 self.assertNotIn("CodeGraph", resolved_none.project_brief)
             finally:
                 server._kit_root, server._workspace_root, server._language_override, server._client = saved
+
 
 if __name__ == "__main__":
     unittest.main()

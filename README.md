@@ -29,12 +29,21 @@ Zrestartuj IDE / CLI, potem w kliencie AI:
 
 ### Krok 3 — Update
 
+Wydania są tagowane `vX.Y.Z` (np. `v0.1.0`; lista zmian: [`CHANGELOG.md`](CHANGELOG.md)).
+Wersję przypinaj tagiem — bez `@` instalujesz gałąź domyślną, a `@dev` — najnowsze,
+jeszcze niewydane zmiany:
+
 ```bash
-uv tool upgrade guides-mcp                 # nowa wersja kita
+uv tool install --force git+https://github.com/radthenone/ai-instruction-kit-mcp@v0.1.0   # konkretne wydanie
+uv tool upgrade guides-mcp                 # nowa wersja kita (instalacja z gita)
 kit-ai reload                              # odśwież pliki kita w projekcie
 kit-ai status                              # w agencie: check_kit_status
 kit-ai doctor                              # ścieżki i komendy w regułach vs repo
 ```
+
+Jedyne źródło wersji pakietu to `version` w [`pyproject.toml`](pyproject.toml)
+(tag `vX.Y.Z` musi się z nią zgadzać — sprawdza to workflow `release.yml`).
+Publikacji na PyPI nie ma; instalacja zostaje przez `uv tool install git+…`.
 
 Pozostałe komendy CLI: `kit-ai remove [--dry-run]`, `kit-ai labels [--apply]`, `kit-ai host`, `kit-ai night-ctx`, `kit-ai retro scan|report`, `kit-ai issue stats`, `kit-ai pr stats`.
 
