@@ -741,14 +741,15 @@ prune_tier_agents() {
 # gdy migracja jest niepewna, plik zostaje, a reload wypisuje jedną linię z trybem naprawy (#266).
 # Na stdout: komunikat migracji albo ostrzeżenie (ścieżka „utworzono” należy do bash).
 copy_bugbot_md() {
-  SRC="$KIT_ROOT/templates/cursor/BUGBOT.md" \
+  local src="$KIT_ROOT/templates/cursor/BUGBOT.md" script="$KIT_ROOT/scripts/bugbot_md.py"
+  SRC="$src" \
     DEST="$1" \
     LABEL="${2:-BUGBOT.md}" \
     TIERS="$PROFILE_TIERS" \
     KIT_ROOT="$KIT_ROOT" \
     OVERLAY="$TARGET/.ai/project.md" \
     CHECK_ONLY="${CHECK_ONLY:-}" \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py"
+    "$PYTHON_BIN" "$script"
 }
 
 # Exit 0, gdy plik to nietknięty render BUGBOT.md kita — wtedy wolno go usunąć.
@@ -824,16 +825,16 @@ prune_shared_skills() {
 # Blok `kit:brief` (#307) dostaje brief wyrenderowany z Profilu i overlayu — ten sam,
 # który serwer MCP wkłada w swoje instructions.
 install_agenty_md_once() {
-  local existed=0
+  local existed=0 src="$KIT_ROOT/templates/AGENTS.md" script="$KIT_ROOT/scripts/bugbot_md.py"
   [[ -f "$TARGET/AGENTS.md" ]] && existed=1
-  SRC="$KIT_ROOT/templates/AGENTS.md" \
+  SRC="$src" \
     DEST="$TARGET/AGENTS.md" \
     LABEL="AGENTS.md" \
     BLOCK="agents" \
     KIT_ROOT="$KIT_ROOT" \
     BRIEF="${BRIEF_FILE:-}" \
     BRIEF_RULES="${BRIEF_RULES_FILE:-}" \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py"
+    "$PYTHON_BIN" "$script"
   if [[ "$existed" -eq 0 ]]; then
     echo "  + AGENTS.md"
   fi
@@ -841,12 +842,13 @@ install_agenty_md_once() {
 
 # Exit 0, gdy AGENTS.md to nietknięty render szablonu kita (brief dowolny) — wolno go usunąć.
 agents_pristine() {
-  SRC="$KIT_ROOT/templates/AGENTS.md" \
+  local src="$KIT_ROOT/templates/AGENTS.md" script="$KIT_ROOT/scripts/bugbot_md.py"
+  SRC="$src" \
     DEST="$TARGET/AGENTS.md" \
     BLOCK="agents" \
     KIT_ROOT="$KIT_ROOT" \
     CHECK_ONLY=1 \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py" >/dev/null
+    "$PYTHON_BIN" "$script" >/dev/null
 }
 
 # Brief projektu (#307): jedno źródło z resolverem — czyta Profil i overlay, a wynik
