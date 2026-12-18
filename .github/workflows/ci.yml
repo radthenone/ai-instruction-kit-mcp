@@ -2,35 +2,90 @@ name: CI
 
 on:
   push:
-    branches: [master, main, "feat/**"]
+    branches: [master, main, dev, "feat/**", "fix/**", "chore/**", "docs/**", "refactor/**"]
   pull_request:
 
+permissions:
+  contents: read
+
+# Nowy push anuluje starszy run tej samej gałęzi; runy na dev, master i main zawsze kończą się do końca.
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/master' && github.ref != 'refs/heads/dev' && github.ref != 'refs/heads/main' }}
+
 jobs:
-  test:
+  lint:
     runs-on: ubuntu-latest
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
 
       - name: Install uv
-        uses: astral-sh/setup-uv@v5
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
         with:
           enable-cache: true
 
       - name: Sync dependencies
-        run: uv sync
+        run: uv sync --locked
+
+      - name: Ruff
+        run: uv run --no-sync ruff check .
+
+      - name: Shellcheck
+        run: shellcheck scripts/*.sh tests/*.sh
+
+      # `tests/` jest importowalne w runtime (patrz [tool.ty.environment] w pyproject),
+      # więc type checker musi biec z tą samą konfiguracją co IDE.
+      - name: Typecheck
+        run: uv run --no-sync ty check
+
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    strategy:
+      fail-fast: false
+      matrix:
+        python-version: ["3.11", "3.12", "3.13"]
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: true
+          python-version: ${{ matrix.python-version }}
+
+      - name: Sync dependencies
+        run: uv sync --locked
 
       # Suity powłoki (tests/*.sh) i standalone tests/test_bash_hook_launcher.py wchodzą
       # tu przez tests/test_shell_suites.py — jeden seam, żadnej drugiej listy w YAML.
       # GitHub ustawia CI=true, więc brak basha jest błędem, nie cichym skipem.
       - name: Unit tests (+ suity powłoki)
-        run: uv run python -m unittest discover -s tests
-
-      # `tests/` jest importowalne w runtime (patrz [tool.ty.environment] w pyproject),
-      # więc type checker musi biec z tą samą konfiguracją co IDE.
-      # ty przypięty: nieprzypięta wersja zaczęła zgłaszać błędy w testach (#551).
-      - name: Typecheck
-        run: uv tool run ty@0.0.109 check
+        run: uv run --no-sync python -m unittest discover -s tests
 
       - name: Smoke FastMCP import (mcp 1.x pin)
         run: |
-          uv run python -c "from mcp.server.fastmcp import FastMCP; import importlib.metadata as m; v=m.version('mcp'); assert v.startswith('1.'), v; print('mcp', v, 'OK')"
+          uv run --no-sync python -c "from mcp.server.fastmcp import FastMCP; import importlib.metadata as m; v=m.version('mcp'); assert v.startswith('1.'), v; print('mcp', v, 'OK')"
+
+  windows-smoke:
+    runs-on: windows-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: true
+          python-version: "3.13"
+
+      - name: Sync dependencies
+        run: uv sync --locked
+
+      - name: Fast unit tests
+        run: uv run --no-sync python -m unittest tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat
+
+      - name: Smoke FastMCP import (mcp 1.x pin)
+        run: |
+          uv run --no-sync python -c "from mcp.server.fastmcp import FastMCP; import importlib.metadata as m; v=m.version('mcp'); assert v.startswith('1.'), v; print('mcp', v, 'OK')"
