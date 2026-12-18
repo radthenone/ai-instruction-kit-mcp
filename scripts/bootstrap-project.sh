@@ -461,10 +461,11 @@ MACHINE_FILES=(
 sync_gitignore_section() {
   local target_file="$TARGET/.gitignore"
   local template="$KIT_ROOT/templates/gitignore-kit.txt"
+  local cursor_skills="$KIT_ROOT/templates/cursor/skills"
   [[ -f "$template" ]] || return 0
 
   KIT_ROOT="$KIT_ROOT" BEGIN_MARK="$GITIGNORE_BEGIN" END_MARK="$GITIGNORE_END" \
-  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" CURSOR_SKILLS="$KIT_ROOT/templates/cursor/skills" \
+  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" CURSOR_SKILLS="$cursor_skills" \
   MACHINE_FILES="$(printf '%s\n' "${MACHINE_FILES[@]#/}")" \
   TEMPLATE="$template" DEST="$target_file" "$PYTHON_BIN" - <<'PY'
 import os
@@ -729,7 +730,7 @@ prune_tier_agents() {
       "$TARGET/.github/prompts/$name.prompt.md" "$TARGET/.kilocode/workflows/$name.md" \
       "$TARGET/.agents/workflows/$name.md" "$TARGET/.opencode/commands/kit-ai/$name.md"
     prune_kit_skill_dir "$TARGET/.claude/skills/kit-ai/skills/$name" 1
-    rm -rf "$TARGET/.codex/skills/$name" "$TARGET/.agents/skills/$name"
+    rm -rf "${TARGET:?}/.codex/skills/$name" "${TARGET:?}/.agents/skills/$name"
   done
 }
 
@@ -812,7 +813,7 @@ prune_shared_skills() {
   [[ -d "$dest_dir" ]] || return 0
   for skill in "$SHARED_SKILLS"/*/; do
     [[ -d "$skill" ]] || continue
-    rm -rf "$dest_dir/$(basename "$skill")"
+    rm -rf "${dest_dir:?}/$(basename "$skill")"
   done
   rmdir "$dest_dir" 2>/dev/null || true
 }

@@ -31,8 +31,10 @@ jobs:
       - name: Ruff
         run: uv run --no-sync ruff check .
 
+      # Blokują tylko `warning` i wyżej. Poziom `info` (np. SC2031: zmienna zmieniona
+      # w podpowłoce) zgłasza wiele przypadków w bootstrap, które nie są błędami.
       - name: Shellcheck
-        run: shellcheck scripts/*.sh tests/*.sh
+        run: shellcheck --severity=warning scripts/*.sh tests/*.sh
 
       # `tests/` jest importowalne w runtime (patrz [tool.ty.environment] w pyproject),
       # więc type checker musi biec z tą samą konfiguracją co IDE.

@@ -63,7 +63,7 @@ class TestCiWorkflow(unittest.TestCase):
         commands = _commands(self.workflow)
         self.assertIn("uv sync --locked", commands)
         self.assertIn("ruff check .", commands)
-        self.assertIn("shellcheck scripts/*.sh tests/*.sh", commands)
+        self.assertIn("shellcheck --severity=warning scripts/*.sh tests/*.sh", commands)
         self.assertRegex(commands, r"\bty check\b")
 
     def test_python_matrix_and_windows_smoke(self) -> None:
