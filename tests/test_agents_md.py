@@ -15,7 +15,6 @@ from pathlib import Path
 from guides.brief_rules import get_brief_rules
 from guides.bugbot_md import (
     SyncResult,
-    extract_brief_rules,
     extract_rules,
     is_pristine,
     render,

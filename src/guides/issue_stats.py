@@ -1155,7 +1155,7 @@ def render_report(
         lines.append("| # | Tytuł | Typ | Etykiety | Stan faktyczny |")
         lines.append("|---|-------|-----|----------|----------------|")
         for i in done:
-            lbl_str = ", ".join(f"`{l}`" for l in i.labels) if i.labels else "—"
+            lbl_str = ", ".join(f"`{label}`" for label in i.labels) if i.labels else "—"
             lines.append(f"| #{i.number} | {i.clean_title} | {i.issue_type} | {lbl_str} | zmergowane na dev |")
         lines.append("")
 
@@ -1174,7 +1174,7 @@ def render_report(
         lines.append("| # | Tytuł | Typ | Etykiety | Status przygotowania |")
         lines.append("|---|-------|-----|----------|----------------------|")
         for i in not_ready:
-            lbl_str = ", ".join(f"`{l}`" for l in i.labels) if i.labels else "—"
+            lbl_str = ", ".join(f"`{label}`" for label in i.labels) if i.labels else "—"
             status = "wymaga grillowania / decyzji" if i.open_questions else "brak etykiety ready-for-agent"
             lines.append(f"| #{i.number} | {i.clean_title} | {i.issue_type} | {lbl_str} | {status} |")
         lines.append("")
@@ -1260,14 +1260,14 @@ def render_report(
                 lines.append(f"- **Wymaga wcześniejszego wykonania:** {', '.join(f'#{d}' for d in i.dependencies)}")
             lines.append("- **Pełna procedura i skille:**")
             if not i.is_ready:
-                lines.append(f"  1. *Scope & Alignment:* `/grill-me` (wyjaśnienie otwartych pytań i nadanie `ready-for-agent`)")
+                lines.append("  1. *Scope & Alignment:* `/grill-me` (wyjaśnienie otwartych pytań i nadanie `ready-for-agent`)")
             else:
-                lines.append(f"  1. *Scope & Alignment:* pominięte (gotowa specyfikacja `ready-for-agent`)")
+                lines.append("  1. *Scope & Alignment:* pominięte (gotowa specyfikacja `ready-for-agent`)")
             lines.append(f"  2. *Start i izolacja:* `/kit-ai:git-start #{i.number}` (+ opcjonalny worktree)")
-            lines.append(f"  3. *Implementacja:* `/tdd` (czerwony test → implementacja → zielony → refactor)")
-            lines.append(f"  4. *Commit:* `/kit-ai:git-commit` (Conventional Commits)")
+            lines.append("  3. *Implementacja:* `/tdd` (czerwony test → implementacja → zielony → refactor)")
+            lines.append("  4. *Commit:* `/kit-ai:git-commit` (Conventional Commits)")
             lines.append(f"  5. *Code Review:* {' + '.join(review_parts)}")
-            lines.append(f"  6. *Finisz:* `/kit-ai:git-end` (lub Superpowers finishing → PR → merge)")
+            lines.append("  6. *Finisz:* `/kit-ai:git-end` (lub Superpowers finishing → PR → merge)")
             lines.append(f"- **Komenda night-run:** `{_night_run_command(i)}`")
             if not i.is_ready:
                 lines.append(f"- **Gotowe polecenie zmiany etykiety:** `{_gh_edit_command(i, 'ready')}`")

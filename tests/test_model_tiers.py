@@ -20,7 +20,6 @@ from model_tiers import (  # noqa: E402
     main,
     parse_profile,
     resolve_target,
-    sync_agents,
     takeover_alias,
     template_tiers,
 )

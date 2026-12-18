@@ -26,7 +26,7 @@ if str(TESTS_DIR) not in sys.path:
 KIT_ROOT = Path(__file__).resolve().parents[1]
 if str(KIT_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(KIT_ROOT / "scripts"))
-from command_prefix import resolve
+from command_prefix import resolve  # noqa: E402
 
 TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "wave-run.md"
 

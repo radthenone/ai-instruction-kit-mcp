@@ -23,7 +23,7 @@ from pathlib import Path
 KIT_ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(KIT_ROOT / "src"))
 
-from guides.brief_rules import (
+from guides.brief_rules import (  # noqa: E402
     BRIEF_RULES_EN,
     BRIEF_RULES_PL,
     HOOK_RULES_EN,
@@ -31,7 +31,7 @@ from guides.brief_rules import (
     render_hook_rules,
     render_mcp_rules,
 )
-from guides.bugbot_md import extract_brief_rules
+from guides.bugbot_md import extract_brief_rules  # noqa: E402
 
 TEMPLATE_FILE = KIT_ROOT / "templates" / "shared" / "rules" / "brief-rules.md"
 BRIEF_RULES_PY = KIT_ROOT / "src" / "guides" / "brief_rules.py"

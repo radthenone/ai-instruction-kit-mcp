@@ -13,16 +13,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from guides.pr_stats import (
+from guides.pr_stats import (  # noqa: E402
     PR_SECTION_HEADERS,
     CheckRun,
     PRInfo,
     Review,
     fetch_prs,
-    generate_pr_stats_report,
     pr_stats_command,
     render_pr_report,
-    run_pr_stats,
 )
 
 

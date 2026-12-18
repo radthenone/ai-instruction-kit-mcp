@@ -9,7 +9,6 @@ from pathlib import Path
 from guides.council import (
     COUNCIL_SEATS,
     DEFAULT_ROUNDS,
-    CouncilConfig,
     CouncilMember,
     load_council,
     parse_council,

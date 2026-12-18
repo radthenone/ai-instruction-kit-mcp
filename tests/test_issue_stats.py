@@ -15,16 +15,14 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
-from guides.issue_stats import (
+from guides.issue_stats import (  # noqa: E402
     SECTION_HEADERS,
     IssueInfo,
     build_wave_plan,
     fetch_issues,
-    generate_issue_stats_report,
     issue_stats_command,
     render_report,
     render_wave_plan,
-    run_issue_stats,
     wave_plan_to_dict,
 )
 
