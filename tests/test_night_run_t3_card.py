@@ -30,13 +30,13 @@ TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     sys.path.insert(0, str(TESTS_DIR))
 
-from _shell import resolve_bash
-from guides.bootstrap import run_bootstrap
+from _shell import resolve_bash  # noqa: E402
+from guides.bootstrap import run_bootstrap  # noqa: E402
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 if str(KIT_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(KIT_ROOT / "scripts"))
-from command_prefix import resolve
+from command_prefix import resolve  # noqa: E402
 
 CARD_TEMPLATE = KIT_ROOT / "templates" / "shared" / "night-run" / "t3.md"
 AGENT_TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "night-run.md"

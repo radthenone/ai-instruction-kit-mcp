@@ -461,10 +461,11 @@ MACHINE_FILES=(
 sync_gitignore_section() {
   local target_file="$TARGET/.gitignore"
   local template="$KIT_ROOT/templates/gitignore-kit.txt"
+  local cursor_skills="$KIT_ROOT/templates/cursor/skills"
   [[ -f "$template" ]] || return 0
 
   KIT_ROOT="$KIT_ROOT" BEGIN_MARK="$GITIGNORE_BEGIN" END_MARK="$GITIGNORE_END" \
-  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" CURSOR_SKILLS="$KIT_ROOT/templates/cursor/skills" \
+  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" CURSOR_SKILLS="$cursor_skills" \
   MACHINE_FILES="$(printf '%s\n' "${MACHINE_FILES[@]#/}")" \
   TEMPLATE="$template" DEST="$target_file" "$PYTHON_BIN" - <<'PY'
 import os
@@ -729,7 +730,7 @@ prune_tier_agents() {
       "$TARGET/.github/prompts/$name.prompt.md" "$TARGET/.kilocode/workflows/$name.md" \
       "$TARGET/.agents/workflows/$name.md" "$TARGET/.opencode/commands/kit-ai/$name.md"
     prune_kit_skill_dir "$TARGET/.claude/skills/kit-ai/skills/$name" 1
-    rm -rf "$TARGET/.codex/skills/$name" "$TARGET/.agents/skills/$name"
+    rm -rf "${TARGET:?}/.codex/skills/$name" "${TARGET:?}/.agents/skills/$name"
   done
 }
 
@@ -740,14 +741,15 @@ prune_tier_agents() {
 # gdy migracja jest niepewna, plik zostaje, a reload wypisuje jedną linię z trybem naprawy (#266).
 # Na stdout: komunikat migracji albo ostrzeżenie (ścieżka „utworzono” należy do bash).
 copy_bugbot_md() {
-  SRC="$KIT_ROOT/templates/cursor/BUGBOT.md" \
+  local src="$KIT_ROOT/templates/cursor/BUGBOT.md" script="$KIT_ROOT/scripts/bugbot_md.py"
+  SRC="$src" \
     DEST="$1" \
     LABEL="${2:-BUGBOT.md}" \
     TIERS="$PROFILE_TIERS" \
     KIT_ROOT="$KIT_ROOT" \
     OVERLAY="$TARGET/.ai/project.md" \
     CHECK_ONLY="${CHECK_ONLY:-}" \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py"
+    "$PYTHON_BIN" "$script"
 }
 
 # Exit 0, gdy plik to nietknięty render BUGBOT.md kita — wtedy wolno go usunąć.
@@ -812,7 +814,7 @@ prune_shared_skills() {
   [[ -d "$dest_dir" ]] || return 0
   for skill in "$SHARED_SKILLS"/*/; do
     [[ -d "$skill" ]] || continue
-    rm -rf "$dest_dir/$(basename "$skill")"
+    rm -rf "${dest_dir:?}/$(basename "$skill")"
   done
   rmdir "$dest_dir" 2>/dev/null || true
 }
@@ -823,16 +825,16 @@ prune_shared_skills() {
 # Blok `kit:brief` (#307) dostaje brief wyrenderowany z Profilu i overlayu — ten sam,
 # który serwer MCP wkłada w swoje instructions.
 install_agenty_md_once() {
-  local existed=0
+  local existed=0 src="$KIT_ROOT/templates/AGENTS.md" script="$KIT_ROOT/scripts/bugbot_md.py"
   [[ -f "$TARGET/AGENTS.md" ]] && existed=1
-  SRC="$KIT_ROOT/templates/AGENTS.md" \
+  SRC="$src" \
     DEST="$TARGET/AGENTS.md" \
     LABEL="AGENTS.md" \
     BLOCK="agents" \
     KIT_ROOT="$KIT_ROOT" \
     BRIEF="${BRIEF_FILE:-}" \
     BRIEF_RULES="${BRIEF_RULES_FILE:-}" \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py"
+    "$PYTHON_BIN" "$script"
   if [[ "$existed" -eq 0 ]]; then
     echo "  + AGENTS.md"
   fi
@@ -840,12 +842,13 @@ install_agenty_md_once() {
 
 # Exit 0, gdy AGENTS.md to nietknięty render szablonu kita (brief dowolny) — wolno go usunąć.
 agents_pristine() {
-  SRC="$KIT_ROOT/templates/AGENTS.md" \
+  local src="$KIT_ROOT/templates/AGENTS.md" script="$KIT_ROOT/scripts/bugbot_md.py"
+  SRC="$src" \
     DEST="$TARGET/AGENTS.md" \
     BLOCK="agents" \
     KIT_ROOT="$KIT_ROOT" \
     CHECK_ONLY=1 \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py" >/dev/null
+    "$PYTHON_BIN" "$script" >/dev/null
 }
 
 # Brief projektu (#307): jedno źródło z resolverem — czyta Profil i overlay, a wynik

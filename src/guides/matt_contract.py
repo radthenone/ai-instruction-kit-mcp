@@ -388,7 +388,6 @@ def remove(workspace: Path, kit_root: Path) -> list[Change]:
         list[Change]: Wykonane zmiany (``removed`` / ``kept`` / ``updated``).
     """
     changes: list[Change] = []
-    seeds = workspace / SEED_REL
 
     for name, seed_name in _contract_targets():
         target = workspace / DOCS_AGENTS_REL / name

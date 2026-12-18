@@ -1722,7 +1722,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.clean_git_repo()
         result = self.run_wrapper(
             "--host", "opencode", "claude", "x",
-            FAKE_COMMIT="1", FAKE_COMMIT_MSG=f"temat\n\nCo-authored-by: Claude <noreply@anthropic.com>", **self.GIT_ENV,
+            FAKE_COMMIT="1", FAKE_COMMIT_MSG="temat\n\nCo-authored-by: Claude <noreply@anthropic.com>", **self.GIT_ENV,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(self.uwaga_lines(self.headless_log()), [])
@@ -1732,7 +1732,7 @@ class HeadlessWrapperTest(unittest.TestCase):
         self.clean_git_repo()
         result = self.run_wrapper(
             "--host", "opencode", "claude", "x",
-            FAKE_COMMIT="1", FAKE_COMMIT_MSG=f"temat\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", **self.GIT_ENV,
+            FAKE_COMMIT="1", FAKE_COMMIT_MSG="temat\n\nCo-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>", **self.GIT_ENV,
         )
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(len(self.uwaga_lines(self.headless_log())), 1)

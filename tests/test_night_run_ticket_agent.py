@@ -15,7 +15,7 @@ import sys
 ROOT = Path(__file__).resolve().parents[1]
 if str(ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(ROOT / "scripts"))
-from command_prefix import resolve
+from command_prefix import resolve  # noqa: E402
 
 TEMPLATE = ROOT / "templates" / "shared" / "agents" / "night-run.md"
 TICKET_AGENT_TEMPLATE = ROOT / "templates" / "shared" / "agents" / "night-run-ticket.md"

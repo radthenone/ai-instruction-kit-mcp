@@ -71,7 +71,7 @@ class TestTierAgents(_BootstrapTestCase, unittest.TestCase):
             self._bootstrap(workspace, "fastapi", "react", "expo")
             for agent in (workspace / ".claude" / "agents").glob("*.md"):
                 text = agent.read_text(encoding="utf-8")
-                description = next(l for l in text.splitlines() if l.startswith("description:"))
+                description = next(line for line in text.splitlines() if line.startswith("description:"))
                 with self.subTest(agent=agent.name):
                     self.assertNotRegex(description, "Django|DRF|Expo")
                     self.assertNotIn("\ntier:", text)

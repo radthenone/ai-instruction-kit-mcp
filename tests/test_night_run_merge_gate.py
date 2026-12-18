@@ -143,8 +143,6 @@ class TestNightRunMergeGate(unittest.TestCase):
         self.assertRegex(card, r"(?:^| )PR: <[^>]*pull request[^>]*>")
 
     def test_queue_continues_after_needs_human(self) -> None:
-        ref_text = (KIT_ROOT / "templates/shared/night-run/reference.md").read_text(encoding="utf-8")
-        card = _section(ref_text, "## 6. Karta eskalacji", "## 7. Watchdog")
         self.assertIn("od razu bierze kolejne niezależne issue", self.text)
         self.assertIn("blokuje tylko relacja `blocked_by`", self.text)
 

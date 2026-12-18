@@ -10,14 +10,26 @@ on:
 
 jobs:
   claude:
+    # Autor komentarza (dla `issues`: autor issue) musi być OWNER, MEMBER albo COLLABORATOR.
     if: |
       (github.event_name == 'issue_comment' &&
-       contains(github.event.comment.body, '@claude')) ||
+       contains(github.event.comment.body, '@claude') &&
+       contains(fromJson('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) ||
       (github.event_name == 'pull_request_review_comment' &&
-       contains(github.event.comment.body, '@claude')) ||
+       contains(github.event.comment.body, '@claude') &&
+       contains(fromJson('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.comment.author_association)) ||
       (github.event_name == 'issues' &&
-       contains(github.event.issue.body, '@claude'))
+       contains(github.event.issue.body, '@claude') &&
+       contains(fromJson('["OWNER", "MEMBER", "COLLABORATOR"]'), github.event.issue.author_association))
     runs-on: ubuntu-latest
+    timeout-minutes: 30
+    # Na poziomie joba: grupa liczy się dopiero po `if`, więc pominięte zdarzenia jej nie zajmują.
+    # Jedna sesja Claude na issue/PR; nowy komentarz nie przerywa trwającej sesji.
+    # Ograniczenie GitHuba: jeden oczekujący run na grupę, więc kolejny @claude podczas sesji
+    # zastępuje poprzedni oczekujący (ten ginie bez komentarza).
+    concurrency:
+      group: claude-${{ github.event.issue.number || github.event.pull_request.number }}
+      cancel-in-progress: false
     permissions:
       contents: read
       pull-requests: write
@@ -25,10 +37,10 @@ jobs:
       id-token: write
 
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
         with:
           fetch-depth: 0
 
-      - uses: anthropics/claude-code-action@v1
+      - uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1
         with:
           claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
