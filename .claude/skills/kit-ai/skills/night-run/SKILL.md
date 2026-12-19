@@ -272,7 +272,7 @@ orkiestrator **nie wywołuje żadnych narzędzi** i odpowiada jedną linią, np.
    - **Wczytanie nowej wersji:** orkiestrator czyta ponownie zmienione sekcje swojej procedury (z odświeżonych plików); subagenci i agenci `/kit-ai:git-*` biorą nową wersję sami przy starcie.
    - **Obsługa błędów:** błąd reloadu (`kit-ai reload` zakończone błędem) → wpis w raporcie nocy (`błąd reloadu kita: <szczegóły>`) i utworzenie nowego issue (`gh issue create`), aby problem został naprawiony w kolejnym biegu. Noc idzie dalej.
 
-Limit providera (429 / quota): wykonaj jeden krok w dół łańcucha zapasowych modeli z Profilu (`targets`, #515), bez pytania i bez needs-human.
+Limit providera (429 / quota): wykonaj jeden krok w dół łańcucha zapasowych modeli z Profilu (`targets`, #515; tier to lista wpisów, #729), bez pytania i bez needs-human. Składnia celu `<krok|skill>: target <klient>.<tier> <model>[@poziom]`: jawnie podany model idzie pierwszy, a łańcuch tieru jest zapasem; w raporcie nocy model, który faktycznie pracował, i liczba kroków w dół łańcucha.
 Wykonawca bez commita i bez hand-backu, z WIP w worktree: sesja ticketu odpala testy lokalne; przy zielonych commituje WIP, przy czerwonych daje jedną ponowną próbę.
 Hand-back needs-human albo halt od subagenta → sekcja „Gdy ticket napotka problem”.
 

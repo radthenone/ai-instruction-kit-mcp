@@ -113,3 +113,13 @@ Gdy to samo wywołanie narzędzia powtarza się 5 razy przy niezmienionym repo, 
 | `POLITYKA` | wpis stasha albo commit bez trailera `Co-Authored-By` |
 
 Logi leżą poza projektem, w `~/.cache/kit-ai/headless/<repo>/`. Wiersz wywołania to jedna linia JSON na końcu wyjścia.
+
+## Przykłady
+
+`headless` przyjmuje listę modeli po przecinku w `--model`. Kolejne modele tego samego wykonawcy są zapasem po limicie albo `HANG`, zanim wykonawca się zmieni.
+
+```text
+/kit-ai:headless opencode --model nvidia/moonshotai/kimi-k3.1-pro,nvidia/qwen/qwen4-35b-a3b "napraw test X"
+```
+
+Noc bierze łańcuch z tieru `targets` w Profilu (lista wpisów, zob. [Modele agentów](../konfiguracja/modele-agentow.md)), gdy cel nie podaje modelu. Jawny model z celu idzie wtedy na początek.

@@ -84,7 +84,7 @@ Zasady pierwszeństwa i walidacji:
 - `<komenda>: model <nazwa>` i `<komenda>: target …` dla tej samej komendy naraz to konflikt obu form → `needs-human` na starcie nocy.
 - Nieznany klient/tier z Profilu, skill spoza listy skilli klienta z targetu, target nieobecny w `orchestrator_capabilities` albo model w Claude bez aliasu (`sonnet`/`opus`/`haiku`/`fable`) → `needs-human` na starcie nocy.
 - Bez wskazania model ticketu bierze tier `night-run-ticket` z bloku `agents:` w Profilu (w T3 Code obiekt target sesji; poza T3 w Claude/OpenCode frontmatter, u pozostałych klientów model sesji — zapisane jawnie w raporcie). Tańszy model tylko dla ticketu mechanicznego (≤2 kryteria, 1 aplikacja, bez pieniędzy i współbieżności), bo tańszy model robi ~2× więcej tur.
-- Effort podajesz składnią kroku, np. `effort: high`, albo poziomem `@high` przy modelu; kit tłumaczy go na opcję danego transportu: `effort` (Claude), `variant` (OpenCode), `thought_level` (Antigravity), `reasoningEffort` (Codex). Bez poziomu i bez `options` we wpisie targetu provider używa wartości domyślnej.
+- Effort podajesz składnią kroku, np. `effort: high`, albo poziomem `@high` przy modelu; kit tłumaczy go na opcję danego transportu: `effort` (Claude), `variant` (OpenCode), `thought_level` (Antigravity), `reasoningEffort` (Codex). Wpis z pełnym `providerInstanceId` bez poziomu i bez `options` daje wartość domyślną providera. Wpis z `target` bez poziomu i bez `options` bierze `options` wpisu tieru, który jest zastępowany: nadpisanie samego `model` zostawia je (reszta wpisu zostaje), a poziom `@high` przy modelu albo jawne `options` w celu je zastępują.
 
 W T3 Code parametry `implementacja: <wykonawca> <model>` i `review: <wykonawca> <model>` sesja ticketu tłumaczy na obiekt `target` osobno dla implementacji i review:
 
@@ -266,6 +266,23 @@ Przykładowy przebieg dla issue `#150` (modele i effort przykładowe, dopasuj do
 8. **Raport.** Jeden komentarz `## Final report (night-run) — #150` na PR (ręcznie: zwykły komentarz z testem, założeniami i tabelą Spec), na issue tylko link i zamknięcie.
 
 Gdy któryś krok utknie na auth, ACL, migracji albo niejasnej specyfikacji, ręczny odpowiednik needs-human to normalna przerwa: nie zgaduj, tylko zostaw branch i PR otwarty z pytaniem na issue. Noc robi z tego automatyczny komentarz i idzie dalej; ręcznie decydujesz Ty.
+
+## Przykłady
+
+Łańcuch zapasowy bierze się z tieru `targets` w Profilu (zob. [Modele agentów](../konfiguracja/modele-agentow.md)). Jawny model z celu idzie pierwszy, a wpisy tieru są zapasem po limicie.
+
+```text
+# model z celu przed zapasem z tieru standard z Profilu
+/kit-ai:night-run #N implementacja: target opencode.standard nvidia/moonshotai/kimi-k3.1-pro
+
+# jawny łańcuch modeli na opencode, review w Claude
+/kit-ai:night-run #N #M implementacja: opencode nvidia/moonshotai/kimi-k3.1-pro@max, nvidia/qwen/qwen4-35b-a3b@high; claude claude-sonnet-5-5@medium review: claude claude-opus-5-5@high
+
+# każde review na innym kliencie
+/kit-ai:night-run #N implementacja: opencode nvidia/moonshotai/kimi-k3.1-pro@max /kit-ai:review-bugbot: target opencode.standard /kit-ai:review-edge: target claude.heavy
+```
+
+Raport nocy pokazuje model, który faktycznie pracował, i liczbę kroków w dół łańcucha.
 
 ## Zobacz też
 
