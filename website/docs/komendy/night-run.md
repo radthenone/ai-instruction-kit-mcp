@@ -267,6 +267,23 @@ Przykładowy przebieg dla issue `#150` (modele i effort przykładowe, dopasuj do
 
 Gdy któryś krok utknie na auth, ACL, migracji albo niejasnej specyfikacji, ręczny odpowiednik needs-human to normalna przerwa: nie zgaduj, tylko zostaw branch i PR otwarty z pytaniem na issue. Noc robi z tego automatyczny komentarz i idzie dalej; ręcznie decydujesz Ty.
 
+## Przykłady
+
+Łańcuch zapasowy bierze się z tieru `targets` w Profilu (zob. [Modele agentów](../konfiguracja/modele-agentow.md)). Jawny model z celu idzie pierwszy, a wpisy tieru są zapasem po limicie.
+
+```text
+# model z celu przed zapasem z tieru standard z Profilu
+/kit-ai:night-run #N implementacja: target opencode.standard nvidia/moonshotai/kimi-k3.1-pro
+
+# jawny łańcuch modeli na opencode, review w Claude
+/kit-ai:night-run #N #M implementacja: opencode nvidia/moonshotai/kimi-k3.1-pro@max, nvidia/qwen/qwen4-35b-a3b@high; claude claude-sonnet-5-5@medium review: claude claude-opus-5-5@high
+
+# każde review na innym kliencie
+/kit-ai:night-run #N implementacja: opencode nvidia/moonshotai/kimi-k3.1-pro@max /kit-ai:review-bugbot: target opencode.standard /kit-ai:review-edge: target claude.heavy
+```
+
+Raport nocy pokazuje model, który faktycznie pracował, i liczbę kroków w dół łańcucha.
+
 ## Zobacz też
 
 - [`wave-run`](wave-run.md) — lekki, dzienny odpowiednik `--parallel` z potwierdzeniem fal w T3 Code.

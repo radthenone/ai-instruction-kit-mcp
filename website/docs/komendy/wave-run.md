@@ -100,6 +100,18 @@ Pierwszy przykład podmienia target całego kroku implementacji, drugi model i e
 
 Tu implementacja idzie targetem `antigravity.light`, review-edge targetem `claude.heavy`, a `git-start` modelem `haiku` — każdy etap niezależnie, reszta kroków z `targets:`/`agents:`. Skille review i ich targety działają jak w [`night-run`](night-run.md); argument `review: <wykonawca> <model>` podmienia wykonawcę review dla całej fali.
 
+## Przykłady
+
+Fala z łańcuchem zapasowym: model z celu idzie pierwszy, kolejne modele są zapasem po limicie (zob. [Modele agentów](../konfiguracja/modele-agentow.md)).
+
+```text
+# fala na opencode z dwoma modelami, review w Claude
+/kit-ai:wave-run #N #M implementacja: opencode nvidia/moonshotai/kimi-k3.1-pro@max, nvidia/qwen/qwen4-35b-a3b@high; claude claude-sonnet-5-5@medium review: claude claude-opus-5-5@high
+
+# implementacja z tieru Profilu, review z celu
+/kit-ai:wave-run --auto /kit-ai:review-bugbot: target opencode.standard
+```
+
 ## Zobacz też
 
 - [`night-run`](night-run.md) — wszystkie warianty wywołań nocy, w tym dedykowana sekcja `--parallel`.

@@ -19,6 +19,8 @@ from model_tiers import (  # noqa: E402
     apply_models,
     main,
     parse_profile,
+    parse_target_chains,
+    resolve_chain,
     resolve_target,
     takeover_alias,
     template_tiers,
@@ -633,6 +635,127 @@ class TestResolveTarget(unittest.TestCase):
     def test_entry_without_ref_or_provider_is_error(self) -> None:
         with self.assertRaises(ProfileError):
             resolve_target({"model": "claude-haiku-5-5"}, self.TARGETS)
+
+
+class TestTargetChains(unittest.TestCase):
+    """Łańcuch zapasowy w tierze: lista wpisów, pierwszy domyślny, jawny model na początku (#729)."""
+
+    CHAIN = (
+        "targets:\n  opencode:\n    standard:\n"
+        "      - providerInstanceId: opencode\n"
+        "        model: nvidia/moonshotai/kimi-k3.1-pro\n"
+        "        options: [{ id: effort, value: max }]\n"
+        "      - providerInstanceId: opencode\n"
+        "        model: nvidia/qwen/qwen4-35b-a3b\n"
+    )
+
+    def test_list_tier_keeps_every_entry_in_order(self) -> None:
+        chain = parse_target_chains(self.CHAIN)["opencode"]["standard"]
+        self.assertEqual(
+            [(entry["model"], entry["options"]) for entry in chain],
+            [
+                ("nvidia/moonshotai/kimi-k3.1-pro", [{"id": "effort", "value": "max"}]),
+                ("nvidia/qwen/qwen4-35b-a3b", []),
+            ],
+        )
+
+    def test_single_entry_is_chain_of_one(self) -> None:
+        text = "targets:\n  codex:\n    standard:\n      providerInstanceId: codex\n      model: gpt-5.5\n"
+        chain = parse_target_chains(text)["codex"]["standard"]
+        self.assertEqual(
+            chain, [{"providerInstanceId": "codex", "model": "gpt-5.5", "options": []}]
+        )
+
+    def test_parse_profile_and_resolve_target_use_first_entry(self) -> None:
+        targets, _ = parse_profile(self.CHAIN)
+        self.assertEqual(
+            targets["opencode"]["standard"]["model"], "nvidia/moonshotai/kimi-k3.1-pro"
+        )
+        resolved = resolve_target({"target": "opencode.standard"}, targets)
+        self.assertEqual(resolved["model"], "nvidia/moonshotai/kimi-k3.1-pro")
+
+    def test_resolve_chain_without_override_returns_whole_chain(self) -> None:
+        chains = parse_target_chains(self.CHAIN)
+        chain = resolve_chain({"target": "opencode.standard"}, chains)
+        self.assertEqual(
+            [entry["model"] for entry in chain],
+            ["nvidia/moonshotai/kimi-k3.1-pro", "nvidia/qwen/qwen4-35b-a3b"],
+        )
+
+    def test_model_override_goes_first_and_tier_chain_is_fallback(self) -> None:
+        chains = parse_target_chains(self.CHAIN)
+        chain = resolve_chain(
+            {"target": "opencode.standard", "model": "nvidia/other/model"}, chains
+        )
+        self.assertEqual(
+            [(entry["providerInstanceId"], entry["model"]) for entry in chain],
+            [
+                ("opencode", "nvidia/other/model"),
+                ("opencode", "nvidia/moonshotai/kimi-k3.1-pro"),
+                ("opencode", "nvidia/qwen/qwen4-35b-a3b"),
+            ],
+        )
+
+    def test_override_model_already_in_chain_is_not_repeated(self) -> None:
+        chains = parse_target_chains(self.CHAIN)
+        chain = resolve_chain(
+            {"target": "opencode.standard", "model": "nvidia/qwen/qwen4-35b-a3b"}, chains
+        )
+        self.assertEqual(
+            [entry["model"] for entry in chain],
+            ["nvidia/qwen/qwen4-35b-a3b", "nvidia/moonshotai/kimi-k3.1-pro"],
+        )
+
+    def test_bad_entry_in_list_names_index_path(self) -> None:
+        text = (
+            "targets:\n  opencode:\n    standard:\n"
+            "      - providerInstanceId: opencode\n        model: m1\n"
+            "      - model: m2\n"
+        )
+        with self.assertRaises(ProfileError) as ctx:
+            parse_target_chains(text)
+        self.assertIn("targets.opencode.standard[1]", str(ctx.exception))
+
+    def test_mixing_fields_and_list_items_is_error(self) -> None:
+        text = (
+            "targets:\n  opencode:\n    standard:\n      providerInstanceId: opencode\n"
+            "      - providerInstanceId: opencode\n"
+        )
+        with self.assertRaises(ProfileError):
+            parse_target_chains(text)
+
+    def test_list_directly_under_client_is_error(self) -> None:
+        text = "targets:\n  opencode:\n    - providerInstanceId: opencode\n"
+        with self.assertRaises(ProfileError):
+            parse_target_chains(text)
+
+
+class TestChainTemplatesAndDocs(unittest.TestCase):
+    """Szablony i strony kita opisują łańcuch zapasowy zgodnie z parserem (#729)."""
+
+    DOCS = KIT_ROOT / "website" / "docs"
+
+    def test_night_run_template_names_explicit_model_first_and_report(self) -> None:
+        text = (AGENTS_DIR / "night-run.md").read_text(encoding="utf-8")
+        self.assertIn("jawnie podany model idzie pierwszy", text)
+        self.assertIn("łańcuch tieru jest zapasem", text)
+        self.assertIn("w raporcie nocy model, który faktycznie pracował", text)
+
+    def test_command_pages_have_examples_section(self) -> None:
+        for page in (
+            "komendy/night-run.md",
+            "komendy/wave-run.md",
+            "komendy/praca-nocna-i-headless.md",
+        ):
+            with self.subTest(page=page):
+                text = (self.DOCS / page).read_text(encoding="utf-8")
+                self.assertRegex(text, r"(?m)^## Przykłady$")
+
+    def test_profile_docs_show_list_form_of_tier(self) -> None:
+        for page in ("konfiguracja/modele-agentow.md", "konfiguracja/profil.md"):
+            with self.subTest(page=page):
+                text = (self.DOCS / page).read_text(encoding="utf-8")
+                self.assertIn("- providerInstanceId:", text)
 
 
 class TestTakeoverAlias(unittest.TestCase):

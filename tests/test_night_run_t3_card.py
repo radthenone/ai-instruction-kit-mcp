@@ -398,6 +398,11 @@ class TestNightRunT3CardContract(unittest.TestCase):
         self.assertIn("brak pola = wartość z wpisu `zapas: <wykonawca> <model>` w `## Stan`", section)
         self.assertIn("pola podane w Profilu mają pierwszeństwo", section)
 
+    def test_zapas_rule_compares_provider_and_model_pair(self) -> None:
+        """#729: zapas odrzucany tylko przy tej samej parze providerInstanceId + model, nie przy samym providerze."""
+        self.assertIn("parą `providerInstanceId` + `model`", self.card_text)
+        self.assertNotIn("`zapas` z tym samym providerem", self.card_text)
+
     def test_clean_slate_does_not_inherit_model_across_providers(self) -> None:
         """PR #511 (CodeRabbit): nadpisany provider bez modelu nie dziedziczy modelu innego providera."""
         section = self.card_text.split("## 7.", 1)[1]
