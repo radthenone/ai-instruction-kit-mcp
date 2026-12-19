@@ -193,3 +193,4 @@ skills-lock.json
 
 # Zbudowana strona dokumentacji (website/zensical.toml → site_dir)
 /website/site/
+.worktrees/
