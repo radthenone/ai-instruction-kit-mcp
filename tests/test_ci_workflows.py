@@ -21,9 +21,7 @@ def _workflow(name: str) -> tuple[dict, str]:
 def _commands(workflow: dict) -> str:
     """Łączy komendy run wszystkich zadań workflow."""
     return "\n".join(
-        step.get("run", "")
-        for job in workflow["jobs"].values()
-        for step in job.get("steps", [])
+        step.get("run", "") for job in workflow["jobs"].values() for step in job.get("steps", [])
     )
 
 
@@ -35,6 +33,12 @@ def _uses(workflow: dict) -> list[str]:
         for step in job.get("steps", [])
         if "uses" in step
     ]
+
+
+def _frontmatter(text: str) -> dict:
+    """Zwraca sparsowany blok frontmatter szablonu Markdown."""
+    _, block, _ = text.split("---\n", 2)
+    return yaml.safe_load(block)
 
 
 class TestCiWorkflow(unittest.TestCase):
@@ -93,10 +97,12 @@ class TestWorkflowSecurity(unittest.TestCase):
     """Workflow automatyzacji ma przypięte akcje i kontrolę zaufania."""
 
     def test_all_actions_are_pinned_to_commit_sha(self) -> None:
-        """Każda zewnętrzna akcja używa pełnego SHA zamiast ruchomego tagu."""
-        for name in ("ci.yml", "claude.yml", "pages.yml", "codeql.yml"):
-            with self.subTest(workflow=name):
-                workflow, _ = _workflow(name)
+        """Każda zewnętrzna akcja we wszystkich workflow używa pełnego SHA zamiast tagu."""
+        workflows = sorted(WORKFLOWS.glob("*.y*ml"))
+        self.assertTrue(workflows)
+        for path in workflows:
+            with self.subTest(workflow=path.name):
+                workflow, _ = _workflow(path.name)
                 uses = _uses(workflow)
                 self.assertTrue(uses)
                 for action in uses:
@@ -106,7 +112,7 @@ class TestWorkflowSecurity(unittest.TestCase):
         """Claude reaguje na tekst członka zespołu, a nie na autora wątku."""
         workflow, _ = _workflow("claude.yml")
         condition = workflow["jobs"]["claude"]["if"]
-        role_check = "contains(fromJson('[\"OWNER\", \"MEMBER\", \"COLLABORATOR\"]'), {})"
+        role_check = 'contains(fromJson(\'["OWNER", "MEMBER", "COLLABORATOR"]\'), {})'
         for association in ("OWNER", "MEMBER", "COLLABORATOR"):
             self.assertIn(association, condition)
         for clause in condition.split("||"):
@@ -151,12 +157,16 @@ class TestRepositoryMetadata(unittest.TestCase):
         self.assertEqual(set(languages), {"python", "javascript-typescript"})
 
     def test_github_templates_exist(self) -> None:
-        """GitHub pokazuje szablony issue oraz checklistę testów w PR."""
-        issues = list((ROOT / ".github" / "ISSUE_TEMPLATE").glob("*.md"))
-        self.assertTrue(issues)
-        pull_request = (ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text(
-            encoding="utf-8"
-        )
+        """GitHub pokazuje szablony bug report i feature request oraz checklistę testów w PR."""
+        issue_templates = ROOT / ".github" / "ISSUE_TEMPLATE"
+        for name in ("bug_report.md", "feature_request.md"):
+            with self.subTest(template=name):
+                path = issue_templates / name
+                self.assertTrue(path.is_file())
+                frontmatter = _frontmatter(path.read_text(encoding="utf-8"))
+                for field in ("name", "about", "title", "labels"):
+                    self.assertIn(field, frontmatter)
+        pull_request = (ROOT / ".github" / "PULL_REQUEST_TEMPLATE.md").read_text(encoding="utf-8")
         self.assertIn("## Podsumowanie", pull_request)
         self.assertIn("## Testy", pull_request)
 
