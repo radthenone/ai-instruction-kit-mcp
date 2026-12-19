@@ -50,8 +50,9 @@ targets:
 - Każdy wpis listy ma te same pola co pojedynczy wpis: `providerInstanceId`, `model`, `options`. Kolejność w liście to kolejność zapasu.
 - Pojedynczy wpis bez `-` działa jak dotąd.
 - Model podany w celu nocy (`implementacja: target opencode.standard <model>`) idzie na początek łańcucha, a wpisy tieru zostają zapasem. Ten sam model z tieru nie jest w zapasie powtarzany.
+- Nadpisanie samego modelu w celu zostawia `options` z pierwszego wpisu tieru, np. effort. Inny poziom podaj przy modelu w celu, np. `@high`.
 - Błąd w wpisie listy wskazuje jego ścieżkę z indeksem od zera, np. `targets.opencode.standard[1]`.
-- Zapas z tym samym providerem jest dozwolony, gdy model jest inny. Odrzucana jest dopiero ta sama para `providerInstanceId` + `model`.
+- Zapas z tym samym providerem jest dozwolony, gdy model jest inny. Ta sama para `providerInstanceId` + `model` nie może się powtórzyć w jednym tierze: Profil zostanie odrzucony ze ścieżką `[i]`.
 
 Procedurę przejścia opisuje [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).
 

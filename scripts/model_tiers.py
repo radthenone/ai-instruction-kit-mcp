@@ -296,6 +296,7 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
     Blok `targets:` → `targets[klient][tier] = [wpis, …]`; pierwszy wpis to domyślny, reszta to zapas.
 
     Tier to jeden wpis (pola pod kluczem tieru) albo lista `- providerInstanceId: …`.
+    Powtórzona para `providerInstanceId` + `model` w liście to błąd `ProfileError`.
     Brak `takeover` = kopia `standard` tego klienta.
     """
     tree = _targets_tree(lines)
@@ -315,7 +316,18 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
                 raise ProfileError(f"Profil: nieznany tier `targets.{client}.{tier}`. Dozwolone: {', '.join(TARGET_TIERS)}.")
             where = f"targets.{client}.{tier}"
             if isinstance(fields, list):
-                found[tier] = [_target_entry(f"{where}[{i}]", item) for i, item in enumerate(fields)]
+                found[tier] = []
+                for i, item in enumerate(fields):
+                    entry = _target_entry(f"{where}[{i}]", item)
+                    pair = (entry["providerInstanceId"], entry["model"])
+                    pairs = [(prev["providerInstanceId"], prev["model"]) for prev in found[tier]]
+                    if pair in pairs:
+                        raise ProfileError(
+                            f"Profil: `{where}[{i}]` powtarza parę `providerInstanceId` + `model` "
+                            f"z `{where}[{pairs.index(pair)}]`. Po limicie zapas trafiłby na ten sam model; "
+                            "zmień model albo providera."
+                        )
+                    found[tier].append(entry)
             elif isinstance(fields, dict):
                 found[tier] = [_target_entry(where, fields)]
             else:

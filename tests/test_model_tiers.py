@@ -724,6 +724,17 @@ class TestTargetChains(unittest.TestCase):
         with self.assertRaises(ProfileError):
             parse_target_chains(text)
 
+    def test_duplicate_pair_in_list_is_error_even_if_options_differ(self) -> None:
+        text = (
+            "targets:\n  opencode:\n    standard:\n"
+            "      - providerInstanceId: opencode\n        model: m1\n"
+            "        options: [{ id: effort, value: max }]\n"
+            "      - providerInstanceId: opencode\n        model: m1\n"
+        )
+        with self.assertRaises(ProfileError) as ctx:
+            parse_target_chains(text)
+        self.assertIn("targets.opencode.standard[1]", str(ctx.exception))
+
     def test_list_directly_under_client_is_error(self) -> None:
         text = "targets:\n  opencode:\n    - providerInstanceId: opencode\n"
         with self.assertRaises(ProfileError):
