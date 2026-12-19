@@ -42,7 +42,7 @@ targets:
     standard:
       - providerInstanceId: opencode
         model: nvidia/moonshotai/kimi-k3.1-pro
-        options: [{ id: effort, value: max }]
+        options: [{ id: variant, value: max }]
       - providerInstanceId: opencode
         model: nvidia/qwen/qwen4-35b-a3b
 ```

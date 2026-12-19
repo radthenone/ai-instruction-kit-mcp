@@ -644,7 +644,7 @@ class TestTargetChains(unittest.TestCase):
         "targets:\n  opencode:\n    standard:\n"
         "      - providerInstanceId: opencode\n"
         "        model: nvidia/moonshotai/kimi-k3.1-pro\n"
-        "        options: [{ id: effort, value: max }]\n"
+        "        options: [{ id: variant, value: max }]\n"
         "      - providerInstanceId: opencode\n"
         "        model: nvidia/qwen/qwen4-35b-a3b\n"
     )
@@ -654,7 +654,7 @@ class TestTargetChains(unittest.TestCase):
         self.assertEqual(
             [(entry["model"], entry["options"]) for entry in chain],
             [
-                ("nvidia/moonshotai/kimi-k3.1-pro", [{"id": "effort", "value": "max"}]),
+                ("nvidia/moonshotai/kimi-k3.1-pro", [{"id": "variant", "value": "max"}]),
                 ("nvidia/qwen/qwen4-35b-a3b", []),
             ],
         )
