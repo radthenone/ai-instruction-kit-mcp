@@ -187,7 +187,7 @@ def _targets_tree(lines: list[str]) -> dict:
             if isinstance(node, dict):
                 if node:
                     # `-` na wcięciu klucza tieru: pusty klucz został zdjęty ze stosu, nie ma mieszanki pól
-                    if popped is not None and popped[4] is not None and not popped[1]:
+                    if popped is not None and popped[2].count(".") == 2 and not popped[1]:
                         raise ProfileError(
                             f"Profil: lista wpisów `- ` pod `{popped[2]}` musi być wcięta głębiej niż jego klucz "
                             "— przenieś `-` w prawo, np. `standard:` a pod nim `  - providerInstanceId: …`."
