@@ -448,7 +448,7 @@ def read_state(ctx: Path) -> dict[str, Any]:
 def write_state(ctx: Path, state: dict[str, Any]) -> None:
     """Zapis atomowy: plik tymczasowy i podmiana, żeby przerwany zapis nie zostawił pół JSON-a."""
     tmp = ctx / f"{STATE_FILE}.tmp"
-    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
     os.replace(tmp, ctx / STATE_FILE)
 
 
@@ -537,7 +537,7 @@ def start_night(
         "skipped": plan["skipped"],
         "tickets": tickets,
     }
-    (ctx / "context.md").write_text(header_fn(workspace) + "\n", encoding="utf-8")
+    (ctx / "context.md").write_text(header_fn(workspace) + "\n", encoding="utf-8", newline="\n")
     write_state(ctx, state)
     return {"ctx": str(ctx), "resumed": False, "state": state}
 
