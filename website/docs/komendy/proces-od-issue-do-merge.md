@@ -1,18 +1,69 @@
 # Proces od issue do merge
 
-Cała droga zmiany w projekcie z kitem: od pomysłu przez issue do merge. Dwa warianty: jedna zmiana w jednym wątku T3 Code (z Tobą) albo lista issue przez [`issue-run`](issue-run.md) (bez Ciebie). Obie drogi używają tych samych komend i tych samych zasad.
+Ta strona opisuje całą drogę zmiany w projekcie z kitem, w pięciu etapach: analiza, tworzenie issue, wykonanie, zakończenie i wydanie. Każdy etap ma dwie drogi:
+
+- **Bez `issue-run`.** Prowadzisz pracę sam, w wątku T3 Code, i zatwierdzasz kroki.
+- **Z [`issue-run`](issue-run.md).** Orkiestrator przerabia listę issue bez Ciebie, w nocy albo w dzień.
+
+Obie drogi używają tych samych komend, zasad i bramek.
+
+## Mapa procesu
+
+| Etap | Bez `issue-run` (Ty w wątku) | Z `issue-run` (bez Ciebie) |
+| --- | --- | --- |
+| 1. Analiza | `/kit-ai:issue-stats`, `kit-ai issue waves` | to samo, a do tego `kit-ai run plan` jako podgląd kolejki |
+| 2. Tworzenie issue | `/grill-me`, `/to-spec` i `/to-tickets` albo `/kit-ai:create-task` | to samo; issue musi mieć `ready-for-agent` |
+| 3. Wykonanie | jedna wiadomość w wątku (wariant A) albo [`/kit-ai:wave-run`](wave-run.md) dla kilku issue naraz | `/kit-ai:issue-run #A #B …` |
+| 4. Zakończenie | merge po zielonym CI za Twoją zgodą, zamknięcie issue | merge robi orkiestrator, Ty czytasz `ISSUE-RUN REPORT` |
+| 5. Wydanie | PR `dev → master` i merge commitem | to samo |
 
 ## Zasady, które trzymają koszt i jakość
 
-1. **Jeden wątek = jedna zmiana albo jedna noc.** Nie kontynuuj starego wątku nową pracą: każda tura czyta całą historię. Po skończonej pracy wątek archiwizujesz.
-2. **Issue ma kryteria i rozmiar.** Sekcja `Kryterium ukończenia` i etykieta `size: S|M|L` (nadaje je `create-task`). Bez kryteriów agent nie startuje.
-3. **Review nie produkuje issue.** Potwierdzone High/Medium poprawiasz w tym samym PR. Low/Minor ląduje w opisie PR. Jeśli chcesz, raz w tygodniu zbierasz je w jedno issue „polish”.
-4. **Bramki przed pushem.** `kit-ai gates --run` uruchamia testy przypisane do zmienionych ścieżek (overlay `## Bramki po ścieżkach`), więc CI nie czerwieni się po fakcie.
-5. **Maks. 2 rundy poprawek** po review i 2 po CI. Potem decyzja człowieka, nie kolejna runda.
+1. **Jeden wątek to jedna zmiana albo jedna noc.** Nie kontynuuj starego wątku nową pracą, bo każda tura czyta całą historię. Po skończonej pracy archiwizujesz wątek.
+2. **Issue ma kryteria i rozmiar.** Sekcję `Kryterium ukończenia` i etykietę `size: S|M|L` nadaje `create-task`. Bez kryteriów agent nie startuje.
+3. **Rozmiar wybiera review, nie model.** Implementacja zawsze idzie na tierze `standard`. Review zależy od rozmiaru: przy S nie ma agenta review, przy M jest review na `standard`, przy L na `heavy`.
+4. **Review nie produkuje issue.** Potwierdzone uwagi High i Medium poprawiasz w tym samym PR. Low i Minor lądują w opisie PR.
+5. **Bramki przed pushem.** `kit-ai gates --run` uruchamia sprawdzenia przypisane do zmienionych ścieżek (overlay `## Bramki po ścieżkach`). Dzięki temu CI nie wykrywa błędów dopiero po pushu.
+6. **Maks. 2 rundy poprawek** po review i 2 po CI. Potem decyduje człowiek, a nie kolejna runda.
 
-## Wariant A: jedna zmiana w jednym wątku T3
+## 1. Analiza: co jest do zrobienia
 
-Nowy wątek w projekcie (tryb worktree), wklej i uzupełnij `<…>`:
+Zaczynasz od stanu backlogu, a nie od pierwszego issue z listy:
+
+```text
+/kit-ai:issue-stats
+```
+
+Raport pokazuje gotowość każdego issue (kryteria, etykiety, zależności), roadmapę i proponowaną metodykę. Kończy się planem fal z gotowymi komendami `issue-run` i `wave-run`. Sam plan fal, bez całego raportu, daje komenda w terminalu:
+
+```text
+kit-ai issue waves              # wszystkie ready-for-agent
+kit-ai issue waves #150 #151    # tylko wskazane
+```
+
+Przed oddaniem listy agentowi sprawdzasz, co faktycznie wykona:
+
+```text
+kit-ai run plan #150 #151 #152
+```
+
+Wynik pokazuje bazę, kolejność po `blocked_by`, rozmiar każdego issue (z etykiety albo z heurystyki), model implementacji i review. Pokazuje też pominięcia z powodem: `needs-local` na VPS, brak speca designu, tokeny czekające na otwarte issue, ticket z innej nocy. Plan niczego nie zapisuje. Zły rozmiar poprawiasz etykietą `size:`, a brakujące kryteria uzupełniasz w issue.
+
+## 2. Tworzenie issue
+
+1. **Grill pomysłu**, gdy zakres jest niejasny: `/grill-me`, albo `/grill-with-docs`, gdy pytania dotyczą istniejących ADR i glosariusza. Oczywistą poprawkę możesz od razu opisać w karcie.
+2. **Karta albo podział:**
+   - jedna zmiana: `/kit-ai:create-task "<opis>"`;
+   - większa funkcja: `/to-spec`, potem `/to-tickets`. Każdy ticket dostaje relację `blocked_by`, a kontrakt API idzie pierwszy.
+3. **Gotowość:** każde issue ma kryteria, `size:` i stan `ready-for-agent`. Niejasne issue oznaczasz `needs-info`, a issue tylko dla człowieka `ready-for-human`.
+
+Rozmiar dobierasz po ryzyku, nie po liczbie linii. Auth, ACL, płatności, migracje i bezpieczeństwo to zawsze `L`. Docs, chore i testy z jednym albo dwoma kryteriami to `S`.
+
+## 3a. Wykonanie bez `issue-run`
+
+### Jedna zmiana w jednym wątku T3
+
+Otwierasz nowy wątek w projekcie (tryb worktree), wklejasz poniższą treść i uzupełniasz `<…>`:
 
 ```text
 Repo <owner>/<repo>, baza dev. Odpowiadaj po polsku; tytuły issue/PR i branche po angielsku.
@@ -30,39 +81,80 @@ Kroki, po kolei, bez pomijania:
    i /kit-ai:review-security. Poprawiasz tylko potwierdzone High/Medium (z testem), resztę wpisujesz do
    opisu PR. Nie zakładasz nowych issue z uwag review.
 6. /kit-ai:git-end, potem watch_pull_request. Czerwone CI naprawiasz, maks. 2 rundy.
-7. Po zielonym CI pokaż mi podsumowanie. Merge (gh pr merge <PR> --merge) dopiero po mojej zgodzie.
+7. Po zielonym CI pokaż mi podsumowanie. Merge (gh pr merge <PR> --merge) dopiero po mojej zgodzie,
+   potem gh issue close <N> (baza dev nie zamyka issue sama).
 ```
 
-## Wariant B: lista issue przez `issue-run`
+Te same kroki możesz wpisywać ręcznie, komenda po komendzie: sekcja „Bez `issue-run`” na stronie [`issue-run`](issue-run.md).
 
-**Za dnia — planowanie (z Tobą):**
+### Kilka niezależnych issue naraz, za dnia
 
-1. Grill pomysłu: `/grill-me` albo `/grill-with-docs` (decyzje, zakres, ryzyka).
-2. Specyfikacja i podział: `/to-spec`, potem `/to-tickets`, albo `/kit-ai:create-task` dla pojedynczych issue. Każde issue: kryteria, `size:`, `ready-for-agent`, relacje `blocked_by`.
-3. Podgląd planu nocy bez zapisu:
+```text
+/kit-ai:wave-run #150 #151 #152
+```
 
-   ```text
-   kit-ai run plan #150 #151 #152
-   ```
+`wave-run` pokazuje plan fal i czeka na `[t] start`. Każde issue robi w osobnym worktree, a PR-y merguje po kolei. Przy wątpliwości pyta Ciebie w wątku. Działa tylko w T3 Code. Szczegóły: [`wave-run`](wave-run.md).
 
-   Sprawdzasz rozmiary, kolejność i pominięcia. Złe rozmiary poprawiasz etykietą `size:`.
+## 3b. Wykonanie z `issue-run`
 
-**W nocy — wykonanie (bez Ciebie):** nowy wątek w projekcie, jedna wiadomość:
+Otwierasz nowy wątek w projekcie i wysyłasz jedną wiadomość:
 
 ```text
 /kit-ai:issue-run #150 #151 #152
 ```
 
-Opcje: `bez merge` (rano mergujesz sam), `review: target claude.heavy` (mocniejsze review dla całej nocy), `godzin: 6`. Komputer z T3 musi działać do rana.
+Bez listy orkiestrator bierze kolejkę `ready-for-agent`. Opcje:
 
-**Rano — odbiór:**
+- `bez merge`: PR-y zostają otwarte, a merge robisz rano sam;
+- `review: target claude.heavy`: mocniejsze review dla wszystkich ticketów;
+- `godzin: 6`: sufit nocy (domyślnie 8 h);
+- `ctx: b`: druga, równoległa noc w tym samym repo.
 
-1. Ostatnia wiadomość wątku to `ISSUE-RUN REPORT`: stan każdego ticketu, PR, model, rundy, pominięcia.
-2. Issue z `needs-human` mają komentarz z pytaniami. Odpowiadasz, przełączasz z powrotem na `ready-for-agent` i dajesz je do następnej nocy.
-3. Wątek nocy archiwizujesz.
+W T3 Code orkiestrator obsługuje każdy ticket tak samo:
 
-Za dnia z Tobą w wątku, kilka niezależnych issue naraz: [`/kit-ai:wave-run #150 #151`](wave-run.md).
+1. Deleguje ticket do świeżej sesji w osobnym worktree.
+2. Robi review według rozmiaru.
+3. Obserwuje PR (`watch_pull_request`).
+4. Merguje po zielonym CI, o ile `kit-ai gates` pozwala na auto-merge. Ścieżki auth, ACL, płatności, migracji, workflowów CI, guardów i `.env*` zawsze czekają na człowieka.
+
+Co godzinę tick (`schedule_task`) sprawdza stan nocy i budzi wątek, który się zatrzymał. Komputer z T3 musi działać i nie usypiać do końca nocy.
+
+Problem, którego orkiestrator nie rozwiąże, kończy się statusem `needs-human`: komentarzem na issue z pytaniami i etykietą `ready-for-human`. Tickety zależne od niego są pomijane, a niezależne idą dalej.
+
+## 4. Zakończenie
+
+**Bez `issue-run`:** PR ma zielone CI, review według rozmiaru jest zrobione, a tabela Spec nie ma wiersza `niespełnione`. Wtedy:
+
+```text
+gh pr merge <PR> --merge
+gh issue close <N> --comment "Zmergowane w #<PR>"
+```
+
+**Z `issue-run`:** ostatnia wiadomość wątku to `ISSUE-RUN REPORT`. Tabela ma kolumny: numer, rozmiar, stan, PR, model implementacji, review, rundy i uwagi. Pod nią są sekcje: pominięte z powodem, linia „wymaga design-files push” i przekazania między ticketami. Wtedy:
+
+1. `merged`: nic nie robisz, bo issue jest zamknięte z linkiem do raportu końcowego na PR.
+2. `needs-human`: odpowiadasz na pytania z komentarza, przełączasz issue z powrotem na `ready-for-agent` i dajesz je do następnej nocy.
+3. Pominięte z powodem (`needs-local`, spec designu, tokeny): robisz je ręcznie albo uzupełniasz to, czego brakuje.
+4. Wątek nocy archiwizujesz.
+
+Gdy noc się przerwie, ponowne `/kit-ai:issue-run` z tymi samymi numerami ją wznawia. Stan wraca z `state.json`, a nie z historii wątku. Podgląd stanu w terminalu:
+
+```text
+kit-ai run show --ctx <katalog nocy>
+kit-ai run report --ctx <katalog nocy>
+```
+
+## 5. Wydanie: `dev → master`
+
+Gdy `dev` ma zestaw zmian do wydania:
+
+```text
+gh pr create --base master --head dev --title "release: merge dev into master"
+gh pr merge <PR> --merge          # po zielonym CI
+```
+
+Wydanie mergujesz **merge commitem**, nigdy squashem. Squash tworzy na `master` commit, którego `dev` nie zna, i następne wydanie kończy się konfliktem.
 
 ## Jak dobrać model
 
-Model wybiera Profil (`targets` w `.ai/project.profile.yaml`), a rozmiar decyduje tylko o review. Domyślnie implementacja idzie na tierze `standard`, review M na `standard`, review L na `heavy`. Zmiany per projekt: blok `sizes:` w Profilu ([issue-run](issue-run.md#rozmiar-ticketu)).
+Model wybiera Profil (`targets` w `.ai/project.profile.yaml`), a rozmiar decyduje tylko o review. Domyślnie implementacja idzie na tierze `standard`, review M na `standard`, a review L na `heavy`. Ustawienia per projekt zmieniasz blokiem `sizes:` w Profilu ([issue-run](issue-run.md#rozmiar-ticketu)). Limit providera (429, quota) przełącza na następny wpis łańcucha zapasowego targetu ([modele agentów](../konfiguracja/modele-agentow.md)).

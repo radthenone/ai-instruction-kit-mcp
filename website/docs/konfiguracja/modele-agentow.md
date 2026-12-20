@@ -9,7 +9,7 @@ Każdy agent kita ma w szablonie klasę modelu (`model-tier`): `light`, `standar
 | `light` | tanie, mechaniczne procedury: `git-*`, `pr-stats`, `cleanup` |
 | `standard` | większość pracy: `create-task`, `kit-project-*`, `teacher-*`, `subagent-*` |
 | `heavy` | mocne review: `review-backend`, `review-frontend`, `review-security`, `review-edge` |
-| `takeover` | model przejęcia ticketu nocnego, gdy wykonawca zwróci limit |
+| `takeover` | opcjonalny model zapasowy klienta; `issue-run` przy limicie bierze następny wpis łańcucha targetu |
 
 ## Blok `targets:`
 
@@ -93,4 +93,4 @@ Bloki pisz z wcięciami, jak w przykładzie. Reload przepisuje blok `agents:` i 
 
 ## Takeover
 
-`targets.<klient>.takeover` to model przejęcia ticketu nocnego. Brak wpisu oznacza kopię `standard` tego klienta. Zob. [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).
+`targets.<klient>.takeover` to opcjonalny wpis zapasowy klienta. Brak wpisu oznacza kopię `standard` tego klienta. `issue-run` nie przejmuje ticketu osobnym modelem: przy limicie providera (429, quota) bierze następny wpis łańcucha zapasowego z targetu ticketu (lista pod tierem), a po wyczerpaniu łańcucha oznacza ticket jako needs-human. Zob. [issue-run](../komendy/issue-run.md).

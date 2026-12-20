@@ -204,7 +204,7 @@ Wariant z [`/goal`](../start/narzedzia-zewnetrzne.md) kończy pracę, gdy noc sk
 /goal Wykonaj #101–#104 wg /kit-ai:issue-run. Koniec, gdy w transkrypcie jest ISSUE-RUN REPORT, w którym każdy ticket ma: MERGED (wynik gh pr view --json state), needs-human (link do komentarza) albo skipped z powodem.
 ```
 
-**Co się dzieje:** [orchestrator](../koncepcja/glosariusz.md) bierze issue z etykietą `ready-for-agent`, w kolejności [`blocked_by`](../koncepcja/glosariusz.md): najpierw #101, potem #102 i #103. Dla każdego ticketu uruchamia świeżego subagenta, który robi git-start, test-first, PR, review i merge. Problem zamiast pytania kończy się komentarzem [needs-human](../koncepcja/glosariusz.md) i noc idzie dalej. Zależne issue zatrzymanego ticketu dostaje needs-human z komentarzem „czeka na odpowiedzi z #N”, a noc idzie dalej z niezależnymi issue. Issue z `ready-for-human` albo `needs-info` noc pomija z wpisem w raporcie. Ticket #104 ma `needs-local`, więc na hoście `vps` noc go pomija z wpisem `skipped: needs-local`. Na hoście `local` bierze go normalnie.
+**Co się dzieje:** [orchestrator](../koncepcja/glosariusz.md) bierze issue z etykietą `ready-for-agent`, w kolejności [`blocked_by`](../koncepcja/glosariusz.md): najpierw #101, potem #102 i #103. Dla każdego ticketu uruchamia świeżą sesję, która robi branch, test-first, bramki i PR. Review według etykiety `size:` i merge po zielonym CI robi orchestrator. Problem zamiast pytania kończy się komentarzem [needs-human](../koncepcja/glosariusz.md) i noc idzie dalej. Zależne issue zatrzymanego ticketu jest pomijane z uwagą „czeka na #N”, a noc idzie dalej z niezależnymi issue. Issue z `ready-for-human` albo `needs-info` noc pomija z wpisem w raporcie. Ticket #104 ma `needs-local`, więc na hoście `vps` noc go pomija z powodem `needs-local`. Na hoście `local` bierze go normalnie.
 
 **Dlaczego tak:** noc robi to, co Ty w wersji ręcznej, ale nie czeka na Ciebie przy każdym kroku. Każdy ticket to osobny PR, więc rano przeglądasz małe zmiany.
 
@@ -216,17 +216,17 @@ Wariant z [`/goal`](../start/narzedzia-zewnetrzne.md) kończy pracę, gdy noc sk
 
 **Co robisz:** czytasz [ISSUE-RUN REPORT](../koncepcja/glosariusz.md), czyli ostatnią wiadomość orchestratora, i sprawdzasz każdy wiersz tabeli:
 
-- `MERGED`: PR jest zmergowany, a link prowadzi do raportu końcowego.
-- `needs-human → ready-for-human`: odpowiadasz na pytania z komentarza i zmieniasz etykietę.
-- `skipped: needs-local`: wykonujesz część na urządzeniu (#104) i zamykasz issue.
+- `merged`: PR jest zmergowany, a link prowadzi do raportu końcowego.
+- `needs-human`: odpowiadasz na pytania z komentarza i zmieniasz etykietę z `ready-for-human` na `ready-for-agent`.
+- Pominięte z powodem `needs-local`: wykonujesz część na urządzeniu (#104) i zamykasz issue.
 
-**Co się dzieje:** tabela ma kolumny: ticket, stan, wykonawca, review, model, dowód i koszt. Koszt to liczba tokenów i czas, a nie kwota w pieniądzach.
+**Co się dzieje:** raport składa `kit-ai run report` ze stanu nocy. Tabela ma kolumny: ticket, rozmiar, stan, PR, model implementacji, review, rundy i uwagi; pod nią są pominięte z powodem i przekazania między ticketami.
 
 **Dlaczego tak:** raport mówi, co zrobiono i co czeka na człowieka, bez czytania transkryptów.
 
 **Czemu nie inaczej:** przeglądanie transkryptów zajmuje godzinę. Ticket „zamknięty” bez linku do zmergowanego PR-a zostaje niesprawdzony.
 
-**Więcej:** [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).
+**Więcej:** [Proces od issue do merge](../komendy/proces-od-issue-do-merge.md), [`issue-run`](../komendy/issue-run.md).
 
 ## Co zapamiętać
 
