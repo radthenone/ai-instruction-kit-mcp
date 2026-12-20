@@ -102,11 +102,11 @@ Tu implementacja idzie targetem `antigravity.light`, review-edge targetem `claud
 
 ## Przykłady
 
-Fala z łańcuchem zapasowym: model z celu idzie pierwszy, kolejne modele są zapasem po limicie (zob. [Modele agentów](../konfiguracja/modele-agentow.md)).
+Fala z jednym modelem na wykonawcę. wave-run nie przełącza się automatycznie na zapasowy model po limicie (zob. [Modele agentów](../konfiguracja/modele-agentow.md)).
 
 ```text
-# fala na opencode z dwoma modelami, review w Claude
-/kit-ai:wave-run #N #M implementacja: opencode nvidia/moonshotai/kimi-k3.1-pro@max, nvidia/qwen/qwen4-35b-a3b@high; claude claude-sonnet-5-5@medium review: claude claude-opus-5-5@high
+# fala na opencode, review w Claude
+/kit-ai:wave-run #N #M implementacja: opencode nvidia/moonshotai/kimi-k3.1-pro@max review: claude claude-opus-5-5@high
 
 # implementacja z tieru Profilu, review z celu
 /kit-ai:wave-run --auto /kit-ai:review-bugbot: target opencode.standard
