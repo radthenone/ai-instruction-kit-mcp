@@ -64,7 +64,7 @@ Szczegóły i składnię wpisów opisuje [Modele agentów](modele-agentow.md).
 Lista zewnętrznych narzędzi. Pusta lista oznacza brak integracji. Nieznana nazwa daje ostrzeżenie i jest pomijana.
 
 - `orca`: renderuje `orca.yaml`. Reload usuwa plik, gdy Profil go już nie wymienia.
-- `coderabbit`: renderuje `.coderabbit.yaml`, z językiem z `language:`.
+- `coderabbit`: renderuje `.coderabbit.yaml`, z językiem z `language:`, i kartę `.ai/integration-coderabbit.md` (wątki review bota, bramka merge). Bez tej integracji procedury kita nie wspominają CodeRabbit.
 - `t3code`: nie tworzy pliku. Włącza kartę transportu T3 Code dla `/kit-ai:issue-run`.
 
 ## Zmiana Profilu
