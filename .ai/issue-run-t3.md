@@ -63,9 +63,7 @@ Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>
   `watch_pull_request` ponownie.
 - Czerwone CI: log (`gh run view <id> --log-failed`, ostatnie ~80 linii) do sesji ticketu przez
   `t3_thread_send`; `rounds+=1`. Brak checks przy hoście `vps` → needs-human, bez merge.
-- Integracja `coderabbit` w Profilu: otwarte wątki bota czytasz przez GraphQL (`reviewThreads`,
-  `isResolved: false`, autor `coderabbitai`) i traktujesz jak findingi review (§1a): potwierdzone High/Medium
-  do sesji ticketu, reszta — odpowiedź w wątku i `resolveReviewThread`. Wspólna pula 2 rund CI.
+- Karty `.ai/integration-*.md`: uwagi bota review z karty traktujesz jak findingi review (§1a).
 
 ## 4a. Merge po zielonym CI (tylko wątek główny)
 

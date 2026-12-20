@@ -87,8 +87,7 @@ wygrillowane za dnia, Ty je wykonujesz.
    - `kit-ai gates --base <BASE> --format json` w worktree ticketu: `auto_merge: false` → nie merguj,
      etykieta `ready-for-human`, needs-human z powodem (ścieżki nigdy-auto-merge).
    - Wiersz Spec `niespełnione` → needs-human, bez merge.
-   - `coderabbit` w `integrations:` Profilu: otwarte wątki CodeRabbit (`reviewThreads`, `isResolved: false`)
-     → nie merguj, wracają do sesji ticketu jak findingi review. Błąd odczytu wątków → bramka fail-closed.
+   - Karty `.ai/integration-*.md` z sekcją „Bramka merge” → stosujesz ją przed merge.
    - „bez merge” w celu → PR zostaje otwarty, `status=pr`.
    Merge: `gh pr merge <PR> --merge`; komentarz na PR `## Final report (issue-run) — #<N>` (co zrobiono,
    testy, Spec, odroczone uwagi); `gh issue close <N> --comment "<link do Final report>"` (baza ≠ domyślna

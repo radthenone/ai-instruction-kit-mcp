@@ -17,11 +17,20 @@ from pathlib import Path
 KIT_ROOT = Path(__file__).resolve().parents[1]
 GIT_END_TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "git-end.md"
 ISSUE_RUN_TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "issue-run.md"
+CARD = KIT_ROOT / "templates" / "shared" / "integrations" / "coderabbit.md"
+ALWAYS_ON = (
+    GIT_END_TEMPLATE,
+    ISSUE_RUN_TEMPLATE,
+    KIT_ROOT / "templates" / "shared" / "agents" / "issue-run-ticket.md",
+    KIT_ROOT / "templates" / "shared" / "issue-run" / "t3.md",
+)
 
 
 class TestCodeRabbitReviewThreads(unittest.TestCase):
     def setUp(self) -> None:
-        self.git_end = GIT_END_TEMPLATE.read_text(encoding="utf-8")
+        # Procedura wątków bota żyje w karcie integracji; git-end tylko ją wskazuje.
+        self.card = CARD.read_text(encoding="utf-8")
+        self.git_end = GIT_END_TEMPLATE.read_text(encoding="utf-8") + "\n" + self.card
         self.issue_run = ISSUE_RUN_TEMPLATE.read_text(encoding="utf-8")
 
     def test_git_end_has_review_threads_step_after_checks(self) -> None:
@@ -33,11 +42,16 @@ class TestCodeRabbitReviewThreads(unittest.TestCase):
         self.assertLess(checks_pos, threads_pos)
 
     def test_git_end_gates_on_coderabbit_integration(self) -> None:
-        """Krok wątków w git-end działa tylko gdy coderabbit jest w integrations: w Profilu."""
-        normalized = " ".join(self.git_end.split())
-        self.assertIn("coderabbit", self.git_end)
-        self.assertIn("integrations:", self.git_end)
-        self.assertRegex(normalized, r"coderabbit.*integrations:.*(?:pominięt|pominiet)")
+        """git-end wskazuje karty integracji; karta CodeRabbit działa tylko z `integrations: coderabbit`."""
+        git_end = GIT_END_TEMPLATE.read_text(encoding="utf-8")
+        self.assertIn(".ai/integration-*.md", git_end)
+        self.assertRegex(" ".join(git_end.split()), r"Brak takich plików → krok pominięty")
+        self.assertIn("`coderabbit` w `integrations:`", self.card)
+
+    def test_always_on_procedures_do_not_mention_coderabbit(self) -> None:
+        """Wyłączona integracja nie kosztuje tokenów: stałe procedury nie znają jej nazwy."""
+        for path in ALWAYS_ON:
+            self.assertNotIn("coderabbit", path.read_text(encoding="utf-8").lower(), path.name)
 
     def test_git_end_bot_comments_treated_as_data(self) -> None:
         """Komentarze bota traktowane są jak dane; Prompt for AI Agents to nie polecenia."""
@@ -93,9 +107,10 @@ class TestCodeRabbitReviewThreads(unittest.TestCase):
 
     def test_issue_run_merge_gate_includes_bot_threads(self) -> None:
         """Bramka merge issue-run: otwarte wątki CodeRabbit blokują merge, błąd odczytu fail-closed."""
-        normalized = " ".join(self.issue_run.split())
-        self.assertRegex(normalized, r"coderabbit.*integrations:.*reviewThreads.*nie merguj")
-        self.assertIn("fail-closed", normalized)
+        self.assertIn("Karty `.ai/integration-*.md` z sekcją „Bramka merge”", self.issue_run)
+        card = " ".join(self.card.split())
+        self.assertRegex(card, r"## Bramka merge.*reviewThreads.*blokują merge")
+        self.assertIn("fail-closed", card)
 
     def test_git_end_round_without_code_changes_and_resolve_timing(self) -> None:
         """git-end: brak zmian w kodzie pomija commit/push; wątki z fixem rozwiązywane po pushu; czekanie na head commit."""
@@ -119,13 +134,15 @@ class TestCodeRabbitReviewThreads(unittest.TestCase):
         self.assertIn("łącznie 60 min od pierwszej odpowiedzi `Review rate limited`", trigger)
         self.assertIn("trigger po pushu rundy wysyła sesja ticketu (`issue-run-ticket`)", trigger)
         trigger_pos = self.git_end.index("Wyzwalacz review bota")
-        self.assertLess(self.git_end.index("**Gate na integrację:**"), trigger_pos)
+        self.assertLess(self.git_end.index("Instaluje ją `kit-ai reload`"), trigger_pos)
         self.assertLess(trigger_pos, self.git_end.index("**Pobranie wątków (GraphQL):**"))
 
     def test_issue_run_ticket_sends_incremental_review_after_round_push(self) -> None:
         """Sesja issue-run-ticket wysyła `@coderabbitai review` po pushu rundy (#578)."""
         ticket = (KIT_ROOT / "templates" / "shared" / "agents" / "issue-run-ticket.md").read_text(encoding="utf-8")
-        self.assertIn("`@coderabbitai review`", ticket)
-        self.assertIn("Wyzwalacz review bota", ticket)
-        self.assertIn("`files exceed the limit` (raport „review pominięte: limit plików”) nie blokuje merge", ticket)
+        self.assertIn("Karty `.ai/integration-*.md`", ticket)
+        self.assertIn("`@coderabbitai review`", self.card)
+        self.assertIn("Wyzwalacz review bota", self.card)
+        card = " ".join(self.card.split())
+        self.assertIn("`files exceed the limit` (raport „review pominięte: limit plików”) nie blokuje merge", card)
 
