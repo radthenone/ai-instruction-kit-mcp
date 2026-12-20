@@ -20,7 +20,7 @@ COMMAND_RE = re.compile(r"/kit-ai:[a-z][a-z0-9-]*")
 KOMENDY_LINK_RE = re.compile(r"\]\([^)]*(?:komendy/|design/komendy\.md)[^)]*\)")
 # Komendy kita bez przedrostka klienta. Wbudowany `/design-sync` jest wyjątkiem.
 UNPREFIXED_KIT_RE = re.compile(
-    r"(?<=[\s`(])/(?:kit-project-|design-(?!sync\b)|night-run\b|git-|review-|create-"
+    r"(?<=[\s`(])/(?:kit-project-|design-(?!sync\b)|issue-run\b|git-|review-|create-"
     r"|teacher-|subagent-|headless\b|issue-stats\b|pr-stats\b|cleanup\b)"
 )
 
@@ -102,7 +102,7 @@ NEW_IDEA_COMMANDS = (
     "/kit-ai:create-task --split",
     "/kit-ai:design-spec",
     "/kit-ai:git-start",
-    "/kit-ai:night-run",
+    "/kit-ai:issue-run",
     "/goal",
 )
 # Komendy spoza kita linkują do narzędzi zewnętrznych, nie do opisu komend kita.
@@ -114,7 +114,7 @@ NEW_IDEA_CONCEPTS = (
     "blocked_by",
     "needs-local",
     "Poza zakresem",
-    "NIGHT-RUN REPORT",
+    "ISSUE-RUN REPORT",
 )
 
 
@@ -174,7 +174,7 @@ FIX_COMMANDS = (
     "/kit-ai:create-task",
     "type: fix",
     "/tdd",
-    "/kit-ai:night-run #",
+    "/kit-ai:issue-run #",
     "/kit-ai:design-audit",
     "/kit-ai:design-files pull",
     "/kit-ai:design-files push",
@@ -251,7 +251,7 @@ LOGIN_NEEDLES = (
     "/kit-ai:create-task --split",
     "/kit-ai:git-start",
     "/kit-ai:review-security",
-    "/kit-ai:night-run",
+    "/kit-ai:issue-run",
 )
 # Komendy spoza kita linkują do narzędzi zewnętrznych, nie do opisu komend kita.
 LOGIN_EXTERNAL_COMMANDS = ("/grill-me", "/tdd")
@@ -321,7 +321,7 @@ CHEAT_SHEET_NEEDLES = (
     "needs-local",
     "design: layout",
     "design: tokens",
-    ".ai/night-run-t3.md",
+    ".ai/issue-run-t3.md",
     "link_pull_request",
     "Zasady w T3",
 )
@@ -387,36 +387,16 @@ class TestCheatSheetPage(unittest.TestCase):
 WAVE_RUN_PAGE = DOCS / "komendy" / "wave-run.md"
 WAVE_RUN_NEEDLES = (
     "/kit-ai:wave-run #150 #151",
-    "/kit-ai:wave-run #150 #151 --auto",
     "--auto",
     "[t] start / [a] anuluj",
     "kit-ai issue waves",
-    "targets.<host>.<tier>",
-    "agents:",
-    "implementacja: target antigravity.light",
-    "implementacja: opencode <model-id> @high",
-    "git-start: model haiku",
-    "/kit-ai:review-edge: target claude.heavy",
-    "T3CODE_THREAD_ID",
-    ".ai/night-run-t3.md",
+    "kit-ai run start",
     "delegate_task",
-    "kolejka merge",
-    "night-run --parallel",
+    "isolation: worktree",
+    "Kolejka merge",
+    "kit-ai run report",
+    "issue-run.md",
     "@KIT_CMD_PREFIX@",
-)
-NIGHT_RUN_PARALLEL_NEEDLES = (
-    "--parallel",
-    "kit-ai issue waves",
-    "waves[].numbers",
-    "kolejka merge",
-    "Tryb: --parallel niedostępny poza T3 Code — tryb szeregowy",
-    "/kit-ai:night-run --parallel #150 #151",
-    "targets.<host>.<tier>",
-    "implementacja: target antigravity.light",
-    "implementacja: opencode <model-id> @high",
-    "git-start: model haiku",
-    "/kit-ai:review-edge: target claude.heavy",
-    "wave-run.md",
 )
 ISSUE_STATS_PAGE = DOCS / "komendy" / "nauka-subagenty-narzedzia.md"
 ISSUE_STATS_WAVE_NEEDLES = (
@@ -424,7 +404,7 @@ ISSUE_STATS_WAVE_NEEDLES = (
     "VPS vs local",
     "Kolejność krok po kroku",
     "## Fale",
-    "/kit-ai:night-run --parallel #150 #151",
+    "/kit-ai:issue-run #150 #151",
     "/kit-ai:wave-run #150 #151",
     "targets.<host>.<tier>",
     "implementacja: target antigravity.light",
@@ -432,46 +412,38 @@ ISSUE_STATS_WAVE_NEEDLES = (
     "git-start: model haiku",
 )
 
-NIGHT_RUN_PAGE = DOCS / "komendy" / "night-run.md"
+NIGHT_RUN_PAGE = DOCS / "komendy" / "issue-run.md"
 NIGHT_RUN_NEEDLES = (
-    "/kit-ai:night-run #150 #151",
+    "/kit-ai:issue-run #150 #151",
+    "/kit-ai:night-run",
     "ready-for-agent",
-    "--dry-run",
-    "/kit-ai:headless opencode --model <id> --timeout 90 --heartbeat 10",
-    "/kit-ai:headless <wykonawca> --model <model>",
-    "implementacja: <wykonawca> <model>, <model>; <wykonawca> <model>",
-    "/tdd: target claude.standard",
-    "model: <nazwa>",
-    "git-start: model haiku",
-    "git-start: target claude.light",
-    "/kit-ai:review-edge: target claude.heavy",
-    "/kit-ai:review-edge",
-    "/kit-ai:review-bugbot",
-    "/kit-ai:review-security",
-    "/review [effort] [--fix] [--comment]",
-    "/code-review",
-    "/open-code-review",
-    "/open-code-review-delegate",
-    "pauzy: N",
-    "koniec: HH:MM",
-    "watchdog: próg N, życie M",
-    "ctx: <sufiks>",
-    "clean-slate: on",
-    "bez merge, same PR-y",
-    "merge-mimo-spec",
-    "merge-mimo-wątków",
-    "/goal",
-    "vps",
-    "local",
-    "T3CODE_THREAD_ID",
-    ".ai/night-run-t3.md",
+    "bez merge",
+    "review: target claude.heavy",
+    "ctx: b",
+    "size:",
+    "sizes:",
+    "targets.<klient>.standard",
+    "Z uwag review nie powstają nowe issue",
+    "kit-ai run plan",
+    "kit-ai run start",
+    "kit-ai run tick",
+    "kit-ai run report",
+    "kit-ai gates",
+    "## Bramki po ścieżkach",
+    "needs-human",
+    ".ai/issue-run-t3.md",
     "delegate_task",
+    "watch_pull_request",
+    "schedule_task",
+    "--match-head-commit",
+    "proces-od-issue-do-merge.md",
     "@KIT_CMD_PREFIX@",
 )
 # Ręczny łańcuch bez nocy: komendy w kolejności od git-start do merge/CI.
 NIGHT_RUN_MANUAL_CHAIN = (
     "/kit-ai:git-start",
     "/implement",
+    "kit-ai gates --run",
     "/kit-ai:git-commit",
     "/kit-ai:review-bugbot",
     "/kit-ai:git-end",
@@ -480,13 +452,13 @@ NIGHT_RUN_MANUAL_CHAIN = (
 
 
 class TestNightRunPage(unittest.TestCase):
-    """Strona „night-run” w sekcji Komendy zbiera warianty wywołania i ręczny łańcuch (#702)."""
+    """Strona „issue-run” w sekcji Komendy zbiera warianty wywołania i ręczny łańcuch (#702)."""
 
     def test_page_sits_in_commands_nav_section(self) -> None:
         self.assertTrue(NIGHT_RUN_PAGE.is_file())
         nav = _read(NAV_FILE)
         section = nav[nav.index('"Komendy"') : nav.index('"Claude Design"')]
-        self.assertIn('"komendy/night-run.md"', section)
+        self.assertIn('"komendy/issue-run.md"', section)
 
     def test_page_names_invocation_modes_and_overrides(self) -> None:
         text = _read(NIGHT_RUN_PAGE)
@@ -508,11 +480,11 @@ class TestNightRunPage(unittest.TestCase):
             DOCS / "komendy" / "przeglad.md",
             CHEAT_SHEET_PAGE,
         ):
-            self.assertIn("night-run.md", _read(page), page.name)
+            self.assertIn("issue-run.md", _read(page), page.name)
 
 
 class TestWaveRunPage(unittest.TestCase):
-    """Strona „wave-run” obok „night-run” w sekcji Komendy (#711)."""
+    """Strona „wave-run” obok „issue-run” w sekcji Komendy (#711)."""
 
     def test_page_sits_next_to_night_run_in_commands_nav_section(self) -> None:
         self.assertTrue(WAVE_RUN_PAGE.is_file())
@@ -520,7 +492,7 @@ class TestWaveRunPage(unittest.TestCase):
         section = nav[nav.index('"Komendy"') : nav.index('"Claude Design"')]
         self.assertIn('"komendy/wave-run.md"', section)
         self.assertLess(
-            section.index('"komendy/night-run.md"'),
+            section.index('"komendy/issue-run.md"'),
             section.index('"komendy/wave-run.md"'),
         )
 
@@ -540,11 +512,6 @@ class TestWaveRunPage(unittest.TestCase):
             NIGHT_RUN_PAGE,
         ):
             self.assertIn("wave-run.md", _read(page), page.name)
-
-    def test_night_run_page_documents_parallel_mode(self) -> None:
-        text = _read(NIGHT_RUN_PAGE)
-        for needle in NIGHT_RUN_PARALLEL_NEEDLES:
-            self.assertIn(needle, text)
 
     def test_issue_stats_page_documents_wave_planner(self) -> None:
         text = _read(ISSUE_STATS_PAGE)

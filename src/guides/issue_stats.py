@@ -4,7 +4,7 @@ Generuje raport z dokładnie 4 sekcjami:
   1. Status bieżący: Co faktycznie zostało do zrobienia?
   2. Rekomendowana kolejność prac (Roadmapa)
   3. Podejście, skille i metodyka per zadanie
-  4. Przegląd gotowości issues pod night-run
+  4. Przegląd gotowości issues pod issue-run
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ SECTION_HEADERS = [
     "## 1. Status bieżący: Co faktycznie zostało do zrobienia?",
     "## 2. Rekomendowana kolejność prac (Roadmapa)",
     "## 3. Podejście, skille i metodyka per zadanie",
-    "## 4. Przegląd gotowości issues pod night-run",
+    "## 4. Przegląd gotowości issues pod issue-run",
 ]
 
 _LABEL_READY = "ready-for-agent"
@@ -366,7 +366,7 @@ class IssueInfo:
                 # Katalog bez końcowego ``/`` (``src/guides``).
                 add(inner)
             elif "/" not in inner and "." not in inner and inner in _KNOWN_ROOT_DIRS:
-                # Goły katalog jednosegmentowy (``src``); inne słowa (``night-run``) to nie ścieżki.
+                # Goły katalog jednosegmentowy (``src``); inne słowa (``issue-run``) to nie ścieżki.
                 add(inner)
             else:
                 for match in _PATH_RE.finditer(inner):
@@ -589,9 +589,9 @@ def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun
                     break
 
 
-def _night_run_command(issue: IssueInfo) -> str:
-    """Gotowa komenda ``/kit-ai:night-run`` dla issue."""
-    return f"/kit-ai:night-run #{issue.number}"
+def _issue_run_command(issue: IssueInfo) -> str:
+    """Gotowa komenda ``/kit-ai:issue-run`` dla issue."""
+    return f"/kit-ai:issue-run #{issue.number}"
 
 
 def _gh_edit_command(issue: IssueInfo, action: str) -> str:
@@ -769,14 +769,11 @@ def _load_snapshot_paths(workspace: Path | None) -> list[str] | None:
 
 
 def _wave_commands(waves: list[Wave]) -> dict[str, Any]:
-    """Gotowe komendy copy-paste dla trzech trybów uruchomienia."""
+    """Gotowe komendy copy-paste: szeregowo (issue-run) i falami (wave-run)."""
     ordered = [n for wave in waves for n in wave.numbers]
     nums = " ".join(f"#{n}" for n in ordered)
     return {
-        "night_run": f"/kit-ai:night-run {nums}".strip() if nums else "",
-        "night_run_parallel": [
-            f"/kit-ai:night-run --parallel {' '.join(f'#{n}' for n in w.numbers)}" for w in waves
-        ],
+        "issue_run": f"/kit-ai:issue-run {nums}".strip() if nums else "",
         "wave_run": [
             f"/kit-ai:wave-run {' '.join(f'#{n}' for n in w.numbers)}" for w in waves
         ],
@@ -1076,19 +1073,13 @@ def render_wave_plan(
         lines.append("")
     lines.append("## Gotowe komendy uruchomienia")
     lines.append("")
-    lines.append("### Zwykły `night-run` (szeregowo, w kolejności krok po kroku)")
+    lines.append("### Zwykły `issue-run` (szeregowo, w kolejności krok po kroku)")
     lines.append("")
     lines.append("```text")
-    lines.append(plan.commands.get("night_run") or "# brak zaplanowanych issues")
+    lines.append(plan.commands.get("issue_run") or "# brak zaplanowanych issues")
     lines.append("```")
     lines.append("")
-    lines.append("### `night-run --parallel` (fale równoległe naraz)")
-    lines.append("")
-    lines.append("```text")
-    lines.extend(plan.commands.get("night_run_parallel") or ["# brak"])
-    lines.append("```")
-    lines.append("")
-    lines.append("### `wave-run` (fala po fali)")
+    lines.append("### `wave-run` (fale równoległe, fala po fali, T3 Code)")
     lines.append("")
     lines.append("```text")
     lines.extend(plan.commands.get("wave_run") or ["# brak"])
@@ -1234,7 +1225,7 @@ def render_report(
         lines.append("| Priorytet | # | Tytuł | Typ | Nakład | Zależności | Komenda |")
         lines.append("|-----------|---|-------|-----|--------|------------|---------|")
         for rank, i in enumerate(priority, 1):
-            cmd = _night_run_command(i)
+            cmd = _issue_run_command(i)
             deps = ", ".join(f"#{d}" for d in i.dependencies) if i.dependencies else "brak"
             lines.append(
                 f"| {rank} | #{i.number} | {i.clean_title} | {i.issue_type} | {i.effort_label} | {deps} | `{cmd}` |"
@@ -1268,7 +1259,7 @@ def render_report(
             lines.append("  4. *Commit:* `/kit-ai:git-commit` (Conventional Commits)")
             lines.append(f"  5. *Code Review:* {' + '.join(review_parts)}")
             lines.append("  6. *Finisz:* `/kit-ai:git-end` (lub Superpowers finishing → PR → merge)")
-            lines.append(f"- **Komenda night-run:** `{_night_run_command(i)}`")
+            lines.append(f"- **Komenda issue-run:** `{_issue_run_command(i)}`")
             if not i.is_ready:
                 lines.append(f"- **Gotowe polecenie zmiany etykiety:** `{_gh_edit_command(i, 'ready')}`")
             lines.append("")
@@ -1295,7 +1286,7 @@ def render_report(
             nl = "tak" if i.needs_local else "—"
             q_count = f"{len(i.open_questions)} pytań" if i.open_questions else "brak"
             if i.is_ready:
-                next_step = "gotowe do `/kit-ai:night-run`"
+                next_step = "gotowe do `/kit-ai:issue-run`"
             elif i.open_questions:
                 next_step = "zamknąć pytania + `ready-for-agent`"
             else:
@@ -1305,10 +1296,10 @@ def render_report(
             )
         lines.append("")
 
-        # Zadania wymagające przygotowania przed night-run
+        # Zadania wymagające przygotowania przed issue-run
         needs_prep = [i for i in unresolved if not i.is_ready]
         if needs_prep:
-            lines.append("### Przygotowanie zadań pod night-run (zdjęcie blokad)")
+            lines.append("### Przygotowanie zadań pod issue-run (zdjęcie blokad)")
             lines.append("")
             for i in needs_prep:
                 lines.append(f"#### #{i.number} — {i.clean_title}")
@@ -1320,7 +1311,7 @@ def render_report(
                 lines.append("")
 
         # Rekomendacja segmentacji
-        lines.append("### Rekomendowane segmenty night-run")
+        lines.append("### Rekomendowane segmenty issue-run")
         lines.append("")
         ready_ordered = _sort_with_dependencies(ready) if ready else []
         if ready_ordered:
@@ -1331,14 +1322,14 @@ def render_report(
             segment_idx = 1
             if solo:
                 solo_cmds = " ".join(f"#{i.number}" for i in solo)
-                lines.append(f"- **Segment {segment_idx} (szybkie / niezależne):** `/kit-ai:night-run {solo_cmds} /kit-ai:review-bugbot`")
+                lines.append(f"- **Segment {segment_idx} (szybkie / niezależne):** `/kit-ai:issue-run {solo_cmds} /kit-ai:review-bugbot`")
                 segment_idx += 1
             if dependent_or_heavy:
                 dep_cmds = " ".join(f"#{i.number}" for i in dependent_or_heavy)
-                lines.append(f"- **Segment {segment_idx} (złożone / powiązane):** `/kit-ai:night-run {dep_cmds} /kit-ai:review-bugbot`")
+                lines.append(f"- **Segment {segment_idx} (złożone / powiązane):** `/kit-ai:issue-run {dep_cmds} /kit-ai:review-bugbot`")
             lines.append("")
             all_cmds = " ".join(f"#{i.number}" for i in ready_ordered)
-            lines.append(f"**Łączna komenda dla wszystkich gotowych:** `/kit-ai:night-run {all_cmds} /kit-ai:review-bugbot`")
+            lines.append(f"**Łączna komenda dla wszystkich gotowych:** `/kit-ai:issue-run {all_cmds} /kit-ai:review-bugbot`")
         else:
             lines.append("Brak zadań z etykietą `ready-for-agent`. Przygotuj zadania powyższymi komendami.")
         lines.append("")

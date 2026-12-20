@@ -168,13 +168,13 @@ class TestAgentsUseLabels(unittest.TestCase):
         self.assertNotIn("może nie być; sprawdzaj, nie zakładaj", text)
         self.assertIn("kit-ai labels --apply", text)
 
-    def test_night_run_queue_and_hand_back(self) -> None:
-        text = self._text("night-run.md")
-        self.assertIn("--label ready-for-agent", text)
+    def test_issue_run_queue_and_hand_back(self) -> None:
+        text = self._text("issue-run.md")
+        self.assertIn("kolejka `ready-for-agent`", text)
         self.assertIn("--remove-label ready-for-agent --add-label ready-for-human", text)
         self.assertIn("nazwy z `triage-labels.md` projektu, nie dosłownie", text)
-        self.assertIn("skipped: <etykieta>", text)
-        ticket_text = self._text("night-run-ticket.md")
+        self.assertIn("status=skipped", text)
+        ticket_text = self._text("issue-run-ticket.md")
         self.assertIn("AGENT-BRIEF", ticket_text)
 
     def test_kit_project_agents_offer_provisioning(self) -> None:

@@ -126,7 +126,7 @@ Obraz może trafić do designu na dwa sposoby. Każdy ma inny pierwszy krok.
 
 Po merge'u PR-u plik jest w repo, a w `assets` jest jego para.
 
-### F. Nowy widok: design-link, spec i night-run
+### F. Nowy widok: design-link, spec i issue-run
 
 1. Na canvasie dorysowujesz widok `cart` na planszy `Main.dc.html`.
 2. `/kit-ai:design-link` w trybie ponownym pokazuje tylko brakujący ekran. Pola `visual` nie pyta ponownie:
@@ -155,12 +155,12 @@ Efektem jest PR z plikiem `docs/design/40.md`. Pod nagłówkiem tego pliku stoi 
 PR ustawia też `screens.cart-web.spec = 40`. Commit ma tytuł `docs(design): layout spec for #40`.
 
 5. Po merge'u speca uruchom komendę z hand-backu, np. `gh issue edit 40 --remove-label ready-for-human --add-label ready-for-agent`. Komenda `design-spec` sama nie czeka na merge.
-6. Night-run bierze #40 tylko wtedy, gdy spec leży na bazie. Gdy sekcja „Nowe / zmienione tokeny” w specu odwołuje się do issue `#M` w stanie OPEN, night-run pomija #40 z wpisem `skipped: design tokens pending (#M)`. Subagent robi układ wyłącznie według `docs/design/40.md`. Rozbieżność kończy się `needs-human`. Bramki night-run opisuje [Komendy](komendy.md#bramki-night-run).
-7. Gdy night-run zamknie #40 po merge'u kodu, `design-audit` pokaże `cart-web` jako `implemented`.
+6. Issue-run bierze #40 tylko wtedy, gdy spec leży na bazie. Gdy sekcja „Nowe / zmienione tokeny” w specu odwołuje się do issue `#M` w stanie OPEN, issue-run pomija #40 z wpisem `skipped: design tokens pending (#M)`. Subagent robi układ wyłącznie według `docs/design/40.md`. Rozbieżność kończy się `needs-human`. Bramki issue-run opisuje [Komendy](komendy.md#bramki-issue-run).
+7. Gdy issue-run zamknie #40 po merge'u kodu, `design-audit` pokaże `cart-web` jako `implemented`.
 
 ### G. Zmiana tokenu
 
-**W kodzie.** PR zmienia paczkę `design-tokens`. Raport night-run dostaje linię `Design: wymaga design-files push` z numerem PR i listą plików. Nowe issue nie powstaje. Człowiek uruchamia:
+**W kodzie.** PR zmienia paczkę `design-tokens`. Raport issue-run dostaje linię `Design: wymaga design-files push` z numerem PR i listą plików. Nowe issue nie powstaje. Człowiek uruchamia:
 
 ```text
 /kit-ai:design-files push
@@ -204,7 +204,7 @@ Gdy marka jest gotowa, wygląd wyznacza kod. Kroki:
 ## Co zostaje ręczne
 
 - Akceptację kart i merge PR-ów robi człowiek.
-- Synchronizacja nie działa na żywo. Wyzwala ją komenda, komentarz `@claude` na planszy (w T3 Code obsługuje go zadanie cykliczne, np. raz dziennie) albo linia `Design: wymaga design-files push` w raporcie night-run.
+- Synchronizacja nie działa na żywo. Wyzwala ją komenda, komentarz `@claude` na planszy (w T3 Code obsługuje go zadanie cykliczne, np. raz dziennie) albo linia `Design: wymaga design-files push` w raporcie issue-run.
 - `/design-sync` uruchamia tylko człowiek. Agent najwyżej wskazuje, że trzeba go uruchomić.
 - Podmianę starego id assetu na planszy po `copy_asset` robi człowiek.
 - Udostępnianie i publikowanie artefaktów w claude.ai robi człowiek.
@@ -212,6 +212,6 @@ Gdy marka jest gotowa, wygląd wyznacza kod. Kroki:
 ## Dalej
 
 - [Synchronizacja](synchronizacja.md): kierunki wymiany i tabela „sytuacja → komenda → gdzie”.
-- [Komendy](komendy.md): opis każdej komendy i bramki night-run.
+- [Komendy](komendy.md): opis każdej komendy i bramki issue-run.
 - [Proces](proces.md): tor od pustego canvasu do polishu.
 - [T3 Code](t3.md): komentarze `@claude` i karta transportu.

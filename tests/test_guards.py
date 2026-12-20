@@ -955,6 +955,25 @@ class LintersGuardTest(unittest.TestCase):
             self.assertIn("F401", out.get("additionalContext", ""))
             self.assertIn("a.py:1:", out.get("additionalContext", ""))
 
+    def test_formats_only_when_repo_enforces_format(self) -> None:
+        """Sam lint w configu nie formatuje pliku; `[format]` w ruff.toml włącza format (#756)."""
+        ruff = shutil.which("ruff") or (ROOT / ".venv" / "Scripts" / "ruff.exe")
+        if not (ruff and Path(ruff).exists()):
+            self.skipTest("brak ruff")
+        env = {"PATH": f"{Path(ruff).parent}{os.pathsep}{os.environ.get('PATH', '')}"}
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            (repo / ".git").mkdir()
+            (repo / "ruff.toml").write_text('[lint]\nselect = ["F"]\n', encoding="utf-8")
+            target = repo / "a.py"
+            target.write_text("x  =  1\n", encoding="utf-8")
+            out = run_guard("linters-guard.mjs", {"tool_input": {"file_path": str(target)}}, env)
+            self.assertEqual(target.read_text(encoding="utf-8"), "x  =  1\n")
+            self.assertNotIn("ruff format", out.get("additionalContext", ""))
+            (repo / "ruff.toml").write_text('[lint]\nselect = ["F"]\n\n[format]\n', encoding="utf-8")
+            run_guard("linters-guard.mjs", {"tool_input": {"file_path": str(target)}}, env)
+            self.assertEqual(target.read_text(encoding="utf-8"), "x = 1\n")
+
 
 # Server-guard (#194) — tabela z `KIT_HOST_PROFILE=vps`, po kategorii deny i allow.
 SERVER_GUARD: list[tuple[str, str]] = [

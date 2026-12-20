@@ -100,7 +100,7 @@ Ta sama funkcja w nocy wymaga jednej decyzji człowieka: karta musi być gotowa.
 
 **Co robisz:** po przeglądzie kart #201–#205 zmieniasz etykietę tylko na karcie, którą akceptujesz. Gdy zakres i decyzje z `/grill-me` są w karcie, przełączasz `ready-for-human` na `ready-for-agent`. Gdy wolisz napisać logowanie ręcznie, zostawiasz `ready-for-human` i idziesz sekcją „Ręcznie”.
 
-**Co się dzieje:** [`/kit-ai:night-run`](../komendy/praca-nocna-i-headless.md#night-run) bierze tylko issue z `ready-for-agent`. Issue z `ready-for-human` pomija i w raporcie zapisuje `skipped: ready-for-human`. Karta z niezaznaczonym polem „Nie dotyka auth…” zostaje więc u Ciebie, dopóki nie przełączysz jej etykiety.
+**Co się dzieje:** [`/kit-ai:issue-run`](../komendy/praca-nocna-i-headless.md#issue-run) bierze tylko issue z `ready-for-agent`. Issue z `ready-for-human` pomija i w raporcie zapisuje `skipped: ready-for-human`. Karta z niezaznaczonym polem „Nie dotyka auth…” zostaje więc u Ciebie, dopóki nie przełączysz jej etykiety.
 
 **Dlaczego tak:** auth wymaga oka człowieka przed pierwszą linijką kodu. Etykieta to jedyny przełącznik i widać ją w kolejce, więc logowanie nie wejdzie do nocy przypadkiem.
 
@@ -113,7 +113,7 @@ Ta sama funkcja w nocy wymaga jednej decyzji człowieka: karta musi być gotowa.
 **Co robisz:** w nowym wątku w repo Lumen piszesz:
 
 ```text
-/kit-ai:night-run #201 #202 #203 #204 #205
+/kit-ai:issue-run #201 #202 #203 #204 #205
 ```
 
 **Co się dzieje:** noc bierze issue w kolejności [`blocked_by`](../koncepcja/glosariusz.md): najpierw #201, potem #202, #203 i #204. Dla każdego ticketu uruchamia świeżego [subagenta](../koncepcja/glosariusz.md), który robi start, test, PR, review i merge. Issue #205 ma `needs-local`, więc na hoście `vps` noc je pomija, z wpisem `skipped: needs-local`. Gdy diff dotyka kodu wykonywalnego, `review-security` idzie pierwszy w łańcuchu review (auth, sekrety, guardy). Wątpliwość nie jest zgadywana: noc zapisuje komentarz [`needs-human`](../koncepcja/glosariusz.md) z pytaniem i idzie dalej.
@@ -122,7 +122,7 @@ Ta sama funkcja w nocy wymaga jednej decyzji człowieka: karta musi być gotowa.
 
 **Czemu nie inaczej:** noc, która zgaduje, daje PR wyglądający na zielony, z dziurą w sesji. Noc, która stoi i czeka na odpowiedź, nie kończy kolejki do rana.
 
-**Więcej:** [`/kit-ai:night-run`](../komendy/praca-nocna-i-headless.md#night-run).
+**Więcej:** [`/kit-ai:issue-run`](../komendy/praca-nocna-i-headless.md#issue-run).
 
 ### 6. Mobile: CI i telefon
 

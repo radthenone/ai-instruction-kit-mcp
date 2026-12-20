@@ -436,7 +436,7 @@ class TestTargetFilesPlaceholders(unittest.TestCase):
             text = profile_path.read_text(encoding="utf-8")
             self.assertNotIn("@KIT_CMD_PREFIX@", text)
             self.assertNotIn("@KIT_NAME_PREFIX@", text)
-            self.assertIn("/night-run", text)
+            self.assertIn("/issue-run", text)
 
 
 def _frontmatter_name(path: Path) -> str:

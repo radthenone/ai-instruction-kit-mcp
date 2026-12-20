@@ -43,6 +43,17 @@ from guides.issue_stats import run_issue_stats, run_issue_waves
 from guides.kit_status import STAMP_REL_PATH, _git, check_kit_updates, direct_url_info
 from guides.labels import LabelsError, ensure_labels
 from guides.manifest import find_kit_root, load_manifest
+from guides.issue_run import (
+    build_plan,
+    gates_for,
+    read_state,
+    render_gates,
+    render_report,
+    run_gates,
+    set_fields,
+    start_night,
+    tick,
+)
 from guides.night_ctx import render_night_ctx
 from guides.pr_stats import run_pr_stats
 from guides.resolver import PROFILE_REL_PATH, normalize_language
@@ -623,6 +634,51 @@ def reload_doctor(
     return text, count
 
 
+def _issue_numbers(raw: list[str]) -> list[int]:
+    """Numery issue z argumentów `#N` albo `N`."""
+    invalid = [item for item in raw if not re.fullmatch(r"#?\d+", item.strip())]
+    if invalid:
+        raise ValueError("nieprawidłowe numery issues: " + ", ".join(invalid) + " (oczekiwano #N albo N)")
+    return [int(item.strip().lstrip("#")) for item in raw]
+
+
+def _run_command(args: argparse.Namespace, workspace: Path) -> int:
+    """Obsługa `kit-ai run <plan|start|show|set|tick|report>`."""
+    command = args.run_command
+    if command in ("plan", "start"):
+        numbers = _issue_numbers(args.numbers) or None
+        host = None if args.host == "auto" else args.host
+        if command == "plan":
+            result = build_plan(
+                workspace, numbers, client=args.client, impl=args.impl, review=args.review, host=host
+            )
+        else:
+            result = start_night(
+                workspace,
+                numbers,
+                suffix=args.suffix,
+                hours=args.hours or None,
+                client=args.client,
+                impl=args.impl,
+                review=args.review,
+                host=host,
+            )
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+        return 0
+    ctx = to_path(args.ctx)
+    if command == "show":
+        print(json.dumps(read_state(ctx), ensure_ascii=False, indent=2))
+    elif command == "set":
+        pairs = list(args.pairs)
+        number = _issue_numbers([pairs.pop(0)])[0] if pairs and re.fullmatch(r"#?\d+", pairs[0]) else None
+        print(json.dumps(set_fields(ctx, number, pairs), ensure_ascii=False, indent=2))
+    elif command == "tick":
+        print("\n".join(tick(ctx)))
+    else:
+        print(render_report(ctx), end="")
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     """Entrypoint ``kit-ai``."""
     # Windows bez konsoli (potok, agent) pisze w cp1252 i wywraca się na `→` z Bootstrapu.
@@ -670,6 +726,43 @@ def main(argv: list[str] | None = None) -> int:
         "night-ctx", help="Nagłówek kontekstu nocy (BASE, Host, bramki, język, znacznik)"
     )
     night_ctx.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
+
+    night = sub.add_parser(
+        "run",
+        help="Kroki procedury issue-run: plan, start, show, set, tick, report",
+    )
+    night_sub = night.add_subparsers(dest="run_command", required=True)
+    for name, help_text in (
+        ("plan", "Plan nocy w JSON: kolejka, pominięcia, rozmiary i modele"),
+        ("start", "Start albo wznowienie nocy: katalog CTX, context.md, state.json"),
+    ):
+        night_parser = night_sub.add_parser(name, help=help_text)
+        night_parser.add_argument("numbers", nargs="*", help="Numery issues (#N albo N; puste = ready-for-agent)")
+        night_parser.add_argument("--client", default="claude", help="Klient orkiestratora w targets (domyślnie: claude)")
+        night_parser.add_argument("--impl", help="Nadpisanie implementacji dla wszystkich: <klient>.<tier>")
+        night_parser.add_argument("--review", help="Nadpisanie review: <klient>.<tier> albo none")
+        night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
+        night_parser.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
+        if name == "start":
+            night_parser.add_argument("--ctx", dest="suffix", help="Sufiks katalogu równoległej nocy (np. b)")
+            night_parser.add_argument("--hours", type=float, default=8.0, help="Sufit nocy w godzinach; 0 = bez sufitu")
+    for name, help_text in (
+        ("show", "Stan nocy (state.json)"),
+        ("set", "Ustaw pola: [#N] klucz=wartość … (now, null, rounds+=1)"),
+        ("tick", "Wybudzenie: ok / stuck #N / halt / koniec"),
+        ("report", "NIGHT-RUN REPORT ze stanu i handoffów"),
+    ):
+        night_parser = night_sub.add_parser(name, help=help_text)
+        night_parser.add_argument("--ctx", required=True, help="Katalog przebiegu (pole ctx z run start)")
+        night_parser.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
+        if name == "set":
+            night_parser.add_argument("pairs", nargs="+", help="[#N] klucz=wartość …")
+
+    gates = sub.add_parser("gates", help="Bramki po zmienionych ścieżkach i decyzja auto-merge")
+    gates.add_argument("--base", help="Gałąź bazowa (domyślnie: reguła bazy kita)")
+    gates.add_argument("--run", action="store_true", help="Uruchom dopasowane komendy; kod 1 przy błędzie")
+    gates.add_argument("--format", choices=("md", "json"), default="md", help="Format wyniku")
+    gates.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
 
     doctor = sub.add_parser(
         "doctor", help="Czy reguły projektu wskazują istniejące ścieżki i komendy"
@@ -764,6 +857,13 @@ def main(argv: list[str] | None = None) -> int:
             print(ensure_labels(workspace, kit_root, dry_run=not args.apply))
         elif args.command == "night-ctx":
             print(render_night_ctx(workspace))
+        elif args.command == "run":
+            return _run_command(args, workspace)
+        elif args.command == "gates":
+            result = gates_for(workspace, args.base)
+            print(json.dumps(result, ensure_ascii=False, indent=2) if args.format == "json" else render_gates(result))
+            if args.run:
+                return run_gates(workspace, result)
         elif args.command == "doctor":
             print(doctor_report(workspace, kit_root, as_json=args.json, verbose=args.verbose))
         elif args.command == "retro":

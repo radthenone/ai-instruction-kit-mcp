@@ -31,7 +31,7 @@ Katalog kodu każdego Tieru — moduły Stacków odwołują się do tych kluczy 
 
 ## Komendy
 
-Bramki testów dla agentów (`night-run`, `headless`, `review-tests`), po dwa wpisy na Tier;
+Bramki testów dla agentów (`issue-run`, `headless`, `review-tests`), po dwa wpisy na Tier;
 Tier `none` — usuń jego linie. `test-fast <tier>` dostaje ścieżki jako argument, biegnie
 równolegle i bez pokrycia — to lokalna bramka na plikach dotkniętych zmianą (przy `nproc` ≤ 2
 sama schodzi do jednego procesu). `test-full <tier>` to pełny zestaw z pokryciem — CI, lokalnie

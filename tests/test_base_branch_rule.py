@@ -9,7 +9,8 @@ from guides.bootstrap import find_bash
 KIT_ROOT =Path(__file__).resolve().parents[1]
 AGENTS = KIT_ROOT / "templates" / "shared" / "agents"
 HOOK = KIT_ROOT / "templates" / "claude" / "language-reminder.mjs"
-FILES = ["git-start.md", "git-check.md", "git-end.md", "night-run.md"]
+# issue-run.md bazy nie opisuje: liczy ją `kit-ai run plan` tą samą regułą co night_ctx.base_branch (#752).
+FILES = ["git-start.md", "git-check.md", "git-end.md"]
 
 
 def base_block(text):
@@ -76,19 +77,10 @@ class BaseBranchRuleTest(unittest.TestCase):
                 self.assertNotIn(old, text, name)
 
     def test_same_block_everywhere(self):
-        inline_files = [n for n in FILES if n != "night-run.md"]
-        blocks = {n: base_block((AGENTS / n).read_text(encoding="utf-8")) for n in inline_files}
-        first = blocks[inline_files[0]]
+        blocks = {n: base_block((AGENTS / n).read_text(encoding="utf-8")) for n in FILES}
+        first = blocks[FILES[0]]
         for name, block in blocks.items():
             self.assertEqual(block, first, name)
-        # night-run.md odsyła do .ai/night-run-reference.md §1, gdzie mieszka ten sam blok ```bash.
-        nr_text = (AGENTS / "night-run.md").read_text(encoding="utf-8")
-        self.assertIn("Baza (ta sama reguła", nr_text)
-        self.assertIn(".ai/night-run-reference.md` §1", nr_text)
-        ref_text = (KIT_ROOT / "templates" / "shared" / "night-run" / "reference.md").read_text(encoding="utf-8")
-        ref_bash = ref_text[ref_text.index("```bash") : ref_text.index("```\n", ref_text.index("```bash") + 7)]
-        first_bash = first[first.index("```bash") :]
-        self.assertEqual(ref_bash, first_bash, "night-run/reference.md")
         for needle in ("^base:", "merge-base --is-ancestor origin/dev", "baseRefName"):
             self.assertIn(needle, first)
 

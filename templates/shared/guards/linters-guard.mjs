@@ -9,8 +9,13 @@
  *
  * Opt-in per repo: narzędzie odpala się tylko, gdy w repo jest jego config
  * i binarka jest dostępna. Bez configu — cisza. Tylko edytowany plik.
+ * Formatowanie wymaga, by repo je egzekwowało (#756): ruff format tylko przy
+ * [tool.ruff.format] / [format] w ruff.toml / `ruff format` w CI; prettier tylko przy
+ * configu, kluczu "prettier" w package.json albo `prettier --check` w CI lub skryptach.
+ * Sam [tool.ruff] (lint) nie włącza formatu — inaczej edycja w niesformatowanym repo
+ * przepisuje cały plik i zaśmieca diff.
  *
- *   .py                          ruff format  → ruff check     ruff.toml / .ruff.toml / [tool.ruff]
+ *   .py                          ruff format  → ruff check     ruff.toml / .ruff.toml / [tool.ruff] (format: patrz niżej)
  *   .ts .tsx .js .jsx .mjs .cjs  prettier     → eslint         .prettierrc* / prettier.config.* ; eslint.config.* / .eslintrc*
  *   .css .scss .html .json .md   prettier                      .prettierrc* / prettier.config.*
  *   .yaml .yml                   prettier     → yamllint       (yamllint tylko gdy .yamllint*)
@@ -60,8 +65,32 @@ const anyGlob = (root, prefix) => {
 const PRETTIER_CFG = [".prettierrc", ".prettierrc.json", ".prettierrc.yaml", ".prettierrc.yml", ".prettierrc.js", ".prettierrc.cjs", ".prettierrc.mjs", ".prettierrc.toml", "prettier.config.js", "prettier.config.cjs", "prettier.config.mjs"];
 const ESLINT_CFG = ["eslint.config.js", "eslint.config.mjs", "eslint.config.cjs", "eslint.config.ts", ".eslintrc", ".eslintrc.js", ".eslintrc.cjs", ".eslintrc.json", ".eslintrc.yaml", ".eslintrc.yml"];
 
+function ciText(root) {
+  const dir = join(root, ".github", "workflows");
+  try {
+    return readdirSync(dir).map((n) => read(join(dir, n))).join("\n");
+  } catch {
+    return "";
+  }
+}
 function hasPrettier(root) {
-  return anyExists(root, PRETTIER_CFG) || /"prettier"\s*:/.test(read(join(root, "package.json")));
+  if (anyExists(root, PRETTIER_CFG)) return true;
+  let pkg = {};
+  try {
+    pkg = JSON.parse(read(join(root, "package.json")) || "{}");
+  } catch {
+    pkg = {};
+  }
+  const scripts = Object.values(pkg.scripts || {}).join("\n");
+  return Boolean(pkg.prettier) || /prettier\b[^\n]*(--check|\s-c\b)/.test(`${scripts}\n${ciText(root)}`);
+}
+function ruffFormats(root) {
+  const ruffToml = read(join(root, "ruff.toml")) + read(join(root, ".ruff.toml"));
+  return (
+    read(join(root, "pyproject.toml")).includes("[tool.ruff.format]") ||
+    /^\[format\]/m.test(ruffToml) ||
+    /ruff\s+format/.test(ciText(root))
+  );
 }
 function hasRuff(root) {
   return anyExists(root, ["ruff.toml", ".ruff.toml"]) || read(join(root, "pyproject.toml")).includes("[tool.ruff");
@@ -133,8 +162,10 @@ process.stdin.on("end", () => {
     if (ext === ".ipynb") return;
 
     if (ext === ".py" && hasRuff(root)) {
-      run(root, "ruff", ["format", "--quiet", file]);
-      ran.push("ruff format");
+      if (ruffFormats(root)) {
+        run(root, "ruff", ["format", "--quiet", file]);
+        ran.push("ruff format");
+      }
       const out = run(root, "ruff", ["check", "--output-format", "concise", "--no-fix", file]);
       ran.push("ruff check");
       problems.push(...condense(out, file));

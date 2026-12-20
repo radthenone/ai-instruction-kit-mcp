@@ -86,14 +86,13 @@ class TestDesignQuestions(unittest.TestCase):
 
 
 class TestAgentsUseDesignSpec(unittest.TestCase):
-    def test_night_run_ticket_prompt_and_report(self) -> None:
-        text = (AGENTS / "night-run.md").read_text(encoding="utf-8")
-        ticket_text = (AGENTS / "night-run-ticket.md").read_text(encoding="utf-8")
-        prompt = ticket_text[ticket_text.index("## Prompt ticketu") :]
-        self.assertIn("docs/design/<N>.md", prompt)
-        report = text[text.index("## NIGHT-RUN REPORT") :]
-        self.assertIn("Nowe ekrany", report)
-        self.assertIn('select(.status=="added")', report)
+    def test_issue_run_ticket_prompt_and_report(self) -> None:
+        text = (AGENTS / "issue-run.md").read_text(encoding="utf-8")
+        ticket_text = (AGENTS / "issue-run-ticket.md").read_text(encoding="utf-8")
+        reference = (AGENTS.parent / "issue-run" / "reference.md").read_text(encoding="utf-8")
+        self.assertIn("docs/design/<N>.md", ticket_text)
+        self.assertIn("Nowe ekrany", text)
+        self.assertIn('select(.status=="added")', reference)
 
     def test_review_frontend_checks_rules(self) -> None:
         text = (AGENTS / "review-frontend.md").read_text(encoding="utf-8")

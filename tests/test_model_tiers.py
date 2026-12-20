@@ -762,15 +762,14 @@ class TestChainTemplatesAndDocs(unittest.TestCase):
 
     DOCS = KIT_ROOT / "website" / "docs"
 
-    def test_night_run_template_names_explicit_model_first_and_report(self) -> None:
-        text = (AGENTS_DIR / "night-run.md").read_text(encoding="utf-8")
-        self.assertIn("jawnie podany model idzie pierwszy", text)
-        self.assertIn("łańcuch tieru jest zapasem", text)
-        self.assertIn("w raporcie nocy model, który faktycznie pracował", text)
+    def test_issue_run_template_names_fallback_and_report_model(self) -> None:
+        text = " ".join((AGENTS_DIR / "issue-run.md").read_text(encoding="utf-8").split())
+        self.assertIn("następny wpis z `fallback`", text)
+        self.assertIn("model, który faktycznie pracował", text)
 
     def test_command_pages_have_examples_section(self) -> None:
         for page in (
-            "komendy/night-run.md",
+            "komendy/issue-run.md",
             "komendy/wave-run.md",
             "komendy/praca-nocna-i-headless.md",
         ):

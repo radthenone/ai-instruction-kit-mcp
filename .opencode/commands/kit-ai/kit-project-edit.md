@@ -47,7 +47,7 @@ Cały wywiad od zera: /kit-ai/kit-project-begin
    | `codegen` | Profil | `orval` \| `none` \| `graphql` |
    | `clients` | Profil | `all` albo lista z MCP `get_clients` |
    | `language` | Profil | `pl` \| `en` |
-   | Model przejęcia ticketu nocnego (#257, #515) | Profil: `targets.claude.takeover` (zwykła noc, `night-run`) i `targets.<wykonawca>.takeover` (karta T3, pełny wpis); brak = kopia `standard` | id modelu z listy providera; zwykła noc przyjmuje tylko alias `haiku` \| `sonnet` \| `opus` \| `fable` wyprowadzony z id |
+   | Model przejęcia ticketu nocnego (#257, #515) | Profil: `targets.claude.takeover` (zwykła noc, `issue-run`) i `targets.<wykonawca>.takeover` (karta T3, pełny wpis); brak = kopia `standard` | id modelu z listy providera; zwykła noc przyjmuje tylko alias `haiku` \| `sonnet` \| `opus` \| `fable` wyprowadzony z id |
    | Pytanie tak/nie (docker, taskfile, ci-cd, …) | Profil `include:` / `patterns:` | Wpisy z linii `Zapis` pytania |
    | Ścieżka Tieru, inna sekcja | `.ai/project.md` | Tekst użytkownika |
    | `server:` (server-guard: `guard`, `deny`, `allow`) | Profil, sekcja `server` | `guard: auto` albo `off`; `deny`/`allow`: dosłowne wywołania (allow projektu > deny projektu > lista kita) |

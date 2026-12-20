@@ -6,7 +6,8 @@
     "ANTHROPIC_DEFAULT_OPUS_MODEL": "claude-opus-5-5"
   },
   "enabledPlugins": {
-    "superpowers@superpowers-marketplace": false
+    "superpowers@superpowers-marketplace": false,
+    "superpowers@claude-plugins-official": false
   },
   "extraKnownMarketplaces": {
     "superpowers-marketplace": {

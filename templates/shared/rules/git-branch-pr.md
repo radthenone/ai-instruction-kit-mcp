@@ -59,7 +59,7 @@ Tytuły issue/PR/branch: **zawsze EN**. Body / commity / docstringi: język MCP 
 
 ### Managed Worktree (`.ai/worktree.mjs`)
 
-Izolacja jest opcjonalna (kit nie decyduje za Ciebie). Użyj gdy: drugi temat równolegle, brudny główny checkout, Cloud/best-of-n, procedura `@KIT_CMD_PREFIX@headless` lub `@KIT_CMD_PREFIX@night-run`, chcesz izolacji jak u „kolegi”.
+Izolacja jest opcjonalna (kit nie decyduje za Ciebie). Użyj gdy: drugi temat równolegle, brudny główny checkout, Cloud/best-of-n, procedura `@KIT_CMD_PREFIX@headless` lub `@KIT_CMD_PREFIX@issue-run`, chcesz izolacji jak u „kolegi”.
 
 Każdy worktree agenta lub procedury kita to Managed Worktree zbudowany metodą kita:
 1. Najpierw **`@KIT_CMD_PREFIX@git-start`** (albo już masz branch `feat/N-…`) — konwencja nazwy zawsze z kita.  

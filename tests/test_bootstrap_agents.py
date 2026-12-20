@@ -178,7 +178,7 @@ class TestModelTiers(_BootstrapTestCase, unittest.TestCase):
                 "\nmodel: anthropic/claude-haiku-5-5\n---", read(".opencode/commands/kit-ai/git-start.md")
             )
             self.assertNotIn("model:", read(".claude/skills/kit-ai/skills/git-start/SKILL.md").split("---")[1])
-            self.assertNotIn("model:", read(".claude/agents/night-run.md").split("---")[1])
+            self.assertNotIn("model:", read(".claude/agents/issue-run.md").split("---")[1])
 
     def test_models_key_stops_bootstrap_with_migration_hint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

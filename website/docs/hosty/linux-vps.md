@@ -67,6 +67,6 @@ Guard tekstowy nie złapie wszystkiego. Agent może napisać własny skrypt i go
 - użytkownik agenta nie należy do grupy `docker` i nie ma sudo bez hasła,
 - ustaw limit pamięci na sesję agenta, jeśli host na to pozwala.
 
-## Night-run na VPS
+## Issue-run na VPS
 
 Kroki odrzucone przez guard idą jako „tylko CI”. Brak checków CI oznacza brak merge. Zob. [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).
