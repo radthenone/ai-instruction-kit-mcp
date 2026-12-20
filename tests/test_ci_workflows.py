@@ -90,7 +90,7 @@ class TestCiWorkflow(unittest.TestCase):
         self.assertIn(
             "tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat", commands
         )
-        self.assertIn("FastMCP", commands)
+        self.assertIn("MCPServer", commands)
 
 
 class TestWorkflowSecurity(unittest.TestCase):

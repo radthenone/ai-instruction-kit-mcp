@@ -1,4 +1,4 @@
-"""Serwer MCP FastMCP — wystawia instrukcje projektu jako tools i resources."""
+"""Serwer MCP (MCPServer, mcp 2.x) — wystawia instrukcje projektu jako tools i resources."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import logging
 import os
 from pathlib import Path
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from guides import configure_logging, get_version
 from guides.bootstrap import BootstrapError, BootstrapPlan, plan_bootstrap, run_bootstrap
@@ -58,7 +58,7 @@ _STATIC_INSTRUCTIONS = (
     "jedyne narzędzia zapisujące, domyślnie dry_run=True."
 )
 
-mcp = FastMCP("kit-ai-mcp", instructions=_STATIC_INSTRUCTIONS)
+mcp = MCPServer("kit-ai-mcp", instructions=_STATIC_INSTRUCTIONS)
 
 _kit_root: Path | None = None
 _workspace_root: Path | None = None
@@ -120,8 +120,8 @@ def build_instructions(resolved: ResolvedProfile) -> str:
 
 
 def _set_instructions(text: str) -> None:
-    """Podmień instructions po parsowaniu argv (FastMCP 1.x nie ma publicznego settera)."""
-    mcp._mcp_server.instructions = text
+    """Podmień instructions po parsowaniu argv (MCPServer 2.x ma tylko getter ``instructions``)."""
+    mcp._lowlevel_server.instructions = text
 
 
 def _apply_profile_instructions() -> None:

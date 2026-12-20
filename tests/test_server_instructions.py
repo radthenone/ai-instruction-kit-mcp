@@ -51,12 +51,12 @@ class TestServerInstructions(unittest.TestCase):
         self.assertNotIn("Użyj get_language", text)
         self.assertNotIn("Użyj get_language", server._STATIC_INSTRUCTIONS)
 
-        saved_instructions = server.mcp._mcp_server.instructions
+        saved_instructions = server.mcp._lowlevel_server.instructions
         try:
             server._set_instructions(text)
-            options = server.mcp._mcp_server.create_initialization_options()
+            options = server.mcp._lowlevel_server.create_initialization_options()
         finally:
-            server.mcp._mcp_server.instructions = saved_instructions
+            server.mcp._lowlevel_server.instructions = saved_instructions
         self.assertEqual(options.instructions, text)
 
     def test_instruction_failure_is_logged_to_stderr(self) -> None:
