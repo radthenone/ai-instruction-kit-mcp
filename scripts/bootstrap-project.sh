@@ -700,7 +700,8 @@ install_night_run_t3() {
 # karta usuwana przy reloadzie. Profil nieczytelny: stan karty bez zmian.
 install_integration_cards() {
   local name rc
-  for name in coderabbit; do
+  local -a names=(coderabbit)  # kolejne integracje z kartą dopisujesz tutaj
+  for name in "${names[@]}"; do
     if [[ "$SKIP_AGENTS" -ne 0 ]]; then
       kit_rm ".ai/integration-$name.md"
       continue
