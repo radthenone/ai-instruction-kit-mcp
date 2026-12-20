@@ -75,7 +75,7 @@ _RISKY_TITLE = re.compile(
 _RISKY_PATH = re.compile(r"(^|/)(auth|acl|permissions|payments|stripe|migrations)/", re.IGNORECASE)
 _SMALL_TYPES = ("docs", "chore", "test", "style")
 _GATES_HEADER = re.compile(r"^##\s+Bramki po ścieżkach\s*$", re.IGNORECASE)
-_GATE_LINE = re.compile(r"^\s*[-*]\s+(?P<globs>(?:`[^`]+`\s*,?\s*)+):\s*`(?P<cmd>[^`]+)`")
+_GATE_LINE = re.compile(r"^\s*[-*]\s+(?P<globs>`[^`]+`(?:\s*,\s*`[^`]+`)*)\s*:\s*`(?P<cmd>[^`]+)`")
 
 Clock = Callable[[], datetime]
 
