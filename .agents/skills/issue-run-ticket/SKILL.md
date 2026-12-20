@@ -46,9 +46,7 @@ needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGEN
    główny, karta §4–§4a). Poza T3: `gh pr checks <PR> --watch` w tle wzorcem z kroku 4, wynik w hand-backu.
 8. **Czerwone CI** (log od orkiestratora albo z własnej obserwacji): poprawka + test, kroki 4–5, jeden push.
    Maks. 2 rundy CI; potem needs-human.
-   `coderabbit` w `integrations:` Profilu: otwarte wątki bota obsługujesz według `git-end` („Rundy wątków”,
-   wspólna pula 2 rund z CI); po pushu rundy `@coderabbitai review` („Wyzwalacz review bota” z `git-end`).
-   `files exceed the limit` (raport „review pominięte: limit plików”) nie blokuje merge.
+   Karty `.ai/integration-*.md`: wyzwalacze i rundy uwag z karty (wspólna pula 2 rund z CI).
 
 ## Reguły
 

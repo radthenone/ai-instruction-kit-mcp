@@ -1271,6 +1271,40 @@ class TestCodeRabbitIntegration(unittest.TestCase):
         self.assertEqual(takeover_opts, [{"id": "thought_level", "value": "medium"}])
 
 
+class TestIntegrationCardInstall(unittest.TestCase):
+    """Karta `.ai/integration-coderabbit.md` istnieje tylko przy `coderabbit` w `integrations:`."""
+
+    def setUp(self) -> None:
+        import sys
+
+        tests_dir = str(Path(__file__).resolve().parent)
+        if tests_dir not in sys.path:
+            sys.path.insert(0, tests_dir)
+        from _shell import resolve_bash
+
+        if not resolve_bash():
+            self.skipTest("brak bash")
+
+    def test_card_follows_integration_flag(self) -> None:
+        from guides.bootstrap import run_bootstrap
+
+        template = (KIT_ROOT / "templates" / "project.profile.yaml").read_text(encoding="utf-8")
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            profile = workspace / ".ai" / "project.profile.yaml"
+            profile.parent.mkdir(parents=True)
+            card = workspace / ".ai" / "integration-coderabbit.md"
+
+            profile.write_text(template.replace("integrations: []", "integrations: [coderabbit]"), encoding="utf-8")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            self.assertTrue(card.is_file())
+            self.assertIn("## Bramka merge", card.read_text(encoding="utf-8"))
+
+            profile.write_text(template, encoding="utf-8")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            self.assertFalse(card.exists())
+
+
 class TestDesignT3CardInstall(unittest.TestCase):
     """Karta komend designu `.ai/design-t3.md` instalowana obok `.ai/issue-run-t3.md` przy `t3code` (#624)."""
 

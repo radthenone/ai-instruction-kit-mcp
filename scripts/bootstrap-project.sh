@@ -695,6 +695,32 @@ install_night_run_t3() {
   echo "  + .ai/design-t3.md (karta transportu T3 komend designu)"
 }
 
+# Karty integracji review (.ai/integration-<nazwa>.md): instalowane tylko dla integracji z `integrations:`
+# w Profilu, żeby procedury nie niosły treści wyłączonych integracji. Brak integracji albo --skip-agents →
+# karta usuwana przy reloadzie. Profil nieczytelny: stan karty bez zmian.
+install_integration_cards() {
+  local name rc
+  local -a names=(coderabbit)  # kolejne integracje z kartą dopisujesz tutaj
+  for name in "${names[@]}"; do
+    if [[ "$SKIP_AGENTS" -ne 0 ]]; then
+      kit_rm ".ai/integration-$name.md"
+      continue
+    fi
+    rc=0
+    PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
+      --has "$name" "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || rc=$?
+    case "$rc" in
+      0)
+        copy_prefixed shared "$KIT_ROOT/templates/shared/integrations/$name.md" "$TARGET/.ai/integration-$name.md"
+        echo "  + .ai/integration-$name.md (karta integracji)"
+        ;;
+      3) kit_rm ".ai/integration-$name.md" ;;
+      2) ;;
+      *) echo "  ! nie ustalono $name (kod $rc) — karta integracji bez zmian" >&2 ;;
+    esac
+  done
+}
+
 # Usuwa katalog skilla kita, gdy zawiera samo SKILL.md. Drugi argument 1 = agent wyłączony Tierem:
 # przy dodatkowych plikach usuwa tylko SKILL.md (komenda znika z pluginu), zasoby zostają z komunikatem.
 prune_kit_skill_dir() {
@@ -1262,6 +1288,7 @@ remove_kit() {
   kit_rm .ai/night-run-reference.md
   kit_rm .ai/issue-run-t3.md
   kit_rm .ai/design-t3.md
+  kit_rm .ai/integration-coderabbit.md
   kit_rm "$DESIGN_HANDOFF"
   echo ""
   echo "Gotowe. Zostały: .ai/project.md, CONTEXT.md, docs/adr/ i pliki zmienione przez Ciebie."
@@ -1344,6 +1371,7 @@ install_headless
 install_night_run_reference
 install_night_run_watchdog
 install_night_run_t3
+install_integration_cards
 install_design_handoff
 
 if [[ "$WITH_OVERLAY" -eq 1 ]]; then
