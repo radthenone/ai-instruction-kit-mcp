@@ -179,12 +179,19 @@ def _targets_tree(lines: list[str]) -> dict:
             if scalar and indent > scalar[0]:
                 raise ProfileError(f"Profil: `{scalar[1]}` ma wartość skalarną i nie może mieć zagnieżdżenia.")
             scalar = None
+            popped = None
             while stack[-1][0] >= indent:
-                stack.pop()
+                popped = stack.pop()
             frame = stack[-1]
             _, node, path, child_indent, owner = frame
             if isinstance(node, dict):
                 if node:
+                    # `-` na wcięciu klucza tieru: pusty klucz został zdjęty ze stosu, nie ma mieszanki pól
+                    if popped is not None and popped[2].count(".") == 2 and not popped[1]:
+                        raise ProfileError(
+                            f"Profil: lista wpisów `- ` pod `{popped[2]}` musi być wcięta głębiej niż jego klucz "
+                            "— przenieś `-` w prawo, np. `standard:` a pod nim `  - providerInstanceId: …`."
+                        )
                     raise ProfileError(f"Profil: `{path}` miesza pola i listę wpisów — zostaw jedną formę.")
                 if owner is None:
                     raise ProfileError("Profil: lista wpisów `- ` musi stać pod tierem, np. `standard:`.")

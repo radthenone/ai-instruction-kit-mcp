@@ -480,6 +480,21 @@ class TestParseTargets(unittest.TestCase):
         self.assertIn("targets.claude.fast", str(ctx.exception))
         self.assertIn("light, standard, heavy, takeover", str(ctx.exception))
 
+    def test_list_at_tier_key_indent_gets_indent_hint(self) -> None:
+        with self.assertRaises(ProfileError) as ctx:
+            parse_profile("targets:\n  opencode:\n    standard:\n    - providerInstanceId: x\n")
+        self.assertIn("targets.opencode.standard", str(ctx.exception))
+        self.assertIn("wcięta głębiej", str(ctx.exception))
+        self.assertNotIn("miesza pola", str(ctx.exception))
+
+    def test_list_under_client_key_keeps_old_message(self) -> None:
+        with self.assertRaises(ProfileError) as ctx:
+            parse_profile("targets:\n  opencode:\n  - providerInstanceId: x\n")
+        self.assertNotIn("wcięta głębiej", str(ctx.exception))
+
+    def test_list_indented_under_tier_key_is_accepted(self) -> None:
+        parse_profile("targets:\n  opencode:\n    standard:\n      - providerInstanceId: x\n")
+
     def test_entry_without_provider_instance_is_error(self) -> None:
         with self.assertRaises(ProfileError) as ctx:
             parse_profile("targets:\n  claude:\n    light:\n      model: claude-haiku-5-5\n")
@@ -721,8 +736,9 @@ class TestTargetChains(unittest.TestCase):
             "targets:\n  opencode:\n    standard:\n      providerInstanceId: opencode\n"
             "      - providerInstanceId: opencode\n"
         )
-        with self.assertRaises(ProfileError):
+        with self.assertRaises(ProfileError) as ctx:
             parse_target_chains(text)
+        self.assertIn("miesza pola", str(ctx.exception))
 
     def test_duplicate_pair_in_list_is_error_even_if_options_differ(self) -> None:
         text = (
