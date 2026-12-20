@@ -47,6 +47,6 @@ Wynik to tabela. Każdy wiersz ma lokalizację i konkretną poprawkę. Finding n
 | przed pushem | `git-guard` blokuje push na chronione gałęzie |
 | na PR | BugBot przez integrację GitHuba |
 | reguły | `BUGBOT.md`, a Twoje reguły w bloku `project:rules` |
-| repo kita | unittest, suity powłoki i smoke serwera FastMCP w CI |
+| repo kita | unittest, suity powłoki i smoke serwera MCP (`MCPServer`) w CI |
 
 Pełne zasady: [Przepływ zmiany](../koncepcja/przeplyw-zmiany.md).

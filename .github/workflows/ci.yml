@@ -18,10 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
 
@@ -49,10 +49,10 @@ jobs:
       matrix:
         python-version: ["3.11", "3.12", "3.13"]
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           python-version: ${{ matrix.python-version }}
@@ -66,18 +66,18 @@ jobs:
       - name: Unit tests (+ suity powłoki)
         run: uv run --no-sync python -m unittest discover -s tests
 
-      - name: Smoke FastMCP import (mcp 1.x pin)
+      - name: Smoke MCPServer import (mcp 2.x pin)
         run: |
-          uv run --no-sync python -c "from mcp.server.fastmcp import FastMCP; import importlib.metadata as m; v=m.version('mcp'); assert v.startswith('1.'), v; print('mcp', v, 'OK')"
+          uv run --no-sync python -c "from mcp.server.mcpserver import MCPServer; import importlib.metadata as m; v=m.version('mcp'); assert v.startswith('2.'), v; print('mcp', v, 'OK')"
 
   windows-smoke:
     runs-on: windows-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Install uv
-        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           enable-cache: true
           python-version: "3.13"
@@ -88,6 +88,6 @@ jobs:
       - name: Fast unit tests
         run: uv run --no-sync python -m unittest tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat
 
-      - name: Smoke FastMCP import (mcp 1.x pin)
+      - name: Smoke MCPServer import (mcp 2.x pin)
         run: |
-          uv run --no-sync python -c "from mcp.server.fastmcp import FastMCP; import importlib.metadata as m; v=m.version('mcp'); assert v.startswith('1.'), v; print('mcp', v, 'OK')"
+          uv run --no-sync python -c "from mcp.server.mcpserver import MCPServer; import importlib.metadata as m; v=m.version('mcp'); assert v.startswith('2.'), v; print('mcp', v, 'OK')"

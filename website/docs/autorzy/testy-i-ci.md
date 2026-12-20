@@ -31,7 +31,7 @@ Pełna suita obejmuje też suity powłoki. Wciąga je `tests/test_shell_suites.p
 ## CI
 
 - unittest, w tym suity powłoki,
-- smoke serwera FastMCP,
+- smoke serwera MCP (`MCPServer`, mcp 2.x),
 - test świeżości Brief Rules (`TestBriefRulesFreshness` w `tests/test_brief_rules.py`).
 
 Lokalnie sprawdzisz świeżość Brief Rules tak:
@@ -45,7 +45,7 @@ python3 scripts/render_brief_rules.py --check
 Serwer MCP przypina major zależności, bo `uvx` rozwiązuje je od zera i nie bierze lokalnego `uv.lock`:
 
 ```toml title="pyproject.toml (fragment)"
-mcp>=1.0.0,<2      # FastMCP w wersji 1.x. mcp 2.0 usuwa mcp.server.fastmcp
+mcp>=2.3.0,<3      # MCPServer z mcp.server.mcpserver (2.x). mcp 3.0 może zmienić API
 pyyaml>=6.0,<7
 ```
 
