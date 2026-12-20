@@ -32,13 +32,37 @@ targets:                  # ręczny; reload tego bloku nie rusza
 
 Każdy wpis to `providerInstanceId`, `model` i `options`. Brak wpisu klienta albo klasy oznacza brak pól `model` i `effort`. Agent dziedziczy wtedy model sesji.
 
+## Łańcuch zapasowy
+
+Tier może mieć listę wpisów zamiast jednego. Pierwszy wpis jest domyślny, a kolejne są zapasem: po limicie providera (429 / quota) noc przechodzi o jeden krok w dół, bez pytania i bez `needs-human`.
+
+```yaml title=".ai/project.profile.yaml"
+targets:
+  opencode:
+    standard:
+      - providerInstanceId: opencode
+        model: nvidia/moonshotai/kimi-k3.1-pro
+        options: [{ id: variant, value: max }]
+      - providerInstanceId: opencode
+        model: nvidia/qwen/qwen4-35b-a3b
+```
+
+- Każdy wpis listy ma te same pola co pojedynczy wpis: `providerInstanceId`, `model`, `options`. Kolejność w liście to kolejność zapasu.
+- Pojedynczy wpis bez `-` działa jak dotąd.
+- Model podany w celu nocy (`implementacja: target opencode.standard <model>`) idzie na początek łańcucha, a wpisy tieru zostają zapasem. Ten sam model z tieru nie jest w zapasie powtarzany.
+- Nadpisanie samego modelu w celu zostawia `options` z pierwszego wpisu tieru, np. effort. Inny poziom podaj przy modelu w celu, np. `@high`.
+- Błąd w wpisie listy wskazuje jego ścieżkę z indeksem od zera, np. `targets.opencode.standard[1]`.
+- Zapas z tym samym providerem jest dozwolony, gdy model jest inny. Ta sama para `providerInstanceId` + `model` nie może się powtórzyć w jednym tierze: Profil zostanie odrzucony ze ścieżką `[i]`.
+
+Procedurę przejścia opisuje [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).
+
 ## Blok `agents:`
 
 ```yaml title=".ai/project.profile.yaml"
 agents:                   # synchronizowany przez reload
   light: git-start,git-commit,git-end,git-check,cleanup
   standard: create-task,create-skill
-  heavy: night-run,review-edge
+  heavy: issue-run,review-edge
 ```
 
 Reload dopisuje brakujących agentów kita do klasy z szablonu i usuwa nazwy spoza kita. Przypisania, które już istnieją, zostają, bo Profil wygrywa.
@@ -47,11 +71,12 @@ Reload dopisuje brakujących agentów kita do klasy z szablonu i usuwa nazwy spo
 
 | Klient | Obsługa | Gdzie | Format nazwy |
 |---|---|---|---|
-| Claude Code | tak | frontmatter `.claude/agents/<agent>.md` | id modelu albo alias: `haiku`, `sonnet`, `opus`, `fable` |
+| Claude Code (subagenty) | tak | frontmatter `.claude/agents/<agent>.md` | id modelu albo alias: `haiku`, `sonnet`, `opus`, `fable` |
+| Claude Code (skille pluginu) | nie (celowo) | `.claude/skills/kit-ai/skills/<agent>/SKILL.md` | działa w sesji głównej; dziedziczy jej `model` i `effort` (bez `model:`, `effort:`, `disallowedTools:`) |
 | opencode | tak | `.opencode/commands/kit-ai/<agent>.md` | `provider/model`, a przy `variant` sufiks `#<variant>` |
 | Cursor, Codex, VS Code, Kiro, Kilo, Antigravity | nie | pole pomijane | |
 
-Claude przyjmuje alias wyprowadzany z id modelu. Nieznane id oznacza model sesji. Opcje dostawcy: `effort` (Claude), `variant` (opencode), `thought_level` (Antigravity), `reasoningEffort` (Codex).
+Claude przyjmuje alias wyprowadzany z id modelu. Nieznane id oznacza model sesji. Opcje dostawcy: `effort` (Claude), `variant` (opencode), `thought_level` (Antigravity), `reasoningEffort` (Codex). Dla agentów z `readonly: true` kopia w `.claude/agents/<agent>.md` dostaje także `disallowedTools: Write, Edit, MultiEdit, NotebookEdit`.
 
 ## Błędy, które przerywają reload
 

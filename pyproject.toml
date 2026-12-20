@@ -3,11 +3,33 @@ name = "guides-mcp"
 version = "0.1.0"
 description = "MCP server dostarczający modułowe instrukcje architektury do projektów"
 readme = "README.md"
+license = { text = "MIT" }
+authors = [
+    { name = "radthenone" },
+]
+keywords = ["mcp", "ai", "instructions", "claude-code", "codex", "cursor"]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Software Development :: Libraries :: Python Modules",
+]
 requires-python = ">=3.11"
 dependencies = [
     "mcp>=1.0.0,<2",
     "pyyaml>=6.0,<7",
 ]
+
+[project.urls]
+Homepage = "https://github.com/radthenone/ai-instruction-kit-mcp"
+Repository = "https://github.com/radthenone/ai-instruction-kit-mcp"
+Documentation = "https://radthenone.github.io/ai-instruction-kit-mcp/"
+Issues = "https://github.com/radthenone/ai-instruction-kit-mcp/issues"
+Changelog = "https://github.com/radthenone/ai-instruction-kit-mcp/blob/master/CHANGELOG.md"
 
 [project.scripts]
 guides-mcp = "guides.server:main"
@@ -44,4 +66,30 @@ include = [
     "templates/**",
     "src/**",
     "README.md",
+    "LICENSE",
+    "CHANGELOG.md",
+    "SECURITY.md",
+    "CONTRIBUTING.md",
+    "CODE_OF_CONDUCT.md",
 ]
+
+[dependency-groups]
+dev = [
+    "ruff==0.17.8",
+    # ty przypięty: nieprzypięta wersja zaczęła zgłaszać błędy w testach (#551).
+    "ty==0.0.109",
+]
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+
+# Zestaw klasyczny (E4, E7, E9, F). Domyślny zestaw ruff zgłaszał ~190 uwag (PL, I, RUF…);
+# rozszerzanie reguł to osobna decyzja, nie część hardeningu CI.
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F"]
+
+# E402: testy i skrypty dokładają katalog do sys.path przed importem (patrz [tool.ty.environment]).
+[tool.ruff.lint.per-file-ignores]
+"tests/**" = ["E402"]
+"scripts/**" = ["E402"]

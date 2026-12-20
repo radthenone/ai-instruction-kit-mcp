@@ -188,5 +188,5 @@ nie kopiujesz blueprintu 1:1.
 [ ] Capability: modele + serializers + cienkie views + services/
 [ ] Domena: DRF-first; brak importu vendora
 [ ] Webhook: parser w integrations; biznes w apps/<capability>/services/
-[ ] Po zmianie kontraktu API: schema.yaml → task ovral:generate
+[ ] Po zmianie kontraktu API: schema.yaml → task orval:generate
 ```

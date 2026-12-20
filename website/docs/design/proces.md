@@ -26,7 +26,7 @@ design system + canvas                      .ai/design.json
        ├──────── 5. design-spec <N> ─────────────►│ docs/design/<N>.md,
        │                                          │ screens.*.spec
        │                                          │
-       │                                          │ 6. night-run | git-start:
+       │                                          │ 6. issue-run | git-start:
        │                                          │    kod ekranu wg speca
        │                                          │
        │◄─────── 7a. design-files push ───────────┤ paczka tokenów (faza visual: design)
@@ -44,7 +44,7 @@ design system + canvas                      .ai/design.json
 3. **`design-audit`.** Porównuje kod z artefaktami i daje trzy listy: jest w kodzie, a brakuje w designie; jest w designie, a brakuje w kodzie; konflikty. Konflikt bez reguły to pytanie (grill), a odpowiedź trafia do `decisions`. Brak w designie daje notatkę na planszy, brak w kodzie daje issue przez `create-task` z etykietą `design: layout` albo `design: tokens`. Raport trafia do `docs/design/audit.md`.
 4. **Dorysowanie według notatek.** Człowiek albo Claude w canvasie uzupełnia plansze według notatek z audytu.
 5. **`design-spec <N>`.** Dla issue `design: layout` komenda czyta planszę i widok, pisze `docs/design/<N>.md` w formacie `stack:frontend:ui-structure` i ustawia `screens.<ekran>.spec`. Spec, który już leży w `docs/design/`, podpina też `design-link`: `design-link` ustawia `screens.*.spec` dla istniejących speców (ta sama plansza i widok), nowego nie pisze. Spec idzie zwykłym PR-em. Po merge issue przechodzi na `ready-for-agent`.
-6. **Implementacja.** `night-run` albo `git-start` w dowolnym kliencie. Układ ekranu bierze się wyłącznie ze speca. `night-run` pomija ticket bez speca na bazie.
+6. **Implementacja.** `issue-run` albo `git-start` w dowolnym kliencie. Układ ekranu bierze się wyłącznie ze speca. `issue-run` pomija ticket bez speca na bazie.
 7. **Tokeny z kodu do DS: dwie drogi.** Świeżość liczy `design-audit` z `.design-sync/artifact.json`, jeśli jest zacommitowany, a bez niego z `meta.ref` w `project/tokens.json`.
 
     7a. **`design-files push`** w fazie `visual: design`. Re-sync bez promptu, po akceptacji karty.

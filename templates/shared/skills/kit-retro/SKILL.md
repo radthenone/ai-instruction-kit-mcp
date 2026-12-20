@@ -3,9 +3,9 @@ name: @KIT_NAME_PREFIX@kit-retro
 description: >-
   Klasyfikacja znalezisk z wyniku skanu sesji agentów (`kit-ai retro scan`, zapisy JSONL w
   ~/.cache/kit-ai/retro/<repo>/) na kategorie kit / projekt / agent / zewnętrzne z oceną.
-  Z flagą `/kit-retro --kit` (w repo kita) klasyfikuje propozycje z agregacji `kit-ai retro report`
+  Z flagą `@KIT_SKILL_PREFIX@kit-retro --kit` (w repo kita) klasyfikuje propozycje z agregacji `kit-ai retro report`
   z wielu repo.
-  Użyj zawsze, gdy użytkownik pisze `/kit-retro`, „przejrzyj sesję”, „co poszło źle w sesji”,
+  Użyj zawsze, gdy użytkownik pisze `@KIT_SKILL_PREFIX@kit-retro`, „przejrzyj sesję”, „co poszło źle w sesji”,
   „sklasyfikuj znaleziska”, „sygnały z guardów”, „co wyszło z nocy”, albo gdy po sesji lub
   przebiegu headless czeka wynik skanu do oceny. Nie dla ogólnej retrospektywy sesji —
   do tego jest `/retro` z mattpocock-skills. Nie edytuje plików.
@@ -17,7 +17,7 @@ Czytasz wynik skanu sesji, przypisujesz każde znalezisko do jednej z czterech k
 podajesz ocenę w rozmowie. Wynik to propozycje dla człowieka, a nie poprawki, więc niczego
 nie zapisujesz. Terminy (Sesja, Sygnał, Znalezisko, Fingerprint, Propozycja) są z `CONTEXT.md`.
 
-Degradacja: u klientów bez natywnych skilli ten plik działa jako komenda `/kit-retro`. Wykonaj te
+Degradacja: u klientów bez natywnych skilli ten plik działa jako komenda `@KIT_SKILL_PREFIX@kit-retro`. Wykonaj te
 same kroki; zasobów do wczytania nie ma.
 
 ## Wejście
@@ -93,12 +93,16 @@ Gdy wynik skanu nie ma Znalezisk, podajesz tylko `Retro: 0 znalezisk.`
 
 ## Tryb `--kit`
 
-`/kit-retro --kit` uruchamiasz w repo kita. Zamiast jednego skanu czytasz agregację z wielu repo:
+`@KIT_SKILL_PREFIX@kit-retro --kit` uruchamiasz w repo kita. Zamiast jednego skanu czytasz agregację z wielu repo:
 
 1. Uruchom `kit-ai retro report` w repo kita. Komenda czyta zapisy z cache każdego repo, grupuje
    znaleziska po `fingerprint`, stosuje progi (co najmniej 3 sesje albo 2 repo) i pomija te,
-   których marker `<!-- retro-fingerprint: … -->` jest już w issue, otwartym albo zamkniętym
-   (ADR-0017). Zamknięte issue, także odrzucone, wycisza propozycję na stałe.
+   których marker `<!-- retro-fingerprint: … -->` jest już w issue (ADR-0017, #706). Otwarte issue
+   oraz zamknięte z etykietą `wontfix` wyciszają propozycję na stałe. Zwykłe zamknięte issue
+   wycisza tylko sygnały sprzed zamknięcia (`scanned_at` nie późniejszy niż `closed_at` issue;
+   brak znanego `scanned_at` liczy się jak „sprzed zamknięcia”) — sygnały po zamknięciu, np. z nowszego
+   `kit_sha`, oznaczają powrót regresji i propozycja wraca do raportu. Ograniczenie: `scanned_at` to czas skanu,
+   nie sygnału — ponowny skan sesji sprzed zamknięcia po zamknięciu wygląda jak regresja (ADR-0017).
 2. Każdą propozycję klasyfikujesz jak w sekcji Kategorie. Dowód bierz z `evidence`, `replay`
    i `kit` (commit kita z chwili skanu). Przy sprzeczności czytasz zapis sesji jak w punkcie 3
    z Wejścia. Starszy `kit` przy `replay=deny` oznacza, że problem mógł już zniknąć: „do
@@ -106,13 +110,13 @@ Gdy wynik skanu nie ma Znalezisk, podajesz tylko `Retro: 0 znalezisk.`
 3. Propozycje robisz tylko dla `kit` i `agent`, z trasą `@KIT_CMD_PREFIX@create-task` w repo kita. Marker
    z raportu idzie do karty, żeby kolejny raport tę propozycję pominął. `projekt` nie dostaje
    propozycji, bo `@KIT_CMD_PREFIX@kit-project-edit` nie zakłada issue i marker nie miałby gdzie trafić.
-   Zamiast tego jedna linijka na repo: „<N> znalezisk projektowych, uruchom `/kit-retro` w repo <repo>”.
+   Zamiast tego jedna linijka na repo: „<N> znalezisk projektowych, uruchom `@KIT_SKILL_PREFIX@kit-retro` w repo <repo>”.
    `zewnętrzne` → bez karty i bez linijki.
 4. Wynik: jedna tabela z kolumnami Kategoria, Fingerprint, Sesje, Repo, Trasa karty, Ocena,
    Pewność, pod nią linijki odesłania dla `projekt`.
 
 Propozycje to tylko propozycje: karty tworzy człowiek przez `@KIT_CMD_PREFIX@create-task` po akceptacji.
-Zmianę w projekcie robi `@KIT_CMD_PREFIX@kit-project-edit` po lokalnym `/kit-retro` w tym repo.
+Zmianę w projekcie robi `@KIT_CMD_PREFIX@kit-project-edit` po lokalnym `@KIT_SKILL_PREFIX@kit-retro` w tym repo.
 
 ## Zasady
 
@@ -120,8 +124,8 @@ Zmianę w projekcie robi `@KIT_CMD_PREFIX@kit-project-edit` po lokalnym `/kit-re
 - Skill nie zakłada issue i nie pisze w GitHubie. Każda poprawka to Propozycja, którą człowiek
   akceptuje przed jakimkolwiek zapisem (karty robi `@KIT_CMD_PREFIX@create-task` albo `@KIT_CMD_PREFIX@kit-project-edit`;
   w trybie `--kit` tylko `@KIT_CMD_PREFIX@create-task`).
-  Jedynym kontaktem z GitHubem jest odczyt issue (w każdym stanie) przez `kit-ai retro report`
-  w trybie `--kit`.
+  Jedynym kontaktem z GitHubem jest odczyt issue (w każdym stanie, ze stanem, etykietami
+  i `closed_at`) przez `kit-ai retro report` w trybie `--kit`.
 - Dane zamaskowane zostają zamaskowane. Nie odtwarzaj sekretów, adresów e-mail ani ścieżek
   domowych, nawet gdy je widzisz w zapisie sesji.
 - Nie wysyłasz treści sesji na zewnątrz: bez zapytań sieciowych i bez wklejania fragmentów do

@@ -1,6 +1,6 @@
 ---
 name: kit-ai:review-tests
-description: Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use after „zrobione”. Wywołuj jako /review-tests.
+description: Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use when /review-tests, użytkownik mówi „zrobione” lub „przetestowane”, albo trzeba potwierdzić przejście testów przed merge. Wywołuj jako /review-tests.
 readonly: true
 ---
 

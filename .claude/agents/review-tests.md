@@ -1,7 +1,8 @@
 ---
 name: review-tests
-description: "Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use after „zrobione”. Wywołuj jako /kit-ai:review-tests."
+description: "Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use when /kit-ai:review-tests, użytkownik mówi „zrobione” lub „przetestowane”, albo trzeba potwierdzić przejście testów przed merge. Wywołuj jako /kit-ai:review-tests."
 readonly: true
+disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: claude-opus-5-5
 effort: medium
 ---

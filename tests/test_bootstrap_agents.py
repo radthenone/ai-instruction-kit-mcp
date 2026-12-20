@@ -71,7 +71,7 @@ class TestTierAgents(_BootstrapTestCase, unittest.TestCase):
             self._bootstrap(workspace, "fastapi", "react", "expo")
             for agent in (workspace / ".claude" / "agents").glob("*.md"):
                 text = agent.read_text(encoding="utf-8")
-                description = next(l for l in text.splitlines() if l.startswith("description:"))
+                description = next(line for line in text.splitlines() if line.startswith("description:"))
                 with self.subTest(agent=agent.name):
                     self.assertNotRegex(description, "Django|DRF|Expo")
                     self.assertNotIn("\ntier:", text)
@@ -178,7 +178,7 @@ class TestModelTiers(_BootstrapTestCase, unittest.TestCase):
                 "\nmodel: anthropic/claude-haiku-5-5\n---", read(".opencode/commands/kit-ai/git-start.md")
             )
             self.assertNotIn("model:", read(".claude/skills/kit-ai/skills/git-start/SKILL.md").split("---")[1])
-            self.assertNotIn("model:", read(".claude/agents/night-run.md").split("---")[1])
+            self.assertNotIn("model:", read(".claude/agents/issue-run.md").split("---")[1])
 
     def test_models_key_stops_bootstrap_with_migration_hint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

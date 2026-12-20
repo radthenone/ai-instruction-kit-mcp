@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
 """
-Zacytuj ``description:`` we frontmatterze kopii agenta Claude (#547).
+Przygotuj frontmatter kopii agenta Claude Code (`.claude/agents/*.md`).
 
 Użycie:
     quote_agent_description.py FILE
 
-Surowy opis z " #" albo ": " YAML czyta jako komentarz albo błąd, więc Claude dostaje
-ucięty opis. ``json.dumps`` daje poprawny skalar YAML, tak jak ``render_claude``
-w render_agent_commands.py. Bez PyYAML — bootstrap działa na systemowym Pythonie.
+1. Cytuje ``description:`` skalarem JSON, bo " #" albo ": " YAML czyta jako
+   komentarz albo błąd (#547).
+2. Dla agentów z ``readonly: true`` dopisuje ``disallowedTools: Write, Edit, MultiEdit, NotebookEdit``,
+   żeby blokada edycji działała na poziomie narzędzi subagenta w Claude Code.
+3. Usuwa ``disable-model-invocation:``, bo to właściwość skilli (SKILL.md), nie subagentów.
 """
 
 from __future__ import annotations
@@ -15,6 +17,8 @@ from __future__ import annotations
 import json
 import sys
 from pathlib import Path
+
+READONLY_DISALLOWED_TOOLS = "Write, Edit, MultiEdit, NotebookEdit"
 
 
 def quote_description(text: str) -> str:
@@ -39,9 +43,36 @@ def quote_description(text: str) -> str:
     return "".join(lines)
 
 
+def normalize_claude_agent(text: str) -> str:
+    """
+    Znormalizuj frontmatter kopii subagenta dla Claude Code (`.claude/agents/*.md`).
+
+    Cytuje ``description:``, dopisuje ``disallowedTools`` przy ``readonly: true``
+    oraz usuwa ``disable-model-invocation:`` (pole właściwe tylko dla skilli).
+
+    Args:
+        text: Treść pliku agenta z frontmatterem między liniami ``---``.
+
+    Returns:
+        str: Treść przygotowana dla ``.claude/agents/``.
+    """
+    quoted = quote_description(text)
+    lines = quoted.splitlines(keepends=True)
+    end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+    has_disallowed = any(line.startswith("disallowedTools:") for line in lines[1:end])
+    out: list[str] = []
+    for i, line in enumerate(lines):
+        if 0 < i < end and line.startswith("disable-model-invocation:"):
+            continue
+        out.append(line)
+        if 0 < i < end and not has_disallowed and line.strip() == "readonly: true":
+            out.append(f"disallowedTools: {READONLY_DISALLOWED_TOOLS}\n")
+    return "".join(out)
+
+
 def main(argv: list[str]) -> int:
     """
-    Punkt wejścia CLI: cytuje ``description:`` w pliku na miejscu.
+    Punkt wejścia CLI: normalizuje frontmatter agenta Claude Code w pliku na miejscu.
 
     Args:
         argv: Argumenty z sys.argv: program i FILE.
@@ -53,7 +84,7 @@ def main(argv: list[str]) -> int:
         print(__doc__, file=sys.stderr)
         return 1
     path = Path(argv[1])
-    path.write_text(quote_description(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    path.write_text(normalize_claude_agent(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     return 0
 
 

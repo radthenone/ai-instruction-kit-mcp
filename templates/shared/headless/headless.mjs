@@ -411,7 +411,7 @@ function profileText() {
 
 // `targets.<klient>.<tier>.model` z Profilu (#397, ADR-0018): tani model checkera zacięcia. Bez wpisu albo pliku — null.
 // Liczy poziomy zagnieżdżenia, nie wartości wcięć: klient, tier i `model:` to kolejne poziomy pod `targets:`.
-// Komentarze i CRLF jak w `model_tiers.py`; `agents:` i `night-run:` to inne sekcje i nie są modelem.
+// Komentarze i CRLF jak w `model_tiers.py`; `agents:` i `sizes:` to inne sekcje i nie są modelem.
 export function profileModel(client, tier, text = profileText()) {
   const open = [] // otwarte klucze pod `targets:`: { indent, key }
   let inTargets = false

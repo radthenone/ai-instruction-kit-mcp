@@ -40,7 +40,7 @@ SDK vendorów (`@stripe/stripe-react-native`) **tylko** w integrations + feature
 ## Typowanie
 
 - `core:typing-typescript` — strict, Orval types, query keys
-- Po API change: `task ovral:generate` → `task lints:frontend:typecheck`
+- Po API change: `task orval:generate` → `task lints:frontend:typecheck`
 
 ## Pliki platformowe
 
@@ -58,7 +58,7 @@ SDK vendorów (`@stripe/stripe-react-native`) **tylko** w integrations + feature
 
 - `task lints:frontend:typecheck` — po każdej większej zmianie
 - `task lints:frontend:lint:check`
-- `task ovral:generate` — po zmianie API
+- `task orval:generate` — po zmianie API
 - `task frontend:run:clear` — gdy Metro trzyma stary cache
 - `task frontend:prebuild:clean` — po zmianie config plugin (Stripe)
 

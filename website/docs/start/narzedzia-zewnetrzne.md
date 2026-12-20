@@ -29,7 +29,7 @@ W repo z kitem setup Matta nie jest potrzebny. `kit-ai reload` tworzy jego braku
 
 ## Open Code Review (`/open-code-review-delegate`)
 
-Domyślny review nocy (`night-run`) przy diffach z plikami wykonywalnymi (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`) używa `/open-code-review-delegate` (model hosta, bez osobnego klucza LLM), obok `review-bugbot` i jednego review (security > stack > edge). Sam tekst dostaje tylko `review-bugbot`. Ta sama komenda w Git Bash (Windows) i na serwerze Linux:
+Domyślny review nocy (`issue-run`) przy diffach z plikami wykonywalnymi (`*.py`, `*.mjs`, `*.js`, `*.ts`, `*.sh`) używa `/open-code-review-delegate` (model hosta, bez osobnego klucza LLM), obok `review-bugbot` i jednego review (security > stack > edge). Sam tekst dostaje tylko `review-bugbot`. Ta sama komenda w Git Bash (Windows) i na serwerze Linux:
 
 ```bash title="Git Bash · bash"
 npx skills add alibaba/open-code-review
@@ -40,7 +40,7 @@ W kreatorze zostaw oba skille: `open-code-review` i `open-code-review-delegate`.
 !!! warning "Skille działają z pełnymi uprawnieniami agenta"
     Przed pierwszym użyciem przejrzyj `SKILL.md` każdego instalowanego skilla.
 
-Domyślny tryb `/open-code-review-delegate` wymaga CLI `ocr` (bez konfiguracji providera). Bez skilla `open-code-review-delegate` albo CLI `ocr` `night-run` z domyślnym review zatrzymuje się na starcie nocy (needs-human):
+Domyślny tryb `/open-code-review-delegate` wymaga CLI `ocr` (bez konfiguracji providera). Bez skilla `open-code-review-delegate` albo CLI `ocr` `issue-run` z domyślnym review zatrzymuje się na starcie nocy (needs-human):
 
 ```bash title="Git Bash · bash"
 npm install -g @alibaba-group/open-code-review
@@ -61,7 +61,7 @@ Gdy w argumentach nocy podano `/open-code-review`, start nocy sprawdza także `o
 - **Ponytail** (Claude Code): `/plugin marketplace add DietrichGebert/ponytail`, a potem osobną wiadomością `/plugin install ponytail@ponytail`.
 
 !!! note "Ponytail a procedury kita"
-    Ponytail, nastawiony na „najkrótszą drogę”, omijałby procedury kita (np. `grep` zamiast `get_bundle`). Dlatego `kit-ai reload` wpisuje do `.claude/settings.local.json` zmienną `PONYTAIL_SUBAGENT_MATCHER`. Wyłącza ona ponytaila dla agentów procedur: `git-*`, `review-*`, `night-run*`, `create-*`, `kit-project-*`, `teacher-*`, `headless`, `cleanup`. Działa tylko w Claude Code. Własną wartość wpisz w `env` tego pliku, a kit jej nie nadpisze.
+    Ponytail, nastawiony na „najkrótszą drogę”, omijałby procedury kita (np. `grep` zamiast `get_bundle`). Dlatego `kit-ai reload` wpisuje do `.claude/settings.local.json` zmienną `PONYTAIL_SUBAGENT_MATCHER`. Wyłącza ona ponytaila dla agentów procedur: `git-*`, `review-*`, `issue-run*`, `create-*`, `kit-project-*`, `teacher-*`, `headless`, `cleanup`. Działa tylko w Claude Code. Własną wartość wpisz w `env` tego pliku, a kit jej nie nadpisze.
 
 ## Context7 (dokumentacja bibliotek)
 

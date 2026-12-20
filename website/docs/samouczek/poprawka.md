@@ -147,10 +147,10 @@ Piszesz w T3 Code, a noc robi resztę. Karty i decyzje musisz mieć wcześniej, 
 **Co robisz:** w nowym wątku T3 Code, w repo Lumen, dla karty `type: fix` z etykietą `ready-for-agent`:
 
 ```text
-/kit-ai:night-run #N
+/kit-ai:issue-run #N
 ```
 
-**Co się dzieje:** [`/kit-ai:night-run`](../komendy/praca-nocna-i-headless.md#night-run) bierze kartę, zaczyna od testu odtwarzającego błąd i robi poprawkę na osobnej gałęzi. Gdy testy i CI są zielone, merguje PR i zamyka issue. Gdy coś blokuje, zostawia `needs-human` z komentarzem na karcie.
+**Co się dzieje:** [`/kit-ai:issue-run`](../komendy/praca-nocna-i-headless.md#issue-run) bierze kartę, zaczyna od testu odtwarzającego błąd i robi poprawkę na osobnej gałęzi. Gdy testy i CI są zielone, merguje PR i zamyka issue. Gdy coś blokuje, zostawia `needs-human` z komentarzem na karcie.
 
 **Dlaczego tak:** nocą nikt nie czeka na wynik. Rano jest PR z testem albo jasny powód, czemu go nie ma.
 
@@ -172,7 +172,7 @@ Uruchom /kit-ai:design-audit i załóż karty dla różnic z akcją issue.
 
 **Czemu nie inaczej:** noc mogłaby zmienić tokeny sama, ale wtedy zapis do design systemu przechodziłby bez człowieka, a kit tego nie przewiduje.
 
-**Więcej:** [Komendy designu i bramki night-run](../design/komendy.md).
+**Więcej:** [Komendy designu i bramki issue-run](../design/komendy.md).
 
 ### 10. Zmiana decyzji: przepytanie przed nocą
 

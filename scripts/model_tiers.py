@@ -21,6 +21,8 @@ import re
 import sys
 from pathlib import Path
 
+from frontmatter import find_frontmatter_end, parse_frontmatter
+
 TIERS = ("light", "standard", "heavy")
 _ALLOWED = ", ".join(TIERS)
 # Blok `targets:` (ADR-0018): klienci i tiery; `takeover` jest opcjonalny u każdego klienta (brak = kopia `standard`).
@@ -48,11 +50,9 @@ def template_tiers(agents_dir: Path) -> dict[str, str]:
     """Agent → `model-tier:` z frontmattera template."""
     tiers: dict[str, str] = {}
     for src in sorted(agents_dir.glob("*.md")):
-        lines = src.read_text(encoding="utf-8").splitlines()
-        end = lines.index("---", 1)
-        for line in lines[1:end]:
-            if line.startswith("model-tier:"):
-                tiers[src.stem] = line.partition(":")[2].strip()
+        meta, _ = parse_frontmatter(src.read_text(encoding="utf-8"))
+        if "model-tier" in meta:
+            tiers[src.stem] = meta["model-tier"]
     return tiers
 
 
@@ -157,10 +157,15 @@ def _unquote(raw: str, where: str) -> str:
 
 
 def _targets_tree(lines: list[str]) -> dict:
-    """Zagnieżdżone słowniki z wcięć; pusta wartość = podsłownik, pozostałe = tekst."""
+    """
+    Zagnieżdżone słowniki z wcięć; pusta wartość = podsłownik, pozostałe = tekst.
+
+    Pod kluczem tieru linie `- pole: wartość` tworzą listę wpisów łańcucha (kolejność = kolejność zapasu).
+    """
     root: dict = {}
-    # ramka: [wcięcie węzła, słownik, ścieżka, wcięcie dzieci (ustala się przy pierwszym dziecku)]
-    stack: list[list] = [[-1, root, "targets", None]]
+    # ramka: [wcięcie węzła, słownik albo lista wpisów, ścieżka, wcięcie dzieci (ustala się przy pierwszym dziecku),
+    # (słownik rodzica, klucz) — potrzebne, gdy pusty węzeł zamienia się w listę]
+    stack: list[list] = [[-1, root, "targets", None, None]]
     scalar: tuple[int, str] | None = None  # wcięcie i ścieżka ostatniego pola skalarnego
     for line in lines:
         line = _strip_comment(line.rstrip("\r\n"))
@@ -170,6 +175,45 @@ def _targets_tree(lines: list[str]) -> dict:
         if "\t" in leading:
             raise ProfileError("Profil: `targets:` nie przyjmuje tabulatorów we wcięciach — użyj spacji.")
         indent = len(leading)
+        if line.strip() == "-" or line.strip().startswith("- "):
+            if scalar and indent > scalar[0]:
+                raise ProfileError(f"Profil: `{scalar[1]}` ma wartość skalarną i nie może mieć zagnieżdżenia.")
+            scalar = None
+            popped = None
+            while stack[-1][0] >= indent:
+                popped = stack.pop()
+            frame = stack[-1]
+            _, node, path, child_indent, owner = frame
+            if isinstance(node, dict):
+                if node:
+                    # `-` na wcięciu klucza tieru: pusty klucz został zdjęty ze stosu, nie ma mieszanki pól
+                    if popped is not None and popped[2].count(".") == 2 and not popped[1]:
+                        raise ProfileError(
+                            f"Profil: lista wpisów `- ` pod `{popped[2]}` musi być wcięta głębiej niż jego klucz "
+                            "— przenieś `-` w prawo, np. `standard:` a pod nim `  - providerInstanceId: …`."
+                        )
+                    raise ProfileError(f"Profil: `{path}` miesza pola i listę wpisów — zostaw jedną formę.")
+                if owner is None:
+                    raise ProfileError("Profil: lista wpisów `- ` musi stać pod tierem, np. `standard:`.")
+                parent, owner_key = owner
+                node = []
+                parent[owner_key] = node
+                frame[1] = node
+            if child_indent is None:
+                frame[3] = indent
+            elif indent != child_indent:
+                raise ProfileError(f"Profil: wpisy listy w `{path}` mają różne wcięcia — wyrównaj myślniki.")
+            item: dict = {}
+            node.append(item)
+            item_path = f"{path}[{len(node) - 1}]"
+            rest = line[indent + 1 :]
+            if not rest.strip():
+                stack.append([indent, item, item_path, None, None])
+                continue
+            column = indent + 1 + len(rest) - len(rest.lstrip())
+            stack.append([indent, item, item_path, column, None])
+            line = " " * column + rest.lstrip()
+            indent = column
         key, sep, value = line.strip().partition(":")
         key = key.strip()
         if not sep or not key:
@@ -180,7 +224,9 @@ def _targets_tree(lines: list[str]) -> dict:
         while stack[-1][0] >= indent:
             stack.pop()
         frame = stack[-1]
-        _, node, path, child_indent = frame
+        _, node, path, child_indent, _owner = frame
+        if isinstance(node, list):
+            raise ProfileError(f"Profil: `{path}` ma listę wpisów `- ` — pola wpisu wcinaj pod `-`.")
         if child_indent is None:
             frame[3] = indent
         elif indent != child_indent:
@@ -204,7 +250,7 @@ def _targets_tree(lines: list[str]) -> dict:
                 )
             child: dict = {}
             node[key] = child
-            stack.append([indent, child, f"{path}.{key}", None])
+            stack.append([indent, child, f"{path}.{key}", None, (node, key)])
     return root
 
 
@@ -232,9 +278,8 @@ def _parse_options(where: str, raw: object) -> list[dict[str, str]]:
     return options
 
 
-def _target_entry(client: str, tier: str, fields: dict) -> dict:
-    """Jeden wpis `targets.<klient>.<tier>` → `{providerInstanceId, model, options}`."""
-    where = f"targets.{client}.{tier}"
+def _target_entry(where: str, fields: dict) -> dict:
+    """Jeden wpis `targets.<klient>.<tier>` (albo `[i]` na liście) → `{providerInstanceId, model, options}`."""
     for field in fields:
         if field not in TARGET_FIELDS:
             raise ProfileError(f"Profil: nieznane pole `{where}.{field}`. Dozwolone: {', '.join(TARGET_FIELDS)}.")
@@ -253,10 +298,16 @@ def _target_entry(client: str, tier: str, fields: dict) -> dict:
     }
 
 
-def _parse_targets(lines: list[str]) -> dict[str, dict[str, dict]]:
-    """Blok `targets:` → `targets[klient][tier]`; brak `takeover` = kopia `standard` tego klienta."""
+def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
+    """
+    Blok `targets:` → `targets[klient][tier] = [wpis, …]`; pierwszy wpis to domyślny, reszta to zapas.
+
+    Tier to jeden wpis (pola pod kluczem tieru) albo lista `- providerInstanceId: …`.
+    Powtórzona para `providerInstanceId` + `model` w liście to błąd `ProfileError`.
+    Brak `takeover` = kopia `standard` tego klienta.
+    """
     tree = _targets_tree(lines)
-    targets: dict[str, dict[str, dict]] = {}
+    targets: dict[str, dict[str, list[dict]]] = {}
     for client, tiers in tree.items():
         if client not in TARGET_CLIENTS:
             raise ProfileError(f"Profil: nieznany klient `targets.{client}`. Dozwolone: {', '.join(TARGET_CLIENTS)}.")
@@ -266,15 +317,30 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, dict]]:
             raise ProfileError(
                 f"Profil: `targets.{client}` bez tierów — dopisz co najmniej jeden tier ({', '.join(TARGET_TIERS)}) albo usuń klienta."
             )
-        found: dict[str, dict] = {}
+        found: dict[str, list[dict]] = {}
         for tier, fields in tiers.items():
             if tier not in TARGET_TIERS:
                 raise ProfileError(f"Profil: nieznany tier `targets.{client}.{tier}`. Dozwolone: {', '.join(TARGET_TIERS)}.")
-            if not isinstance(fields, dict):
+            where = f"targets.{client}.{tier}"
+            if isinstance(fields, list):
+                found[tier] = []
+                for i, item in enumerate(fields):
+                    entry = _target_entry(f"{where}[{i}]", item)
+                    pair = (entry["providerInstanceId"], entry["model"])
+                    pairs = [(prev["providerInstanceId"], prev["model"]) for prev in found[tier]]
+                    if pair in pairs:
+                        raise ProfileError(
+                            f"Profil: `{where}[{i}]` powtarza parę `providerInstanceId` + `model` "
+                            f"z `{where}[{pairs.index(pair)}]`. Po limicie zapas trafiłby na ten sam model; "
+                            "zmień model albo providera."
+                        )
+                    found[tier].append(entry)
+            elif isinstance(fields, dict):
+                found[tier] = [_target_entry(where, fields)]
+            else:
                 raise ProfileError(
-                    f"Profil: `targets.{client}.{tier}` ma wartość zamiast pól (`providerInstanceId`, `model`, `options`)."
+                    f"Profil: `{where}` ma wartość zamiast pól (`providerInstanceId`, `model`, `options`)."
                 )
-            found[tier] = _target_entry(client, tier, fields)
         if "takeover" not in found and "standard" in found:
             found["takeover"] = copy.deepcopy(found["standard"])
         if "standard" not in found and "takeover" not in found:
@@ -285,12 +351,12 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, dict]]:
     return targets
 
 
-def parse_profile(text: str) -> tuple[dict[str, dict[str, dict]], dict[str, list[str]] | None]:
+def _parse_profile_chains(text: str) -> tuple[dict[str, dict[str, list[dict]]], dict[str, list[str]] | None]:
     """
-    `targets:` i `agents:` z Profilu, zwalidowane.
+    `targets:` (łańcuchy wpisów) i `agents:` z Profilu, zwalidowane.
 
     Returns:
-        tuple: ``(targets[klient][tier] = {providerInstanceId, model, options}, agents[tier] = [nazwy] albo None bez bloku)``.
+        tuple: ``(targets[klient][tier] = [{providerInstanceId, model, options}, …], agents[tier] = [nazwy] albo None bez bloku)``.
 
     Raises:
         ProfileError: Stare klucze `models:` / `t3:`, zapis inline, nieznany klient, tier, pole
@@ -352,6 +418,44 @@ def parse_profile(text: str) -> tuple[dict[str, dict[str, dict]], dict[str, list
             raise ProfileError(f"Profil: tier `agents.{tier}` jest zdublowany — zostaw jeden wpis.")
         agents[tier] = names
     return targets, agents
+
+
+def _first_entries(chains: dict[str, dict[str, list[dict]]]) -> dict[str, dict[str, dict]]:
+    """Łańcuchy → pierwszy wpis każdego tieru (domyślny target, kształt jak dawniej)."""
+    return {client: {tier: chain[0] for tier, chain in tiers.items()} for client, tiers in chains.items()}
+
+
+def parse_profile(text: str) -> tuple[dict[str, dict[str, dict]], dict[str, list[str]] | None]:
+    """
+    `targets:` i `agents:` z Profilu, zwalidowane; tier z listą daje pierwszy wpis (domyślny).
+
+    Args:
+        text: Treść `.ai/project.profile.yaml`.
+
+    Returns:
+        tuple: ``(targets[klient][tier] = {providerInstanceId, model, options}, agents[tier] = [nazwy] albo None bez bloku)``.
+
+    Raises:
+        ProfileError: Jak `_parse_profile_chains`.
+    """
+    chains, agents = _parse_profile_chains(text)
+    return _first_entries(chains), agents
+
+
+def parse_target_chains(text: str) -> dict[str, dict[str, list[dict]]]:
+    """
+    Łańcuchy zapasowe z `targets:` Profilu: cały tier, nie tylko pierwszy wpis.
+
+    Args:
+        text: Treść `.ai/project.profile.yaml`.
+
+    Returns:
+        dict: ``targets[klient][tier] = [{providerInstanceId, model, options}, …]``; pierwszy wpis to domyślny, reszta to zapas w kolejności z Profilu.
+
+    Raises:
+        ProfileError: Jak `parse_profile`.
+    """
+    return _parse_profile_chains(text)[0]
 
 
 def sync_agents(text: str, template: dict[str, str]) -> tuple[str, list[str]]:
@@ -428,6 +532,31 @@ def resolve_target(entry: dict, targets: dict[str, dict[str, dict]]) -> dict:
     raise ProfileError("Profil: wpis bez `target` i bez `providerInstanceId`.")
 
 
+def resolve_chain(entry: dict, chains: dict[str, dict[str, list[dict]]]) -> list[dict]:
+    """
+    Wpis `target` → łańcuch kolejnych prób: jawny `model` (i `options`) na początku, potem wpisy tieru.
+
+    Args:
+        entry: Ref jak w `resolve_target`.
+        chains: Wynik `parse_target_chains` (klucz `targets`).
+
+    Returns:
+        list[dict]: Kolejne obiekty `{providerInstanceId, model, options}`; pierwszy to domyślny albo nadpisany.
+
+    Raises:
+        ProfileError: Jak w `resolve_target`.
+    """
+    head = resolve_target(entry, _first_entries(chains))
+    if "target" not in entry:
+        return [head]
+    client, _, tier = entry["target"].partition(".")
+    tail = copy.deepcopy(chains[client][tier])
+    if "model" not in entry and "options" not in entry:
+        return tail
+    pair = (head["providerInstanceId"], head["model"])
+    return [head] + [item for item in tail if (item["providerInstanceId"], item["model"]) != pair]
+
+
 def takeover_alias(model: str | None) -> str | None:
     """
     Alias Claude Code dla przejęcia poza T3 (ADR-0018).
@@ -470,7 +599,7 @@ def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:
             if not path.is_file():
                 continue
             lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
-            end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+            end = find_frontmatter_end(lines)
             lines[end:end] = extra
             path.write_text("".join(lines), encoding="utf-8", newline="\n")
 

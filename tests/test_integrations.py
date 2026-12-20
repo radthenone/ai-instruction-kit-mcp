@@ -1272,7 +1272,7 @@ class TestCodeRabbitIntegration(unittest.TestCase):
 
 
 class TestDesignT3CardInstall(unittest.TestCase):
-    """Karta komend designu `.ai/design-t3.md` instalowana obok `.ai/night-run-t3.md` przy `t3code` (#624)."""
+    """Karta komend designu `.ai/design-t3.md` instalowana obok `.ai/issue-run-t3.md` przy `t3code` (#624)."""
 
     def setUp(self) -> None:
         import sys
@@ -1307,7 +1307,7 @@ class TestDesignT3CardInstall(unittest.TestCase):
             workspace.mkdir()
             self._write_profile(workspace, "[t3code]")
             run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
-            night_run = workspace / ".ai" / "night-run-t3.md"
+            night_run = workspace / ".ai" / "issue-run-t3.md"
             design = workspace / ".ai" / "design-t3.md"
             self.assertTrue(night_run.is_file())
             self.assertTrue(design.is_file(), f"Brak pliku {design} obok {night_run}")
@@ -1322,7 +1322,7 @@ class TestDesignT3CardInstall(unittest.TestCase):
             self._write_profile(workspace, "[]")
             run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
             self.assertFalse(night_run.exists())
-            self.assertFalse(design.exists(), "Karta designu musi zniknąć razem z kartą night-run")
+            self.assertFalse(design.exists(), "Karta designu musi zniknąć razem z kartą issue-run")
 
     def test_skip_agents_and_remove_delete_both_cards(self) -> None:
         from guides.bootstrap import run_bootstrap
@@ -1331,7 +1331,7 @@ class TestDesignT3CardInstall(unittest.TestCase):
             workspace = Path(tmp) / "app"
             workspace.mkdir()
             self._write_profile(workspace, "[t3code]")
-            cards = (workspace / ".ai" / "night-run-t3.md", workspace / ".ai" / "design-t3.md")
+            cards = (workspace / ".ai" / "issue-run-t3.md", workspace / ".ai" / "design-t3.md")
 
             run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
             for card in cards:
@@ -1360,7 +1360,7 @@ class TestDesignT3CardInstall(unittest.TestCase):
         card = (KIT_ROOT / "templates" / "shared" / "design" / "t3.md").read_text(encoding="utf-8")
         for phrase in (
             "`T3CODE_THREAD_ID`",
-            "sekcji 0 karty `.ai/night-run-t3.md`",
+            "sekcji 0 karty `.ai/issue-run-t3.md`",
             "`acp-mcp-call`",
             "`needs-human`",
             "Dostęp do artefaktów ma tylko wątek Claude",

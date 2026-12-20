@@ -1,5 +1,5 @@
 ---
-description: "Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use after „zrobione”. Wywołuj jako /kit-ai/review-tests."
+description: "Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use when /kit-ai/review-tests, użytkownik mówi „zrobione” lub „przetestowane”, albo trzeba potwierdzić przejście testów przed merge. Wywołuj jako /kit-ai/review-tests."
 model: opencode/deepseek-v4.1-flash-free#high
 ---
 

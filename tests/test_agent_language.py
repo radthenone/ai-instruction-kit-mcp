@@ -34,7 +34,7 @@ INSTRUCTION_SOURCES = (
 
 # Orkiestratory, które odpalają subagentów: prompt dla subagenta idzie w języku z get_language.
 SUBAGENT_ROLES = (
-    "night-run",
+    "issue-run",
     "review-architecture",
     "review-backend",
     "review-bugbot",
@@ -90,10 +90,11 @@ class SourceRuleTest(unittest.TestCase):
                 self.assertIn(INDEPENDENCE, text)
                 self.assertNotIn("prompt dla subagenta", text)
 
-    def test_night_run_ticket_prompt_forces_handback_language(self) -> None:
-        text = (AGENTS / "night-run-ticket.md").read_text(encoding="utf-8")
+    def test_issue_run_ticket_prompt_forces_handback_language(self) -> None:
+        self.assertIn("get_language", (AGENTS / "issue-run-ticket.md").read_text(encoding="utf-8"))
+        text = (AGENTS / "issue-run.md").read_text(encoding="utf-8")
         start = text.index("Ticket #<N>, baza <BASE>")
-        self.assertIn("get_language", text[start:])
+        self.assertIn("Język wyjścia: <language>", text[start:])
 
     def test_headless_md_and_mjs_footer_name_language(self) -> None:
         md = (AGENTS / "headless.md").read_text(encoding="utf-8")
@@ -227,11 +228,11 @@ class LanguageReminderValuesTest(unittest.TestCase):
             self.assertIn(path, result.stdout)
 
     def test_hook_shortcut_request_keeps_kit_procedures(self) -> None:
-        """Brief hooka: prośba o skrót nie zwalnia z /git-commit, review i /kit-project-edit (#316)."""
+        """Brief hooka: prośba o skrót nie zwalnia z /kit-ai:git-commit, review i /kit-ai:kit-project-edit (#316, #698)."""
         self._require_node()
         result = self._run_hook("name: t\nlanguage: pl\n", "# Overlay\n\nbase: dev\n")
         self.assertEqual(result.returncode, 0, result.stderr)
-        for phrase in ("najkrótszą drogą", "/git-commit", "review", "/kit-project-edit", "BUGBOT.md"):
+        for phrase in ("najkrótszą drogą", "/kit-ai:git-commit", "review", "/kit-ai:kit-project-edit", "BUGBOT.md"):
             self.assertIn(phrase, result.stdout)
 
     def test_hook_pl_forces_profile_language_over_input_and_style_plugins(self) -> None:

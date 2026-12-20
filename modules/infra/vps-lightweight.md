@@ -72,12 +72,12 @@ Windows: `setx KIT_HOST_PROFILE local`), a nie `server.guard: off` w commitowany
 Profilu. Nową wersję guarda wdrażasz w projekcie przez aktualizację klona kita →
 `kit-ai reload` → commit podmienionych plików hooków.
 
-## Night-run na VPS (dotyczy @KIT_CMD_PREFIX@night-run)
+## Issue-run na VPS (dotyczy @KIT_CMD_PREFIX@issue-run)
 
 - Nagłówek CTX składa `kit-ai night-ctx` (BASE, `Host:` z `kit-ai host`, bramki szybkie,
   język, linia-znacznik generatora). Nie ustalasz `Host` z bundle'a; watchdog kończy noc,
   gdy znacznika brak albo `host=` się nie zgadza.
-- CTX, `## Stan` i logi pracy w tle w `~/.cache/night-run-<repo>-<data>/`, nigdy
+- CTX, `## Stan` i logi pracy w tle w `~/.cache/issue-run-<repo>-<data>/`, nigdy
   w `/tmp` (restart kontenera kasuje `/tmp`). Commit po każdym zielonym kroku —
   restart nie gubi pracy.
 - Bramki z kroków CI: krok odrzucony przez guard = tylko CI — w nagłówku CTX oznaczasz

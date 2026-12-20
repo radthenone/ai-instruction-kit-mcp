@@ -45,13 +45,27 @@ integrations:
 | `worktree` | blok | synchronizacja worktree. Zob. [Managed Worktree](../koncepcja/managed-worktree.md) |
 | `server` | blok | konfiguracja server guarda. Zob. [Server guard](../hosty/server-guard.md) |
 
+`targets` może mieć w tierze listę wpisów, czyli łańcuch zapasowy. Pierwszy wpis jest domyślny:
+
+```yaml title=".ai/project.profile.yaml"
+targets:
+  opencode:
+    standard:
+      - providerInstanceId: opencode
+        model: nvidia/moonshotai/kimi-k3.1-pro
+      - providerInstanceId: opencode
+        model: nvidia/qwen/qwen4-35b-a3b
+```
+
+Szczegóły i składnię wpisów opisuje [Modele agentów](modele-agentow.md).
+
 ## Integracje
 
 Lista zewnętrznych narzędzi. Pusta lista oznacza brak integracji. Nieznana nazwa daje ostrzeżenie i jest pomijana.
 
 - `orca`: renderuje `orca.yaml`. Reload usuwa plik, gdy Profil go już nie wymienia.
 - `coderabbit`: renderuje `.coderabbit.yaml`, z językiem z `language:`.
-- `t3code`: nie tworzy pliku. Włącza kartę transportu T3 Code dla `/kit-ai:night-run`.
+- `t3code`: nie tworzy pliku. Włącza kartę transportu T3 Code dla `/kit-ai:issue-run`.
 
 ## Zmiana Profilu
 

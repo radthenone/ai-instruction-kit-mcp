@@ -3,6 +3,7 @@ name: @KIT_NAME_PREFIX@review-council
 description: Rada trzech delegatów dyskutujących w rundach o zmianie lub architekturze. Use when @KIT_CMD_PREFIX@review-council, council, rada modeli. Wywołuj jako @KIT_CMD_PREFIX@review-council.
 model-tier: standard
 classification: procedure
+readonly: true
 ---
 
 Język odpowiedzi, hand-backu i opisu PR: z MCP `get_language` (Profil), niezależnie od języka wejścia.

@@ -666,6 +666,32 @@ def detect_profile_tiers(profile_text: str) -> list[str]:
     return tags
 
 
+def filter_client_blocks(text: str, clients: set[str], filename: str = "") -> str:
+    """
+    Odfiltruj bloki ``<!-- clients: a,b -->…<!-- /clients -->`` względem zbioru ``clients``.
+
+    Args:
+        text: Treść pliku z opcjonalnymi blokami klientów.
+        clients: Aktywni klienci, dla których treść bloku ma zostać zachowana.
+        filename: Nazwa pliku używana w komunikacie błędu walidacji.
+
+    Returns:
+        str: Treść bez znaczników ``<!-- clients: … -->``; bloki niepasujące są usunięte.
+
+    Raises:
+        ValueError: Gdy blok jest niedomknięty albo zagnieżdżony.
+    """
+    def gate(match: re.Match[str]) -> str:
+        names = {name.strip() for name in match.group(1).split(",")}
+        return match.group(2) if names & clients else ""
+
+    filtered = _CLIENT_BLOCK.sub(gate, text)
+    if "<!-- clients" in filtered or "<!-- /clients" in filtered:
+        prefix = f"{filename}: " if filename else ""
+        raise ValueError(f"{prefix}niedomknięty albo zagnieżdżony blok <!-- clients: … -->")
+    return filtered
+
+
 def stage_shared_agents(
     *,
     src_dir: Path,
@@ -673,12 +699,9 @@ def stage_shared_agents(
     tiers: set[str],
     clients: set[str],
     headless_enabled: bool,
+    preserve_client_blocks: bool = False,
 ) -> list[str]:
     """Przefiltruj agentów według tierów/klientów do ``dest_dir`` i zwróć pominięte nazwy."""
-    def gate(match: re.Match[str]) -> str:
-        names = {name.strip() for name in match.group(1).split(",")}
-        return match.group(2) if names & clients else ""
-
     skipped: list[str] = []
     dest_dir.mkdir(parents=True, exist_ok=True)
     for src in sorted(src_dir.glob("*.md")):
@@ -709,9 +732,11 @@ def stage_shared_agents(
             for i, line in enumerate(lines)
             if not (0 < i < end and line.startswith(("tier:", "model-tier:", "classification:", "clients:")))
         ]
-        text = _CLIENT_BLOCK.sub(gate, "".join(kept))
-        if "<!-- clients" in text or "<!-- /clients" in text:
-            raise ValueError(f"{src.name}: niedomknięty albo zagnieżdżony blok <!-- clients: … -->")
+        joined = "".join(kept)
+        # Zawsze waliduj zbalansowanie bloków; przy `preserve_client_blocks=True` właściwe
+        # filtrowanie per klient odbywa się dopiero podczas renderowania dla konkretnego klienta.
+        validated = filter_client_blocks(joined, clients, src.name)
+        text = joined if preserve_client_blocks else validated
         for folder in [dest_dir / owner for owner in owners] or [dest_dir]:
             folder.mkdir(parents=True, exist_ok=True)
             (folder / src.name).write_text(text, encoding="utf-8", newline="\n")

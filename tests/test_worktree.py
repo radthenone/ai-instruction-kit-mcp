@@ -20,7 +20,6 @@ from guides.questions import render_catalog
 from guides.worktree import (
     DEFAULT_VENV,
     KNOWN_WORKTREE_KEYS,
-    MACHINE_FILES,
     VALID_VENV_VALUES,
     parse_worktree_section,
     render_worktree_config,

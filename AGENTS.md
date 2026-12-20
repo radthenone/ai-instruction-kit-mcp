@@ -13,7 +13,7 @@
 - **Codegen:** `none` (efektywny; para backend + klient: nie)
 - **Klienci:** `claude,codex,vscode,antigravity,opencode` → `claude`, `codex`, `vscode`, `antigravity`, `opencode`
 - **Overlay:** `.ai/project.md` przez `get_overlay` — pierwszeństwo przed bundlami.
-- **Komendy:** Testy lokalne i dla review: `uv run --no-sync python scripts/test_changed.py` + konkretne moduły `uv run python -m unittest tests.<moduł>`; Szybko: `uv run python -m unittest tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat`; Pełna suita: **NIE uruchamiać `unittest discover -s tests` lokalnie ani podczas review** (trwa ~15–20 min przez suity bash — pełną suitę weryfikuje wyłącznie CI na PR).
+- **Komendy:** Testy lokalne i dla review: `uv run --no-sync python scripts/test_changed.py` + konkretne moduły `uv run python -m unittest discover -s tests -p "test_<moduł>.py"`; Szybko: `uv run python -m unittest tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat`; Pełna suita: **NIE uruchamiać `unittest discover -s tests` lokalnie ani podczas review** (trwa ~15–20 min przez suity bash — pełną suitę weryfikuje wyłącznie CI na PR).
 - **Bundle:** `backend`, `frontend`, `architecture`, `infra`, `devops`, `payments`, `full`
 - **Moduły (4):** `core:repo-first`, `core:language-pl`, `core:external-knowledge`, `core:tooling-rtk`
 
@@ -33,8 +33,8 @@ Komendy kita w tym pliku i `BUGBOT.md` mają nazwy neutralne (np. `git-start`). 
 <!-- kit:brief-rules -->
 ## Klasyfikacja zadań i reguły MCP (#307, #324)
 
-- **Zadanie kodowe:** tworzenie, edycja lub debug plików w `src/`, `tests/`, `templates/`, `modules/`; implementacja, testy, refactor, pytanie o zachowanie kodu do zmiany.
-- **Zadanie proceduralne:** każda komenda z procedury kita (`git-*`, `review-*`, `create-task`, `create-skill`, `night-run`, `headless`, `/tdd`, `kit-project-*`) oraz każda czynność zapisu na GitHub.
+- **Zadanie kodowe:** tworzenie, edycja lub debug plików projektu (kod, testy, konfiguracja); implementacja, testy, refactor, pytanie o zachowanie kodu do zmiany.
+- **Zadanie proceduralne:** każda komenda z procedury kita (`git-*`, `review-*`, `create-task`, `create-skill`, `issue-run`, `headless`, `/tdd`, `kit-project-*`) oraz każda czynność zapisu na GitHub.
 - **Wymóg wywołania:** przed pierwszą edycją przy zadaniu kodowym lub proceduralnym wywołaj `get_overlay`, a `get_bundle` gdy brief wskazuje moduł. W wątpliwości wywołaj `get_overlay` (koszt mały, błędny fix bez overlay kosztuje dużo).
 - **Bez wywołań MCP:** pytania o język, bazę lub Tiery (są w briefie), rozmowa, wyjaśnienie, odpowiedź tekstowa bez zmiany plików.
 - **Docstringi:** format repo (Args/Returns, po polsku).
@@ -67,12 +67,17 @@ Profil (Tiery backend/web/mobile + `codegen:`) w `.ai/project.profile.yaml`; ove
 ## Priorytet źródeł
 
 1. Polecenie użytkownika  
-2. `.ai/project.md` + bundle MCP  
-3. `git-*` / `review-*` / `git-branch-pr`  
-4. Matt (`/grill-me`, `/tdd`)  
-5. Superpowers (worktree, finishing, debug…)  
-6. Autopilot (po otwarciu PR)  
-7. Ten plik  
+2. `.ai/project.md` (overlay projektu)  
+3. Bundle MCP (`get_bundle`, `get_overlay`)  
+4. `git-*` / `review-*` / `git-branch-pr`  
+5. `BUGBOT.md` (reguły review, blok `project:rules`)  
+6. `docs/adr/` (decyzje architektoniczne wiążące dla zmian)  
+7. `CONTEXT.md` (słownik domeny)  
+8. Matt (`/grill-me`, `/tdd`)  
+9. Superpowers (worktree, finishing, debug…)  
+10. Autopilot (po otwarciu PR)  
+11. Reguły Cursor (bootstrap `use-guides.mdc`)  
+12. `AGENTS.md` (ten plik — lokalny bootstrap, ostatnia instancja)  
 
 Konflikt TDD: Matt `/tdd` *albo* Superpowers TDD — nie oba. Domyślnie Matt na nowe feature’e.
 
@@ -142,7 +147,7 @@ Wyjście (odpowiedzi, statusy, prompty dla subagentów, hand-backi) idzie w jęz
 | `review-*` | `review-backend`, `review-bugbot` | kit + Cursor |
 | `subagent-*` | `subagent-backend` | kit |
 | `teacher-*` | `teacher-backend`, `teacher-frontend`, `teacher-architecture` | kit |
-| `night-run` | `/goal Wykonaj #A–#C wg night-run …` — nocna praca na liście issue | kit |
+| `issue-run` | `issue-run #A #B` — praca na liście issue w nocy albo w dzień (`night-run` = alias) | kit |
 | `/grill-me`, `/tdd`, … | proces | mattpocock |
 | Superpowers / Autopilot | worktree, finishing, CI loop | plugin / skills Cursor |
 

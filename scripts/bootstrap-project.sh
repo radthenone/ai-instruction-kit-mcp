@@ -461,10 +461,11 @@ MACHINE_FILES=(
 sync_gitignore_section() {
   local target_file="$TARGET/.gitignore"
   local template="$KIT_ROOT/templates/gitignore-kit.txt"
+  local cursor_skills="$KIT_ROOT/templates/cursor/skills"
   [[ -f "$template" ]] || return 0
 
   KIT_ROOT="$KIT_ROOT" BEGIN_MARK="$GITIGNORE_BEGIN" END_MARK="$GITIGNORE_END" \
-  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" CURSOR_SKILLS="$KIT_ROOT/templates/cursor/skills" \
+  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" CURSOR_SKILLS="$cursor_skills" \
   MACHINE_FILES="$(printf '%s\n' "${MACHINE_FILES[@]#/}")" \
   TEMPLATE="$template" DEST="$target_file" "$PYTHON_BIN" - <<'PY'
 import os
@@ -552,6 +553,7 @@ try:
         tiers=set(os.environ["TIERS"].split()),
         clients=set(os.environ["CLIENTS"].split()),
         headless_enabled=os.environ["HEADLESS"] == "1",
+        preserve_client_blocks=True,
     )
 except ValueError as exc:
     raise SystemExit(str(exc)) from exc
@@ -633,26 +635,48 @@ install_headless() {
   echo "  + .ai/headless.mjs (/kit-ai:headless — wykonawcy: $HEADLESS_EXECUTORS)"
 }
 
-# Watchdog nocy /kit-ai:night-run (#249): skrypt odpalany przez Bash w tle — tylko z klientem claude
-# (tam działa `run_in_background`). Bez claude albo z --skip-agents: usuwany przy reloadzie.
-install_night_run_watchdog() {
-  if ! client_enabled claude || [[ "$SKIP_AGENTS" -ne 0 ]]; then
-    kit_rm .ai/night-run-watchdog.sh
+# Materiały referencyjne procedury /kit-ai:issue-run (wszyscy klienci, #701, #755).
+# Stara nazwa .ai/night-run-reference.md jest sprzątana przy reloadzie.
+install_night_run_reference() {
+  kit_rm .ai/night-run-reference.md
+  if [[ "$SKIP_AGENTS" -ne 0 ]]; then
+    kit_rm .ai/issue-run-reference.md
     return 0
   fi
-  copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/watchdog.sh" "$TARGET/.ai/night-run-watchdog.sh"
-  chmod +x "$TARGET/.ai/night-run-watchdog.sh"
-  echo "  + .ai/night-run-watchdog.sh (watchdog /kit-ai:night-run)"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/issue-run/reference.md" "$TARGET/.ai/issue-run-reference.md"
+  local ref_client="non-claude"
+  if client_enabled claude; then
+    ref_client="claude"
+  fi
+  local ref_win="$TARGET/.ai/issue-run-reference.md"
+  if command -v cygpath >/dev/null 2>&1; then
+    ref_win="$(cygpath -m "$ref_win")"
+  fi
+  (cd "$KIT_ROOT/scripts" && "$PYTHON_BIN" -c '
+import sys
+from pathlib import Path
+from command_prefix import filter_client_blocks
+p = Path(sys.argv[1])
+p.write_text(filter_client_blocks(p.read_text(encoding="utf-8"), sys.argv[2]), encoding="utf-8", newline="\n")
+' "$ref_win" "$ref_client")
+  echo "  + .ai/issue-run-reference.md (referencje /kit-ai:issue-run)"
 }
 
-# Karta transportu T3 Code dla /kit-ai:night-run (#474) — instalowana jako .ai/night-run-t3.md
+# Watchdog bash nocy (#249) zastąpił `kit-ai night tick` (#753): reload sprząta stary plik.
+install_night_run_watchdog() {
+  kit_rm .ai/night-run-watchdog.sh
+}
+
+# Karta transportu T3 Code dla /kit-ai:issue-run (#474, #755) — instalowana jako .ai/issue-run-t3.md
+# (stara nazwa .ai/night-run-t3.md sprzątana przy reloadzie)
 # tylko gdy Profil ma `t3code` w `integrations:` (#514). Obok niej karta komend designu
 # .ai/design-t3.md (#624), na tym samym warunku. Bez agentów (--skip-agents) albo bez
 # `t3code` obie karty są usuwane przy reloadzie. Profil nieczytelny, niejednoznaczny lub bez PyYAML: stan karty bez zmian.
 install_night_run_t3() {
   local rc=0
+  kit_rm .ai/night-run-t3.md
   if [[ "$SKIP_AGENTS" -ne 0 ]]; then
-    kit_rm .ai/night-run-t3.md
+    kit_rm .ai/issue-run-t3.md
     kit_rm .ai/design-t3.md
     return 0
   fi
@@ -660,12 +684,12 @@ install_night_run_t3() {
     --has t3code "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || rc=$?
   case "$rc" in
     0) ;;
-    3) kit_rm .ai/night-run-t3.md; kit_rm .ai/design-t3.md; return 0 ;;
+    3) kit_rm .ai/issue-run-t3.md; kit_rm .ai/design-t3.md; return 0 ;;
     2) return 0 ;;  # Profil nieczytelny, niejednoznaczny lub bez PyYAML: karta bez zmian (ostrzeżenie wypisał Python)
     *) echo "  ! nie ustalono t3code (kod $rc) — karta T3 bez zmian" >&2; return 0 ;;
   esac
-  copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/t3.md" "$TARGET/.ai/night-run-t3.md"
-  echo "  + .ai/night-run-t3.md (karta transportu T3 /kit-ai:night-run)"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/issue-run/t3.md" "$TARGET/.ai/issue-run-t3.md"
+  echo "  + .ai/issue-run-t3.md (karta transportu T3 /kit-ai:issue-run)"
   # Cel claude (#658): karta komend designu tylko dla Claude.
   copy_prefixed claude "$KIT_ROOT/templates/shared/design/t3.md" "$TARGET/.ai/design-t3.md"
   echo "  + .ai/design-t3.md (karta transportu T3 komend designu)"
@@ -694,16 +718,18 @@ prune_kit_skill_dir() {
 
 # Pliki agentów pominiętych przez Tier — po nazwie, we wszystkich formatach klientów
 # (mapa 1:1 z copy_shared_agents / render_agent_commands / install_codex_agents).
-# Tier zmieniony na `none` = agenci znikają przy reload.
+# Tier zmieniony na `none` = agenci znikają przy reload. RETIRED_AGENTS: agenci wycofani z szablonów
+# (#755: night-run-ticket → issue-run-ticket) — ich stare kopie też znikają.
+RETIRED_AGENTS="night-run-ticket"
 prune_tier_agents() {
   local name
-  for name in $SKIPPED_AGENTS; do
+  for name in $SKIPPED_AGENTS $RETIRED_AGENTS; do
     rm -f "$TARGET/.claude/agents/$name.md" \
       "$TARGET/.cursor/agents/$name.md" "$TARGET/.kiro/agents/$name.md" \
       "$TARGET/.github/prompts/$name.prompt.md" "$TARGET/.kilocode/workflows/$name.md" \
       "$TARGET/.agents/workflows/$name.md" "$TARGET/.opencode/commands/kit-ai/$name.md"
     prune_kit_skill_dir "$TARGET/.claude/skills/kit-ai/skills/$name" 1
-    rm -rf "$TARGET/.codex/skills/$name" "$TARGET/.agents/skills/$name"
+    rm -rf "${TARGET:?}/.codex/skills/$name" "${TARGET:?}/.agents/skills/$name"
   done
 }
 
@@ -714,14 +740,15 @@ prune_tier_agents() {
 # gdy migracja jest niepewna, plik zostaje, a reload wypisuje jedną linię z trybem naprawy (#266).
 # Na stdout: komunikat migracji albo ostrzeżenie (ścieżka „utworzono” należy do bash).
 copy_bugbot_md() {
-  SRC="$KIT_ROOT/templates/cursor/BUGBOT.md" \
+  local src="$KIT_ROOT/templates/cursor/BUGBOT.md" script="$KIT_ROOT/scripts/bugbot_md.py"
+  SRC="$src" \
     DEST="$1" \
     LABEL="${2:-BUGBOT.md}" \
     TIERS="$PROFILE_TIERS" \
     KIT_ROOT="$KIT_ROOT" \
     OVERLAY="$TARGET/.ai/project.md" \
     CHECK_ONLY="${CHECK_ONLY:-}" \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py"
+    "$PYTHON_BIN" "$script"
 }
 
 # Exit 0, gdy plik to nietknięty render BUGBOT.md kita — wtedy wolno go usunąć.
@@ -786,7 +813,7 @@ prune_shared_skills() {
   [[ -d "$dest_dir" ]] || return 0
   for skill in "$SHARED_SKILLS"/*/; do
     [[ -d "$skill" ]] || continue
-    rm -rf "$dest_dir/$(basename "$skill")"
+    rm -rf "${dest_dir:?}/$(basename "$skill")"
   done
   rmdir "$dest_dir" 2>/dev/null || true
 }
@@ -797,16 +824,16 @@ prune_shared_skills() {
 # Blok `kit:brief` (#307) dostaje brief wyrenderowany z Profilu i overlayu — ten sam,
 # który serwer MCP wkłada w swoje instructions.
 install_agenty_md_once() {
-  local existed=0
+  local existed=0 src="$KIT_ROOT/templates/AGENTS.md" script="$KIT_ROOT/scripts/bugbot_md.py"
   [[ -f "$TARGET/AGENTS.md" ]] && existed=1
-  SRC="$KIT_ROOT/templates/AGENTS.md" \
+  SRC="$src" \
     DEST="$TARGET/AGENTS.md" \
     LABEL="AGENTS.md" \
     BLOCK="agents" \
     KIT_ROOT="$KIT_ROOT" \
     BRIEF="${BRIEF_FILE:-}" \
     BRIEF_RULES="${BRIEF_RULES_FILE:-}" \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py"
+    "$PYTHON_BIN" "$script"
   if [[ "$existed" -eq 0 ]]; then
     echo "  + AGENTS.md"
   fi
@@ -814,12 +841,13 @@ install_agenty_md_once() {
 
 # Exit 0, gdy AGENTS.md to nietknięty render szablonu kita (brief dowolny) — wolno go usunąć.
 agents_pristine() {
-  SRC="$KIT_ROOT/templates/AGENTS.md" \
+  local src="$KIT_ROOT/templates/AGENTS.md" script="$KIT_ROOT/scripts/bugbot_md.py"
+  SRC="$src" \
     DEST="$TARGET/AGENTS.md" \
     BLOCK="agents" \
     KIT_ROOT="$KIT_ROOT" \
     CHECK_ONLY=1 \
-    "$PYTHON_BIN" "$KIT_ROOT/scripts/bugbot_md.py" >/dev/null
+    "$PYTHON_BIN" "$script" >/dev/null
 }
 
 # Brief projektu (#307): jedno źródło z resolverem — czyta Profil i overlay, a wynik
@@ -1228,8 +1256,11 @@ remove_kit() {
     --remove-hook "$TARGET" || true
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
     --remove "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || true
+  kit_rm .ai/issue-run-reference.md
   kit_rm .ai/night-run-watchdog.sh
   kit_rm .ai/night-run-t3.md
+  kit_rm .ai/night-run-reference.md
+  kit_rm .ai/issue-run-t3.md
   kit_rm .ai/design-t3.md
   kit_rm "$DESIGN_HANDOFF"
   echo ""
@@ -1310,6 +1341,7 @@ for c in "${CLIENTS_LIST[@]}"; do
 done
 
 install_headless
+install_night_run_reference
 install_night_run_watchdog
 install_night_run_t3
 install_design_handoff
@@ -1364,17 +1396,41 @@ install_integrations
 KIT_COPIES_JSON="$(KIT_WORKSPACE="$WORKSPACE_PATH" PYTHONPATH="$KIT_ROOT/src" \
   "$PYTHON_BIN" -m guides.kit_copies stamp "$TARGET" "$KIT_RUN_MARK")" || KIT_COPIES_JSON="{}"
 rm -f "$KIT_RUN_MARK"
-cat > "$TARGET/.ai/.kit-bootstrap.json" <<JSON
-{
-  "kit_commit": "${KIT_COMMIT}",
-  "kit_from": "${FROM_SRC}",
-  "kit_version": "${KIT_VERSION:-}",
-  "bootstrapped_at": "${BOOTSTRAPPED_AT}",
-  "language": "${LANGUAGE}",
-  "clients": "${CLIENTS_ARG}",
-  "copies": ${KIT_COPIES_JSON}
+KIT_COMMIT="$KIT_COMMIT" \
+FROM_SRC="$FROM_SRC" \
+KIT_VERSION="${KIT_VERSION:-}" \
+BOOTSTRAPPED_AT="$BOOTSTRAPPED_AT" \
+LANGUAGE="$LANGUAGE" \
+CLIENTS_ARG="$CLIENTS_ARG" \
+KIT_COPIES_JSON="$KIT_COPIES_JSON" \
+"$PYTHON_BIN" - "$TARGET/.ai/.kit-bootstrap.json" <<'PY'
+import json
+import os
+import sys
+from pathlib import Path
+
+try:
+    copies = json.loads(os.environ.get("KIT_COPIES_JSON") or "{}")
+except json.JSONDecodeError:
+    copies = {}
+if not isinstance(copies, dict):
+    copies = {}
+
+stamp = {
+    "kit_commit": os.environ["KIT_COMMIT"],
+    "kit_from": os.environ["FROM_SRC"],
+    "kit_version": os.environ["KIT_VERSION"],
+    "bootstrapped_at": os.environ["BOOTSTRAPPED_AT"],
+    "language": os.environ["LANGUAGE"],
+    "clients": os.environ["CLIENTS_ARG"],
+    "copies": copies,
 }
-JSON
+Path(sys.argv[1]).write_text(
+    json.dumps(stamp, indent=2, ensure_ascii=False) + "\n",
+    encoding="utf-8",
+    newline="\n",
+)
+PY
 echo "  + .ai/.kit-bootstrap.json (stamp dla check_kit_status)"
 
 warn_tracked_machine_files

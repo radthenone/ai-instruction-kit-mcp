@@ -1,6 +1,6 @@
 ---
 mode: "agent"
-description: "Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use after „zrobione”. Wywołuj jako /review-tests."
+description: "Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use when /review-tests, użytkownik mówi „zrobione” lub „przetestowane”, albo trzeba potwierdzić przejście testów przed merge. Wywołuj jako /review-tests."
 ---
 
 Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od języka wejścia.

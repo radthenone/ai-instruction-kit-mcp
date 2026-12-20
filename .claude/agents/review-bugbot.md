@@ -2,6 +2,7 @@
 name: review-bugbot
 description: "Manualny odpowiednik Cursor BugBota — stosuje reguły z BUGBOT.md do bieżącego diffa. Use when brak dostępu do natywnego Cursor BugBot (Claude, Codex, inne klienty), przed push. Wywołuj jako /kit-ai:review-bugbot."
 readonly: true
+disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: claude-opus-5-5
 effort: medium
 ---
@@ -56,7 +57,7 @@ Jeśli pracujesz na branchu feature: `git diff <base>...HEAD` (baza z `git-branc
 
 `BUGBOT.md` to zwykły markdown z regułami w stylu "If \<warunek\>: Add a blocking/non-blocking finding \<tekst\>". Przeczytaj plik, dla każdej reguły sprawdź warunek względem zmienionych plików/diffa, dodaj finding do tabeli jeśli warunek spełniony.
 
-Nie wymyślaj reguł spoza pliku — trzymaj się dosłownie tego co tam napisane. Jeśli reguła odwołuje się do komendy (np. `task ovral:generate`, `python -m unittest discover`) — podaj ją w kolumnie Finding, nie uruchamiaj sam.
+Nie wymyślaj reguł spoza pliku — trzymaj się dosłownie tego co tam napisane. Jeśli reguła odwołuje się do komendy (np. `task orval:generate`, `python -m unittest discover`) — podaj ją w kolumnie Finding, nie uruchamiaj sam.
 
 ### 4. Sekrety (zawsze, niezależnie od BUGBOT.md)
 

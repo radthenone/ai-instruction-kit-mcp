@@ -165,9 +165,6 @@
     "workflow-pack"
   ],
   "managedFiles": [
-    ".claude/skills/ai-instruction-kit-mcp/SKILL.md",
-    ".agents/skills/ai-instruction-kit-mcp/SKILL.md",
-    ".agents/skills/ai-instruction-kit-mcp/agents/openai.yaml",
     ".claude/identity.json",
     ".codex/config.toml",
     ".codex/AGENTS.md",
@@ -178,9 +175,6 @@
   ],
   "packageFiles": {
     "runtime-core": [
-      ".claude/skills/ai-instruction-kit-mcp/SKILL.md",
-      ".agents/skills/ai-instruction-kit-mcp/SKILL.md",
-      ".agents/skills/ai-instruction-kit-mcp/agents/openai.yaml",
       ".claude/identity.json",
       ".codex/config.toml",
       ".codex/AGENTS.md",
@@ -192,9 +186,6 @@
   },
   "moduleFiles": {
     "runtime-core": [
-      ".claude/skills/ai-instruction-kit-mcp/SKILL.md",
-      ".agents/skills/ai-instruction-kit-mcp/SKILL.md",
-      ".agents/skills/ai-instruction-kit-mcp/agents/openai.yaml",
       ".claude/identity.json",
       ".codex/config.toml",
       ".codex/AGENTS.md",
@@ -205,21 +196,6 @@
     ]
   },
   "files": [
-    {
-      "moduleId": "runtime-core",
-      "path": ".claude/skills/ai-instruction-kit-mcp/SKILL.md",
-      "description": "Repository-specific Claude Code skill generated from git history."
-    },
-    {
-      "moduleId": "runtime-core",
-      "path": ".agents/skills/ai-instruction-kit-mcp/SKILL.md",
-      "description": "Codex-facing copy of the generated repository skill."
-    },
-    {
-      "moduleId": "runtime-core",
-      "path": ".agents/skills/ai-instruction-kit-mcp/agents/openai.yaml",
-      "description": "Codex skill metadata so the repo skill appears cleanly in the skill interface."
-    },
     {
       "moduleId": "runtime-core",
       "path": ".claude/identity.json",
@@ -259,14 +235,12 @@
   "workflows": [],
   "adapters": {
     "claudeCode": {
-      "skillPath": ".claude/skills/ai-instruction-kit-mcp/SKILL.md",
       "identityPath": ".claude/identity.json",
       "commandPaths": []
     },
     "codex": {
       "configPath": ".codex/config.toml",
-      "agentsGuidePath": ".codex/AGENTS.md",
-      "skillPath": ".agents/skills/ai-instruction-kit-mcp/SKILL.md"
+      "agentsGuidePath": ".codex/AGENTS.md"
     }
   }
 }

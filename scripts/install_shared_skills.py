@@ -28,7 +28,8 @@ import shutil
 import sys
 from pathlib import Path
 
-from command_prefix import read_values, resolve
+from command_prefix import filter_client_blocks, read_values, resolve, skill_prefix_for
+from frontmatter import parse_frontmatter
 from render_agent_commands import DEST_SUFFIX, RENDERERS
 
 MANIFEST = Path(__file__).resolve().parents[1] / "manifest.yaml"
@@ -66,49 +67,6 @@ RENAMED_SKILLS = {
 }
 
 
-def parse_frontmatter(text: str) -> tuple[dict[str, str], str]:
-    """Frontmatter skilla → (pola, treść).
-
-    Własny parser zamiast tego z render_agent_commands, bo skille używają
-    składanych bloków YAML (`description: >-` i wcięte linie pod spodem) —
-    parser liniowy `key: value` zwróciłby dla nich dosłowne ">-".
-    """
-    lines = text.splitlines(keepends=True)
-    if not lines or lines[0].strip() != "---":
-        raise ValueError("brak frontmatter")
-    end = next((i for i in range(1, len(lines)) if lines[i].strip() == "---"), None)
-    if end is None:
-        raise ValueError("niedomknięty frontmatter")
-
-    meta: dict[str, str] = {}
-    key: str | None = None
-    folded: list[str] = []
-    for line in lines[1:end]:
-        stripped = line.strip()
-        if key is not None and (line.startswith((" ", "\t")) or not stripped):
-            if stripped:
-                folded.append(stripped)
-            continue
-        if key is not None:
-            meta[key] = " ".join(folded).strip()
-            key, folded = None, []
-        if ":" not in line:
-            continue
-        name, _, val = line.partition(":")
-        name, val = name.strip(), val.strip()
-        if val in (">", ">-", "|", "|-"):
-            key, folded = name, []
-        else:
-            meta[name] = val
-    if key is not None:
-        meta[key] = " ".join(folded).strip()
-
-    body = "".join(lines[end + 1 :])
-    while body.startswith("\n"):
-        body = body[1:]
-    return meta, body
-
-
 def iter_skills(src_dir: Path) -> list[Path]:
     """Katalogi skilli w źródle — po jednym SKILL.md, w kolejności alfabetycznej."""
     return sorted(p.parent for p in src_dir.glob("*/SKILL.md"))
@@ -136,6 +94,28 @@ def _remove_link(path: Path) -> None:
         path.unlink()
 
 
+def _resolve_for_client(raw: str, client: str) -> str:
+    """Podstaw placeholdery prefiksu i odfiltruj bloki klienta dla ``client``."""
+    sigil, namespace, name_prefix = "/", "", ""
+    if MANIFEST.is_file():
+        try:
+            sigil, namespace, name_prefix = read_values(MANIFEST, client)
+        except ValueError:
+            pass
+    text = raw
+    if "@KIT_" in text:
+        text = resolve(
+            text,
+            sigil=sigil,
+            namespace=namespace,
+            name_prefix=name_prefix,
+            skill_prefix=skill_prefix_for(client, sigil, namespace),
+        )
+    if client != "shared" and ("<!-- clients" in text or "<!-- /clients" in text):
+        text = filter_client_blocks(text, client)
+    return text
+
+
 def install_native(skill_dir: Path, dest_dir: Path, client: str = "shared") -> None:
     dest = dest_dir / skill_dir.name
     if _is_link(dest):
@@ -143,32 +123,19 @@ def install_native(skill_dir: Path, dest_dir: Path, client: str = "shared") -> N
     elif dest.exists():
         shutil.rmtree(dest)
     shutil.copytree(skill_dir, dest)
-    if MANIFEST.is_file():
-        try:
-            sigil, namespace, name_prefix = read_values(MANIFEST, client)
-        except ValueError:
-            sigil, namespace, name_prefix = "/", "", ""
-        for p in dest.rglob("*.md"):
-            if p.is_file():
-                raw = p.read_text(encoding="utf-8")
-                if "@KIT_" in raw:
-                    p.write_text(
-                        resolve(raw, sigil=sigil, namespace=namespace, name_prefix=name_prefix),
-                        encoding="utf-8",
-                        newline="\n",
-                    )
+    for p in dest.rglob("*.md"):
+        if p.is_file():
+            raw = p.read_text(encoding="utf-8")
+            resolved = _resolve_for_client(raw, client)
+            if resolved != raw:
+                p.write_text(resolved, encoding="utf-8", newline="\n")
 
 
 def install_degraded(skill_dir: Path, dest_dir: Path, fmt: str | None, client: str = "shared") -> None:
     src = skill_dir / "SKILL.md"
-    text = src.read_text(encoding="utf-8")
-    if MANIFEST.is_file():
-        try:
-            sigil, namespace, name_prefix = read_values(MANIFEST, client)
-        except ValueError:
-            sigil, namespace, name_prefix = "/", "", ""
-        if "@KIT_" in text:
-            text = resolve(text, sigil=sigil, namespace=namespace, name_prefix=name_prefix)
+    raw = src.read_text(encoding="utf-8")
+    target = client if client != "shared" else (fmt or "shared")
+    text = _resolve_for_client(raw, target)
     dropped = [name for name in BUNDLED_DIRS if (skill_dir / name).is_dir()]
     if dropped:
         print(

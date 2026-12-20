@@ -32,7 +32,7 @@ Blokuje `pwsh`, `powershell` i `cmd` uruchamiane z narzędzia Bash. Agent na Win
 
 ## subagent-remote-guard (Claude)
 
-Na każdym hoście blokuje narzędzia zdalne (`mcp__claude-code-remote__*`), gdy wywołuje je subagent. Powód: dialog zaufania zatrzymywał noc `/kit-ai:night-run`, a `archive_session` mógł zniszczyć sesję. Sesja główna nie jest objęta tą regułą.
+Na każdym hoście blokuje narzędzia zdalne (`mcp__claude-code-remote__*`), gdy wywołuje je subagent. Powód: dialog zaufania zatrzymywał noc `/kit-ai:issue-run`, a `archive_session` mógł zniszczyć sesję. Sesja główna nie jest objęta tą regułą.
 
 ## linters-guard (Claude)
 

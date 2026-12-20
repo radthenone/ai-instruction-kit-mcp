@@ -95,6 +95,24 @@ class TestLabelSet(unittest.TestCase):
         self.assertEqual(state, set(triage_names(KIT_ROOT).values()))
         self.assertEqual(set(STATE_LABELS), set(triage_names(KIT_ROOT)))
 
+    def test_wayfinder_labels_used_by_issue_tracker_exist(self) -> None:
+        """Każda etykieta `wayfinder:*` z sekcji Wayfinding trackera istnieje w `labels.tsv` (#705)."""
+        names = {label.name for label in read_label_set(KIT_ROOT)}
+        doc = (KIT_ROOT / "docs" / "agents" / "issue-tracker.md").read_text(encoding="utf-8")
+        self.assertIn("## Wayfinding operations", doc)
+        section = doc.split("## Wayfinding operations", 1)[1].split("\n## ", 1)[0]
+        used = {f"wayfinder:{token}" for token in re.findall(r"wayfinder:([a-z]+)", section)}
+        types = re.search(r"wayfinder:<type>`\s*\(([^)]*)\)", section)
+        if types is None:
+            self.fail("brak listy typów przy `wayfinder:<type>`")
+        used |= {f"wayfinder:{t}" for t in re.findall(r"`([a-z]+)`", types.group(1))}
+        expected = {
+            "wayfinder:map", "wayfinder:research", "wayfinder:prototype",
+            "wayfinder:grilling", "wayfinder:task",
+        }
+        self.assertLessEqual(expected, used)
+        self.assertLessEqual(used, names, f"etykiety spoza labels.tsv: {sorted(used - names)}")
+
     def test_create_task_mentions_needs_local_criteria_and_split(self) -> None:
         """Procedura create-task wymienia kryteria propozycji `needs-local` i podział z blocked_by."""
         text = (AGENTS / "create-task.md").read_text(encoding="utf-8")
@@ -150,13 +168,13 @@ class TestAgentsUseLabels(unittest.TestCase):
         self.assertNotIn("może nie być; sprawdzaj, nie zakładaj", text)
         self.assertIn("kit-ai labels --apply", text)
 
-    def test_night_run_queue_and_hand_back(self) -> None:
-        text = self._text("night-run.md")
-        self.assertIn("--label ready-for-agent", text)
+    def test_issue_run_queue_and_hand_back(self) -> None:
+        text = self._text("issue-run.md")
+        self.assertIn("kolejka `ready-for-agent`", text)
         self.assertIn("--remove-label ready-for-agent --add-label ready-for-human", text)
         self.assertIn("nazwy z `triage-labels.md` projektu, nie dosłownie", text)
-        self.assertIn("skipped: <etykieta>", text)
-        ticket_text = self._text("night-run-ticket.md")
+        self.assertIn("status=skipped", text)
+        ticket_text = self._text("issue-run-ticket.md")
         self.assertIn("AGENT-BRIEF", ticket_text)
 
     def test_kit_project_agents_offer_provisioning(self) -> None:

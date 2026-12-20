@@ -141,7 +141,10 @@ class RetroSkillSourceTests(unittest.TestCase):
         self.assertIn("znalezisk projektowych, uruchom `/kit-retro` w repo", kit_mode)
 
     def test_kit_mode_dedups_against_issues_in_every_state(self) -> None:
-        self.assertIn("otwartym albo zamkniętym", self.body)
+        """ADR-0017 + #706: otwarte i `wontfix` wyciszają zawsze; zwykłe zamknięte tylko sprzed zamknięcia."""
+        self.assertIn("wontfix` wyciszają propozycję na stałe", self.body)
+        self.assertIn("sygnały po zamknięciu", self.body)
+        self.assertIn("powrót regresji", self.body)
         self.assertNotIn("otwartych issue", self.body)
 
 

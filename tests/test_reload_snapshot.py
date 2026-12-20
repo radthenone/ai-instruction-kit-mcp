@@ -31,10 +31,10 @@ TESTS_DIR = Path(__file__).resolve().parent
 if str(TESTS_DIR) not in sys.path:
     # _shell i test_bootstrap leżą obok testu; `python -m unittest tests.<moduł>` ich sam nie znajdzie.
     sys.path.insert(0, str(TESTS_DIR))
-from _shell import is_ci
-from test_bootstrap import KIT_ROOT, _BootstrapTestCase
+from _shell import is_ci  # noqa: E402
+from test_bootstrap import KIT_ROOT, _BootstrapTestCase  # noqa: E402
 
-from guides import cli
+from guides import cli  # noqa: E402
 
 # Wspólny limit na install + reload razem; krótszy niż `timeout 300` z komendy testów.
 RELOAD_LIMIT_S = 240

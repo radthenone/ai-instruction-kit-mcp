@@ -33,7 +33,7 @@ If changed files include API schema, endpoints, routes, or models affecting API
 **and** the project uses Orval (`codegen: orval` in `.ai/project.profile.yaml`; MCP `get_codegen`):
 
 - Add a blocking bug unless the generated API client (`{{path:api-generated|@web/src/api/generated/}}` — key `api-generated:` or `codegen-output:` in `.ai/project.md` → `## Ścieżki`; defaults to `src/api/generated/` under `web:`) was regenerated.
-- Body: "Po zmianie kontraktu API uruchom `task ovral:generate` i commituj wygenerowany klient."
+- Body: "Po zmianie kontraktu API uruchom `task orval:generate` i commituj wygenerowany klient."
 
 If profile says `codegen: manual` or `codegen: none`: do **not** require Orval regeneration.
 <!-- /tier:client -->

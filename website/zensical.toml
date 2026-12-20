@@ -49,11 +49,12 @@ nav = [
   ] },
   { "Komendy" = [
     "komendy/przeglad.md",
+    "komendy/proces-od-issue-do-merge.md",
     "komendy/git.md",
     "komendy/review.md",
     "komendy/zadania-i-konfiguracja.md",
     "komendy/praca-nocna-i-headless.md",
-    "komendy/night-run.md",
+    "komendy/issue-run.md",
     "komendy/wave-run.md",
     "komendy/nauka-subagenty-narzedzia.md",
   ] },

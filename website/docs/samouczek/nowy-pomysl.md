@@ -195,13 +195,13 @@ Piszesz w T3 Code, a noc robi resztę. Karty i spec layoutu musisz mieć wcześn
 **Co robisz:** otwierasz nowy wątek w repo Lumen i piszesz:
 
 ```text
-/kit-ai:night-run #101 #102 #103 #104
+/kit-ai:issue-run #101 #102 #103 #104
 ```
 
 Wariant z [`/goal`](../start/narzedzia-zewnetrzne.md) kończy pracę, gdy noc skończy listę. Sędzia sprawdza warunek na podstawie transkryptu, więc warunek żąda dowodów:
 
 ```text
-/goal Wykonaj #101–#104 wg /kit-ai:night-run. Koniec, gdy w transkrypcie jest NIGHT-RUN REPORT, w którym każdy ticket ma: MERGED (wynik gh pr view --json state), needs-human (link do komentarza) albo skipped z powodem.
+/goal Wykonaj #101–#104 wg /kit-ai:issue-run. Koniec, gdy w transkrypcie jest ISSUE-RUN REPORT, w którym każdy ticket ma: MERGED (wynik gh pr view --json state), needs-human (link do komentarza) albo skipped z powodem.
 ```
 
 **Co się dzieje:** [orchestrator](../koncepcja/glosariusz.md) bierze issue z etykietą `ready-for-agent`, w kolejności [`blocked_by`](../koncepcja/glosariusz.md): najpierw #101, potem #102 i #103. Dla każdego ticketu uruchamia świeżego subagenta, który robi git-start, test-first, PR, review i merge. Problem zamiast pytania kończy się komentarzem [needs-human](../koncepcja/glosariusz.md) i noc idzie dalej. Zależne issue zatrzymanego ticketu dostaje needs-human z komentarzem „czeka na odpowiedzi z #N”, a noc idzie dalej z niezależnymi issue. Issue z `ready-for-human` albo `needs-info` noc pomija z wpisem w raporcie. Ticket #104 ma `needs-local`, więc na hoście `vps` noc go pomija z wpisem `skipped: needs-local`. Na hoście `local` bierze go normalnie.
@@ -210,11 +210,11 @@ Wariant z [`/goal`](../start/narzedzia-zewnetrzne.md) kończy pracę, gdy noc sk
 
 **Czemu nie inaczej:** jeden długi wątek na trzy issue zjada kontekst i gubi ślad między ticketami. Ręczne wykonanie wymaga Twojej obecności przy każdym teście i review.
 
-**Więcej:** [`/kit-ai:night-run`](../komendy/praca-nocna-i-headless.md#night-run), [`/goal`](../start/narzedzia-zewnetrzne.md).
+**Więcej:** [`/kit-ai:issue-run`](../komendy/praca-nocna-i-headless.md#issue-run), [`/goal`](../start/narzedzia-zewnetrzne.md).
 
 ### 9. Rano: raport i pominięcia
 
-**Co robisz:** czytasz [NIGHT-RUN REPORT](../koncepcja/glosariusz.md), czyli ostatnią wiadomość orchestratora, i sprawdzasz każdy wiersz tabeli:
+**Co robisz:** czytasz [ISSUE-RUN REPORT](../koncepcja/glosariusz.md), czyli ostatnią wiadomość orchestratora, i sprawdzasz każdy wiersz tabeli:
 
 - `MERGED`: PR jest zmergowany, a link prowadzi do raportu końcowego.
 - `needs-human → ready-for-human`: odpowiadasz na pytania z komentarza i zmieniasz etykietę.

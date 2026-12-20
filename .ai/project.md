@@ -21,11 +21,19 @@ Brak — repo nie ma pary backend + klient. Źródło prawdy: `codegen:` w
 
 ## Komendy
 
-- Testy lokalne i dla review: `uv run --no-sync python scripts/test_changed.py` + konkretne moduły `uv run python -m unittest tests.<moduł>`
+- Testy lokalne i dla review: `uv run --no-sync python scripts/test_changed.py` + konkretne moduły `uv run python -m unittest discover -s tests -p "test_<moduł>.py"`
 - Szybko: `uv run python -m unittest tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat`
 - Pełna suita: **NIE uruchamiać `unittest discover -s tests` lokalnie ani podczas review** (trwa ~15–20 min przez suity bash — pełną suitę weryfikuje wyłącznie CI na PR).
 
 Brak Taskfile i Dockera.
+
+## Bramki po ścieżkach
+
+`kit-ai gates --run` uruchamia je przed pushem (#754). Czerwona bramka kopii albo snapshotu:
+`uv run kit-ai reload .`, potem `KIT_UPDATE_SNAPSHOT=1 uv run python -m unittest discover -s tests -p "test_reload_snapshot.py"` (tylko host `local`) i osobny commit `chore:`.
+
+- `templates/**`, `manifest.yaml`, `scripts/**`, `modules/**`, `instructions/**`: `uv run python -m unittest discover -s tests -p "test_reload_snapshot.py" && uv run python -m unittest discover -s tests -p "test_generated_artifacts.py"`
+- `src/**/*.py`, `tests/**/*.py`, `scripts/**/*.py`: `uv run --no-sync ruff check . && uv run --no-sync ty check`
 
 ## Lockfile (weryfikacja wersji)
 

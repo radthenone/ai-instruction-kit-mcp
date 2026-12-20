@@ -97,8 +97,12 @@ Gdy wynik skanu nie ma Znalezisk, podajesz tylko `Retro: 0 znalezisk.`
 
 1. Uruchom `kit-ai retro report` w repo kita. Komenda czyta zapisy z cache każdego repo, grupuje
    znaleziska po `fingerprint`, stosuje progi (co najmniej 3 sesje albo 2 repo) i pomija te,
-   których marker `<!-- retro-fingerprint: … -->` jest już w issue, otwartym albo zamkniętym
-   (ADR-0017). Zamknięte issue, także odrzucone, wycisza propozycję na stałe.
+   których marker `<!-- retro-fingerprint: … -->` jest już w issue (ADR-0017, #706). Otwarte issue
+   oraz zamknięte z etykietą `wontfix` wyciszają propozycję na stałe. Zwykłe zamknięte issue
+   wycisza tylko sygnały sprzed zamknięcia (`scanned_at` nie późniejszy niż `closed_at` issue;
+   brak znanego `scanned_at` liczy się jak „sprzed zamknięcia”) — sygnały po zamknięciu, np. z nowszego
+   `kit_sha`, oznaczają powrót regresji i propozycja wraca do raportu. Ograniczenie: `scanned_at` to czas skanu,
+   nie sygnału — ponowny skan sesji sprzed zamknięcia po zamknięciu wygląda jak regresja (ADR-0017).
 2. Każdą propozycję klasyfikujesz jak w sekcji Kategorie. Dowód bierz z `evidence`, `replay`
    i `kit` (commit kita z chwili skanu). Przy sprzeczności czytasz zapis sesji jak w punkcie 3
    z Wejścia. Starszy `kit` przy `replay=deny` oznacza, że problem mógł już zniknąć: „do
@@ -120,8 +124,8 @@ Zmianę w projekcie robi `/kit-ai:kit-project-edit` po lokalnym `/kit-retro` w t
 - Skill nie zakłada issue i nie pisze w GitHubie. Każda poprawka to Propozycja, którą człowiek
   akceptuje przed jakimkolwiek zapisem (karty robi `/kit-ai:create-task` albo `/kit-ai:kit-project-edit`;
   w trybie `--kit` tylko `/kit-ai:create-task`).
-  Jedynym kontaktem z GitHubem jest odczyt issue (w każdym stanie) przez `kit-ai retro report`
-  w trybie `--kit`.
+  Jedynym kontaktem z GitHubem jest odczyt issue (w każdym stanie, ze stanem, etykietami
+  i `closed_at`) przez `kit-ai retro report` w trybie `--kit`.
 - Dane zamaskowane zostają zamaskowane. Nie odtwarzaj sekretów, adresów e-mail ani ścieżek
   domowych, nawet gdy je widzisz w zapisie sesji.
 - Nie wysyłasz treści sesji na zewnątrz: bez zapytań sieciowych i bez wklejania fragmentów do

@@ -1,0 +1,23 @@
+# Changelog
+
+Format na podstawie [Keep a Changelog](https://keepachangelog.com/pl/1.1.0/),
+a wersjonowanie — [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+Wersja w tagu `vX.Y.Z` musi zgadzać się z polem `version` w `pyproject.toml`
+(jedyne źródło wersji; patrz też `src/guides/__init__.py`).
+
+## [Unreleased]
+
+### Dodane
+
+- Podstawowe pliki OSS: `LICENSE` (MIT), `SECURITY.md`, `CONTRIBUTING.md`
+  i `CODE_OF_CONDUCT.md` (wykrywa je GitHub Community).
+- Metadane licencji i projektu w `pyproject.toml` (`license`, `authors`,
+  `urls`, `classifiers`) — zbudowane koło ma pole `License` w `METADATA`.
+- Workflow `release.yml`: tag `v*` buduje koło i tworzy GitHub Release
+  (bez publikacji na PyPI; instalacja: `uv tool install git+…@vX.Y.Z`).
+
+## [0.1.0]
+
+Pierwsze wydanie serwera MCP `kit-ai-mcp` i CLI `kit-ai`: modułowe instrukcje
+per Tier (`backend`/`web`/`mobile`), bootstrap projektów klientów AI, guardy
+hooków oraz procedury `git-*`/`review-*`.

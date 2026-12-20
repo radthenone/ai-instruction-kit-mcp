@@ -274,7 +274,7 @@ w adapterze/tasku wokół wywołania serializera, jeśli obejmuje wiele kroków.
   endpointach wrażliwych.
 - Filtrowanie: `django-filter`, `OrderingFilter`.
 - Po zmianie serializera/viewsetu/URL: `backend/src/schema.yaml` →
-  `task ovral:generate` → `task lints:frontend:typecheck`.
+  `task orval:generate` → `task lints:frontend:typecheck`.
 
 ## Obsługa błędów i format odpowiedzi
 
@@ -378,7 +378,7 @@ Nie pisz osobnych testów dla cienkiego wrappera `service → serializer.save()`
 ## Kontrola jakości
 
 - `task lints:backend:ruff:check`, `task lints:backend:typecheck`.
-- Po zmianie API: `task ovral:generate`, `task lints:frontend:typecheck`.
+- Po zmianie API: `task orval:generate`, `task lints:frontend:typecheck`.
 
 ## Antywzorce — czego nie robić
 

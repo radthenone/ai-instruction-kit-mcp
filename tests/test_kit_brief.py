@@ -2,7 +2,6 @@
 
 from __future__ import annotations
 
-import json
 import os
 import shutil
 import subprocess
@@ -59,8 +58,8 @@ class TestKitBrief(unittest.TestCase):
 
         instructions = server.build_instructions(resolved)
 
-        self.assertRegex(instructions, r"Zadanie kodowe:\*\*.*src/.*tests/")
-        self.assertRegex(instructions, r"Zadanie proceduralne:\*\*.*git-\*.*review-\*.*night-run")
+        self.assertRegex(instructions, r"Zadanie kodowe:\*\*.*plików projektu.*kod, testy")
+        self.assertRegex(instructions, r"Zadanie proceduralne:\*\*.*git-\*.*review-\*.*issue-run")
 
         self.assertRegex(instructions, r"pierwszą edycją.*get_overlay")
         self.assertRegex(instructions, r"`get_bundle` gdy brief wskazuje moduł")
@@ -84,8 +83,8 @@ class TestKitBrief(unittest.TestCase):
         instructions = server.build_instructions(resolved)
 
         self.assertIn("## Task classification and MCP rules (#307, #324)", instructions)
-        self.assertRegex(instructions, r"Coding task:\*\*.*src/.*tests/")
-        self.assertRegex(instructions, r"Procedural task:\*\*.*git-\*.*review-\*.*night-run")
+        self.assertRegex(instructions, r"Coding task:\*\*.*project files.*code, tests")
+        self.assertRegex(instructions, r"Procedural task:\*\*.*git-\*.*review-\*.*issue-run")
         self.assertIn("get_overlay", instructions)
         self.assertIn("in English", instructions)
         self.assertNotIn("Zadanie kodowe", instructions)
@@ -134,7 +133,7 @@ class TestKitBrief(unittest.TestCase):
         self.assertIn("Host: `vps`", output)
         self.assertIn("get_overlay", output)
         self.assertIn("Args/Returns", output)
-        self.assertIn("src/", output)
+        self.assertIn("plików projektu", output)
         self.assertIn("git-*", output)
         self.assertIn("lockfile-only", output)
 
@@ -194,7 +193,7 @@ class TestKitBrief(unittest.TestCase):
 
         bare_re = re.compile(
             r"(?<![A-Za-z0-9_.\-/])/(?:git-|review-|create-task|create-skill|"
-            r"kit-project-|teacher-|subagent-|night-run|headless|cleanup|issue-stats|pr-stats|compact)"
+            r"kit-project-|teacher-|subagent-|night-run|issue-run|wave-run|headless|cleanup|issue-stats|pr-stats|compact)"
         )
 
         agents_template = (KIT_ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8")

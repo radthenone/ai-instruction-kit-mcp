@@ -2,6 +2,7 @@
 name: review-architecture
 description: "Reviewer architektury monorepo. Use when zmiana dotyka kontraktu API, struktury monorepo lub wzorca capability-provider. Wywołuj jako /kit-ai:review-architecture."
 readonly: true
+disallowedTools: Write, Edit, MultiEdit, NotebookEdit
 model: claude-opus-5-5
 effort: medium
 ---
@@ -43,7 +44,7 @@ Jesteś reviewerem architektury tego repo.
 ### Sprawdzaj w diffie
 
 - zgodność z capability-provider / monorepo-layout z bundle;
-- zmiana kontraktu API przy `codegen: orval` bez regeneracji klienta (task z overlay, np. `ovral:generate`);
+- zmiana kontraktu API przy `codegen: orval` bez regeneracji klienta (task z overlay, np. `orval:generate`);
 - logika biznesowa przeciekająca do klienta;
 - brak separacji platform (backend / web / mobile) w kodzie wspólnym.
 

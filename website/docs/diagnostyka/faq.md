@@ -39,7 +39,7 @@ Poza projektem, w katalogu cache:
 
 - `~/.cache/kit-ai/headless/<repo>/`: logi wykonawców headless,
 - `~/.cache/kit-ai/retro/<repo>/`: wyniki analizy sesji,
-- `~/.cache/night-run-<repo>-<data>/`: kontekst nocy.
+- `~/.cache/issue-run-<repo>-<data>/`: kontekst nocy.
 
 ## Które klienty są zweryfikowane na żywo?
 
@@ -47,7 +47,7 @@ Formaty VS Code, Kilo, Antigravity i opencode oparte są na dokumentacji z sierp
 
 ## Czy kit wymaga GitHuba?
 
-Procedury issue i PR (`git-*`, `create-task`, `night-run`) używają `gh`. Bez `gh` działa reszta: instrukcje, review i konfiguracja.
+Procedury issue i PR (`git-*`, `create-task`, `issue-run`) używają `gh`. Bez `gh` działa reszta: instrukcje, review i konfiguracja.
 
 ## Co zrobić po aktualizacji kita?
 

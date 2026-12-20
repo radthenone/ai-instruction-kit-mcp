@@ -1,0 +1,44 @@
+name: Release
+
+# Tag vX.Y.Z -> GitHub Release z kołem. Bez PyPI: instalacja zostaje przez
+# `uv tool install git+...@vX.Y.Z` (zob. CONTRIBUTING.md, sekcja "Wydanie").
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@d4b2f3b6ecc6e67c4457f6d3e41ec42d3d0fcb86 # v5
+        with:
+          enable-cache: true
+
+      # Jedyne źródło wersji to pyproject.toml; tag musi sie z nia zgadzac.
+      - name: Verify tag matches pyproject version
+        run: |
+          uv run --no-project python - <<'PY'
+          import os, tomllib
+          from pathlib import Path
+
+          tag = os.environ["GITHUB_REF_NAME"]
+          version = tomllib.loads(Path("pyproject.toml").read_text(encoding="utf-8"))["project"]["version"]
+          assert tag == f"v{version}", f"tag {tag} != v{version}"
+          print(tag, "OK")
+          PY
+
+      - name: Build wheel and sdist
+        run: uv build
+
+      - name: Create GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: gh release create "$GITHUB_REF_NAME" dist/* --verify-tag --generate-notes --title "$GITHUB_REF_NAME"

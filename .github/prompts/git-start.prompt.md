@@ -109,7 +109,7 @@ git status -sb
 PREV_BRANCH=$(git branch --show-current)
 ```
 
-Baza (ta sama reguła w `/git-start`, `/git-check`, `/git-end`, `/night-run`): linia `base: <gałąź>`
+Baza (ta sama reguła w `/git-start`, `/git-check`, `/git-end`, `/issue-run`): linia `base: <gałąź>`
 w `.ai/project.md`, jeśli jest; inaczej `dev` tylko wtedy, gdy `origin/dev` istnieje i **nie jest
 w tyle** za gałęzią domyślną (nie jest jej ścisłym przodkiem); inaczej gałąź domyślna repo.
 Gdy ostatnie scalone PR-y szły gdzie indziej — jedna linijka ostrzeżenia, wybór bez zmian.
@@ -207,7 +207,7 @@ użytkownika. Komenda pada na braku scope `project` → pomiń krok i jedna lini
 ### 2–3. Branch
 
 Aktywny branch issue: `PREV_BRANCH` ma już postać `<typ>/<N>-…` dla tego `N` (np. worktree
-T3 Code przemianowane przez `/night-run`) → zostań na nim, nie twórz nowego brancha,
+T3 Code przemianowane przez `/issue-run`) → zostań na nim, nie twórz nowego brancha,
 bez `startedFrom` (wskazywałby na ten sam branch). Pozostałe przypadki jak niżej.
 
 Czysty tree + issue: `gh issue develop N --name "…" --base <baza> --checkout`.  

@@ -14,13 +14,24 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+def _collect_block(lines: list[str], start_idx: int) -> str:
+    block = [lines[start_idx]]
+    for line in lines[start_idx + 1 :]:
+        if line == "" or line.startswith(("   - ", "   ## ", "3. ", "   ```")):
+            break
+        block.append(line)
+    return "\n".join(block)
+
+
 def _bullet(lines: list[str], prefix: str) -> str:
-    return next(line for line in lines if line.startswith(prefix))
+    idx = next(i for i, line in enumerate(lines) if line.startswith(prefix))
+    return _collect_block(lines, idx)
 
 
 def _report_item(lines: list[str], heading: str) -> str:
     start = lines.index(heading)
-    return next(line for line in lines[start + 1 :] if line.startswith("   - "))
+    idx = next(i for i in range(start + 1, len(lines)) if lines[i].startswith("   - "))
+    return _collect_block(lines, idx)
 
 
 class TestDesignAuditVisualRoute(unittest.TestCase):

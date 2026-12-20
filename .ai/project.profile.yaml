@@ -21,14 +21,8 @@ overlays:
 
 agents:
   light: cleanup,git-check,git-commit,git-end,git-start,headless,issue-stats,pr-stats
-  standard: create-skill,create-task,kit-project-begin,kit-project-edit,night-run,night-run-ticket,subagent-backend,subagent-frontend,teacher-agent,teacher-architecture,teacher-backend,teacher-frontend,review-council,design-link,design-audit,design-spec,design-files,wave-run
+  standard: create-skill,create-task,kit-project-begin,kit-project-edit,night-run,subagent-backend,subagent-frontend,teacher-agent,teacher-architecture,teacher-backend,teacher-frontend,review-council,design-link,design-audit,design-spec,design-files,wave-run,issue-run,issue-run-ticket
   heavy: review-architecture,review-backend,review-bugbot,review-edge,review-frontend,review-security,review-tests,review-ui
-
-night-run:
-  clean-slate:
-    provider: claudeAgent
-    model: claude-opus-5-5
-    effort: high
 
 targets:
   claude:

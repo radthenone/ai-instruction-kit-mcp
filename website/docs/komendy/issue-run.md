@@ -1,0 +1,101 @@
+# issue-run
+
+`/kit-ai:issue-run` przerabia listę issue bez człowieka, w nocy albo w dzień. Orkiestrator w głównym wątku deleguje każdy ticket do świeżej sesji `issue-run-ticket`, robi review zależne od rozmiaru, merguje po zielonym CI i kończy raportem `ISSUE-RUN REPORT`. `/kit-ai:night-run` to dawna nazwa i działa jako alias.
+
+Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybudzenia, raport, bramki), liczy CLI `kit-ai run` i `kit-ai gates`. Procedura w prozie zostaje krótka, więc każda tura agenta jest tania i przewidywalna.
+
+## Przykłady
+
+```text
+/kit-ai:issue-run #150 #151 #152
+/kit-ai:issue-run                                  # kolejka ready-for-agent
+/kit-ai:issue-run #150 #151 bez merge              # same PR-y, merge robisz Ty
+/kit-ai:issue-run #150 review: target claude.heavy # mocniejsze review dla wszystkich
+/kit-ai:issue-run #150 #151 ctx: b                 # druga, równoległa noc w tym samym repo
+/kit-ai:issue-run #150 godzin: 4                   # sufit 4 h zamiast 8 h
+```
+
+| Argument | Działanie |
+| --- | --- |
+| `#N …` | lista issue; bez listy kolejka `ready-for-agent` |
+| `implementacja: target <klient>.<tier>` | model implementacji dla wszystkich ticketów (`--impl`) |
+| `review: target <klient>.<tier>` / `review: none` | review dla wszystkich ticketów (`--review`) |
+| `ctx: <sufiks>` | osobny katalog i stan dla równoległej nocy |
+| `godzin: <H>` / `bez-limitu: on` | sufit nocy (domyślnie 8 h) |
+| `bez merge` | PR-y zostają otwarte |
+
+Wolny tekst celu ma pierwszeństwo przed procedurą, np. `#155 bez PDF`.
+
+## Rozmiar ticketu
+
+Etykieta `size:` (nadaje ją `create-task`) decyduje o review. Model implementacji nie słabnie dla małych ticketów, bo słabszy model robi więcej tur i więcej błędów. Oszczędność bierze się z mniejszej liczby delegacji.
+
+| `size:` | Implementacja | Review |
+| --- | --- | --- |
+| `S` | `targets.<klient>.standard` | brak agenta; sesja ticketu sprawdza kryteria i `kit-ai gates` |
+| `M` | `targets.<klient>.standard` | jedno review na `standard` |
+| `L` | `targets.<klient>.standard` | review na `heavy` (`review-bugbot` + `review-security` albo `review-edge`) |
+
+Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule albo ścieżkach, albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Mapowanie zmienia blok `sizes:` w Profilu:
+
+```yaml
+sizes:
+  M: { review: heavy }
+  S: { implement: heavy }
+```
+
+## Łańcuch na ticket
+
+1. `kit-ai run start` — plan (baza, host, kolejność po `blocked_by`, pominięcia z powodem, model i zapasowy łańcuch z `targets`) i katalog stanu `~/.cache/issue-run-<repo>-<data>/`.
+2. Sesja ticketu: branch `<typ>/<N>-<slug>`, test-first, commit po każdym zielonym kroku, tabela Spec z kryteriów issue, `kit-ai gates --run`.
+3. Review (M, L): do sesji wracają tylko potwierdzone High/Medium. Low, niepewne i spoza zakresu idą do body PR. **Z uwag review nie powstają nowe issue.**
+4. PR i CI: maks. 2 rundy poprawek po review i 2 po czerwonym CI.
+5. Merge po zielonym CI, gdy `kit-ai gates` pozwala na auto-merge (ścieżki auth, ACL, płatności, migracji, workflowów CI, guardów kita i `.env*` zawsze czekają na człowieka) i żaden wiersz Spec nie jest `niespełnione`. Komentarz `## Final report (issue-run) — #N` na PR, zamknięcie issue.
+6. Na końcu `kit-ai run report` jako ostatnia wiadomość.
+
+`needs-human` dostaje issue tylko z zamkniętej listy powodów: niejasna specyfikacja, auth/ACL/migracje bez jasnego kryterium, wyczerpane rundy, utknięcie, brak targetu, bramka auto-merge, niespełniony Spec. Etykieta przechodzi z `ready-for-agent` na `ready-for-human`, zależne tickety są pomijane, niezależne idą dalej.
+
+## `kit-ai run` i `kit-ai gates`
+
+```text
+kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--review none]   # plan w JSON, nic nie zapisuje
+kit-ai run start #150 #151 [--ctx b] [--hours 8]                                    # start albo wznowienie
+kit-ai run show --ctx <katalog>                                                     # state.json
+kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null
+kit-ai run tick --ctx <katalog>                                                     # ok / stuck #N (k=…) / halt / koniec
+kit-ai run report --ctx <katalog>                                                   # ISSUE-RUN REPORT
+kit-ai gates [--run] [--format json]                                                # bramki po zmienionych ścieżkach + auto-merge
+```
+
+Bramki po ścieżkach opisujesz w overlayu (`.ai/project.md`):
+
+```markdown
+## Bramki po ścieżkach
+
+- `backend/**/*.py`: `uv run --no-sync pytest backend -x -q`
+- `frontend/**`: `bun run --cwd frontend typecheck`
+```
+
+## W T3 Code
+
+Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `integrations:` Profilu):
+
+- sesja ticketu = `delegate_task` z `isolation: worktree`, `title` = nazwa brancha, `clientRequestId` per ticket;
+- review = `delegate_task` z `role: review`, `mode: wait`, w worktree ticketu;
+- PR obserwuje wątek główny (`link_pull_request`, `watch_pull_request`): T3 budzi go przy checkach, komentarzach, konflikcie i merge; dziecko nigdy nie obserwuje PR;
+- tick nocy = cykliczne `schedule_task` co 60 min związane z wątkiem orkiestratora, uruchamia `kit-ai run tick`; wznawia też wątek, który się przerwał;
+- przed merge świeży odczyt head (`--match-head-commit`), bo T3 odrzuca merge po przesunięciu head.
+
+Komputer z T3 musi działać przez całą noc: wyłączony albo uśpiony host zatrzymuje wybudzenia, a noc kończy się na suficie.
+
+## Bez `issue-run`: ten sam łańcuch ręcznie
+
+1. **Branch.** `/kit-ai:git-start #150`
+2. **Kod.** `/implement` albo `/tdd` — test-first, commit po każdym zielonym kroku.
+3. **Bramki.** `kit-ai gates --run`
+4. **Commit.** `/kit-ai:git-commit`
+5. **Review.** `/kit-ai:review-bugbot` (dla `size: S` możesz pominąć)
+6. **PR.** `/kit-ai:git-end`
+7. **Merge.** po zielonym CI: `gh pr merge <PR> --merge`
+
+Cały proces od pomysłu, w jednej wiadomości do wątku T3: [Proces od issue do merge](proces-od-issue-do-merge.md). Równolegle za dnia: [`wave-run`](wave-run.md).

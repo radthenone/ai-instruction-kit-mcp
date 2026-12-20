@@ -20,7 +20,7 @@ docker:*      # docker:up, docker:down, docker:logs
 db:*          # db:migrate, db:seed, db:reset
 lints:*       # lints:backend:ruff:check, lints:frontend:lint:check
 test:*        # test:backend, test:frontend
-ovral:*       # ovral:generate (jeśli codegen: orval)
+orval:*       # orval:generate (jeśli codegen: orval)
 ```
 
 Task złożony (np. pełny setup) woła inne taski, nie duplikuje kroków.

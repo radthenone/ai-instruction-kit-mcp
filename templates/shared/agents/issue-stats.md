@@ -1,6 +1,6 @@
 ---
 name: @KIT_NAME_PREFIX@issue-stats
-description: Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (@KIT_CMD_PREFIX@night-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Wywołuj jako @KIT_CMD_PREFIX@issue-stats.
+description: Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (@KIT_CMD_PREFIX@issue-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Use when @KIT_CMD_PREFIX@issue-stats, "przegląd backlogu", "jakie issue do night-run", "kolejność zadań". Wywołuj jako @KIT_CMD_PREFIX@issue-stats.
 model-tier: light
 classification: procedure
 ---
@@ -11,13 +11,13 @@ Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od j
 
 Przestrzegaj `.cursor/rules/git-branch-pr.mdc` i `AGENTS.md`.
 
-# @KIT_CMD_PREFIX@issue-stats — analiza backlogu pod night-run
+# @KIT_CMD_PREFIX@issue-stats — analiza backlogu pod issue-run
 
 Generuje 4-sekcyjny raport z otwartych issues repozytorium:
 1. Status bieżący: Co faktycznie zostało do zrobienia?
 2. Rekomendowana kolejność prac (Roadmapa)
 3. Podejście, skille i metodyka per zadanie
-4. Przegląd gotowości issues pod night-run
+4. Przegląd gotowości issues pod issue-run
 
 ## Komenda CLI
 
@@ -62,7 +62,7 @@ Raport musi zawierać dokładnie 4 sekcje:
 1. `## 1. Status bieżący: Co faktycznie zostało do zrobienia?` — tabele z kolumnami `# | Tytuł | Typ | Etykiety`.
 2. `## 2. Rekomendowana kolejność prac (Roadmapa)` — graf zależności (ASCII/Mermaid), uzasadnienie kolejności i tabela priorytetów.
 3. `## 3. Podejście, skille i metodyka per zadanie` — procedury `/grill-me`, `@KIT_CMD_PREFIX@git-start`, `/tdd`, commit, review (`@KIT_CMD_PREFIX@review-bugbot` + stack), `@KIT_CMD_PREFIX@git-end`.
-4. `## 4. Przegląd gotowości issues pod night-run` — tabela gotowości, instrukcje zdjęcia blokad (`gh issue edit`), segmentacja i łączna komenda `@KIT_CMD_PREFIX@night-run`.
+4. `## 4. Przegląd gotowości issues pod issue-run` — tabela gotowości, instrukcje zdjęcia blokad (`gh issue edit`), segmentacja i łączna komenda `@KIT_CMD_PREFIX@issue-run`.
 
 ### 5. Plan fal, VPS vs local i rekomendacja uruchomienia
 
@@ -81,6 +81,6 @@ kit-ai issue waves --host local               # wszystko (host local wykona też
 - klasyfikuje każde issue jako **VPS-ready** albo **local-only** (`needs-local`, `design:*` bez speca w `docs/design/*.md`, w repo kita zmiany objęte `tests/fixtures/reload_snapshot.json`);
 - liczy nakład z `## Kryterium ukończenia` i `## Plan skrócony` (nie tylko `## Kryteria akceptacji`) — nie raportuj wszędzie `S (0 kryteriów)`, gdy te sekcje mają treść;
 - dobiera review domenowe do faktycznych Tierów Profilu (`.ai/project.profile.yaml`): przy `backend`/`web`/`mobile = none` nie podpowiadaj `@KIT_CMD_PREFIX@review-backend` ani `@KIT_CMD_PREFIX@review-frontend` (zostaje `@KIT_CMD_PREFIX@review-bugbot`);
-- podaje rekomendowaną kolejność krok po kroku oraz gotowe komendy copy-paste dla trzech trybów: `@KIT_CMD_PREFIX@night-run` (szeregowo), `@KIT_CMD_PREFIX@night-run --parallel` (fale równoległe) i tryb `wave-run` (fala po fali). Sam planner nie wykonuje fal w T3 Code — to robią osobne tickety na `--parallel` i `wave-run`.
+- podaje rekomendowaną kolejność krok po kroku oraz gotowe komendy copy-paste dla trzech trybów: `@KIT_CMD_PREFIX@issue-run` (szeregowo), `@KIT_CMD_PREFIX@issue-run --parallel` (fale równoległe) i tryb `wave-run` (fala po fali). Sam planner nie wykonuje fal w T3 Code — to robią osobne tickety na `--parallel` i `wave-run`.
 
 W raporcie issue-stats ujmij wynik planner’a jako sekcję 5. „Plan fal, VPS vs local i rekomendacja uruchomienia” (tabela fal, podział VPS/local, kolejność, trzy gotowe komendy) albo wskaż komendę `kit-ai issue waves` jako źródło tego planu.

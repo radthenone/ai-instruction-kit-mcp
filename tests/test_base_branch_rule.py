@@ -9,7 +9,8 @@ from guides.bootstrap import find_bash
 KIT_ROOT =Path(__file__).resolve().parents[1]
 AGENTS = KIT_ROOT / "templates" / "shared" / "agents"
 HOOK = KIT_ROOT / "templates" / "claude" / "language-reminder.mjs"
-FILES = ["git-start.md", "git-check.md", "git-end.md", "night-run.md"]
+# issue-run.md bazy nie opisuje: liczy ją `kit-ai run plan` tą samą regułą co night_ctx.base_branch (#752).
+FILES = ["git-start.md", "git-check.md", "git-end.md"]
 
 
 def base_block(text):
