@@ -57,12 +57,12 @@ Szczegóły: [Zadania, skille i konfiguracja](zadania-i-konfiguracja.md).
 
 | Komenda | Co robi |
 |---|---|
-| [`night-run`](night-run.md) | nocna praca na liście issue: orkiestrator i subagent na ticket; warianty wywołania (w tym `--parallel`: fale równoległe), modele/targety per krok, ręczny odpowiednik bez nocy |
-| [`wave-run`](wave-run.md) | lekki, dzienny tryb fali issue równolegle w T3 Code pod nadzorem: plan fal do potwierdzenia (`--auto`), kolejka merge; tylko T3 Code |
-| `night-run-ticket` | subagent pojedynczego ticketu, używany przez `night-run` i `wave-run` |
+| [`issue-run`](issue-run.md) | lista issue od brancha do merge (w nocy albo za dnia): orkiestrator i subagent na ticket, plan i stan w `kit-ai run`, review zależne od rozmiaru `size: S/M/L` |
+| [`wave-run`](wave-run.md) | fale issue równolegle w T3 Code: plan fal, tickety w worktree, kolejka merge |
+| `issue-run-ticket` | karta jednego ticketu (delegat), używana przez `issue-run` i `wave-run` |
 | `headless` | zleca zadanie innemu klientowi bez interfejsu |
 
-Szczegóły: [Praca nocna i headless](praca-nocna-i-headless.md), [`night-run`](night-run.md) (wszystkie warianty wywołania, w tym `--parallel`), [`wave-run`](wave-run.md) (fala równolegle za dnia w T3 Code).
+Szczegóły: [Praca nocna i headless](praca-nocna-i-headless.md), [Od issue do merge](proces-od-issue-do-merge.md) (cały proces jedną treścią), [`issue-run`](issue-run.md), [`wave-run`](wave-run.md).
 
 ## Nauka, subagenty i narzędzia
 

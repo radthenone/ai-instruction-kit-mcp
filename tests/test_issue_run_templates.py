@@ -1,0 +1,70 @@
+"""Kontrakt szablonów issue-run (#755): rozmiar, oparcie na `kit-ai run` i brak wycofanych mechanizmów.
+
+Treść procedury nie jest tu testowana zdanie po zdaniu: każda reguła dopisana do prozy to koszt
+każdej tury agenta, więc test pilnuje limitów rozmiaru i tego, że logika żyje w `kit-ai run`.
+"""
+
+from __future__ import annotations
+
+import re
+import unittest
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+AGENTS = ROOT / "templates" / "shared" / "agents"
+CARDS = ROOT / "templates" / "shared" / "issue-run"
+# Limity w bajtach: wcześniej night-run + karta + reference ~123 KB, sesja ticketu ~36 KB.
+LIMITS = {
+    AGENTS / "issue-run.md": 11_000,
+    AGENTS / "issue-run-ticket.md": 7_000,
+    AGENTS / "wave-run.md": 4_500,
+    AGENTS / "night-run.md": 1_000,
+    CARDS / "t3.md": 8_000,
+    CARDS / "reference.md": 3_500,
+}
+RETIRED = ("Clean Slate", "clean-slate", "watchdog.sh", "CronCreate", "coderabbit-rundy", "## Stan", "--parallel")
+
+
+def _read(path: Path) -> str:
+    return path.read_text(encoding="utf-8")
+
+
+class IssueRunTemplatesTest(unittest.TestCase):
+    def test_templates_fit_size_limits(self) -> None:
+        for path, limit in LIMITS.items():
+            size = len(path.read_bytes())
+            self.assertLessEqual(size, limit, f"{path.name}: {size} B > {limit} B — logika do `kit-ai run`, nie do prozy")
+
+    def test_retired_mechanisms_are_gone(self) -> None:
+        for path in LIMITS:
+            text = _read(path)
+            for needle in RETIRED:
+                self.assertNotIn(needle, text, f"{path.name}: {needle}")
+
+    def test_orchestrator_uses_kit_ai_run_and_gates(self) -> None:
+        text = _read(AGENTS / "issue-run.md")
+        for needle in ("kit-ai run start", "kit-ai run set", "kit-ai run report", "kit-ai gates"):
+            self.assertIn(needle, text)
+        self.assertIn("Nie zakładasz issue z findingów review", text)
+        self.assertIn("issue-run-ticket", _read(AGENTS / "issue-run-ticket.md"))
+
+    def test_ticket_session_runs_gates_before_push(self) -> None:
+        text = _read(AGENTS / "issue-run-ticket.md")
+        self.assertLess(text.index("kit-ai gates --run"), text.index("git push -u origin"))
+
+    def test_night_run_is_alias(self) -> None:
+        text = _read(AGENTS / "night-run.md")
+        self.assertIn("@KIT_CMD_PREFIX@issue-run", text)
+
+    def test_card_keeps_sections_referenced_elsewhere(self) -> None:
+        card = _read(CARDS / "t3.md")
+        headings = set(re.findall(r"^## (\d+[a-z]?)\.", card, flags=re.MULTILINE))
+        refs = set()
+        for path in (AGENTS / "git-end.md", AGENTS / "issue-run.md", AGENTS / "wave-run.md", ROOT / "templates" / "shared" / "design" / "t3.md"):
+            refs |= set(re.findall(r"§(\d+[a-z]?)", _read(path)))
+        self.assertTrue(refs, "brak odwołań do sekcji karty")
+        self.assertLessEqual(refs, headings, f"brak sekcji karty: {sorted(refs - headings)}")
+
+
+if __name__ == "__main__":
+    unittest.main()

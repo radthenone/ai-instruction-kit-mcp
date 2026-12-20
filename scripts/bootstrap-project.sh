@@ -635,20 +635,20 @@ install_headless() {
   echo "  + .ai/headless.mjs (/kit-ai:headless — wykonawcy: $HEADLESS_EXECUTORS)"
 }
 
-# Watchdog nocy /kit-ai:night-run (#249): skrypt odpalany przez Bash w tle — tylko z klientem claude
-# (tam działa `run_in_background`). Bez claude albo z --skip-agents: usuwany przy reloadzie.
-# Materiały referencyjne procedury /kit-ai:night-run (wszyscy klienci, #701).
+# Materiały referencyjne procedury /kit-ai:issue-run (wszyscy klienci, #701, #755).
+# Stara nazwa .ai/night-run-reference.md jest sprzątana przy reloadzie.
 install_night_run_reference() {
+  kit_rm .ai/night-run-reference.md
   if [[ "$SKIP_AGENTS" -ne 0 ]]; then
-    kit_rm .ai/night-run-reference.md
+    kit_rm .ai/issue-run-reference.md
     return 0
   fi
-  copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/reference.md" "$TARGET/.ai/night-run-reference.md"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/issue-run/reference.md" "$TARGET/.ai/issue-run-reference.md"
   local ref_client="non-claude"
   if client_enabled claude; then
     ref_client="claude"
   fi
-  local ref_win="$TARGET/.ai/night-run-reference.md"
+  local ref_win="$TARGET/.ai/issue-run-reference.md"
   if command -v cygpath >/dev/null 2>&1; then
     ref_win="$(cygpath -m "$ref_win")"
   fi
@@ -659,27 +659,24 @@ from command_prefix import filter_client_blocks
 p = Path(sys.argv[1])
 p.write_text(filter_client_blocks(p.read_text(encoding="utf-8"), sys.argv[2]), encoding="utf-8", newline="\n")
 ' "$ref_win" "$ref_client")
-  echo "  + .ai/night-run-reference.md (referencje /kit-ai:night-run)"
+  echo "  + .ai/issue-run-reference.md (referencje /kit-ai:issue-run)"
 }
 
+# Watchdog bash nocy (#249) zastąpił `kit-ai night tick` (#753): reload sprząta stary plik.
 install_night_run_watchdog() {
-  if ! client_enabled claude || [[ "$SKIP_AGENTS" -ne 0 ]]; then
-    kit_rm .ai/night-run-watchdog.sh
-    return 0
-  fi
-  copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/watchdog.sh" "$TARGET/.ai/night-run-watchdog.sh"
-  chmod +x "$TARGET/.ai/night-run-watchdog.sh"
-  echo "  + .ai/night-run-watchdog.sh (watchdog /kit-ai:night-run)"
+  kit_rm .ai/night-run-watchdog.sh
 }
 
-# Karta transportu T3 Code dla /kit-ai:night-run (#474) — instalowana jako .ai/night-run-t3.md
+# Karta transportu T3 Code dla /kit-ai:issue-run (#474, #755) — instalowana jako .ai/issue-run-t3.md
+# (stara nazwa .ai/night-run-t3.md sprzątana przy reloadzie)
 # tylko gdy Profil ma `t3code` w `integrations:` (#514). Obok niej karta komend designu
 # .ai/design-t3.md (#624), na tym samym warunku. Bez agentów (--skip-agents) albo bez
 # `t3code` obie karty są usuwane przy reloadzie. Profil nieczytelny, niejednoznaczny lub bez PyYAML: stan karty bez zmian.
 install_night_run_t3() {
   local rc=0
+  kit_rm .ai/night-run-t3.md
   if [[ "$SKIP_AGENTS" -ne 0 ]]; then
-    kit_rm .ai/night-run-t3.md
+    kit_rm .ai/issue-run-t3.md
     kit_rm .ai/design-t3.md
     return 0
   fi
@@ -687,12 +684,12 @@ install_night_run_t3() {
     --has t3code "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || rc=$?
   case "$rc" in
     0) ;;
-    3) kit_rm .ai/night-run-t3.md; kit_rm .ai/design-t3.md; return 0 ;;
+    3) kit_rm .ai/issue-run-t3.md; kit_rm .ai/design-t3.md; return 0 ;;
     2) return 0 ;;  # Profil nieczytelny, niejednoznaczny lub bez PyYAML: karta bez zmian (ostrzeżenie wypisał Python)
     *) echo "  ! nie ustalono t3code (kod $rc) — karta T3 bez zmian" >&2; return 0 ;;
   esac
-  copy_prefixed shared "$KIT_ROOT/templates/shared/night-run/t3.md" "$TARGET/.ai/night-run-t3.md"
-  echo "  + .ai/night-run-t3.md (karta transportu T3 /kit-ai:night-run)"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/issue-run/t3.md" "$TARGET/.ai/issue-run-t3.md"
+  echo "  + .ai/issue-run-t3.md (karta transportu T3 /kit-ai:issue-run)"
   # Cel claude (#658): karta komend designu tylko dla Claude.
   copy_prefixed claude "$KIT_ROOT/templates/shared/design/t3.md" "$TARGET/.ai/design-t3.md"
   echo "  + .ai/design-t3.md (karta transportu T3 komend designu)"
@@ -721,10 +718,12 @@ prune_kit_skill_dir() {
 
 # Pliki agentów pominiętych przez Tier — po nazwie, we wszystkich formatach klientów
 # (mapa 1:1 z copy_shared_agents / render_agent_commands / install_codex_agents).
-# Tier zmieniony na `none` = agenci znikają przy reload.
+# Tier zmieniony na `none` = agenci znikają przy reload. RETIRED_AGENTS: agenci wycofani z szablonów
+# (#755: night-run-ticket → issue-run-ticket) — ich stare kopie też znikają.
+RETIRED_AGENTS="night-run-ticket"
 prune_tier_agents() {
   local name
-  for name in $SKIPPED_AGENTS; do
+  for name in $SKIPPED_AGENTS $RETIRED_AGENTS; do
     rm -f "$TARGET/.claude/agents/$name.md" \
       "$TARGET/.cursor/agents/$name.md" "$TARGET/.kiro/agents/$name.md" \
       "$TARGET/.github/prompts/$name.prompt.md" "$TARGET/.kilocode/workflows/$name.md" \
@@ -1257,9 +1256,11 @@ remove_kit() {
     --remove-hook "$TARGET" || true
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
     --remove "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || true
-  kit_rm .ai/night-run-reference.md
+  kit_rm .ai/issue-run-reference.md
   kit_rm .ai/night-run-watchdog.sh
   kit_rm .ai/night-run-t3.md
+  kit_rm .ai/night-run-reference.md
+  kit_rm .ai/issue-run-t3.md
   kit_rm .ai/design-t3.md
   kit_rm "$DESIGN_HANDOFF"
   echo ""

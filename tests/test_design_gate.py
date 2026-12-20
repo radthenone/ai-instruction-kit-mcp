@@ -62,14 +62,6 @@ class TestAgentBlocks(unittest.TestCase):
     def _text(self, name: str) -> str:
         return (AGENTS / name).read_text(encoding="utf-8")
 
-    def test_night_run_filter_outside_and_follow_up_inside(self) -> None:
-        text = self._text("night-run.md")
-        outside = BLOCK.sub("", text)
-        self.assertIn("skipped: design spec missing", outside)
-        self.assertIn("skipped: design: tokens", outside)
-        inside = "".join(BLOCK.findall(text))
-        self.assertIn("refactor: design layout for", inside)
-
     def test_create_task_design_line_in_block(self) -> None:
         inside = "".join(BLOCK.findall(self._text("create-task.md")))
         self.assertIn("Design: teraz | później", inside)
@@ -95,28 +87,12 @@ class TestAgentBlocks(unittest.TestCase):
 
 
 class TestDesignTokensPending(unittest.TestCase):
-    """Bramka `skipped: design tokens pending (#M)`: spec na bazie czeka na otwarte issue tokenów (#625)."""
+    """Bramka `design tokens pending (#M)` liczy plan `kit-ai run` (#625); test zachowania: test_issue_run."""
 
-    def _rule(self) -> str:
-        return BLOCK.sub("", (AGENTS / "night-run.md").read_text(encoding="utf-8"))
-
-    def test_empty_or_brak_tokens_section_is_taken(self) -> None:
-        self.assertIn("sekcja pusta albo „brak” → bierzesz", self._rule())
-
-    def test_closed_issue_reference_is_taken(self) -> None:
-        self.assertIn("odwołania wyłącznie do zamkniętych issue (CLOSED) → bierzesz", self._rule())
-
-    def test_open_issue_reference_is_skipped_with_number(self) -> None:
-        rule = self._rule()
-        self.assertIn("„Nowe / zmienione tokeny”", rule)
-        self.assertIn("gh issue view <M> --json state", rule)
-        self.assertIn("skipped: design tokens pending (#M)", rule)
-        self.assertIn("traktuj jak OPEN", rule)
-
-    def test_report_row_lists_tokens_pending_skip(self) -> None:
-        rows = [line for line in self._rule().splitlines() if line.startswith("| #J | skipped:")]
-        self.assertEqual(len(rows), 1)
-        self.assertIn("skipped: design tokens pending (#M)", rows[0])
+    def test_plan_code_owns_the_rule(self) -> None:
+        source = (KIT_ROOT / "src" / "guides" / "issue_run.py").read_text(encoding="utf-8")
+        self.assertIn("Nowe / zmienione tokeny", source)
+        self.assertIn('design tokens pending (#{pending})', source)
 
 
 class TestDesignSyncStates(unittest.TestCase):

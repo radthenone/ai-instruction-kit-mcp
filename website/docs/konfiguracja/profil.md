@@ -65,7 +65,7 @@ Lista zewnętrznych narzędzi. Pusta lista oznacza brak integracji. Nieznana naz
 
 - `orca`: renderuje `orca.yaml`. Reload usuwa plik, gdy Profil go już nie wymienia.
 - `coderabbit`: renderuje `.coderabbit.yaml`, z językiem z `language:`.
-- `t3code`: nie tworzy pliku. Włącza kartę transportu T3 Code dla `/kit-ai:night-run`.
+- `t3code`: nie tworzy pliku. Włącza kartę transportu T3 Code dla `/kit-ai:issue-run`.
 
 ## Zmiana Profilu
 

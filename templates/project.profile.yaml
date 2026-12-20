@@ -52,13 +52,10 @@ integrations: []
 #       model: <id modelu z listy providera>
 #       options: [{ id: reasoningEffort, value: medium }]
 
-# Clean Slate w @KIT_CMD_PREFIX@night-run (#502, #546) — model świeżego subagenta, gdy cel ma clean-slate: on.
-# Profil wskazuje model jako wpis target (ref target: <klient>.<tier> z opcjonalnymi opcjami/modelem
-# albo pełny wpis providerInstanceId, model, options). Brak sekcji = model ticketu jak dotąd.
-# night-run:
-#   clean-slate:
-#     target: claude.heavy
-#     options: [{ id: effort, value: high }]
+# Rozmiar ticketu (etykieta size: S|M|L) → tier implementacji i review w @KIT_CMD_PREFIX@issue-run (#751).
+# Domyślnie: implementacja standard; review S brak, M standard, L heavy. Nadpisanie:
+# sizes:
+#   M: { review: heavy }
 
 # Git worktree (.ai/worktree.mjs) — konfiguracja Managed Worktree kita (ADR-0014).
 # Worktree jest opcjonalny. Brak sekcji = domyślne kopiowanie plików maszynowych

@@ -1,0 +1,283 @@
+"""``kit-ai run`` i ``kit-ai gates`` — plan, rozmiary, stan, wybudzenia, raport, bramki (#751–#754)."""
+
+from __future__ import annotations
+
+import json
+import tempfile
+import unittest
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+from unittest import mock
+
+from guides import issue_run as night
+from guides.issue_stats import IssueInfo
+
+PROFILE = """name: demo
+language: pl
+targets:
+  claude:
+    light:
+      providerInstanceId: claudeAgent
+      model: claude-haiku-5-5
+      options: [{ id: effort, value: low }]
+    standard:
+      providerInstanceId: claudeAgent
+      model: claude-haiku-5-5
+      options: [{ id: effort, value: high }]
+    heavy:
+      - providerInstanceId: claudeAgent
+        model: claude-opus-5-5
+        options: [{ id: effort, value: medium }]
+      - providerInstanceId: claudeAgent
+        model: claude-haiku-5-5
+        options: [{ id: effort, value: max }]
+"""
+
+
+def _issue(number: int, title: str = "Change", labels: list[str] | None = None, body: str = "", state: str = "OPEN") -> dict:
+    return {"number": number, "title": title, "labels": [{"name": n} for n in labels or []], "body": body, "state": state}
+
+
+class FakeGh:
+    """Atrapa ``gh``: ``issue view``, ``issue list`` i ``api …/blocked_by``."""
+
+    def __init__(self, issues: list[dict], blockers: dict[int, list[tuple[int, str]]] | None = None) -> None:
+        self.issues = {item["number"]: item for item in issues}
+        self.blockers = blockers or {}
+
+    def __call__(self, argv: list[str], cwd: Path) -> str:
+        if argv[1:3] == ["issue", "view"]:
+            return json.dumps(self.issues[int(argv[3])])
+        if argv[1:3] == ["issue", "list"]:
+            return json.dumps(
+                [i for i in self.issues.values() if any(lbl["name"] == "ready-for-agent" for lbl in i["labels"])]
+            )
+        if argv[1] == "api":
+            num = int(argv[2].split("/")[4])
+            return json.dumps([{"number": n, "state": s} for n, s in self.blockers.get(num, [])])
+        raise AssertionError(argv)
+
+
+class NightTestCase(unittest.TestCase):
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.ws = self.root / "repo"
+        (self.ws / ".ai").mkdir(parents=True)
+        (self.ws / ".ai" / "project.profile.yaml").write_text(PROFILE, encoding="utf-8")
+        (self.ws / ".ai" / "project.md").write_text("base: dev\n", encoding="utf-8")
+
+    def plan(self, gh: FakeGh, numbers: list[int] | None, **kwargs) -> dict:
+        return night.build_plan(
+            self.ws, numbers, host=kwargs.pop("host", "local"), gh_run=gh, design_spec=kwargs.pop("spec", lambda *_: None), **kwargs
+        )
+
+
+class SizeTest(unittest.TestCase):
+    def test_label_wins_over_heuristic(self) -> None:
+        issue = IssueInfo(1, "Fix auth bypass", ["size: S", "type: fix"])
+        self.assertEqual(night.size_of(issue), ("S", "etykieta"))
+
+    def test_heuristic_large_for_risky_title_or_many_criteria(self) -> None:
+        self.assertEqual(night.size_of(IssueInfo(1, "Add migration for orders", ["type: feature"]))[0], "L")
+        body = "## Kryterium ukończenia\n" + "\n".join(f"- k{i}" for i in range(5))
+        self.assertEqual(night.size_of(IssueInfo(2, "Add list", ["type: feature"], body)), ("L", "heurystyka"))
+
+    def test_heuristic_small_for_docs_and_medium_default(self) -> None:
+        self.assertEqual(night.size_of(IssueInfo(1, "Fix typo", ["type: docs"])), ("S", "heurystyka"))
+        self.assertEqual(night.size_of(IssueInfo(2, "Add filter", ["type: feature"])), ("M", "heurystyka"))
+
+    def test_profile_sizes_override_and_validation(self) -> None:
+        routing = night.size_routing({"sizes": {"S": {"review": "light"}, "M": {"review": "none"}}})
+        self.assertEqual(routing["S"], {"implement": "standard", "review": "light"})
+        self.assertIsNone(routing["M"]["review"])
+        with self.assertRaises(ValueError):
+            night.size_routing({"sizes": {"L": {"implement": "ultra"}}})
+
+    def test_branch_name_follows_convention(self) -> None:
+        issue = IssueInfo(42, "Zażółć: add Size-based routing (v2)!", ["type: feature"])
+        self.assertEqual(night.branch_name(issue), "feat/42-zazoc-add-size-based-routing-v2")
+
+
+class PlanTest(NightTestCase):
+    def test_targets_follow_size_and_review_none_for_small(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: S"]), _issue(2, labels=["size: L"])])
+        plan = self.plan(gh, [1, 2])
+        small, large = plan["tickets"]
+        self.assertEqual(small["implement"]["ref"], "claude.standard")
+        self.assertIsNone(small["review"])
+        self.assertEqual(large["implement"]["ref"], "claude.standard")
+        self.assertEqual(large["review"]["target"]["model"], "claude-opus-5-5")
+        self.assertEqual(large["review"]["fallback"][0]["model"], "claude-haiku-5-5")
+        self.assertEqual(plan["base"], "dev")
+
+    def test_overrides_apply_to_all_tickets(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: S"])])
+        ticket = self.plan(gh, [1], impl="claude.heavy", review="claude.light")["tickets"][0]
+        self.assertEqual(ticket["implement"]["ref"], "claude.heavy")
+        self.assertEqual(ticket["review"]["ref"], "claude.light")
+        self.assertIsNone(self.plan(gh, [1], review="none")["tickets"][0]["review"])
+
+    def test_missing_tier_is_reported_not_guessed(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: S"])])
+        ticket = self.plan(gh, [1], client="codex")["tickets"][0]
+        self.assertIn("error", ticket["implement"])
+
+    def test_skip_reasons(self) -> None:
+        gh = FakeGh(
+            [
+                _issue(1, state="CLOSED"),
+                _issue(2, labels=["ready-for-human"]),
+                _issue(3, labels=["needs-local"]),
+                _issue(4, labels=["design: tokens"]),
+                _issue(5, labels=["design: layout"]),
+                _issue(6),
+            ]
+        )
+        plan = self.plan(gh, [1, 2, 3, 4, 5, 6], host="vps", busy={6: "issue-run-demo-2026-12-20"})
+        reasons = {item["number"]: item["reason"] for item in plan["skipped"]}
+        self.assertEqual(reasons[1], "zamknięte")
+        self.assertEqual(reasons[2], "ready-for-human")
+        self.assertEqual(reasons[3], "needs-local")
+        self.assertEqual(reasons[4], "design: tokens")
+        self.assertEqual(reasons[5], "brak specu designu na bazie")
+        self.assertEqual(reasons[6], "w innej nocy issue-run-demo-2026-12-20")
+        self.assertEqual(plan["tickets"], [])
+
+    def test_needs_local_taken_on_local_host_and_layout_with_spec(self) -> None:
+        gh = FakeGh([_issue(3, labels=["needs-local"]), _issue(5, labels=["design: layout"])])
+        plan = self.plan(gh, [3, 5], spec=lambda *_: "# Spec\n")
+        self.assertEqual([t["number"] for t in plan["tickets"]], [3, 5])
+
+    def test_layout_waits_for_open_tokens_issue(self) -> None:
+        spec = "# Spec\n## Nowe / zmienione tokeny\n- #8 kolor\n- #9 cień\n## Layout\n#10\n"
+        issues = [_issue(5, labels=["design: layout"]), _issue(8, state="CLOSED"), _issue(9)]
+        plan = self.plan(FakeGh(issues), [5], spec=lambda *_: spec)
+        self.assertEqual(plan["skipped"][0]["reason"], "design tokens pending (#9)")
+        empty = "# Spec\n## Nowe / zmienione tokeny\nbrak\n"
+        self.assertEqual([t["number"] for t in self.plan(FakeGh(issues), [5], spec=lambda *_: empty)["tickets"]], [5])
+
+    def test_topological_order_and_blocked_skips(self) -> None:
+        gh = FakeGh(
+            [_issue(1), _issue(2), _issue(3), _issue(4, labels=["wontfix"]), _issue(5)],
+            blockers={1: [(2, "open")], 3: [(99, "open")], 5: [(4, "open")], 2: [(98, "closed")]},
+        )
+        plan = self.plan(gh, [1, 2, 3, 4, 5])
+        self.assertEqual([t["number"] for t in plan["tickets"]], [2, 1])
+        self.assertEqual(plan["tickets"][1]["blocked_by"], [2])
+        reasons = {item["number"]: item["reason"] for item in plan["skipped"]}
+        self.assertEqual(reasons[3], "zablokowane przez otwarte #99")
+        self.assertEqual(reasons[5], "zależność #4 pominięta")
+
+    def test_queue_without_numbers_takes_ready_for_agent(self) -> None:
+        gh = FakeGh([_issue(1, labels=["ready-for-agent"]), _issue(2)])
+        self.assertEqual([t["number"] for t in self.plan(gh, None)["tickets"]], [1])
+
+
+class StateTest(NightTestCase):
+    def start(self, **kwargs) -> dict:
+        gh = FakeGh([_issue(1, labels=["size: S"]), _issue(2, labels=["size: M"])])
+        defaults: dict[str, Any] = {
+            "root": self.root / "cache",
+            "clock": lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
+            "header_fn": lambda _ws: "# Kontekst nocy",
+            "plan_fn": lambda ws, nums, **kw: night.build_plan(
+                ws, nums, host="local", gh_run=gh, design_spec=lambda *_: None, **kw
+            ),
+        }
+        defaults.update(kwargs)
+        return night.start_night(self.ws, [1, 2], **defaults)
+
+    def test_start_writes_state_and_resume_keeps_it(self) -> None:
+        first = self.start()
+        ctx = Path(first["ctx"])
+        self.assertFalse(first["resumed"])
+        self.assertEqual(ctx.name, "issue-run-demo-2026-12-20")
+        self.assertEqual(first["state"]["deadline"], "2026-12-21T06:00:00Z")
+        self.assertTrue((ctx / "context.md").is_file())
+        night.set_fields(ctx, 1, ["status=working"])
+        again = self.start(clock=lambda: datetime(2026, 12, 21, 1, 0, tzinfo=UTC))
+        self.assertTrue(again["resumed"])
+        self.assertEqual(again["state"]["tickets"]["1"]["status"], "working")
+
+    def test_parallel_suffix_skips_busy_tickets(self) -> None:
+        first = Path(self.start()["ctx"])
+        night.set_fields(first, 1, ["status=working"])
+        night.set_fields(first, 2, ["status=merged"])
+        other = self.start(suffix="b")
+        self.assertTrue(other["ctx"].endswith("-b"))
+        self.assertEqual(list(other["state"]["tickets"]), ["2"])
+        self.assertIn("w innej nocy", other["state"]["skipped"][0]["reason"])
+
+    def test_finished_night_gets_new_directory(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, None, ["finished=now"])
+        self.assertTrue(self.start()["ctx"].endswith("-2026-12-20-b"))
+
+    def test_set_fields_counters_and_errors(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 2, ["rounds+=1", "pr=https://x/pull/7"])
+        night.set_fields(ctx, 2, ["rounds+=1"])
+        self.assertEqual(night.read_state(ctx)["tickets"]["2"]["rounds"], 2)
+        with self.assertRaises(ValueError):
+            night.set_fields(ctx, 9, ["status=x"])
+        with self.assertRaises(ValueError):
+            night.set_fields(ctx, 2, ["status"])
+
+    def test_tick_halt_stuck_ok_and_end(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 2, ["status=working", "worktree=/wt"])
+        at = lambda h: (lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC) + timedelta(hours=h))  # noqa: E731
+        self.assertEqual(night.tick(ctx, clock=at(1), fp=lambda _: "aaa"), ["ok"])
+        self.assertEqual(night.tick(ctx, clock=at(2), fp=lambda _: "aaa"), ["ok"])
+        self.assertEqual(night.tick(ctx, clock=at(3), fp=lambda _: "aaa"), ["stuck #2 (k=2)"])
+        self.assertEqual(night.tick(ctx, clock=at(4), fp=lambda _: "bbb"), ["ok"])
+        self.assertTrue(night.tick(ctx, clock=at(9), fp=lambda _: "bbb")[0].startswith("halt: sufit nocy"))
+        night.set_fields(ctx, None, ["finished=now"])
+        self.assertEqual(night.tick(ctx, clock=at(10)), ["koniec"])
+
+    def test_report_lists_tickets_skips_and_handoffs(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 1, ["status=merged", "pr=https://x/pull/7"])
+        (ctx / "handoff-1.md").write_text("- nowy endpoint /api/x", encoding="utf-8")
+        report = night.render_report(ctx)
+        self.assertIn("## ISSUE-RUN REPORT", report)
+        self.assertIn("| #1 | S (etykieta) | merged | https://x/pull/7 | claude-haiku-5-5@high | bez review (S)", report)
+        self.assertIn("### #1\n- nowy endpoint /api/x", report)
+
+
+class GatesTest(unittest.TestCase):
+    OVERLAY = (
+        "## Komendy\n- x\n\n## Bramki po ścieżkach\n\n"
+        "- `templates/**`, `manifest.yaml`: `uv run python -m unittest tests.test_reload_snapshot`\n"
+        "- `src/**/*.py`: `uv run ruff check src`\n\n## Inne\n- `docs/**`: `nie bramka`\n"
+    )
+
+    def test_glob_match(self) -> None:
+        self.assertTrue(night.glob_match("**/auth/**", "backend/auth/views.py"))
+        self.assertTrue(night.glob_match("**/auth/**", "auth/x.py"))
+        self.assertTrue(night.glob_match(".env*", "backend/.env.local"))
+        self.assertTrue(night.glob_match("src/**/*.py", "src/guides/night.py"))
+        self.assertFalse(night.glob_match("src/*.py", "src/guides/night.py"))
+
+    def test_rules_only_from_section_and_auto_merge_block(self) -> None:
+        result = night.evaluate_gates(self.OVERLAY, ["templates/a.md", "docs/x.md"], "dev")
+        self.assertEqual([c["command"] for c in result["checks"]], ["uv run python -m unittest tests.test_reload_snapshot"])
+        self.assertTrue(result["auto_merge"])
+        blocked = night.evaluate_gates(self.OVERLAY, [".github/workflows/ci.yml"], "dev")
+        self.assertFalse(blocked["auto_merge"])
+        self.assertIn(".github/workflows/ci.yml", blocked["auto_merge_reason"])
+
+    def test_run_gates_stops_at_first_failure(self) -> None:
+        result = {"checks": [{"command": "exit 3", "files": []}, {"command": "exit 0", "files": []}]}
+        lines: list[str] = []
+        with mock.patch("guides.issue_run.subprocess.run", return_value=mock.Mock(returncode=3)) as run:
+            self.assertEqual(night.run_gates(Path("."), result, out=lines.append), 1)
+        self.assertEqual(run.call_count, 1)
+        self.assertIn("BRAMKA CZERWONA", lines[-1])
+
+
+if __name__ == "__main__":
+    unittest.main()

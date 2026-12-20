@@ -62,7 +62,7 @@ Procedurę przejścia opisuje [Praca nocna i headless](../komendy/praca-nocna-i-
 agents:                   # synchronizowany przez reload
   light: git-start,git-commit,git-end,git-check,cleanup
   standard: create-task,create-skill
-  heavy: night-run,review-edge
+  heavy: issue-run,review-edge
 ```
 
 Reload dopisuje brakujących agentów kita do klasy z szablonu i usuwa nazwy spoza kita. Przypisania, które już istnieją, zostają, bo Profil wygrywa.

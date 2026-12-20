@@ -489,8 +489,8 @@ class TestAgentSelectionUnit(unittest.TestCase):
             self.assertNotIn("\ntier:", backend_text)
             self.assertNotIn("\nmodel-tier:", backend_text)
             self.assertNotIn("\nclassification:", backend_text)
-            night_run_text = (dest / "night-run.md").read_text(encoding="utf-8")
-            self.assertNotIn("<!-- clients:", night_run_text)
+            issue_run_text = (dest / "issue-run.md").read_text(encoding="utf-8")
+            self.assertNotIn("<!-- clients:", issue_run_text)
 
     def test_stage_shared_agents_rejects_unclosed_client_block(self) -> None:
         """Niedomknięty znacznik ``<!-- clients: -->`` podnosi ``ValueError``."""

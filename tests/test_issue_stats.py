@@ -202,7 +202,7 @@ class TestRenderReport(unittest.TestCase):
     def test_section_4_header_exact(self) -> None:
         issues = [IssueInfo(1, "X", labels=["ready-for-agent"])]
         report = render_report(issues)
-        self.assertIn("## 4. Przegląd gotowości issues pod night-run", report)
+        self.assertIn("## 4. Przegląd gotowości issues pod issue-run", report)
 
     def test_merged_issue_in_section_1(self) -> None:
         issue = IssueInfo(5, "Done issue", labels=["ready-for-agent"], merged_pr=True)
@@ -215,10 +215,10 @@ class TestRenderReport(unittest.TestCase):
         report = render_report([issue])
         self.assertIn("wontfix", report)
 
-    def test_ready_issue_in_night_run_table(self) -> None:
+    def test_ready_issue_in_issue_run_table(self) -> None:
         issue = IssueInfo(7, "Ready issue", labels=["ready-for-agent"])
         report = render_report([issue])
-        self.assertIn("/kit-ai:night-run #7", report)
+        self.assertIn("/kit-ai:issue-run #7", report)
 
     def test_empty_issues_still_has_four_sections(self) -> None:
         """Nawet przy braku issues muszą być 4 sekcje."""
@@ -484,8 +484,7 @@ class TestWavePlanner(unittest.TestCase):
             body="## Zakres\n- `src/a.py`\n\nBlocked by #1\n",
         )
         plan = build_wave_plan([a, b, c])
-        self.assertIn("/kit-ai:night-run #1 #2 #3", plan.commands["night_run"])
-        self.assertIn("/kit-ai:night-run --parallel #1 #2", plan.commands["night_run_parallel"][0])
+        self.assertIn("/kit-ai:issue-run #1 #2 #3", plan.commands["issue_run"])
         self.assertIn("/kit-ai:wave-run #1 #2", plan.commands["wave_run"][0])
         self.assertIn("/kit-ai:wave-run #3", plan.commands["wave_run"][1])
 
@@ -586,10 +585,10 @@ class TestReviewRound2Fixes(unittest.TestCase):
         self.assertIn("zale", plan.excluded_reasons[3])
         self.assertIn("#1", plan.excluded_reasons[3])
 
-    def test_empty_plan_night_run_command_is_empty_string(self) -> None:
-        """Pusty plan: ``commands.night_run == \"\"`` (#708)."""
+    def test_empty_plan_issue_run_command_is_empty_string(self) -> None:
+        """Pusty plan: ``commands.issue_run == \"\"`` (#708)."""
         plan = build_wave_plan([], host="vps")
-        self.assertEqual(plan.commands["night_run"], "")
+        self.assertEqual(plan.commands["issue_run"], "")
 
     def test_parent_and_dep_regex_word_boundary(self) -> None:
         """``\\b`` w regexach parent/dep nie łapie środków słów (#708)."""

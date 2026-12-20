@@ -10,7 +10,7 @@ _Brief nie jest jeszcze wyrenderowany — uruchom `kit-ai reload`._
 ## Klasyfikacja zadań i reguły MCP (#307, #324)
 
 - **Zadanie kodowe:** tworzenie, edycja lub debug plików projektu (kod, testy, konfiguracja); implementacja, testy, refactor, pytanie o zachowanie kodu do zmiany.
-- **Zadanie proceduralne:** każda komenda z procedury kita (`git-*`, `review-*`, `create-task`, `create-skill`, `night-run`, `headless`, `/tdd`, `kit-project-*`) oraz każda czynność zapisu na GitHub.
+- **Zadanie proceduralne:** każda komenda z procedury kita (`git-*`, `review-*`, `create-task`, `create-skill`, `issue-run`, `headless`, `/tdd`, `kit-project-*`) oraz każda czynność zapisu na GitHub.
 - **Wymóg wywołania:** przed pierwszą edycją przy zadaniu kodowym lub proceduralnym wywołaj `get_overlay`, a `get_bundle` gdy brief wskazuje moduł. W wątpliwości wywołaj `get_overlay` (koszt mały, błędny fix bez overlay kosztuje dużo).
 - **Bez wywołań MCP:** pytania o język, bazę lub Tiery (są w briefie), rozmowa, wyjaśnienie, odpowiedź tekstowa bez zmiany plików.
 - **Docstringi:** format repo (Args/Returns, po polsku).
@@ -123,7 +123,7 @@ Wyjście (odpowiedzi, statusy, prompty dla subagentów, hand-backi) idzie w jęz
 | `review-*` | `review-backend`, `review-bugbot` | kit + Cursor |
 | `subagent-*` | `subagent-backend` | kit |
 | `teacher-*` | `teacher-backend`, `teacher-frontend`, `teacher-architecture` | kit |
-| `night-run` | `/goal Wykonaj #A–#C wg night-run …` — nocna praca na liście issue | kit |
+| `issue-run` | `issue-run #A #B` — praca na liście issue w nocy albo w dzień (`night-run` = alias) | kit |
 | `/grill-me`, `/tdd`, … | proces | mattpocock |
 | Superpowers / Autopilot | worktree, finishing, CI loop | plugin / skills Cursor |
 

@@ -42,7 +42,7 @@ Komenda `@KIT_CMD_PREFIX@design-spec`:
   `@KIT_CMD_PREFIX@git-end` (gałąź bazowa jest chroniona — spec idzie zwykłym PR-em);
 - po merge'u przełącza issue na `ready-for-agent`.
 
-Od tej chwili issue wraca do wspólnej ścieżki: `@KIT_CMD_PREFIX@night-run` albo `@KIT_CMD_PREFIX@headless` w dowolnym kliencie
+Od tej chwili issue wraca do wspólnej ścieżki: `@KIT_CMD_PREFIX@issue-run` albo `@KIT_CMD_PREFIX@headless` w dowolnym kliencie
 implementuje ekran wyłącznie według speca. Rozjazd kodu i planszy po implementacji wykrywa
 `@KIT_CMD_PREFIX@design-audit`.
 

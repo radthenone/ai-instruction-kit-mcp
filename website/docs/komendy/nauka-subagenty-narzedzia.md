@@ -64,19 +64,18 @@ Ocena per issue: **VPS-ready** albo **local-only** wraz z powodem (`needs-local`
 
 ### Kolejność krok po kroku
 
-Numerowana lista ticketów w kolejności wynikającej z zależności i nakładu — to jest kolejność zwykłego, szeregowego `night-run`. Fale powyżej mówią, które tickety mogą iść równolegle naraz, a kolejność mówi, w jakiej kolejności idą PR-y w kolejce merge.
+Numerowana lista ticketów w kolejności wynikającej z zależności i nakładu — to jest kolejność zwykłego, szeregowego `issue-run`. Fale powyżej mówią, które tickety mogą iść równolegle naraz, a kolejność mówi, w jakiej kolejności idą PR-y w kolejce merge.
 
 ### Gotowe komendy uruchomienia
 
-Trzy komendy copy-paste dla tego samego planu: zwykły `night-run` (szeregowo), `night-run --parallel` (fale równoległe) i `wave-run` (fala po fali, T3 Code). Sam planner fal w T3 Code nie wykonuje — to robią tryby uruchomienia; planner tylko je układa.
+Dwie komendy copy-paste dla tego samego planu: `issue-run` (szeregowo, także w nocy) i `wave-run` (fale równoległe, fala po fali, T3 Code). Sam planner fal w T3 Code nie wykonuje — to robią tryby uruchomienia; planner tylko je układa.
 
 ### Od `issue-stats` do uruchomienia: przykłady
 
 Domyślnie, z `targets:`/`agents:` Profilu (model i effort per krok dziedziczy target `targets.<host>.<tier>`):
 
 ```text
-/kit-ai:night-run #150 #151
-/kit-ai:night-run --parallel #150 #151
+/kit-ai:issue-run #150 #151
 /kit-ai:wave-run #150 #151
 ```
 
@@ -88,14 +87,14 @@ Z jednorazowym nadpisaniem 1 etapu (tylko ten etap, reszta z Profilu):
 /kit-ai:wave-run #150 #151 git-start: model haiku
 ```
 
-I wieloma etapami naraz — składnia nadpisań jest wspólna dla `night-run --parallel` i `wave-run`:
+I wieloma etapami naraz — składnia nadpisań jest wspólna dla `issue-run` i `wave-run`:
 
 ```text
+/kit-ai:issue-run #150 #151 implementacja: target antigravity.light /kit-ai:review-edge: target claude.heavy git-start: model haiku
 /kit-ai:wave-run #150 #151 implementacja: target antigravity.light /kit-ai:review-edge: target claude.heavy git-start: model haiku
-/kit-ai:night-run --parallel #150 #151 implementacja: target antigravity.light /kit-ai:review-edge: target claude.heavy git-start: model haiku
 ```
 
-Szczegóły trybów: [`wave-run`](wave-run.md) i [`night-run --parallel`](night-run.md).
+Szczegóły trybów: [`issue-run`](issue-run.md) i [`wave-run`](wave-run.md).
 
 ## `kit-retro`
 

@@ -1,0 +1,809 @@
+"""``kit-ai run`` i ``kit-ai gates`` — deterministyczne kroki procedury issue-run (#751–#754).
+
+Kod liczy to, co wcześniej procedura opisywała prozą: rozmiar i model ticketu, kolejkę
+z pominięciami, katalog i stan nocy, wybudzenia, raport oraz bramki po zmienionych
+ścieżkach. Agent dostaje gotowy wynik i podejmuje tylko decyzje, których nie da się
+policzyć (implementacja, ocena findingów, needs-human).
+"""
+
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import re
+import subprocess
+import unicodedata
+from collections.abc import Callable
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
+from guides.host_profile import get_host_profile
+from guides.issue_stats import GhRun, IssueInfo, _gh_run
+from guides.night_ctx import base_branch, render_night_ctx
+from guides.resolver import PROFILE_REL_PATH
+from model_tiers import parse_target_chains
+
+SIZES = ("S", "M", "L")
+SIZE_PREFIX = "size: "
+# Rozmiar → tier implementacji i review; review None = bez delegacji review (#751).
+# Implementacja zostaje na tierze standard: oszczędność daje mniej delegacji (S bez review,
+# M bez Opusa), nie słabszy model, bo słabszy model robi więcej tur i więcej błędów.
+DEFAULT_SIZES: dict[str, dict[str, str | None]] = {
+    "S": {"implement": "standard", "review": None},
+    "M": {"implement": "standard", "review": "standard"},
+    "L": {"implement": "standard", "review": "heavy"},
+}
+STATE_SKIP = ("ready-for-human", "needs-info", "needs-triage", "wontfix")
+NEVER_AUTO_MERGE = (
+    "**/auth/**",
+    "**/acl/**",
+    "**/permissions/**",
+    "**/payments/**",
+    "**/stripe/**",
+    "**/migrations/**",
+    ".github/workflows/**",
+    "templates/shared/guards/**",
+    ".env*",
+)
+BRANCH_TYPES = {
+    "feature": "feat",
+    "enhancement": "feat",
+    "fix": "fix",
+    "bug": "fix",
+    "security": "fix",
+    "docs": "docs",
+    "refactor": "refactor",
+    "performance": "perf",
+    "test": "test",
+    "chore": "chore",
+    "style": "style",
+}
+ACTIVE_STATUSES = ("working", "fixing")
+DONE_STATUSES = ("merged", "needs-human", "skipped", "halted")
+STATE_FILE = "state.json"
+DEFAULT_HOURS = 8.0
+STUCK_TICKS = 2
+_RISKY_TITLE = re.compile(
+    r"\b(auth\w*|acl|permission\w*|payment\w*|stripe|billing|migration\w*|migracj\w*|security|bezpiecze\w*)\b",
+    re.IGNORECASE,
+)
+_RISKY_PATH = re.compile(r"(^|/)(auth|acl|permissions|payments|stripe|migrations)/", re.IGNORECASE)
+_SMALL_TYPES = ("docs", "chore", "test", "style")
+_GATES_HEADER = re.compile(r"^##\s+Bramki po ścieżkach\s*$", re.IGNORECASE)
+_GATE_LINE = re.compile(r"^\s*[-*]\s+(?P<globs>`[^`]+`(?:\s*,\s*`[^`]+`)*)\s*:\s*`(?P<cmd>[^`]+)`")
+
+Clock = Callable[[], datetime]
+
+
+def _now() -> datetime:
+    return datetime.now(UTC)
+
+
+def _iso(dt: datetime) -> str:
+    return dt.astimezone(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _parse_iso(raw: str) -> datetime:
+    return datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+# --- rozmiar i targety (#751) ---------------------------------------------------------
+
+
+def size_of(issue: IssueInfo) -> tuple[str, str]:
+    """Rozmiar ticketu i jego źródło.
+
+    Args:
+        issue: Issue z etykietami i treścią.
+
+    Returns:
+        tuple[str, str]: ``(S|M|L, "etykieta"|"heurystyka")``. Etykieta ``size: X`` wygrywa;
+        bez niej L przy ryzykownym tytule, ścieżce albo >4 kryteriach, S dla docs/chore/test/style
+        z ≤2 kryteriami, reszta M.
+    """
+    for label in issue.labels:
+        if label.startswith(SIZE_PREFIX) and label[len(SIZE_PREFIX) :] in SIZES:
+            return label[len(SIZE_PREFIX) :], "etykieta"
+    kind = issue.issue_type
+    criteria = issue.acceptance_criteria_count
+    if kind == "security" or _RISKY_TITLE.search(issue.title) or _RISKY_PATH.search(issue.body) or criteria > 4:
+        return "L", "heurystyka"
+    if kind in _SMALL_TYPES and criteria <= 2:
+        return "S", "heurystyka"
+    return "M", "heurystyka"
+
+
+def size_routing(profile: dict[str, Any]) -> dict[str, dict[str, str | None]]:
+    """Mapowanie rozmiaru na tiery: domyślne nadpisane blokiem ``sizes:`` z Profilu.
+
+    Args:
+        profile: Wczytany Profil.
+
+    Returns:
+        dict: ``{rozmiar: {"implement": tier, "review": tier | None}}``.
+
+    Raises:
+        ValueError: Nieznany tier w bloku ``sizes:``.
+    """
+    routing = {size: dict(tiers) for size, tiers in DEFAULT_SIZES.items()}
+    block = profile.get("sizes")
+    if not isinstance(block, dict):
+        return routing
+    for size, tiers in block.items():
+        if str(size) not in SIZES or not isinstance(tiers, dict):
+            continue
+        for key in ("implement", "review"):
+            if key not in tiers:
+                continue
+            raw = tiers[key]
+            value = None if raw in (None, False) or str(raw).strip().lower() == "none" else str(raw).strip()
+            if value is not None and value not in ("light", "standard", "heavy"):
+                raise ValueError(f"sizes.{size}.{key}: nieznany tier {value!r} (light, standard, heavy, none)")
+            routing[str(size)][key] = value
+    return routing
+
+
+def _target(chains: dict[str, dict[str, list[dict]]], ref: str | None) -> dict[str, Any] | None:
+    """Target i zapas dla refu ``<klient>.<tier>``; ``None`` dla braku review."""
+    if ref is None:
+        return None
+    client, _, tier = ref.partition(".")
+    entries = chains.get(client, {}).get(tier) or []
+    if not entries:
+        return {"ref": ref, "error": f"brak targets.{client}.{tier} w Profilu"}
+    return {"ref": ref, "target": entries[0], "fallback": entries[1:]}
+
+
+def branch_name(issue: IssueInfo) -> str:
+    """Nazwa brancha ``<typ>/<N>-<slug>`` z konwencji ``git-start``."""
+    kind = BRANCH_TYPES.get(issue.issue_type, "feat")
+    ascii_title = unicodedata.normalize("NFKD", issue.title).encode("ascii", "ignore").decode()
+    words = re.findall(r"[a-z0-9]+", ascii_title.lower())
+    slug = "-".join(words[:6])[:50].strip("-") or "change"
+    return f"{kind}/{issue.number}-{slug}"
+
+
+# --- plan nocy (#752) -----------------------------------------------------------------
+
+
+def _issue_from(item: dict[str, Any]) -> IssueInfo:
+    labels = [
+        str(lbl.get("name", "")) if isinstance(lbl, dict) else str(lbl) for lbl in item.get("labels") or []
+    ]
+    return IssueInfo(
+        number=int(item["number"]),
+        title=str(item.get("title", "")),
+        labels=[lbl for lbl in labels if lbl],
+        body=str(item.get("body") or ""),
+        state=str(item.get("state", "OPEN")).lower(),
+    )
+
+
+def fetch_plan_issues(workspace: Path, numbers: list[int] | None, gh_run: GhRun = _gh_run) -> list[IssueInfo]:
+    """Issue z listy (także zamknięte) albo kolejka ``ready-for-agent``."""
+    fields = "number,title,labels,body,state"
+    if numbers:
+        return [
+            _issue_from(json.loads(gh_run(["gh", "issue", "view", str(num), "--json", fields], workspace)))
+            for num in numbers
+        ]
+    raw = gh_run(
+        ["gh", "issue", "list", "--state", "open", "--label", "ready-for-agent", "--limit", "100", "--json", fields],
+        workspace,
+    )
+    return [_issue_from(item) for item in json.loads(raw or "[]")]
+
+
+def _blockers(workspace: Path, issue: IssueInfo, gh_run: GhRun) -> dict[int, str]:
+    """Otwarte i zamknięte blokujące z relacji ``blocked_by`` GitHuba; błąd API → zależności z treści."""
+    try:
+        raw = gh_run(
+            ["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{issue.number}/dependencies/blocked_by"],
+            workspace,
+        )
+        data = json.loads(raw or "[]")
+        return {int(item["number"]): str(item.get("state", "open")).lower() for item in data}
+    except (RuntimeError, ValueError, KeyError, TypeError):
+        return {num: "open" for num in issue.dependencies}
+
+
+def _design_spec(workspace: Path, base: str, number: int) -> str | None:
+    """Treść ``docs/design/<N>.md`` z ``origin/<base>``; ``None``, gdy speca nie ma na bazie."""
+    proc = subprocess.run(
+        ["git", "show", f"origin/{base}:docs/design/{number}.md"],
+        cwd=workspace,
+        capture_output=True,
+        check=False,
+    )
+    return proc.stdout.decode("utf-8", "replace") if proc.returncode == 0 else None
+
+
+_TOKENS_HEADING = re.compile(r"^#+\s*Nowe / zmienione tokeny", re.IGNORECASE)
+
+
+def _tokens_pending(spec: str, workspace: Path, gh_run: GhRun) -> int | None:
+    """Pierwsze otwarte issue z sekcji „Nowe / zmienione tokeny” speca (błąd odczytu = otwarte)."""
+    section: list[str] = []
+    inside = False
+    for line in spec.splitlines():
+        if _TOKENS_HEADING.match(line):
+            inside = True
+        elif inside and line.startswith("#"):
+            break
+        elif inside:
+            section.append(line)
+    for ref in re.findall(r"#(\d+)", "\n".join(section)):
+        try:
+            state = json.loads(gh_run(["gh", "issue", "view", ref, "--json", "state"], workspace))["state"]
+        except (RuntimeError, ValueError, KeyError, TypeError):
+            state = "OPEN"
+        if str(state).upper() != "CLOSED":
+            return int(ref)
+    return None
+
+
+def _load_profile(workspace: Path) -> tuple[dict[str, Any], str]:
+    path = workspace / PROFILE_REL_PATH
+    try:
+        text = path.read_text(encoding="utf-8")
+    except OSError:
+        return {}, ""
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError:
+        data = {}
+    return (data if isinstance(data, dict) else {}), text
+
+
+def build_plan(
+    workspace: Path,
+    numbers: list[int] | None = None,
+    *,
+    client: str = "claude",
+    impl: str | None = None,
+    review: str | None = None,
+    host: str | None = None,
+    gh_run: GhRun = _gh_run,
+    design_spec: Callable[[Path, str, int], str | None] = _design_spec,
+    busy: dict[int, str] | None = None,
+) -> dict[str, Any]:
+    """Plan nocy: baza, host, tickety w kolejności i pominięcia z powodem.
+
+    Args:
+        workspace: Repo aplikacji.
+        numbers: Numery z argumentów; ``None`` = kolejka ``ready-for-agent``.
+        client: Klient sesji orkiestratora (klucz ``targets``).
+        impl: Nadpisanie tieru implementacji dla wszystkich ticketów (``<klient>.<tier>``).
+        review: Nadpisanie review (``<klient>.<tier>`` albo ``none``).
+        host: ``local`` | ``vps``; ``None`` = wykryty.
+        gh_run: Wywołanie ``gh`` (atrapa w testach).
+        design_spec: Treść speca ``docs/design/<N>.md`` z bazy albo ``None``.
+        busy: Tickety trwające w innej nocy: ``{numer: katalog}``.
+
+    Returns:
+        dict: Plan gotowy do JSON.
+    """
+    workspace = workspace.resolve()
+    host = host or get_host_profile()
+    try:
+        overlay_text = (workspace / ".ai" / "project.md").read_text(encoding="utf-8")
+    except OSError:
+        overlay_text = ""
+    base, base_reason = base_branch(workspace, overlay_text)
+    profile, profile_text = _load_profile(workspace)
+    routing = size_routing(profile)
+    try:
+        chains = parse_target_chains(profile_text) if profile_text else {}
+    except ProfileError as err:
+        raise ValueError(f"Profil: {err}") from err
+    issues = fetch_plan_issues(workspace, numbers, gh_run)
+    listed = {issue.number for issue in issues}
+    busy = busy or {}
+    skipped: list[dict[str, Any]] = []
+    candidates: list[IssueInfo] = []
+    for issue in issues:
+        reason = _skip_reason(
+            issue, host=host, base=base, workspace=workspace, design_spec=design_spec, gh_run=gh_run, busy=busy
+        )
+        if reason:
+            skipped.append({"number": issue.number, "title": issue.title, "reason": reason})
+        else:
+            candidates.append(issue)
+    blockers = {issue.number: _blockers(workspace, issue, gh_run) for issue in candidates}
+    taken = _order(candidates, blockers, listed, skipped)
+    tickets = []
+    for issue in taken:
+        size, source = size_of(issue)
+        tiers = routing[size]
+        impl_ref = impl or f"{client}.{tiers['implement']}"
+        if review is not None:
+            review_ref = None if review == "none" else review
+        else:
+            review_ref = f"{client}.{tiers['review']}" if tiers["review"] else None
+        tickets.append(
+            {
+                "number": issue.number,
+                "title": issue.title,
+                "size": size,
+                "size_source": source,
+                "branch": branch_name(issue),
+                "implement": _target(chains, impl_ref),
+                "review": _target(chains, review_ref),
+                "blocked_by": sorted(num for num in blockers[issue.number] if num in listed),
+            }
+        )
+    return {
+        "base": base,
+        "base_reason": base_reason,
+        "host": host,
+        "client": client,
+        "tickets": tickets,
+        "skipped": skipped,
+    }
+
+
+def _skip_reason(
+    issue: IssueInfo,
+    *,
+    host: str,
+    base: str,
+    workspace: Path,
+    design_spec: Callable[[Path, str, int], str | None],
+    gh_run: GhRun,
+    busy: dict[int, str],
+) -> str | None:
+    if issue.state != "open":
+        return "zamknięte"
+    for label in STATE_SKIP:
+        if label in issue.labels:
+            return label
+    if host == "vps" and issue.needs_local:
+        return "needs-local"
+    if "design: tokens" in issue.labels:
+        return "design: tokens"
+    if "design: layout" in issue.labels:
+        spec = design_spec(workspace, base, issue.number)
+        if spec is None:
+            return "brak specu designu na bazie"
+        pending = _tokens_pending(spec, workspace, gh_run)
+        if pending:
+            return f"design tokens pending (#{pending})"
+    if issue.number in busy:
+        return f"w innej nocy {busy[issue.number]}"
+    return None
+
+
+def _order(
+    candidates: list[IssueInfo],
+    blockers: dict[int, dict[int, str]],
+    listed: set[int],
+    skipped: list[dict[str, Any]],
+) -> list[IssueInfo]:
+    """Kolejność topologiczna; otwarty blokujący spoza planu albo pominięty → pominięcie."""
+    by_num = {issue.number: issue for issue in candidates}
+    blocked: dict[int, str] = {}
+    changed = True
+    while changed:
+        changed = False
+        for issue in candidates:
+            if issue.number in blocked:
+                continue
+            for num, state in blockers[issue.number].items():
+                if num in by_num and num not in blocked:
+                    continue
+                if num in blocked or (state == "open" and num in listed):
+                    blocked[issue.number] = f"zależność #{num} pominięta"
+                elif state == "open":
+                    blocked[issue.number] = f"zablokowane przez otwarte #{num}"
+                else:
+                    continue
+                changed = True
+                break
+    for issue in candidates:
+        if issue.number in blocked:
+            skipped.append({"number": issue.number, "title": issue.title, "reason": blocked[issue.number]})
+    ready = [issue for issue in candidates if issue.number not in blocked]
+    ordered: list[IssueInfo] = []
+    seen: set[int] = set()
+
+    def visit(issue: IssueInfo, stack: tuple[int, ...] = ()) -> None:
+        if issue.number in seen or issue.number in stack:
+            return
+        for num in sorted(blockers[issue.number]):
+            if num in by_num and num not in blocked:
+                visit(by_num[num], (*stack, issue.number))
+        seen.add(issue.number)
+        ordered.append(issue)
+
+    for issue in ready:
+        visit(issue)
+    return ordered
+
+
+# --- stan nocy (#753) -----------------------------------------------------------------
+
+
+def cache_root() -> Path:
+    """``$XDG_CACHE_HOME`` albo ``~/.cache`` — przeżywa restart hosta, w przeciwieństwie do ``/tmp``."""
+    raw = os.environ.get("XDG_CACHE_HOME")
+    return Path(raw) if raw else Path.home() / ".cache"
+
+
+def repo_name(workspace: Path) -> str:
+    """Nazwa repo z Profilu albo katalogu (ta sama co w ``night-ctx``)."""
+    profile, _ = _load_profile(workspace)
+    return str(profile.get("name") or workspace.resolve().name)
+
+
+def read_state(ctx: Path) -> dict[str, Any]:
+    """Stan nocy z ``<ctx>/state.json``."""
+    return json.loads((ctx / STATE_FILE).read_text(encoding="utf-8"))
+
+
+def write_state(ctx: Path, state: dict[str, Any]) -> None:
+    """Zapis atomowy: plik tymczasowy i podmiana, żeby przerwany zapis nie zostawił pół JSON-a."""
+    tmp = ctx / f"{STATE_FILE}.tmp"
+    tmp.write_text(json.dumps(state, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+    os.replace(tmp, ctx / STATE_FILE)
+
+
+def _active_nights(root: Path, repo: str) -> list[tuple[Path, dict[str, Any]]]:
+    found = []
+    for ctx in sorted(root.glob(f"issue-run-{repo}-*")):
+        try:
+            state = read_state(ctx)
+        except (OSError, ValueError):
+            continue
+        if not state.get("finished"):
+            found.append((ctx, state))
+    return found
+
+
+def start_night(
+    workspace: Path,
+    numbers: list[int] | None = None,
+    *,
+    suffix: str | None = None,
+    hours: float | None = DEFAULT_HOURS,
+    root: Path | None = None,
+    clock: Clock = _now,
+    plan_fn: Callable[..., dict[str, Any]] = build_plan,
+    header_fn: Callable[[Path], str] = render_night_ctx,
+    **plan_kwargs: Any,
+) -> dict[str, Any]:
+    """Start albo wznowienie nocy.
+
+    Trwająca noc tego repo z tym samym sufiksem (także z poprzedniego dnia) jest wznawiana
+    bez nadpisania stanu. Nowa noc dostaje katalog ``issue-run-<repo>-<data>[-<sufiks>]``,
+    ``context.md`` z nagłówkiem ``night-ctx`` i ``state.json`` z planem i sufitem.
+
+    Args:
+        workspace: Repo aplikacji.
+        numbers: Numery issue albo ``None`` (kolejka).
+        suffix: Sufiks katalogu dla równoległej nocy (``ctx: b``).
+        hours: Sufit nocy w godzinach; ``None`` = bez sufitu.
+        root: Katalog cache (testy).
+        clock: Zegar (testy).
+        plan_fn: Budowa planu (testy).
+        header_fn: Nagłówek ``night-ctx`` (testy).
+        **plan_kwargs: Parametry dla ``build_plan``.
+
+    Returns:
+        dict: ``{"ctx", "resumed", "state"}``.
+    """
+    root = root or cache_root()
+    root.mkdir(parents=True, exist_ok=True)
+    repo = repo_name(workspace)
+    active = _active_nights(root, repo)
+    for ctx, state in active:
+        if (state.get("suffix") or None) == (suffix or None):
+            return {"ctx": str(ctx), "resumed": True, "state": state}
+    busy = {
+        int(num): ctx.name
+        for ctx, state in active
+        for num, ticket in state.get("tickets", {}).items()
+        if ticket.get("status") not in DONE_STATUSES
+    }
+    now = clock()
+    name = f"issue-run-{repo}-{now.strftime('%Y-%m-%d')}" + (f"-{suffix}" if suffix else "")
+    ctx = root / name
+    if (ctx / STATE_FILE).exists():
+        # Zakończona noc o tej samej nazwie: nowy przebieg dostaje kolejną literę.
+        for letter in "bcdefghijklmnopqrstuvwxyz":
+            ctx = root / f"{name}-{letter}"
+            if not (ctx / STATE_FILE).exists():
+                break
+    ctx.mkdir(parents=True, exist_ok=True)
+    plan = plan_fn(workspace, numbers, busy=busy, **plan_kwargs)
+    tickets = {
+        str(ticket["number"]): {**ticket, "status": "pending", "rounds": 0, "idle_ticks": 0}
+        for ticket in plan["tickets"]
+    }
+    state = {
+        "version": 1,
+        "repo": repo,
+        "suffix": suffix,
+        "ctx": str(ctx),
+        "started": _iso(now),
+        "deadline": _iso(now + timedelta(hours=hours)) if hours else None,
+        "finished": None,
+        "halt": None,
+        "plan": {key: plan[key] for key in ("base", "base_reason", "host", "client")},
+        "skipped": plan["skipped"],
+        "tickets": tickets,
+    }
+    (ctx / "context.md").write_text(header_fn(workspace) + "\n", encoding="utf-8", newline="\n")
+    write_state(ctx, state)
+    return {"ctx": str(ctx), "resumed": False, "state": state}
+
+
+def _coerce(key: str, raw: str, clock: Clock) -> Any:
+    if raw == "now":
+        return _iso(clock())
+    if raw in ("null", "none", ""):
+        return None
+    if key in ("rounds", "idle_ticks") and raw.lstrip("-").isdigit():
+        return int(raw)
+    return raw
+
+
+def set_fields(ctx: Path, number: int | None, pairs: list[str], *, clock: Clock = _now) -> dict[str, Any]:
+    """Ustaw pola ticketu (``#N``) albo nocy (bez numeru); ``rounds+=1`` zwiększa licznik.
+
+    Args:
+        ctx: Katalog nocy.
+        number: Numer ticketu albo ``None`` (pola nocy, np. ``finished=now``, ``halt=<powód>``).
+        pairs: ``klucz=wartość``; ``now`` = bieżący czas ISO, ``null`` = brak.
+        clock: Zegar (testy).
+
+    Returns:
+        dict: Zmieniony fragment stanu.
+
+    Raises:
+        ValueError: Zły format pary albo nieznany ticket.
+    """
+    state = read_state(ctx)
+    if number is None:
+        target = state
+    else:
+        target = state["tickets"].get(str(number))
+        if target is None:
+            raise ValueError(f"ticket #{number} nie należy do tej nocy")
+    for pair in pairs:
+        key, sep, raw = pair.partition("=")
+        key = key.strip()
+        if not sep or not key:
+            raise ValueError(f"oczekiwano klucz=wartość, jest {pair!r}")
+        if key.endswith("+"):
+            key = key[:-1]
+            target[key] = int(target.get(key) or 0) + int(raw or 1)
+        else:
+            target[key] = _coerce(key, raw.strip(), clock)
+    write_state(ctx, state)
+    return target
+
+
+def fingerprint(worktree: str) -> str:
+    """Odcisk postępu worktree: HEAD, status i diff; ``ERR`` przy błędzie odczytu."""
+    parts = []
+    for args in (["rev-parse", "HEAD"], ["status", "--porcelain"], ["diff", "HEAD"]):
+        proc = subprocess.run(
+            ["git", "-C", worktree, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+        )
+        if proc.returncode != 0:
+            return "ERR"
+        parts.append(proc.stdout)
+    return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:12]
+
+
+def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerprint) -> list[str]:
+    """Wybudzenie nocy: sufit, koniec albo ticket bez postępu.
+
+    Returns:
+        list[str]: ``["koniec"]``, ``["halt: sufit nocy …"]``, linie ``stuck #N (k=…)`` albo ``["ok"]``.
+    """
+    state = read_state(ctx)
+    if state.get("finished"):
+        return ["koniec"]
+    now = clock()
+    if state.get("deadline") and now >= _parse_iso(state["deadline"]):
+        return [f"halt: sufit nocy minął {state['deadline']}"]
+    verdicts = []
+    for num, ticket in state["tickets"].items():
+        if ticket.get("status") not in ACTIVE_STATUSES or not ticket.get("worktree"):
+            continue
+        current = fp(ticket["worktree"])
+        if current != "ERR" and current == ticket.get("fingerprint"):
+            ticket["idle_ticks"] = int(ticket.get("idle_ticks") or 0) + 1
+        else:
+            ticket["idle_ticks"] = 0
+        ticket["fingerprint"] = current
+        if ticket["idle_ticks"] >= STUCK_TICKS:
+            verdicts.append(f"stuck #{num} (k={ticket['idle_ticks']})")
+    write_state(ctx, state)
+    return verdicts or ["ok"]
+
+
+def _cell(value: Any) -> str:
+    return "—" if value in (None, "") else str(value).replace("|", "\\|").replace("\n", " ")
+
+
+def _model(entry: dict[str, Any] | None) -> str:
+    if not entry:
+        return "brak"
+    if "error" in entry:
+        return f"{entry['ref']} ({entry['error']})"
+    target = entry["target"]
+    effort = next((opt.get("value") for opt in target.get("options") or [] if isinstance(opt, dict)), None)
+    return f"{target.get('model', '?')}" + (f"@{effort}" if effort else "")
+
+
+def render_report(ctx: Path) -> str:
+    """ISSUE-RUN REPORT ze ``state.json`` i ``handoff-*.md``."""
+    state = read_state(ctx)
+    plan = state["plan"]
+    end = state.get("finished") or "w toku"
+    lines = [
+        "## ISSUE-RUN REPORT",
+        f"Baza: `{plan['base']}` — {plan['base_reason']} · Host: `{plan['host']}` · Klient: `{plan['client']}`",
+        f"Start: {state['started']} · Koniec: {end} · Sufit: {state.get('deadline') or 'brak'}"
+        + (f" · Halt: {state['halt']}" if state.get("halt") else ""),
+        f"Katalog: `{ctx}`",
+        "",
+        "| # | Rozmiar | Stan | PR | Implementacja | Review | Rundy | Uwagi |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+    ]
+    for num, ticket in state["tickets"].items():
+        lines.append(
+            "| #{num} | {size} ({src}) | {status} | {pr} | {impl} | {rev} | {rounds} | {note} |".format(
+                num=num,
+                size=ticket.get("size"),
+                src=ticket.get("size_source"),
+                status=_cell(ticket.get("status")),
+                pr=_cell(ticket.get("pr")),
+                impl=_cell(ticket.get("model") or _model(ticket.get("implement"))),
+                rev=_cell(_model(ticket.get("review")) if ticket.get("review") else "bez review (S)"),
+                rounds=_cell(ticket.get("rounds")),
+                note=_cell(ticket.get("note")),
+            )
+        )
+    design = [
+        f"#{t.get('pr') or num} ({t['design_push']})"
+        for num, t in state["tickets"].items()
+        if t.get("design_push")
+    ]
+    lines += ["", f"Design: wymaga design-files push: {', '.join(design) or 'brak'}"]
+    if state.get("skipped"):
+        lines += ["", "### Pominięte", ""]
+        lines += [f"- #{item['number']} {item['title']} — {item['reason']}" for item in state["skipped"]]
+    handoffs = sorted(ctx.glob("handoff-*.md"))
+    lines += ["", "## Przekazania", ""]
+    if not handoffs:
+        lines.append("brak")
+    for path in handoffs:
+        lines += [f"### #{path.stem.removeprefix('handoff-')}", path.read_text(encoding="utf-8").strip(), ""]
+    return "\n".join(lines).rstrip() + "\n"
+
+
+# --- bramki po ścieżkach (#754) -------------------------------------------------------
+
+
+def _glob_regex(glob: str) -> re.Pattern[str]:
+    out = ""
+    i = 0
+    while i < len(glob):
+        if glob.startswith("**/", i):
+            out += "(?:.*/)?"
+            i += 3
+        elif glob.startswith("**", i):
+            out += ".*"
+            i += 2
+        elif glob[i] == "*":
+            out += "[^/]*"
+            i += 1
+        elif glob[i] == "?":
+            out += "[^/]"
+            i += 1
+        else:
+            out += re.escape(glob[i])
+            i += 1
+    return re.compile(out + r"\Z")
+
+
+def glob_match(glob: str, path: str) -> bool:
+    """Dopasowanie ścieżki repo do globu (``**`` = dowolna liczba katalogów)."""
+    path = path.replace("\\", "/")
+    if "/" not in glob:
+        return bool(_glob_regex(glob).match(path.rsplit("/", 1)[-1]))
+    return bool(_glob_regex(glob).match(path))
+
+
+def path_rules(overlay_text: str) -> list[tuple[list[str], str]]:
+    """Reguły z sekcji ``## Bramki po ścieżkach`` overlayu: ``- `glob`, `glob`: `komenda` ``."""
+    rules: list[tuple[list[str], str]] = []
+    inside = False
+    for line in overlay_text.splitlines():
+        if line.startswith("## "):
+            inside = bool(_GATES_HEADER.match(line))
+            continue
+        if not inside:
+            continue
+        match = _GATE_LINE.match(line)
+        if match:
+            rules.append((re.findall(r"`([^`]+)`", match.group("globs")), match.group("cmd").strip()))
+    return rules
+
+
+def changed_files(workspace: Path, base: str) -> list[str]:
+    """Pliki zmienione względem ``origin/<base>`` plus niezacommitowane, bez duplikatów."""
+    files: list[str] = []
+    for args in (
+        ["diff", "--name-only", f"origin/{base}...HEAD"],
+        ["diff", "--name-only", "HEAD"],
+        ["ls-files", "--others", "--exclude-standard"],
+    ):
+        proc = subprocess.run(
+            ["git", *args], cwd=workspace, capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
+        )
+        for line in proc.stdout.splitlines():
+            if line.strip() and line.strip() not in files:
+                files.append(line.strip())
+    return files
+
+
+def evaluate_gates(overlay_text: str, files: list[str], base: str) -> dict[str, Any]:
+    """Bramki dla listy plików: dopasowane komendy i decyzja o auto-merge."""
+    checks = []
+    for globs, command in path_rules(overlay_text):
+        hits = [path for path in files if any(glob_match(glob, path) for glob in globs)]
+        if hits and all(check["command"] != command for check in checks):
+            checks.append({"globs": globs, "command": command, "files": hits})
+    protected = sorted({path for path in files for glob in NEVER_AUTO_MERGE if glob_match(glob, path)})
+    return {
+        "base": base,
+        "files": files,
+        "checks": checks,
+        "auto_merge": not protected,
+        "auto_merge_reason": None if not protected else "ścieżki nigdy-auto-merge: " + ", ".join(protected),
+    }
+
+
+def gates_for(workspace: Path, base: str | None = None) -> dict[str, Any]:
+    """Bramki dla bieżącego diffu repo."""
+    workspace = workspace.resolve()
+    try:
+        overlay_text = (workspace / ".ai" / "project.md").read_text(encoding="utf-8")
+    except OSError:
+        overlay_text = ""
+    base = base or base_branch(workspace, overlay_text)[0]
+    return evaluate_gates(overlay_text, changed_files(workspace, base), base)
+
+
+def run_gates(workspace: Path, result: dict[str, Any], *, out: Callable[[str], None] = print) -> int:
+    """Uruchom dopasowane komendy po kolei; kod 1 przy pierwszym błędzie."""
+    for check in result["checks"]:
+        out(f"$ {check['command']}")
+        proc = subprocess.run(check["command"], cwd=workspace, shell=True, check=False)
+        if proc.returncode != 0:
+            out(f"BRAMKA CZERWONA (kod {proc.returncode}): {check['command']}")
+            return 1
+    out("Bramki zielone." if result["checks"] else "Brak bramek dla zmienionych ścieżek.")
+    return 0
+
+
+def render_gates(result: dict[str, Any]) -> str:
+    """Bramki w markdownie dla człowieka i agenta."""
+    lines = [f"Baza: `{result['base']}` · zmienione pliki: {len(result['files'])}"]
+    if result["checks"]:
+        lines += [f"- `{check['command']}` ← {', '.join(check['files'][:5])}" for check in result["checks"]]
+    else:
+        lines.append("- brak bramek po ścieżkach dla tego diffu")
+    lines.append(
+        "Auto-merge: tak" if result["auto_merge"] else f"Auto-merge: NIE — {result['auto_merge_reason']} (ready-for-human)"
+    )
+    return "\n".join(lines)

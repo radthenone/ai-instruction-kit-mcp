@@ -11,6 +11,9 @@ scope: backend	064D5C	API, bazy danych, logika biznesowa, worker-y	backend
 scope: frontend:web	064D5C	Aplikacja webowa (React, Vue, HTML/CSS)	web
 scope: frontend:mobile	064D5C	Aplikacja mobilna (React Native, Flutter, Swift, Kotlin, Expo)	mobile
 scope: devops	064D5C	Konfiguracja Docker, Terraform, deploymenty, CI/CD	always
+size: S	C2E0C6	Mały ticket: docs/1-2 pliki, bez logiki — bez agenta review	always
+size: M	FEF2C0	Średni ticket: logika w jednym module — jedno review na tierze standard	always
+size: L	F9D0C4	Duży ticket: kilka modułów, auth/migracje/współbieżność — review na tierze heavy	always
 needs-triage	FBCA04	Nowe zgłoszenie wymagające oceny i przypisania.	always
 needs-info	D93F0B	Oczekuje na dodatkowe szczegóły lub logi od autora.	always
 ready-for-agent	7057FF	Zadanie w pełni opisane, gotowe do samodzielnego wykonania przez AI.	always

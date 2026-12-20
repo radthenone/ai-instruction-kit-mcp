@@ -83,22 +83,30 @@ class TestDesignT3FilesTriggers(unittest.TestCase):
         self.assertIn("link do PR albo powód zatrzymania", self.text)
 
 
-class TestNightRunDesignFilesPushLine(unittest.TestCase):
-    """Raport night-run ma pole „wymaga design-files push” dla PR, które zmieniły tokeny albo assety."""
+class TestIssueRunDesignFilesPushLine(unittest.TestCase):
+    """Raport issue-run ma pole „wymaga design-files push” dla PR, które zmieniły tokeny albo assety."""
 
     def setUp(self) -> None:
-        self.text = _read(AGENTS / "night-run.md")
-        start = self.text.index("## NIGHT-RUN REPORT\nBaza:")
-        end = self.text.index("## Przekazania\n<dla każdego", start)
-        self.report_block = self.text[start:end]
+        self.text = " ".join(_read(AGENTS / "issue-run.md").split())
 
-    def test_report_block_has_design_files_push_field(self) -> None:
-        self.assertIn("wymaga design-files push:", self.report_block)
+    def test_report_has_design_files_push_field(self) -> None:
+        import tempfile
+        from pathlib import Path
+
+        from guides.issue_run import render_report, write_state
+
+        with tempfile.TemporaryDirectory() as tmp:
+            ctx = Path(tmp)
+            plan = {"base": "dev", "base_reason": "x", "host": "local", "client": "claude"}
+            tickets = {"7": {"status": "merged", "pr": "PR-9", "design_push": "tokens.css"}, "8": {"status": "merged"}}
+            write_state(ctx, {"plan": plan, "started": "s", "tickets": tickets})
+            self.assertIn("Design: wymaga design-files push: #PR-9 (tokens.css)", render_report(ctx))
 
     def test_condition_names_tokens_and_asset_dirs(self) -> None:
         self.assertIn("`design-tokens`", self.text)
         self.assertIn("ścieżek z `assets`", self.text)
         self.assertIn("`.ai/design.json`", self.text)
+        self.assertIn("design_push=", self.text)
         self.assertIn("n/d — brak `design-tokens` w ## Ścieżki", self.text)
 
     def test_push_line_opens_no_issue(self) -> None:

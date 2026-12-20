@@ -252,15 +252,15 @@ class TestBootstrapStamp(_BootstrapTestCase, unittest.TestCase):
             run_bootstrap(target=repo, kit_root=repo, clients="claude")
 
             copies = _stamp(repo)["copies"]
-            self.assertIn(".claude/agents/night-run-ticket.md", copies)
+            self.assertIn(".claude/agents/issue-run-ticket.md", copies)
 
-            agent = repo / ".claude" / "agents" / "night-run-ticket.md"
+            agent = repo / ".claude" / "agents" / "issue-run-ticket.md"
             agent.write_text(agent.read_text(encoding="utf-8") + "\nręczna zmiana\n", encoding="utf-8")
             with tempfile.TemporaryDirectory() as claude_home:
                 report = run_doctor(repo, repo, clients="claude", claude_home=Path(claude_home))
             self.assertEqual(
                 [finding.file for finding in report.findings if finding.kind == KIT_DRIFT],
-                [".claude/agents/night-run-ticket.md"],
+                [".claude/agents/issue-run-ticket.md"],
             )
 
 

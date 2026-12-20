@@ -53,15 +53,15 @@ Wymaga issue z etykietą `design: layout`. Zamknięte issue odrzuca. Bez argumen
 
 Kierunek jak w `arch:design-link`: źródłem assetów jest repo. Przy `"editing": "code"` w indeksie DS obie komendy odmawiają i wskazują `/design-sync`.
 
-Po nocy: gdy zmergowany PR zmienił paczkę `design-tokens` albo pliki w katalogach ścieżek z `assets`, raport night-run ma linię „wymaga design-files push” z numerem PR i plikami. Issue nie powstaje; `push` uruchamia człowiek.
+Po nocy: gdy zmergowany PR zmienił paczkę `design-tokens` albo pliki w katalogach ścieżek z `assets`, raport issue-run ma linię „wymaga design-files push” z numerem PR i plikami. Issue nie powstaje; `push` uruchamia człowiek.
 
 ## /design-sync
 
 Komenda wbudowana w Claude Code, nie kita. Uruchamia ją tylko człowiek: narzędzie DesignSync działa wyłącznie w jego sesji. Agent nigdy jej nie woła, najwyżej mówi, że trzeba ją uruchomić. Jeśli `.design-sync/artifact.json` jest zacommitowany, `design-audit` liczy od niego zmiany po ostatnim syncu; bez niego liczy od `meta.ref` w `project/tokens.json`.
 
-## Bramki night-run
+## Bramki issue-run
 
-`/kit-ai:night-run` sprawdza etykiety designu u każdego klienta, także przy `ready-for-agent`:
+`/kit-ai:issue-run` sprawdza etykiety designu u każdego klienta, także przy `ready-for-agent`:
 
 | Stan issue | Wynik |
 |---|---|

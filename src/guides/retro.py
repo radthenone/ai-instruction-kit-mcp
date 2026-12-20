@@ -743,10 +743,10 @@ class _Ticket:
 
 
 def night_run_dirs(night_root: Path, repo: str) -> list[tuple[str, Path]]:
-    """Katalogi ``night-run-<repo>-<data>[-<sufiks>]``; nazwa repo musi pasować w całości, nie prefiksem."""
+    """Katalogi ``issue-run-<repo>-<data>[-<sufiks>]`` (i dawne ``night-run-…``); nazwa repo musi pasować w całości, nie prefiksem."""
     if not night_root.is_dir():
         return []
-    pattern = re.compile(rf"night-run-{re.escape(repo)}-(\d{{4}}-\d{{2}}-\d{{2}}(?:-[A-Za-z0-9_-]+)?)")
+    pattern = re.compile(rf"(?:night|issue)-run-{re.escape(repo)}-(\d{{4}}-\d{{2}}-\d{{2}}(?:-[A-Za-z0-9_-]+)?)")
     found: list[tuple[str, Path]] = []
     try:
         entries = sorted(night_root.iterdir())
