@@ -78,6 +78,7 @@ Sterowanie modelami ma trzy formy o różnym zakresie. **Polecenia z tekstu celu
 | `model: <nazwa>` | wyłącznie model ticketu (sesji `night-run-ticket`) | `model: sonnet` |
 | `<komenda>: model <nazwa>` | nadpisuje frontmatter konkretnej komendy tam, gdzie klient ma parametr modelu | `git-start: model haiku` |
 | `<krok\|skill>: target <klient>.<tier>` | nadpisuje target kroku, komendy albo skilla review | `git-start: target claude.light`, `/kit-ai:review-edge: target claude.heavy`, `implementacja: target antigravity.light` |
+| `<krok\|skill>: target <klient>.<tier> <model>[@poziom]` | jak wyżej, z jawnym modelem; model idzie pierwszy, tier jest zapasem łańcucha | `implementacja: target claude.standard opus@high`, `git-start: target claude.light haiku` |
 
 Zasady pierwszeństwa i walidacji:
 
