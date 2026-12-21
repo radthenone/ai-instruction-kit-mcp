@@ -174,6 +174,7 @@ class PlanTest(NightTestCase):
         self.assertIn("error", second["review"])
         self.assertNotIn("error", second["implement"])
         self.assertIn("error", self.plan(gh, [1], impl=["1=codex:gpt-x"])["tickets"][0]["implement"])
+        self.assertIn("error", self.plan(gh, [1], impl=["1=none"])["tickets"][0]["implement"])
         with self.assertRaisesRegex(ValueError, "#7"):
             self.plan(gh, [1, 2], impl=["7=claude.heavy"])
 

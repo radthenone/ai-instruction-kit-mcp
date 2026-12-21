@@ -213,7 +213,7 @@ def _overrides(flag: str, values: str | list[str] | None, listed: set[int]) -> t
 
 
 def _resolve(
-    chains: dict[str, dict[str, list[dict]]], value: str | None, tier: str | None, client: str, source: str
+    chains: dict[str, dict[str, list[dict]]], value: str | None, tier: str | None, client: str, source: str, role: str
 ) -> dict[str, Any] | None:
     """Target roli z refu ``<klient>.<tier>``, jawnego modelu ``<klient>:<model>[@<effort>]`` albo tieru z rozmiaru.
 
@@ -225,6 +225,7 @@ def _resolve(
         tier: Tier z rozmiaru ticketu; ``None`` = bez review.
         client: Klient orkiestratora.
         source: Źródło do planu i raportu (``profil``, ``argument globalny``, ``argument #N``).
+        role: ``implement`` albo ``review``; ``none`` tylko dla review.
 
     Returns:
         dict | None: Wpis ``{ref, source, target, fallback}`` albo ``{ref, source, error}``; ``None`` bez review.
@@ -232,7 +233,7 @@ def _resolve(
     if value is None:
         return None if tier is None else {**(_target(chains, f"{client}.{tier}") or {}), "source": source}
     if value == "none":
-        return None
+        return None if role == "review" else {"ref": value, "source": source, "error": "implementacja bez targetu"}
     explicit = _EXPLICIT.fullmatch(value)
     if explicit:
         name, model, effort = explicit.groups()
@@ -422,7 +423,7 @@ def build_plan(
         for role, every, by in (("implement", impl_all, impl_by), ("review", review_all, review_by)):
             value = by.get(issue.number, every)
             origin = f"argument #{issue.number}" if issue.number in by else "argument globalny" if every else "profil"
-            roles[role] = _resolve(chains, value, tiers[role], client, origin)
+            roles[role] = _resolve(chains, value, tiers[role], client, origin, role)
         tickets.append(
             {
                 "number": issue.number,
