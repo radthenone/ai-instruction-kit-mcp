@@ -32,7 +32,9 @@ bo `isolation: worktree` bierze jego `HEAD`.
 - `task`: „Wykonaj procedurę `issue-run-ticket`” + zlecenie z procedury (`delegate_task` nie ma `cwd`;
   ścieżki podajesz w treści) + zgoda na dalszą delegację.
 
-Z wyniku zapisz `kit-ai run set --ctx <CTX> #N task=<taskId> thread=<childThreadId> worktree=<ścieżka>`.
+Z wyniku zapisz `kit-ai run set --ctx <CTX> #N task=<taskId> thread=<childThreadId>`. Wynik nie ma ścieżki
+worktree: od razu `t3_thread_read(threadId: <childThreadId>, limit: 1)` → `worktree=<thread.worktreePath>`;
+pusta → zapis przy następnym ticku albo z hand-backu (do tego czasu tick liczy postęp ze stanu ticketu).
 Pole `link` wyniku to link do wątku w komentarzu needs-human.
 
 ## 1a. Review
@@ -83,10 +85,19 @@ Na starcie nocy jeden cykliczny `schedule_task`: `schedule: {type: "interval", e
 `bindToCurrentThread: true`, `clientRequestId: <nazwa katalogu CTX>-tick` (ponowienie z tym samym kluczem
 zwraca istniejące zadanie), `title: "issue-run tick <nazwa katalogu CTX>"`, `prompt`:
 „Tick nocy: uruchom `kit-ai run tick --ctx <CTX>` i postępuj wg `/issue-run`: `ok` → jedna
-linia, bez narzędzi; `resume #N (<stan>)` → wznów ticket (§2); `stuck #N (k=2)` → szturchnij sesję; `k≥3` →
+linia, bez narzędzi; `resume #N (<stan>)` → wznów ticket (§2); `stuck #N` → szturchnij sesję; `cancel #N` →
 `task_cancel` i needs-human; `halt` → koniec nocy; `koniec` → usuń ten tick.” Zapisz `kit-ai run set --ctx <CTX> tick=<scheduledTaskId>`.
-Wiadomość ticku wznawia też wątek orkiestratora, który przerwał się albo padł. Koniec nocy:
-`delete_scheduled_task(scheduledTaskId: <tick>)`, dopiero potem ewentualne `settle` wątku orkiestratora
+Ticket `working` bez `worktree`: przy ticku najpierw `t3_thread_read` dziecka i `worktree=<worktreePath>`, gdy już jest.
+
+Tick nie wznawia orkiestratora po Stop ani błędzie: tick zakolejkowany w przerwanej turze czeka, kolejne
+kończą się `failed`, a wątek rusza dopiero po wiadomości z zewnątrz (próba #780). Dlatego drugi
+`schedule_task` = watchdog: `everyMs: 1800000`, `bindToCurrentThread: false`, `freshSession: true`,
+`clientRequestId: <nazwa katalogu CTX>-watchdog`, `prompt`: „Watchdog nocy: `t3_thread_read(threadId:
+<T3CODE_THREAD_ID orkiestratora>, limit: 1)`, potem `kit-ai run watchdog --ctx <CTX> --status <thread.status>`:
+`ok` → jedna linia; `resume (…)` → `t3_thread_send(threadId: <orkiestrator>, mode: "auto", message: „Wznów noc:
+`kit-ai run show --ctx <CTX>` i kontynuuj wg /issue-run”)`; `halt`/`koniec` →
+`delete_scheduled_task` ticku i tego watchdoga.” Zapisz `watchdog=<scheduledTaskId>`. Koniec nocy:
+`delete_scheduled_task` ticku i watchdoga, dopiero potem ewentualne `settle` wątku orkiestratora
 (archiwizacja wątku z żywym zadaniem psuje jego biegi).
 
 Host T3 musi działać przez całą noc (bez uśpienia i wyłączenia): zadania i wybudzenia biegną tylko na
