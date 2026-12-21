@@ -21,8 +21,9 @@ Stan nocy trzyma `kit-ai run` (`state.json` w `<CTX>`), nie ta karta.
 Przed pierwszym `delegate_task` checkout orkiestratora stoi na `origin/<BASE>` (procedura, Start nocy krok 4),
 bo `isolation: worktree` bierze jego `HEAD`.
 
-`delegate_task` z `isolation: "worktree"`, `mode: "async"`, `role: "general"` i polami `title`,
-`clientRequestId`, `target`, `task` z `kit-ai run brief` (rola wg procedury: `implement`, `fallback`, `resume`).
+`delegate_task` z `mode: "async"`, `role: "general"` i polami `title`, `clientRequestId`, `isolation`,
+`target`, `task` z `kit-ai run brief` (rola wg procedury: `implement`, `fallback`, `resume`). `isolation: "shared"`
+(zapas, wznowienie) = dziecko pracuje w worktree poprzedniej sesji wskazanym w `task`, z jej commitami i WIP.
 `title` = branch z planu (T3 wyprowadza z niego branch worktree); ten sam `clientRequestId` przy ponowieniu nie
 tworzy drugiego dziecka.
 
@@ -40,11 +41,13 @@ Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>
 
 ## 2. Targety i limity
 
-- Raz na noc `orchestrator_capabilities`: `providerInstanceId` i `model` z planu muszą tam być (brak →
-  needs-human tego ticketu, bez cichej zamiany). Wykonawca `opencode`: najpierw instancja `opencode2`, gdy
-  wyłączona albo nieobecna — `opencode`.
-- Limit (429 / quota / „session limit”) sesji albo review → `kit-ai run limit` wg procedury: `fallback` = nowe
-  `delegate_task` z `brief --role fallback`; `paused` = żadnego `delegate_task` na tym kliencie
+- Raz na noc `orchestrator_capabilities`; przed sesją ticketu (i review) bieżący wpis łańcucha z `brief`
+  (`providerInstanceId` + `model`) musi tam być: brak → `kit-ai run limit … --reason unavailable` i `brief` od nowa,
+  aż do dostępnego wpisu albo `needs-human` (bez cichej zamiany spoza łańcucha). Wykonawca `opencode`: najpierw
+  instancja `opencode2`, gdy wyłączona albo nieobecna — `opencode`.
+- Porażka sesji albo review (limit, błąd providera, koniec dziecka bez hand-backu w `task_status`, `cancel #N`)
+  → `kit-ai run limit … --reason <powód>` wg procedury: `fallback` = nowe `delegate_task` z `brief --role fallback`
+  (pusty `worktree` ticketu → najpierw `t3_thread_read` starego dziecka i `worktree=`); `paused` = żadnego `delegate_task` na tym kliencie
   do `resume #N` z ticku; `halt` = koniec nocy. Wznowienie: `t3_thread_send(threadId: <thread>, message: „limit minął,
   kontynuuj”)`; `task_status` pokazuje zakończone dziecko → nowe `delegate_task` z `brief --role resume`.
 

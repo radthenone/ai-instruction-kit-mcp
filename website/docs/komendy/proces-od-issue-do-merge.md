@@ -157,4 +157,4 @@ Wydanie mergujesz **merge commitem**, nigdy squashem. Squash tworzy na `master` 
 
 ## Jak dobrać model
 
-Model wybiera Profil (`targets` w `.ai/project.profile.yaml`), a rozmiar decyduje tylko o review. Domyślnie implementacja idzie na tierze `standard`, review M na `standard`, a review L na `heavy`. Ustawienia per projekt zmieniasz blokiem `sizes:` w Profilu ([issue-run](issue-run.md#rozmiar-ticketu)). Limit providera (429, quota) przełącza na następny wpis łańcucha zapasowego targetu ([modele agentów](../konfiguracja/modele-agentow.md)).
+Model wybiera Profil (`targets` w `.ai/project.profile.yaml`), a rozmiar decyduje tylko o review. Domyślnie implementacja idzie na tierze `standard`, review M na `standard`, a review L na `heavy`. Ustawienia per projekt zmieniasz blokiem `sizes:` w Profilu ([issue-run](issue-run.md#rozmiar-ticketu)). Porażka wykonawcy (limit, błąd providera, sesja bez hand-backu, utknięcie, niedostępny model) przełącza na następny wpis łańcucha zapasowego targetu ([modele agentów](../konfiguracja/modele-agentow.md)).

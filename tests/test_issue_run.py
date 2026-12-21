@@ -34,6 +34,17 @@ targets:
         options: [{ id: effort, value: max }]
 """
 
+# Łańcuch trzech dostawców opencode (#793).
+CHAIN_PROFILE = PROFILE + """  opencode:
+    heavy:
+      - providerInstanceId: opencode
+        model: opencode/a
+      - providerInstanceId: opencode
+        model: nvidia/b
+      - providerInstanceId: opencode
+        model: tokenrouter/c
+"""
+
 
 def _issue(number: int, title: str = "Change", labels: list[str] | None = None, body: str = "", state: str = "OPEN") -> dict:
     return {"number": number, "title": title, "labels": [{"name": n} for n in labels or []], "body": body, "state": state}
@@ -338,6 +349,73 @@ class StateTest(NightTestCase):
             night.limit(ctx, 1)
         self.assertEqual(night.read_state(ctx).get("pauses"), 0)
 
+    def chain_night(self, name: str) -> Path:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(CHAIN_PROFILE, encoding="utf-8")
+        return Path(self.start(impl="opencode.heavy", root=self.root / name)["ctx"])
+
+    def test_any_executor_failure_moves_target_and_records_transition(self) -> None:
+        clock = lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC)  # noqa: E731
+        for reason, label in (("limit", "limit"), ("provider", "błąd providera"), ("no-handback", "brak hand-backu")):
+            with self.subTest(reason=reason):
+                ctx = self.chain_night(reason)
+                night.set_fields(ctx, 2, ["status=working", "idle_ticks=2"])
+                verdict = night.limit(ctx, 2, reason=reason, clock=clock)
+                self.assertEqual((verdict["verdict"], verdict["target"]["model"]), ("fallback", "nvidia/b"))
+                self.assertEqual(night.brief(ctx, 2, "implement", workspace=self.ws)["target"]["model"], "nvidia/b")
+                night.limit(ctx, 2, reason=reason, clock=clock)
+                ticket = night.read_state(ctx)["tickets"]["2"]
+                self.assertEqual((ticket["status"], ticket["model"], ticket["idle_ticks"]), ("working", "tokenrouter/c", 0))
+                self.assertEqual(
+                    ticket["transitions"],
+                    [f"opencode/a → nvidia/b ({label})", f"nvidia/b → tokenrouter/c ({label})"],
+                )
+
+    def test_exhausted_chain_pauses_on_limit_and_needs_human_otherwise(self) -> None:
+        ctx = self.chain_night("exhausted")
+        night.limit(ctx, 2, reason="provider")
+        night.limit(ctx, 2, reason="stuck")
+        verdict = night.limit(ctx, 2, reason="provider")
+        self.assertEqual(verdict["verdict"], "needs-human")
+        self.assertIn("błąd providera", verdict["reason"])
+        ticket = night.read_state(ctx)["tickets"]["2"]
+        self.assertEqual(ticket["status"], "needs-human")
+        self.assertIn("łańcuch wyczerpany", ticket["note"])
+        self.assertEqual(night.read_state(ctx).get("pauses"), 0)
+        with self.assertRaisesRegex(ValueError, "powód"):
+            night.limit(self.chain_night("bad"), 2, reason="other")
+
+    def test_unavailable_first_entry_is_skipped_before_start(self) -> None:
+        ctx = self.chain_night("unavailable")
+        self.assertEqual(night.limit(ctx, 2, reason="unavailable")["target"]["model"], "nvidia/b")
+        out = night.brief(ctx, 2, "implement", workspace=self.ws)
+        self.assertEqual((out["target"]["model"], out["clientRequestId"]), ("nvidia/b", "issue-run-demo-2026-12-20-2"))
+        night.limit(ctx, 2, reason="unavailable")
+        verdict = night.limit(ctx, 2, reason="unavailable")
+        self.assertEqual(verdict["verdict"], "needs-human")
+        self.assertIn("niedostępny", verdict["reason"])
+
+    def test_report_shows_transition_chain(self) -> None:
+        ctx = self.chain_night("report")
+        night.limit(ctx, 2, reason="unavailable")
+        night.limit(ctx, 2, reason="provider")
+        self.assertIn(
+            "przejścia: opencode/a → nvidia/b (niedostępny); nvidia/b → tokenrouter/c (błąd providera)",
+            night.render_report(ctx),
+        )
+
+    def test_cli_limit_takes_reason(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from guides import cli
+
+        ctx = self.chain_night("cli")
+        buf = StringIO()
+        with redirect_stdout(buf):
+            cli.main(["run", "limit", "--ctx", str(ctx), "--path", str(self.ws), "#2", "--reason", "provider"])
+        self.assertEqual(json.loads(buf.getvalue())["target"]["model"], "nvidia/b")
+        self.assertEqual(night.read_state(ctx)["tickets"]["2"]["transitions"], ["opencode/a → nvidia/b (błąd providera)"])
+
     def test_report_shows_pauses(self) -> None:
         ctx = Path(self.start()["ctx"])
         night.limit(ctx, 2, clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC))
@@ -418,6 +496,7 @@ class BriefTest(NightTestCase):
             self.brief(2, "fallback")
         night.set_fields(self.ctx, 2, ["status=working"])
         night.limit(self.ctx, 2)
+        night.set_fields(self.ctx, 2, ["worktree=/wt/2"])
         out = self.brief(2, "fallback")
         self.assertEqual(out["clientRequestId"], "issue-run-demo-2026-12-20-2-zapas-1")
         self.assertEqual(out["target"]["options"], {"effort": "max"})
@@ -428,6 +507,20 @@ class BriefTest(NightTestCase):
         resume = self.brief(2, "resume")
         self.assertEqual(resume["clientRequestId"], "issue-run-demo-2026-12-20-2-wznowienie-1")
         self.assertIn("kontynuuj z brancha", resume["task"].lower())
+
+    def test_fallback_continues_in_ticket_worktree(self) -> None:
+        self.assertEqual(self.brief(2, "implement")["isolation"], "worktree")
+        night.limit(self.ctx, 2, reason="no-handback")
+        with self.assertRaisesRegex(ValueError, "worktree="):
+            self.brief(2, "fallback")
+        night.set_fields(self.ctx, 2, ["worktree=/wt/2"])
+        for role in ("fallback", "resume"):
+            out = self.brief(2, role)
+            self.assertEqual(out["isolation"], "shared")
+            branch = night.read_state(self.ctx)["tickets"]["2"]["branch"]
+            self.assertIn(f"Kontynuacja: worktree /wt/2, branch {branch}", out["task"])
+            self.assertIn("nie zaczynaj od nowa", out["task"])
+            self.assertIn("WIP", out["task"])
 
     def test_review_skills_follow_size_and_need_worktree(self) -> None:
         with self.assertRaisesRegex(ValueError, "worktree"):
@@ -461,6 +554,7 @@ class BriefTest(NightTestCase):
         self.assertTrue(tick["bindToCurrentThread"])
         self.assertIn(f"kit-ai run tick --ctx {self.ctx}", tick["prompt"])
         self.assertIn("/kit-ai:issue-run", tick["prompt"])
+        self.assertIn("--reason stuck", tick["prompt"])
         with mock.patch.dict("os.environ", {"T3CODE_THREAD_ID": "th-1"}):
             dog = self.brief(None, "watchdog")
         self.assertEqual(dog["clientRequestId"], "issue-run-demo-2026-12-20-watchdog")
