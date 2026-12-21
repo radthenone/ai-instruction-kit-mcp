@@ -83,7 +83,7 @@ wygrillowane za dnia, Ty je wykonujesz.
    Merge: `gh pr merge <PR> --merge`; komentarz na PR `## Final report (issue-run) — #<N>` (co zrobiono,
    testy, Spec, odroczone uwagi); `gh issue close <N> --comment "<link do Final report>"` (baza ≠ domyślna
    nie zamyka issue sama); `status=merged`.
-   Design (`design_push`, nowe ekrany): `.ai/issue-run-reference.md` §4–5.
+   Nowe ekrany i `design_push`: `.ai/issue-run-reference.md` §4–5.
 6. **Przekazanie:** `<CTX>/handoff-<N>.md` ≤ 15 linii faktów dla następców (modele, endpointy, migracje,
    zmienione kontrakty), bez streszczenia pracy. Powrót na bazę jak w Start nocy krok 4.
 7. **Repo kita** (`manifest.yaml` w root): `.ai/issue-run-reference.md` §7.
