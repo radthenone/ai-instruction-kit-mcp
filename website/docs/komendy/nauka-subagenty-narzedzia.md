@@ -72,7 +72,7 @@ Dwie komendy copy-paste dla tego samego planu: `issue-run` (szeregowo, także w 
 
 ### Od `issue-stats` do uruchomienia: przykłady
 
-Domyślnie, z `targets:`/`agents:` Profilu (model i effort per krok dziedziczy target `targets.<host>.<tier>`):
+Domyślnie, z `targets:`/`agents:` Profilu (model i effort dziedziczy target `targets.<klient>.<tier>` z tieru wynikającego z rozmiaru ticketu):
 
 ```text
 /kit-ai:issue-run #150 #151
