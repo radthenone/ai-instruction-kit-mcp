@@ -87,7 +87,9 @@ class TestIssueRunDesignFilesPushLine(unittest.TestCase):
     """Raport issue-run ma pole „wymaga design-files push” dla PR, które zmieniły tokeny albo assety."""
 
     def setUp(self) -> None:
-        self.text = " ".join(_read(AGENTS / "issue-run.md").split())
+        # Warunek żyje w referencji (#799); karta procedury odsyła do jej §5.
+        self.assertIn("`.ai/issue-run-reference.md` §4–5", _read(AGENTS / "issue-run.md"))
+        self.text = " ".join(_read(AGENTS.parent / "issue-run" / "reference.md").split())
 
     def test_report_has_design_files_push_field(self) -> None:
         import tempfile
