@@ -757,8 +757,14 @@ def main(argv: list[str] | None = None) -> int:
         night_parser = night_sub.add_parser(name, help=help_text)
         night_parser.add_argument("numbers", nargs="*", help="Numery issues (#N albo N; puste = ready-for-agent)")
         night_parser.add_argument("--client", default="claude", help="Klient orkiestratora w targets (domyślnie: claude)")
-        night_parser.add_argument("--impl", help="Nadpisanie implementacji dla wszystkich: <klient>.<tier>")
-        night_parser.add_argument("--review", help="Nadpisanie review: <klient>.<tier> albo none")
+        night_parser.add_argument(
+            "--impl",
+            action="append",
+            help="Nadpisanie implementacji (powtarzalne): [N=]<klient>.<tier> albo [N=]<klient>:<model>[@<effort>]",
+        )
+        night_parser.add_argument(
+            "--review", action="append", help="Nadpisanie review (powtarzalne): jak --impl albo [N=]none"
+        )
         night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
         night_parser.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
         if name == "start":

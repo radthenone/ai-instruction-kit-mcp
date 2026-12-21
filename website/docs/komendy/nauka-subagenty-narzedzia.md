@@ -79,19 +79,19 @@ Domyślnie, z `targets:`/`agents:` Profilu (model i effort per krok dziedziczy t
 /kit-ai:wave-run #150 #151
 ```
 
-Z jednorazowym nadpisaniem 1 etapu (tylko ten etap, reszta z Profilu):
+Z jednorazowym nadpisaniem implementacji albo review (reszta z Profilu):
 
 ```text
 /kit-ai:wave-run #150 #151 implementacja: target antigravity.light
-/kit-ai:wave-run #150 #151 implementacja: opencode <model-id> @high
-/kit-ai:wave-run #150 #151 git-start: model haiku
+/kit-ai:wave-run #150 #151 implementacja: target opencode:<model-id>@high
+/kit-ai:wave-run #150 #151 review: none
 ```
 
-I wieloma etapami naraz — składnia nadpisań jest wspólna dla `issue-run` i `wave-run`:
+Z `#N` przed nadpisaniem dotyczy ono tylko ticketu N. Składnia jest wspólna dla `issue-run` i `wave-run`:
 
 ```text
-/kit-ai:issue-run #150 #151 implementacja: target antigravity.light /kit-ai:review-edge: target claude.heavy git-start: model haiku
-/kit-ai:wave-run #150 #151 implementacja: target antigravity.light /kit-ai:review-edge: target claude.heavy git-start: model haiku
+/kit-ai:issue-run #150 #151 implementacja: target antigravity.light #151 review: target claude.heavy
+/kit-ai:wave-run #150 #151 #150 implementacja: target claude:claude-opus-5-5@medium
 ```
 
 Szczegóły trybów: [`issue-run`](issue-run.md) i [`wave-run`](wave-run.md).

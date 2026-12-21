@@ -144,6 +144,39 @@ class PlanTest(NightTestCase):
         self.assertEqual(ticket["review"]["ref"], "claude.light")
         self.assertIsNone(self.plan(gh, [1], review="none")["tickets"][0]["review"])
 
+    def test_per_ticket_override_hits_only_that_ticket(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: S"]), _issue(2, labels=["size: M"])])
+        first, second = self.plan(gh, [1, 2], impl=["2=claude.heavy"], review=["#1=claude.light"])["tickets"]
+        self.assertEqual((first["implement"]["ref"], first["implement"]["source"]), ("claude.standard", "profil"))
+        self.assertEqual((second["implement"]["ref"], second["implement"]["source"]), ("claude.heavy", "argument #2"))
+        self.assertEqual((first["review"]["ref"], first["review"]["source"]), ("claude.light", "argument #1"))
+        self.assertEqual(second["review"]["source"], "profil")
+        first, second = self.plan(gh, [1, 2], impl=["claude.light", "2=claude.heavy"], review=["2=none"])["tickets"]
+        self.assertEqual((first["implement"]["ref"], first["implement"]["source"]), ("claude.light", "argument globalny"))
+        self.assertEqual(second["implement"]["ref"], "claude.heavy")
+        self.assertIsNone(second["review"])
+
+    def test_explicit_model_is_target_and_tier_chain_is_fallback(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: M"])])
+        entry = self.plan(gh, [1], impl=["1=claude:claude-opus-5-5@medium"])["tickets"][0]["implement"]
+        self.assertEqual(
+            entry["target"],
+            {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": [{"id": "effort", "value": "medium"}]},
+        )
+        self.assertEqual([item["model"] for item in entry["fallback"]], ["claude-haiku-5-5"])
+        self.assertTrue(entry["explicit"])
+        self.assertEqual(entry["source"], "argument #1")
+
+    def test_unknown_ref_errors_ticket_and_unlisted_number_fails(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: M"]), _issue(2, labels=["size: M"])])
+        first, second = self.plan(gh, [1, 2], impl=["1=claude.ultra"], review=["2=nope"])["tickets"]
+        self.assertIn("error", first["implement"])
+        self.assertIn("error", second["review"])
+        self.assertNotIn("error", second["implement"])
+        self.assertIn("error", self.plan(gh, [1], impl=["1=codex:gpt-x"])["tickets"][0]["implement"])
+        with self.assertRaisesRegex(ValueError, "#7"):
+            self.plan(gh, [1, 2], impl=["7=claude.heavy"])
+
     def test_missing_tier_is_reported_not_guessed(self) -> None:
         gh = FakeGh([_issue(1, labels=["size: S"])])
         ticket = self.plan(gh, [1], client="codex")["tickets"][0]
@@ -394,6 +427,38 @@ class StateTest(NightTestCase):
         self.assertEqual(verdict["verdict"], "needs-human")
         self.assertIn("niedostępny", verdict["reason"])
 
+    def test_unavailable_explicit_model_is_needs_human_not_fallback(self) -> None:
+        ctx = Path(self.start(impl=["2=claude:claude-opus-5-5@medium"])["ctx"])
+        verdict = night.limit(ctx, 2, reason="unavailable")
+        self.assertEqual(verdict["verdict"], "needs-human")
+        self.assertIn("claude-opus-5-5@medium", verdict["reason"])
+        ctx = Path(self.start(impl=["2=claude:claude-opus-5-5@medium"], root=self.root / "b")["ctx"])
+        self.assertEqual(night.limit(ctx, 2, reason="provider")["verdict"], "fallback")
+
+    def test_report_shows_model_and_source(self) -> None:
+        ctx = Path(self.start(impl=["2=claude:claude-opus-5-5@medium"])["ctx"])
+        report = night.render_report(ctx)
+        self.assertIn("| claude-opus-5-5@medium · argument #2 | claude-haiku-5-5@high · profil |", report)
+
+    def test_cli_impl_and_review_repeat_per_ticket(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from guides import cli
+
+        gh = FakeGh([_issue(1, labels=["size: M"]), _issue(2, labels=["size: M"])])
+        real = night.build_plan
+        buf = StringIO()
+        with (
+            mock.patch.object(cli, "build_plan", lambda *a, **kw: real(*a, gh_run=gh, design_spec=lambda *_: None, **kw)),
+            redirect_stdout(buf),
+        ):
+            cli.main(["run", "plan", "#1", "#2", "--path", str(self.ws), "--host", "local",
+                      "--impl", "claude.light", "--impl", "2=claude.heavy", "--review", "1=none"])
+        first, second = json.loads(buf.getvalue())["tickets"]
+        self.assertEqual((first["implement"]["ref"], second["implement"]["ref"]), ("claude.light", "claude.heavy"))
+        self.assertIsNone(first["review"])
+
     def test_report_shows_transition_chain(self) -> None:
         ctx = self.chain_night("report")
         night.limit(ctx, 2, reason="unavailable")
@@ -429,7 +494,7 @@ class StateTest(NightTestCase):
         (ctx / "handoff-1.md").write_text("- nowy endpoint /api/x", encoding="utf-8")
         report = night.render_report(ctx)
         self.assertIn("## ISSUE-RUN REPORT", report)
-        self.assertIn("| #1 | S (etykieta) | merged | https://x/pull/7 | claude-haiku-5-5@high | bez review (S)", report)
+        self.assertIn("| #1 | S (etykieta) | merged | https://x/pull/7 | claude-haiku-5-5@high · profil | bez review (S)", report)
         self.assertIn("### #1\n- nowy endpoint /api/x", report)
 
     def test_report_model_from_handback_keeps_effort(self) -> None:
@@ -438,8 +503,8 @@ class StateTest(NightTestCase):
         night.limit(ctx, 2)
         night.set_fields(ctx, 2, ["model=claude-haiku-5-5"])
         report = night.render_report(ctx)
-        self.assertIn("| claude-opus-5-5@medium |", report)
-        self.assertIn("| claude-haiku-5-5@max |", report)
+        self.assertIn("| claude-opus-5-5@medium · argument globalny |", report)
+        self.assertIn("| claude-haiku-5-5@max · argument globalny |", report)
 
     def test_report_says_resume_is_manual_without_t3_tick(self) -> None:
         ctx = Path(self.start()["ctx"])
