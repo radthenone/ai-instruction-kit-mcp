@@ -60,7 +60,7 @@ sizes:
 
 Sesja ticketu albo review trafia w limit (429, quota, „session limit”). Orkiestrator woła `kit-ai run limit --ctx <katalog> #N [--role review] [--reset <ISO>]`, a wynik mówi, co dalej:
 
-- `fallback`: następny wpis łańcucha zapasowego targetu z planu ([modele agentów](../konfiguracja/modele-agentow.md#łańcuch-zapasowy)); sesja rusza od nowa na tym modelu;
+- `fallback`: następny wpis łańcucha zapasowego targetu z planu ([modele agentów](../konfiguracja/modele-agentow.md)); sesja rusza od nowa na tym modelu;
 - `paused`: zapasu nie ma albo się skończył, więc ticket czeka do godziny resetu z komunikatu plus 5 min (bez godziny: 30 min). W tym czasie na tym samym kliencie nie startuje żaden kolejny ticket, bo limit jest wspólny dla konta. Tick po `until` zwraca `resume #N (<stan>)` i orkiestrator wznawia sesję ticketu albo, gdy sesja nie żyje, startuje nową, która kontynuuje z brancha;
 - `halt`: czwarta pauza nocy (sufit zmienia `pauzy: <N>`) albo reset po suficie nocy. Noc kończy się raportem z powodem, a tickety nie dostają `needs-human`.
 

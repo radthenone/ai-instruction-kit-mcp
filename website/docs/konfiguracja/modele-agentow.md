@@ -91,4 +91,4 @@ Bloki pisz z wcięciami, jak w przykładzie. Reload przepisuje blok `agents:` i 
 
 ## Wycofany `takeover`
 
-Klasa `targets.<klient>.takeover` nie jest już czytana (#778). Reload pomija ją bez błędu, więc starszy Profil działa, ale wpis nic nie zmienia i możesz go usunąć. Zapas po limicie zapisujesz jako listę pod tierem (sekcja [Łańcuch zapasowy](#łańcuch-zapasowy)).
+Klasa `targets.<klient>.takeover` nie jest już czytana (#778). Reload pomija ją bez błędu, więc starszy Profil działa, ale wpis nic nie zmienia i możesz go usunąć. Zapas po limicie zapisujesz jako listę pod tierem (sekcja „Łańcuch zapasowy” wyżej).
