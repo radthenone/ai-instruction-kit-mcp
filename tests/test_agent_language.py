@@ -92,9 +92,11 @@ class SourceRuleTest(unittest.TestCase):
 
     def test_issue_run_ticket_prompt_forces_handback_language(self) -> None:
         self.assertIn("get_language", (AGENTS / "issue-run-ticket.md").read_text(encoding="utf-8"))
-        text = (AGENTS / "issue-run.md").read_text(encoding="utf-8")
-        start = text.index("Ticket #<N>, baza <BASE>")
-        self.assertIn("Język wyjścia: <language>", text[start:])
+        # Zlecenie sesji ticketu składa `kit-ai run brief` (#799), karta tylko do niego odsyła.
+        self.assertIn("kit-ai run brief", (AGENTS / "issue-run.md").read_text(encoding="utf-8"))
+        text = (Path(__file__).resolve().parents[1] / "src" / "guides" / "issue_run.py").read_text(encoding="utf-8")
+        start = text.index('f"Ticket #{number}, baza {base}')
+        self.assertIn('f"Język wyjścia: {language}"', text[start:])
 
     def test_headless_md_and_mjs_footer_name_language(self) -> None:
         md = (AGENTS / "headless.md").read_text(encoding="utf-8")

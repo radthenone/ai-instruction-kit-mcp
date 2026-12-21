@@ -24,8 +24,9 @@ import yaml
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
 from guides.host_profile import get_host_profile
 from guides.issue_stats import GhRun, IssueInfo, _gh_run
+from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import base_branch, render_night_ctx
-from guides.resolver import PROFILE_REL_PATH
+from guides.resolver import PROFILE_REL_PATH, normalize_language
 from model_tiers import parse_target_chains
 
 SIZES = ("S", "M", "L")
@@ -776,6 +777,165 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
             verdicts.append(f"stuck #{num} (k={ticket['idle_ticks']})")
     write_state(ctx, state)
     return verdicts or ["ok"]
+
+
+# --- zlecenia delegacji (#799) --------------------------------------------------------
+
+BRIEF_ROLES = ("implement", "review", "resume", "fallback", "tick", "watchdog")
+TICK_EVERY_MS = 3_600_000
+WATCHDOG_EVERY_MS = 1_800_000
+_CLAUDE_ALIAS = re.compile(r"^claude-(haiku|opus|sonnet|fable)\b")
+
+
+def _cmd(client: str, name: str) -> str:
+    """Wywołanie komendy kita w formie klienta orkiestratora (jak ``@KIT_CMD_PREFIX@`` w karcie)."""
+    try:
+        return load_manifest().command_prefix(client).resolve(f"{CMD_PLACEHOLDER}{name}")
+    except (OSError, ValueError):
+        return f"/{name}"
+
+
+def _current_target(ticket: dict[str, Any], kind: str) -> dict[str, Any]:
+    """Bieżący wpis łańcucha (po ``kit-ai run limit`` zapas) z opcjami jako obiekt ``{id: value}``."""
+    entry = ticket.get(kind)
+    if not entry:
+        raise ValueError(f"ticket #{ticket['number']} bez review (rozmiar {ticket.get('size')})")
+    if "error" in entry:
+        raise ValueError(f"ticket #{ticket['number']}: {entry['error']}")
+    chain = [entry["target"], *(entry.get("fallback") or [])]
+    target = dict(chain[min(int(ticket.get(f"{kind}_fallback") or 0), len(chain) - 1)])
+    target["options"] = {
+        str(opt["id"]): opt.get("value") for opt in target.get("options") or [] if isinstance(opt, dict) and "id" in opt
+    }
+    return target
+
+
+def _alias(model: str) -> str | None:
+    """Alias modelu dla ``Agent`` w Claude Code poza T3 (``claude-opus-5-5`` → ``opus``)."""
+    match = _CLAUDE_ALIAS.match(model)
+    return match.group(1) if match else None
+
+
+def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
+    """Pola ``schedule_task`` ticku albo watchdoga nocy w T3."""
+    name = ctx.name
+    night = _cmd(state["plan"]["client"], "issue-run")
+    if role == "tick":
+        return {
+            "title": f"issue-run tick {name}",
+            "clientRequestId": f"{name}-tick",
+            "schedule": {"type": "interval", "everyMs": TICK_EVERY_MS},
+            "bindToCurrentThread": True,
+            "prompt": (
+                f"Tick nocy: uruchom `kit-ai run tick --ctx {ctx}` i postępuj wg `{night}`: `ok` → jedna linia, "
+                "bez narzędzi; `resume #N (<stan>)` → wznów ticket (karta T3 §2); `stuck #N` → szturchnij sesję; "
+                "`cancel #N` → `task_cancel` i needs-human; `halt` → koniec nocy; `koniec` → usuń ten tick."
+            ),
+        }
+    thread = os.environ.get("T3CODE_THREAD_ID", "").strip()
+    if not thread:
+        raise ValueError("brak T3CODE_THREAD_ID: watchdog wznawia wątek orkiestratora, uruchom `brief` w jego sesji")
+    return {
+        "clientRequestId": f"{name}-watchdog",
+        "schedule": {"type": "interval", "everyMs": WATCHDOG_EVERY_MS},
+        "bindToCurrentThread": False,
+        "freshSession": True,
+        "prompt": (
+            f"Watchdog nocy: `t3_thread_read(threadId: {thread}, limit: 1)`, potem "
+            f"`kit-ai run watchdog --ctx {ctx} --status <thread.status>`: `ok` → jedna linia; `resume (…)` → "
+            f"`t3_thread_send(threadId: {thread}, mode: \"auto\", message: „Wznów noc: `kit-ai run show --ctx {ctx}` "
+            f"i kontynuuj wg {night}”)`; `halt`/`koniec` → `delete_scheduled_task` ticku i tego watchdoga."
+        ),
+    }
+
+
+def brief(
+    ctx: Path, number: int | None, role: str, *, workspace: Path, goal: str | None = None
+) -> dict[str, Any]:
+    """Gotowe pola ``delegate_task`` / ``Agent`` / ``schedule_task`` dla kroku nocy (#799).
+
+    Args:
+        ctx: Katalog nocy.
+        number: Numer ticketu (``None`` dla ``tick`` i ``watchdog``).
+        role: ``implement``, ``review``, ``resume`` (nowa sesja po pauzie), ``fallback`` (sesja na
+            zapasie po ``kit-ai run limit``), ``tick`` albo ``watchdog``.
+        workspace: Repo aplikacji (język z Profilu).
+        goal: Polecenia z tekstu celu dla tego ticketu.
+
+    Returns:
+        dict: Sesja ticketu: ``title``, ``clientRequestId``, ``target`` (``options`` jako obiekt),
+            ``alias`` (model ``Agent`` poza T3) i ``task``; review bez ``title`` i ``clientRequestId``;
+            ``tick``/``watchdog``: pola ``schedule_task``.
+
+    Raises:
+        ValueError: Nieznana rola, brak numeru, brak targetu, review bez worktree albo zapas bez limitu.
+    """
+    if role not in BRIEF_ROLES:
+        raise ValueError(f"rola {role!r}: oczekiwano {', '.join(BRIEF_ROLES)}")
+    state = read_state(ctx)
+    if role in ("tick", "watchdog"):
+        return _schedule(state, role, ctx)
+    if number is None:
+        raise ValueError(f"rola {role}: podaj ticket #N")
+    ticket = state["tickets"].get(str(number))
+    if ticket is None:
+        raise ValueError(f"ticket #{number} nie należy do tej nocy")
+    base = state["plan"]["base"]
+    profile, _ = _load_profile(workspace)
+    language = normalize_language(str(profile.get("language", "pl")))
+    if role == "review":
+        target = _current_target(ticket, "review")
+        worktree = ticket.get("worktree")
+        if not worktree:
+            raise ValueError(f"ticket #{number} bez worktree — najpierw `kit-ai run set --ctx {ctx} #{number} worktree=<ścieżka>`")
+        client = state["plan"]["client"]
+        skills = f"`{_cmd(client, 'review-bugbot')}`"
+        if ticket.get("size") == "L":
+            skills += (
+                f"; przy plikach wykonywalnych dodatkowo `{_cmd(client, 'review-security')}` (auth, sekrety, guardy)"
+                f" albo `{_cmd(client, 'review-edge')}`"
+            )
+        task = "\n".join(
+            (
+                f"Review ticketu #{number} (rozmiar {ticket.get('size')}): worktree {worktree}, branch {ticket['branch']}, baza {base}.",
+                f"Diff: `git diff origin/{base}...HEAD` w worktree ticketu.",
+                f"Skille: {skills}.",
+                "Zwróć tabelę `Severity | Location | Finding | Fix` (każdy finding: potwierdzony albo niepewny) i wiersze Spec: "
+                f"każde kryterium z `Kryterium ukończenia` / `Kryteria akceptacji` issue #{number} "
+                "(niespełnione = High, linie `Ręcznie:` = niesprawdzalne).",
+                "Nie edytuj plików.",
+                f"Język wyjścia: {language}",
+            )
+        )
+        return {"role": role, "target": target, "alias": _alias(str(target.get("model", ""))), "task": task}
+    request = f"{ctx.name}-{number}"
+    if role == "fallback":
+        used = int(ticket.get("implement_fallback") or 0)
+        if not used:
+            raise ValueError(f"ticket #{number} bez zapasu — najpierw `kit-ai run limit --ctx {ctx} #{number}`")
+        request += f"-zapas-{used}"
+    elif role == "resume":
+        request += f"-wznowienie-{int(ticket.get('pauses') or 0)}"
+    target = _current_target(ticket, "implement")
+    handoffs = ", ".join(str(ctx / f"handoff-{num}.md") for num in ticket.get("blocked_by") or []) or "brak"
+    lines = [
+        "Wykonaj procedurę `issue-run-ticket`. Masz zgodę na dalszą delegację.",
+        f"Ticket #{number}, baza {base}, CTX {state.get('ctx') or ctx}, branch {ticket['branch']}, rozmiar {ticket.get('size')}",
+        "Review: " + ("przez orkiestratora" if ticket.get("review") else "brak — sam sprawdzasz Spec"),
+        f"Handoffy blokujących: {handoffs}",
+        f"Polecenia z celu: {goal or 'brak'}",
+        f"Język wyjścia: {language}",
+    ]
+    if role == "resume":
+        lines.append(f"Limit providera minął: kontynuuj z brancha `{ticket['branch']}`.")
+    return {
+        "role": role,
+        "title": ticket["branch"],
+        "clientRequestId": request,
+        "target": target,
+        "alias": _alias(str(target.get("model", ""))),
+        "task": "\n".join(lines),
+    }
 
 
 def _cell(value: Any) -> str:

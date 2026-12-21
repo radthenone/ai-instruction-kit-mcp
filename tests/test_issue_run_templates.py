@@ -2,6 +2,10 @@
 
 Treść procedury nie jest tu testowana zdanie po zdaniu: każda reguła dopisana do prozy to koszt
 każdej tury agenta, więc test pilnuje limitów rozmiaru i tego, że logika żyje w `kit-ai run`.
+
+Budżet kart (#799): PR, który zmienia kartę z ``LIMITS``, podaje w body rozmiar przed i po.
+Limit karty podnosisz tylko z uzasadnieniem w PR; treść, którą da się policzyć, idzie do
+``kit-ai run`` (np. ``kit-ai run brief``), a rzadkie ścieżki do ``reference.md``.
 """
 
 from __future__ import annotations
@@ -20,7 +24,8 @@ LIMITS = {
     AGENTS / "wave-run.md": 4_500,
     AGENTS / "night-run.md": 1_000,
     CARDS / "t3.md": 8_000,
-    CARDS / "reference.md": 3_500,
+    # Czytany tylko w danej sytuacji, nie w każdej turze (#799).
+    CARDS / "reference.md": 5_000,
 }
 RETIRED = ("Clean Slate", "clean-slate", "watchdog.sh", "CronCreate", "coderabbit-rundy", "## Stan", "--parallel")
 
@@ -43,7 +48,14 @@ class IssueRunTemplatesTest(unittest.TestCase):
 
     def test_orchestrator_uses_kit_ai_run_and_gates(self) -> None:
         text = _read(AGENTS / "issue-run.md")
-        for needle in ("kit-ai run start", "kit-ai run set", "kit-ai run limit", "kit-ai run report", "kit-ai gates"):
+        for needle in (
+            "kit-ai run start",
+            "kit-ai run set",
+            "kit-ai run limit",
+            "kit-ai run brief",
+            "kit-ai run report",
+            "kit-ai gates",
+        ):
             self.assertIn(needle, text)
         self.assertIn("Nie zakładasz issue z findingów review", text)
         self.assertIn("issue-run-ticket", _read(AGENTS / "issue-run-ticket.md"))
@@ -60,7 +72,7 @@ class IssueRunTemplatesTest(unittest.TestCase):
 
     def test_t3_card_resumes_orchestrator_from_separate_watchdog(self) -> None:
         card = _read(CARDS / "t3.md")
-        for needle in ("kit-ai run watchdog", "bindToCurrentThread: false", "freshSession: true", "worktreePath"):
+        for needle in ("kit-ai run watchdog", "--role watchdog", "--role tick", "--role review", "worktreePath"):
             self.assertIn(needle, card)
         self.assertNotIn("Wiadomość ticku wznawia", card)
 
@@ -73,7 +85,9 @@ class IssueRunTemplatesTest(unittest.TestCase):
         headings = set(re.findall(r"^## (\d+[a-z]?)\.", card, flags=re.MULTILINE))
         refs = set()
         for path in (AGENTS / "git-end.md", AGENTS / "issue-run.md", AGENTS / "wave-run.md", ROOT / "templates" / "shared" / "design" / "t3.md"):
-            refs |= set(re.findall(r"§(\d+[a-z]?)", _read(path)))
+            # Odsyłacze do `.ai/issue-run-reference.md` §N to sekcje referencji, nie karty T3.
+            text = re.sub(r"reference\.md` §[\d–a-z]+", "", _read(path))
+            refs |= set(re.findall(r"§(\d+[a-z]?)", text))
         self.assertTrue(refs, "brak odwołań do sekcji karty")
         self.assertLessEqual(refs, headings, f"brak sekcji karty: {sorted(refs - headings)}")
 

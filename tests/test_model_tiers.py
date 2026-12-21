@@ -752,7 +752,7 @@ class TestChainTemplatesAndDocs(unittest.TestCase):
 
     def test_issue_run_template_names_fallback_and_report_model(self) -> None:
         text = " ".join((AGENTS_DIR / "issue-run.md").read_text(encoding="utf-8").split())
-        self.assertIn("następny wpis z `fallback`", text)
+        self.assertIn("--role fallback", text)
         self.assertIn("model, który faktycznie pracował", text)
 
     def test_command_pages_have_examples_section(self) -> None:

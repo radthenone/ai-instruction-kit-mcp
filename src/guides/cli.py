@@ -44,6 +44,8 @@ from guides.kit_status import STAMP_REL_PATH, _git, check_kit_updates, direct_ur
 from guides.labels import LabelsError, ensure_labels
 from guides.manifest import find_kit_root, load_manifest
 from guides.issue_run import (
+    BRIEF_ROLES,
+    brief,
     build_plan,
     gates_for,
     limit,
@@ -645,7 +647,7 @@ def _issue_numbers(raw: list[str]) -> list[int]:
 
 
 def _run_command(args: argparse.Namespace, workspace: Path) -> int:
-    """Obsługa `kit-ai run <plan|start|show|set|limit|tick|watchdog|report>`."""
+    """Obsługa `kit-ai run <plan|start|show|set|limit|brief|tick|watchdog|report>`."""
     command = args.run_command
     if command in ("plan", "start"):
         numbers = _issue_numbers(args.numbers) or None
@@ -680,6 +682,10 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
     elif command == "limit":
         number = _issue_numbers([args.number])[0]
         print(json.dumps(limit(ctx, number, role=args.role, reset=args.reset), ensure_ascii=False, indent=2))
+    elif command == "brief":
+        number = _issue_numbers([args.number])[0] if args.number else None
+        result = brief(ctx, number, args.role, workspace=workspace, goal=args.goal)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif command == "tick":
         print("\n".join(tick(ctx)))
     elif command == "watchdog":
@@ -739,7 +745,7 @@ def main(argv: list[str] | None = None) -> int:
 
     night = sub.add_parser(
         "run",
-        help="Kroki procedury issue-run: plan, start, show, set, limit, tick, watchdog, report",
+        help="Kroki procedury issue-run: plan, start, show, set, limit, brief, tick, watchdog, report",
     )
     night_sub = night.add_subparsers(dest="run_command", required=True)
     for name, help_text in (
@@ -761,6 +767,7 @@ def main(argv: list[str] | None = None) -> int:
         ("show", "Stan nocy (state.json)"),
         ("set", "Ustaw pola: [#N] klucz=wartość … (now, null, rounds+=1)"),
         ("limit", "Limit providera ticketu: następny zapas, pauza do resetu albo halt"),
+        ("brief", "Pola delegate_task / Agent / schedule_task dla roli: zlecenie, target, clientRequestId"),
         ("tick", "Wybudzenie: ok / resume #N / stuck #N / cancel #N / halt / koniec"),
         ("watchdog", "T3: stan wątku orkiestratora → ok / resume / halt / koniec"),
         ("report", "ISSUE-RUN REPORT ze stanu i handoffów"),
@@ -774,6 +781,10 @@ def main(argv: list[str] | None = None) -> int:
             night_parser.add_argument("number", help="Ticket (#N albo N)")
             night_parser.add_argument("--role", choices=("implement", "review"), default="implement", help="Który target trafił w limit")
             night_parser.add_argument("--reset", help="Godzina resetu z komunikatu limitu (ISO, np. 2026-12-21T03:00:00Z)")
+        if name == "brief":
+            night_parser.add_argument("number", nargs="?", help="Ticket (#N albo N); bez numeru dla tick i watchdog")
+            night_parser.add_argument("--role", choices=BRIEF_ROLES, required=True, help="Rola delegacji albo zadania T3")
+            night_parser.add_argument("--goal", help="Polecenia z tekstu celu dla tego ticketu")
         if name == "watchdog":
             night_parser.add_argument("--status", required=True, help="thread.status wątku orkiestratora (t3_thread_read)")
 
