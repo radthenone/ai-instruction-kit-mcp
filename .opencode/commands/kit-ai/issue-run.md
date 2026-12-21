@@ -113,8 +113,8 @@ wygrillowane za dnia, Ty je wykonujesz.
   i wznawiasz sesję ticketu („limit minął, kontynuuj”); sesja nie żyje → nowa sesja „kontynuuj z brancha `<branch>`”.
 - `halt` → koniec nocy z powodem z wyniku; tickety nie dostają needs-human.
 
-**Utknięcie:** `kit-ai run tick` → `stuck #N (k=2)` → jedno szturchnięcie
-sesji („podaj stan i kontynuuj”); `k≥3` → anuluj sesję, needs-human.
+**Utknięcie:** `kit-ai run tick` → `stuck #N` → szturchnięcie sesji („podaj stan i kontynuuj”);
+`cancel #N` → anuluj sesję, needs-human.
 
 ## needs-human (zamknięta lista powodów)
 
@@ -137,7 +137,7 @@ migracji usuwającej dane → najbezpieczniejsze założenie jako Q/A w opisie P
 ## Koniec nocy
 
 Wszystkie tickety zakończone, sufit albo pauzy (`kit-ai run tick` / `kit-ai run limit` → `halt`) albo halt:
-1. W T3 usuń tick nocy (karta §4b).
+1. W T3 usuń tick i watchdog nocy (karta §4b).
 2. `kit-ai run set --ctx <CTX> finished=now` (przy halt także `halt="<powód>"`).
 3. Opcjonalnie retro: `kit-ai retro scan --since <data nocy>` → jedna linia z liczbami do raportu.
    Bez zakładania issue.

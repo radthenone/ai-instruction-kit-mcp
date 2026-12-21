@@ -31,6 +31,8 @@ needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGEN
    uruchomi (VPS) → needs-human z etykietą `needs-local`, bez odtwarzania artefaktu ręcznie.
    Każda długa komenda z `timeout`; praca w tle: `<cmd> > <CTX>/<nazwa>.log 2>&1; echo "EXIT=$?" >> <log>`,
    koniec = linia `EXIT=`; bez `sleep N; <cmd>` i bez pętli na `ps`.
+   Ostrzeżenie `deps differ from main checkout` z `.ai/worktree.mjs` → lokalnym testom nie ufasz:
+   „weryfikacja w CI” w body PR i w hand-backu.
 5. **Spec.** Tabela: każde kryterium → `spełnione` / `niespełnione` / `niesprawdzalne` (linie `Ręcznie:`)
    z dowodem (test, plik). `niespełnione` → wracasz do kroku 3.
 6. **Review:** zlecenie `Review: przez orkiestratora` (M, L) → hand-back `do-review` (branch, worktree, Spec)
@@ -39,7 +41,8 @@ needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGEN
    (Low, niepewne, spoza zakresu) trafia do body PR. Nie zakładasz issue z uwag review. Potem kroki 4–5.
 7. **PR:** `git push -u origin <branch>`; `gh pr create --base <BASE> --title "<Conventional EN, zmiana domenowa>"
    --body-file <plik>` z etykietami issue poza etykietami stanu (`ready-for-agent`, `ready-for-human`,
-   `needs-info`, `needs-triage`, `wontfix`), po jednym `--label` na etykietę istniejącą w repo. Body: co i
+   `needs-info`, `needs-triage`, `wontfix`), po jednym `--label` na etykietę istniejącą w repo
+   (`gh label list --limit 200 --json name -q '.[].name'`; domyślne 30 gubi etykiety). Body: co i
    dlaczego, testy, tabela Spec, założenia Q/A, odroczone uwagi, `Refs #<N>`.
    T3: `link_pull_request` i hand-back `pr` z URL (bez `watch_pull_request`, bez merge — robi to wątek
    główny, karta §4–§4a). Poza T3: `gh pr checks <PR> --watch` w tle wzorcem z kroku 4, wynik w hand-backu.

@@ -67,7 +67,15 @@ ACTIVE_STATUSES = ("working", "fixing")
 DONE_STATUSES = ("merged", "needs-human", "skipped", "halted")
 STATE_FILE = "state.json"
 DEFAULT_HOURS = 8.0
-STUCK_TICKS = 2
+# Tick co 60 min: szturchnięcie po 1. oknie bez postępu, anulowanie po 2. (jak stary watchdog, #780).
+STUCK_TICKS = 1
+CANCEL_TICKS = 2
+# Watchdog T3 (osobne zadanie): ile kolejnych wznowień przerwanego wątku orkiestratora, zanim noc dostaje halt.
+MAX_RESUMES = 3
+# Stany wątku T3 po Stop albo błędzie: zakolejkowany tick przypięty do wątku ich nie wznawia (próba #780).
+DEAD_THREAD = ("interrupted", "failed", "error")
+# Pola, które zmienia sam tick: nie liczą się jako postęp ticketu bez worktree.
+_TICK_FIELDS = ("idle_ticks", "fingerprint")
 # Limit providera przy wyczerpanym zapasie: pauza do resetu (+5 min), bez godziny resetu +30 min (#778).
 DEFAULT_MAX_PAUSES = 3
 PAUSE_MARGIN = timedelta(minutes=5)
@@ -488,7 +496,8 @@ def start_night(
     """Start albo wznowienie nocy.
 
     Trwająca noc tego repo z tym samym sufiksem (także z poprzedniego dnia) jest wznawiana
-    bez nadpisania stanu. Nowa noc dostaje katalog ``issue-run-<repo>-<data>[-<sufiks>]``,
+    bez nadpisania stanu, gdy ``numbers`` to ``None`` albo te same numery; inne numery → błąd
+    (#780), żeby nowa lista nie wznawiała po cichu starych ticketów. Nowa noc dostaje katalog ``issue-run-<repo>-<data>[-<sufiks>]``,
     ``context.md`` z nagłówkiem ``night-ctx`` i ``state.json`` z planem i sufitem.
 
     Args:
@@ -505,6 +514,9 @@ def start_night(
 
     Returns:
         dict: ``{"ctx", "resumed", "state"}``.
+
+    Raises:
+        ValueError: Trwa noc z tym samym sufiksem, a ``numbers`` różnią się od jej ticketów.
     """
     root = root or cache_root()
     root.mkdir(parents=True, exist_ok=True)
@@ -512,6 +524,15 @@ def start_night(
     active = _active_nights(root, repo)
     for ctx, state in active:
         if (state.get("suffix") or None) == (suffix or None):
+            night_numbers = {int(num) for num in state.get("tickets", {})} | {
+                int(item["number"]) for item in state.get("skipped", [])
+            }
+            if numbers is not None and set(numbers) != night_numbers:
+                raise ValueError(
+                    f"trwa noc {ctx.name} z ticketami {sorted(night_numbers)}, a podano {sorted(set(numbers))}: "
+                    f"równoległa noc → `ctx: <sufiks>`; zakończenie tamtej → "
+                    f"`kit-ai run set --ctx {ctx} finished=now`; wznowienie → bez numerów"
+                )
             return {"ctx": str(ctx), "resumed": True, "state": state}
     busy = {
         int(num): ctx.name
@@ -665,28 +686,70 @@ def limit(
 
 
 def fingerprint(worktree: str) -> str:
-    """Odcisk postępu worktree: HEAD, status i diff; ``ERR`` przy błędzie odczytu."""
-    parts = []
-    for args in (["rev-parse", "HEAD"], ["status", "--porcelain"], ["diff", "HEAD"]):
-        proc = subprocess.run(
-            ["git", "-C", worktree, *args], capture_output=True, text=True, encoding="utf-8", errors="replace", check=False
-        )
+    """Odcisk postępu worktree: HEAD, status, diff i treść plików nieśledzonych; ``ERR`` przy błędzie odczytu."""
+    digest = hashlib.sha256()
+    for args in (["rev-parse", "HEAD"], ["status", "--porcelain"], ["diff", "HEAD"], ["ls-files", "-o", "--exclude-standard", "-z"]):
+        proc = subprocess.run(["git", "-C", worktree, *args], capture_output=True, check=False)
         if proc.returncode != 0:
             return "ERR"
-        parts.append(proc.stdout)
-    return hashlib.sha256("\0".join(parts).encode("utf-8")).hexdigest()[:12]
+        digest.update(proc.stdout + b"\0")
+    # Nieśledzony plik dopisywany przez sesję zmienia tylko treść, nie nazwę w statusie.
+    for name in filter(None, proc.stdout.split(b"\0")):
+        try:
+            digest.update((Path(worktree) / os.fsdecode(name)).read_bytes())
+        except OSError:
+            digest.update(b"?")
+    return digest.hexdigest()[:12]
+
+
+def _state_fingerprint(ticket: dict[str, Any]) -> str:
+    """Odcisk ticketu bez worktree (T3: ścieżka przychodzi z hand-backiem): zmienia go tylko zapis stanu."""
+    fields = {key: value for key, value in ticket.items() if key not in _TICK_FIELDS}
+    return "state:" + hashlib.sha256(json.dumps(fields, sort_keys=True).encode("utf-8")).hexdigest()[:12]
+
+
+def watchdog(ctx: Path, status: str) -> str:
+    """Watchdog nocy w T3: decyzja po stanie wątku orkiestratora (``thread.status`` z ``t3_thread_read``).
+
+    Args:
+        ctx: Katalog nocy.
+        status: Stan wątku orkiestratora.
+
+    Returns:
+        str: ``koniec`` (noc zakończona), ``ok`` (wątek żyje; zeruje licznik), ``resume (n/limit)``
+            (wyślij „wznów noc”) albo ``halt: …`` po ``MAX_RESUMES`` kolejnych wznowieniach (zapis ``halt``).
+    """
+    state = read_state(ctx)
+    if state.get("finished") or state.get("halt"):
+        return "koniec"
+    if status.strip().lower() not in DEAD_THREAD:
+        state["resumes"] = 0
+        write_state(ctx, state)
+        return "ok"
+    state["resumes"] = int(state.get("resumes") or 0) + 1
+    if state["resumes"] > MAX_RESUMES:
+        state["halt"] = f"orkiestrator nie wstaje po {MAX_RESUMES} wznowieniach watchdoga (stan {status})"
+        write_state(ctx, state)
+        return f"halt: {state['halt']}"
+    write_state(ctx, state)
+    return f"resume ({state['resumes']}/{MAX_RESUMES})"
 
 
 def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerprint) -> list[str]:
     """Wybudzenie nocy: sufit, pauzy, koniec albo ticket bez postępu.
 
+    Ticket bez ``worktree`` (T3 podaje ścieżkę dopiero w hand-backu) dostaje odcisk ze stanu
+    ticketu, więc utknięcie w fazie ``working`` też jest widoczne (#780).
+
     Returns:
-        list[str]: ``["koniec"]``, ``["halt: …"]`` (sufit albo pauzy), linie ``resume #N (<stan>)``
-            i ``stuck #N (k=…)`` albo ``["ok"]``.
+        list[str]: ``["koniec"]``, ``["halt: …"]`` (sufit albo pauzy), linie ``resume #N (<stan>)``,
+            ``stuck #N (k=…)`` (szturchnij sesję) i ``cancel #N (k=…)`` (anuluj, needs-human) albo ``["ok"]``.
     """
     state = read_state(ctx)
     if state.get("finished"):
         return ["koniec"]
+    if state.get("halt"):
+        return [f"halt: {state['halt']}"]
     now = clock()
     if state.get("deadline") and now >= _parse_iso(state["deadline"]):
         return [f"halt: sufit nocy minął {state['deadline']}"]
@@ -699,15 +762,17 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
         if ticket.get("status") == "paused" and now >= _parse_iso(ticket["until"])
     ]
     for num, ticket in state["tickets"].items():
-        if ticket.get("status") not in ACTIVE_STATUSES or not ticket.get("worktree"):
+        if ticket.get("status") not in ACTIVE_STATUSES:
             continue
-        current = fp(ticket["worktree"])
+        current = fp(ticket["worktree"]) if ticket.get("worktree") else _state_fingerprint(ticket)
         if current != "ERR" and current == ticket.get("fingerprint"):
             ticket["idle_ticks"] = int(ticket.get("idle_ticks") or 0) + 1
         else:
             ticket["idle_ticks"] = 0
         ticket["fingerprint"] = current
-        if ticket["idle_ticks"] >= STUCK_TICKS:
+        if ticket["idle_ticks"] >= CANCEL_TICKS:
+            verdicts.append(f"cancel #{num} (k={ticket['idle_ticks']})")
+        elif ticket["idle_ticks"] >= STUCK_TICKS:
             verdicts.append(f"stuck #{num} (k={ticket['idle_ticks']})")
     write_state(ctx, state)
     return verdicts or ["ok"]
@@ -722,9 +787,27 @@ def _model(entry: dict[str, Any] | None) -> str:
         return "brak"
     if "error" in entry:
         return f"{entry['ref']} ({entry['error']})"
-    target = entry["target"]
+    return _target_label(entry["target"])
+
+
+def _target_label(target: dict[str, Any]) -> str:
     effort = next((opt.get("value") for opt in target.get("options") or [] if isinstance(opt, dict)), None)
     return f"{target.get('model', '?')}" + (f"@{effort}" if effort else "")
+
+
+def _impl_model(ticket: dict[str, Any]) -> str:
+    """Model implementacji w formacie ``model@effort`` także po zapisie ``model=`` z hand-backu (#780)."""
+    entry = ticket.get("implement")
+    model = ticket.get("model")
+    if not model or "@" in str(model) or not entry or "target" not in entry:
+        return str(model) if model else _model(entry)
+    chain = [entry["target"], *(entry.get("fallback") or [])]
+    used = int(ticket.get("implement_fallback") or 0)
+    # Najpierw wpis łańcucha z ostatniego `kit-ai run limit`, bo zapas może mieć ten sam model z innym effort.
+    for target in chain[used : used + 1] + chain:
+        if target.get("model") == model:
+            return _target_label(target)
+    return str(model)
 
 
 def render_report(ctx: Path) -> str:
@@ -739,6 +822,7 @@ def render_report(ctx: Path) -> str:
         + f" · Pauzy: {state.get('pauses') or 0}/{state.get('max_pauses', DEFAULT_MAX_PAUSES)}"
         + (f" · Halt: {state['halt']}" if state.get("halt") else ""),
         f"Katalog: `{ctx}`",
+        *([] if state.get("tick") else ["Wznowienie: ręczne (poza T3 brak ticku i watchdoga) — `issue-run` bez numerów"]),
         "",
         "| # | Rozmiar | Stan | PR | Implementacja | Review | Rundy | Uwagi |",
         "| --- | --- | --- | --- | --- | --- | --- | --- |",
@@ -751,7 +835,7 @@ def render_report(ctx: Path) -> str:
                 src=ticket.get("size_source"),
                 status=_cell(ticket.get("status")),
                 pr=_cell(ticket.get("pr")),
-                impl=_cell(ticket.get("model") or _model(ticket.get("implement"))),
+                impl=_cell(_impl_model(ticket)),
                 rev=_cell(_model(ticket.get("review")) if ticket.get("review") else "bez review (S)"),
                 rounds=_cell(ticket.get("rounds")),
                 note=_cell(
