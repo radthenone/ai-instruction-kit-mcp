@@ -118,6 +118,24 @@ Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `inte
 - watchdog = osobne `schedule_task` co 30 min, bez wiązania z wątkiem i ze świeżą sesją. Czyta stan wątku orkiestratora i po Stop albo błędzie wysyła „wznów noc”, bo tick związany z przerwanym wątkiem go nie budzi. Po 3 kolejnych wznowieniach noc dostaje halt;
 - przed merge świeży odczyt head (`--match-head-commit`), bo T3 odrzuca merge po przesunięciu head.
 
+### Chudy zestaw MCP nocy
+
+Każda sesja nocy startowała z pełnym zestawem serwerów MCP i pluginów użytkownika (około 80K tokenów kontekstu od drugiego wywołania modelu, #737). Kit instaluje plik `.claude/issue-run-settings.json` z zestawem nocy:
+
+- `deniedMcpServers`: `mikrus`, `wmux`, `headroom` i `claude-artifacts`, których noc nie używa, oraz `context7` i `github` na poziomie użytkownika. Te dwa noc ma też jako pluginy (`context7@claude-plugins-official`, `github@claude-plugins-official`), a na VPS wyłącznie jako pluginy, więc zostaje wariant pluginu i każdy serwer ładuje się raz;
+- `disableClaudeAiConnectors: true`: bez konektorów claude.ai (np. Claude Docs).
+
+Lista zakazanych, a nie dozwolonych: `allowedMcpServers` blokuje też serwery pluginów, a ich nazw (`plugin:…`) nie da się wpisać na listę. Serwery, których używa procedura (`kit-ai-mcp`, `t3-code`, `codegraph`), ładują się bez zmian. Plik jest kopią kita: `kit-ai reload` nadpisuje ręczne zmiany.
+
+`kit-ai run start` uruchomiony w T3 (zmienna `T3CODE_THREAD_ID`) dopisuje ten zestaw do `.claude/settings.local.json` w checkoucie orkiestratora i w głównym checkoucie repo. Z głównego checkoutu T3 kopiuje ten plik do każdego nowego worktree, a każda tura i delegacja w T3 to nowy proces Claude Code. Dlatego zestaw obejmuje sesje ticketu, review i kolejne tury orkiestratora, choć ścieżki worktree są za każdym razem inne. `kit-ai run set --ctx <CTX> finished=now` przywraca klucze sprzed nocy. Klucz, który zmieniłeś w trakcie nocy, zostaje bez zmian.
+
+Skutki uboczne:
+
+- zwykła sesja, którą otworzysz w tym repo w trakcie nocy, też dostaje chudy zestaw. Po `finished` wraca pełny;
+- worktree utworzony w trakcie nocy zachowuje kopię chudego zestawu. Worktree ticketów noc usuwa po merge'u. W pozostałych (np. po needs-human) usuń te klucze z `.claude/settings.local.json` ręcznie;
+- noc przerwana bez `finished` zostawia zestaw w ustawieniach. Wznów ją albo zakończ przez `kit-ai run set --ctx <CTX> finished=now`;
+- poza T3 `kit-ai run start` niczego nie dopisuje: subagenci `Agent` dziedziczą serwery sesji głównej.
+
 Komputer z T3 musi działać przez całą noc: wyłączony albo uśpiony host zatrzymuje wybudzenia, a noc kończy się na suficie.
 
 Poza T3 (Claude Code CLI, Codex) nie ma ticku ani watchdoga. Przerwaną noc wznawiasz ręcznie: `/kit-ai:issue-run` bez numerów wraca do trwającej nocy, a raport ma wtedy linię `Wznowienie: ręczne`. `kit-ai run start` z innymi numerami na trwającej nocy kończy się błędem z podpowiedzią: `ctx: <sufiks>` dla równoległej nocy albo `kit-ai run set --ctx <katalog> finished=now`.

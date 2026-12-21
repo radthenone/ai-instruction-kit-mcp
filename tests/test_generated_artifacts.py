@@ -224,6 +224,17 @@ class TestDogfoodCopies(unittest.TestCase):
         ):
             self.assertFalse((self.generated / ".cursor/hooks" / name).exists(), name)
 
+    def test_issue_run_lean_settings_copy(self) -> None:
+        """Zestaw MCP nocy (#783): kopia w repo == bootstrap i nie blokuje serwerów, których używa procedura."""
+        import json
+
+        rel = ".claude/issue-run-settings.json"
+        generated = (self.generated / rel).read_bytes()
+        self.assertEqual((KIT_ROOT / rel).read_bytes(), generated, msg="uruchom `kit-ai reload` w repo kita")
+        denied = {entry["serverName"] for entry in json.loads(generated)["deniedMcpServers"]}
+        self.assertTrue({"mikrus", "wmux", "headroom", "claude-artifacts"} <= denied)
+        self.assertFalse({"kit-ai-mcp", "t3-code", "codegraph"} & denied)
+
     def test_no_legacy_guards_left(self) -> None:
         """Guards v1 (gate-*) nie moga wrocic ani do szablonow, ani do kopii w repo."""
         for rel in (".claude/hooks", ".cursor/hooks", "templates/shared/guards"):
