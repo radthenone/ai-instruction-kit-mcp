@@ -67,6 +67,7 @@ class ClaudeSettingsMergeTest(unittest.TestCase):
             "linters-guard.mjs",
             "rtk-check.mjs",
             "subagent-remote-guard.mjs",
+            "read-range-guard.mjs",
         ):
             self.assertTrue(any(name in c for c in commands), name)
         self.assertIn("PostToolUse", hooks)

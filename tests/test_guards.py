@@ -782,6 +782,98 @@ class SubagentRemoteGuardTest(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "brak node")
+class ReadRangeGuardTest(unittest.TestCase):
+    """Odczyt dużego pliku tekstowego bez zakresu kończy się `deny` z podpowiedzią (#785)."""
+
+    GUARD = "read-range-guard.mjs"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def _file(self, name: str, lines: int, *, trailing_newline: bool = True) -> str:
+        body = "\n".join(f"linia {i}" for i in range(lines)) + ("\n" if trailing_newline else "")
+        path = self.tmp / name
+        path.write_text(body, encoding="utf-8")
+        return str(path)
+
+    def _decide(self, cases: list[dict], env: dict[str, str] | None = None) -> list[dict]:
+        return run_guard_batch(GUARDS / self.GUARD, [({"tool_name": "Read", "tool_input": c}, env, None) for c in cases])
+
+    def test_denies_large_file_without_range_with_hint(self) -> None:
+        out = run_guard(self.GUARD, {"tool_name": "Read", "tool_input": {"file_path": self._file("big.py", 401)}})
+        self.assertEqual(out.get("permissionDecision"), "deny")
+        reason = out.get("permissionDecisionReason", "")
+        for hint in ("offset", "limit", "codegraph_context", "grep -n"):
+            self.assertIn(hint, reason)
+
+    def test_passes_reads_with_range(self) -> None:
+        big = self._file("big.py", 2000)
+        for out in self._decide([
+            {"file_path": big, "limit": 100},
+            {"file_path": big, "offset": 900},
+            {"file_path": big, "offset": 900, "limit": 50},
+        ]):
+            self.assertEqual(out, {})
+
+    def test_threshold_is_400_lines(self) -> None:
+        cases = [
+            (self._file("at.py", 400), {}),
+            (self._file("at_no_eol.py", 400, trailing_newline=False), {}),
+            (self._file("over_no_eol.py", 401, trailing_newline=False), "deny"),
+        ]
+        for (path, expected), out in zip(cases, self._decide([{"file_path": p} for p, _ in cases]), strict=True):
+            with self.subTest(path=path):
+                self.assertEqual(out if expected == {} else out.get("permissionDecision"), expected)
+
+    def test_passes_small_file_images_pdf_notebooks(self) -> None:
+        paths = [
+            self._file("small.py", 120),
+            self._file("shot.png", 2000),
+            self._file("photo.JPG", 2000),
+            self._file("doc.pdf", 2000),
+            self._file("nb.ipynb", 2000),
+        ]
+        for path, out in zip(paths, self._decide([{"file_path": p} for p in paths]), strict=True):
+            with self.subTest(path=path):
+                self.assertEqual(out, {})
+
+    def test_passes_binary_missing_and_directory(self) -> None:
+        binary = self.tmp / "blob.bin"
+        binary.write_bytes(b"\x00\x01\n" * 5000)
+        paths = [str(binary), str(self.tmp / "missing.py"), str(self.tmp)]
+        for path, out in zip(paths, self._decide([{"file_path": p} for p in paths]), strict=True):
+            with self.subTest(path=path):
+                self.assertEqual(out, {})
+
+    def test_same_policy_on_vps_and_local(self) -> None:
+        big = self._file("big.md", 600)
+        for host in ("vps", "local"):
+            out = self._decide([{"file_path": big}], {"KIT_HOST_PROFILE": host})[0]
+            self.assertEqual(out.get("permissionDecision"), "deny", host)
+
+    def test_denies_unreadable_payload(self) -> None:
+        proc = subprocess.run(
+            [NODE or "node", str(GUARDS / self.GUARD)],
+            input="not json",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_claude_template_routes_only_read_to_guard(self) -> None:
+        settings = json.loads((ROOT / "templates" / "claude" / "settings.json").read_text(encoding="utf-8"))
+        entries = [
+            e
+            for e in settings["hooks"]["PreToolUse"]
+            if any(self.GUARD in h["command"] for h in e["hooks"])
+        ]
+        self.assertEqual([e["matcher"] for e in entries], ["Read"])
+
+
+@unittest.skipUnless(NODE, "brak node")
 class SensitiveFilesGuardTest(unittest.TestCase):
     def test_read(self) -> None:
         results = run_guard_batch(

@@ -20,6 +20,7 @@
 | `linters-guard` | lint po edycji, wynik wraca do modelu | tak | | | | | |
 | `rtk-check` | przypomina o `rtk`, gdy go brak | tak | | | | | |
 | `subagent-remote-guard` | blokuje zdalne narzędzia w subagentach | tak | | | | | |
+| `read-range-guard` | blokuje Read dużego pliku bez zakresu | tak | | | | | |
 | `retro-session-end` | analiza sesji po jej zakończeniu | tak | | | | | |
 
 Szczegóły każdego guarda: [Guardy: pozostałe i szczegóły](pozostale.md). Serwerowy jest opisany osobno: [Server guard](../hosty/server-guard.md).

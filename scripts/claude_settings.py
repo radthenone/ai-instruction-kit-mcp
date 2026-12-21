@@ -60,6 +60,7 @@ GUARD_MARKERS: tuple[str, ...] = (
     "kit-doctor-reminder.mjs",
     "retro-session-end.mjs",
     "subagent-remote-guard.mjs",
+    "read-range-guard.mjs",
     # Guards v1 — tylko do prune przy reinstalacji.
     "invoke-hook.js",
     "gate-file-writes.mjs",
