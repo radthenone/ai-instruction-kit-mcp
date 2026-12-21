@@ -436,6 +436,11 @@ class StateTest(NightTestCase):
         ctx = Path(self.start(impl=["2=claude:claude-opus-5-5@medium"], root=self.root / "b")["ctx"])
         self.assertEqual(night.limit(ctx, 2, reason="provider")["verdict"], "fallback")
 
+    def test_start_error_leaves_no_night_dir(self) -> None:
+        with self.assertRaisesRegex(ValueError, "#7"):
+            self.start(impl=["7=claude.heavy"])
+        self.assertEqual(list((self.root / "cache").iterdir()), [])
+
     def test_report_shows_model_and_source(self) -> None:
         ctx = Path(self.start(impl=["2=claude:claude-opus-5-5@medium"])["ctx"])
         report = night.render_report(ctx)

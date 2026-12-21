@@ -636,8 +636,9 @@ def start_night(
             ctx = root / f"{name}-{letter}"
             if not (ctx / STATE_FILE).exists():
                 break
-    ctx.mkdir(parents=True, exist_ok=True)
     plan = plan_fn(workspace, numbers, busy=busy, **plan_kwargs)
+    # Katalog dopiero po planie: błąd startu nie zostawia pustej nocy.
+    ctx.mkdir(parents=True, exist_ok=True)
     tickets = {
         str(ticket["number"]): {**ticket, "status": "pending", "rounds": 0, "idle_ticks": 0}
         for ticket in plan["tickets"]
