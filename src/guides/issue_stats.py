@@ -430,7 +430,9 @@ class IssueInfo:
             self.body or "", number=self.number, workspace=workspace
         ):
             reasons.append(f"etykieta `{self.design_labels[0]}` bez speca (brak `docs/design/*.md`)")
-        if snapshot_paths and _touches_reload_snapshot(self.scope_paths, snapshot_paths):
+        if snapshot_paths and not self.scope_paths:
+            reasons.append("nieznany zakres (brak ścieżek w ## Zakres) — możliwy reload/snapshot")
+        elif snapshot_paths and _touches_reload_snapshot(self.scope_paths, snapshot_paths):
             reasons.append("zmiany objęte `reload_snapshot.json` (wymaga snapshotu/reloadu)")
         return ("local" if reasons else "vps"), reasons
 
