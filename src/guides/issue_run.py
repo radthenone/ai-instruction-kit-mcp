@@ -170,6 +170,8 @@ def size_routing(profile: dict[str, Any]) -> dict[str, dict[str, Any]]:
             elif key == "reviews":
                 names = [] if raw in (None, False) or str(raw).strip().lower() == "none" else raw
                 names = names.split(",") if isinstance(names, str) else names
+                if not isinstance(names, list):
+                    raise ValueError(f"sizes.{size}.reviews: oczekiwano listy agentów albo none, jest {raw!r}")
                 routing[str(size)]["reviews"] = [str(name).strip() for name in names if str(name).strip()]
             else:
                 raise ValueError(f"sizes.{size}.{key}: nieznane pole (implement, reviews)")

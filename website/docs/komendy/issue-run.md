@@ -116,7 +116,7 @@ Bramki po ścieżkach opisujesz w overlayu (`.ai/project.md`):
 Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `integrations:` Profilu):
 
 - sesja ticketu = `delegate_task` z `isolation: worktree`; `title` (nazwa brancha), `clientRequestId` per ticket (z sufiksem `-zapas-<i>` albo `-wznowienie-<k>`), `target` i treść zlecenia daje `kit-ai run brief`;
-- review = `delegate_task` z `role: review`, `mode: wait`, w worktree ticketu; zlecenie (skille wg rozmiaru, tabela findingów, wiersze Spec) z `kit-ai run brief --role review`;
+- review = osobny `delegate_task` z `role: review`, `mode: wait` na każdego agenta z `reviews` ticketu, w worktree ticketu; zlecenie (skill agenta, tabela findingów, wiersze Spec) i `target` z `kit-ai run brief --role review --agent <agent>`;
 - PR obserwuje wątek główny (`link_pull_request`, `watch_pull_request`): T3 budzi go przy checkach, komentarzach, konflikcie i merge; dziecko nigdy nie obserwuje PR;
 - tick nocy = cykliczne `schedule_task` co 60 min związane z wątkiem orkiestratora, uruchamia `kit-ai run tick`. Ticket bez postępu przez jedno okno dostaje szturchnięcie (`stuck #N`), przez dwa: anulowanie i następny wpis łańcucha (`cancel #N`, potem `kit-ai run limit --reason stuck`; po wyczerpaniu `needs-human`). Postęp to zmiana w worktree (commity, diff, także treść nowych plików), a przed pojawieniem się ścieżki worktree zmiana stanu ticketu;
 - watchdog = osobne `schedule_task` co 30 min, bez wiązania z wątkiem i ze świeżą sesją. Czyta stan wątku orkiestratora i po Stop albo błędzie wysyła „wznów noc”, bo tick związany z przerwanym wątkiem go nie budzi. Po 3 kolejnych wznowieniach noc dostaje halt;

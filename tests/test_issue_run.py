@@ -133,6 +133,8 @@ class SizeTest(unittest.TestCase):
             night.size_routing({"sizes": {"XL": {"implement": "heavy"}}})
         with self.assertRaisesRegex(ValueError, "sizes.S.foo"):
             night.size_routing({"sizes": {"S": {"foo": 1}}})
+        with self.assertRaisesRegex(ValueError, "sizes.L.reviews"):
+            night.size_routing({"sizes": {"L": {"reviews": 3}}})
         with self.assertRaisesRegex(ValueError, "sizes.M.review"):
             night.size_routing({"sizes": {"M": {"review": "heavy"}}})
         with self.assertRaises(ValueError):
