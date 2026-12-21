@@ -37,9 +37,9 @@ Pole `link` wyniku to link do wątku w komentarzu needs-human.
 
 ## 1a. Review
 
-`delegate_task` z `role: "review"`, `mode: "wait"` (`timeoutMs` ≤ 45000; przekroczenie nie anuluje
-review — kończysz turę i czekasz), `isolation: "shared"` i polami `target`, `task` z
-`kit-ai run brief --ctx <CTX> #N --role review`.
+Na każdego agenta z `reviews` ticketu osobny `delegate_task` z `role: "review"`, `mode: "wait"` (`timeoutMs` ≤ 45000;
+przekroczenie nie anuluje review — kończysz turę i czekasz), `isolation: "shared"` i polami `target`, `task` z
+`kit-ai run brief --ctx <CTX> #N --role review --agent <agent>`.
 Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>)`.
 
 ## 2. Targety i limity

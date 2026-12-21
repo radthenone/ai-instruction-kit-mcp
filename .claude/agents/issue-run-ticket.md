@@ -43,8 +43,8 @@ needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGEN
    „weryfikacja w CI” w body PR i w hand-backu.
 5. **Spec.** Tabela: każde kryterium → `spełnione` / `niespełnione` / `niesprawdzalne` (linie `Ręcznie:`)
    z dowodem (test, plik). `niespełnione` → wracasz do kroku 3.
-6. **Review:** zlecenie `Review: przez orkiestratora` (M, L) → hand-back `do-review` (branch, worktree, Spec)
-   i czekasz na wznowienie. `Review: brak` (S) → od razu krok 7.
+6. **Review:** zlecenie `Review: przez orkiestratora` → hand-back `do-review` (branch, worktree, Spec)
+   i czekasz na wznowienie. `Review: brak` → od razu krok 7.
    Po wznowieniu z tabelą findingów: poprawiasz **potwierdzone High/Medium** razem z testem, reszta
    (Low, niepewne, spoza zakresu) trafia do body PR. Nie zakładasz issue z uwag review. Potem kroki 4–5.
 7. **PR:** `git push -u origin <branch>`; `gh pr create --base <BASE> --title "<Conventional EN, zmiana domenowa>"

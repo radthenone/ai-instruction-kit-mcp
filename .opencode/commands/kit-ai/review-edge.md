@@ -1,6 +1,6 @@
 ---
 description: "Pedantyczny reviewer. Use for większych zmian — szuka regresji, przypadków brzegowych, brakujących walidacji. Wywołuj jako /kit-ai/review-edge."
-model: nvidia/moonshotai/kimi-k3.1-pro
+model: opencode/deepseek-v4.1-flash-free#high
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS

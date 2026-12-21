@@ -22,8 +22,8 @@ wygrillowane za dnia, Ty je wykonujesz.
   Po wznowieniu czytasz `kit-ai run show --ctx <CTX>`, nie historię wątku.
 - **Review nie produkuje issue.** Uwagi Low/Minor, niepewne i spoza zakresu idą do body PR i raportu.
   Nie zakładasz issue z findingów review ani z retro (decyduje człowiek).
-- **Rozmiar decyduje o review** (plan liczy go z etykiety `size:` albo heurystyki): S bez agenta review,
-  M jedno review na tierze `standard`, L review na tierze `heavy`. Model implementacji bierzesz z planu.
+- **Rozmiar wybiera agentów review** (plan: etykieta `size:` albo heurystyka): każdy ticket ma listę `reviews`,
+  każdy agent na swoim `target` (tier agenta w `agents:` Profilu). Model implementacji bierzesz z planu.
 - Nie uruchamiasz skilli stających na akceptacji człowieka (`superpowers:brainstorming`,
   `superpowers:finishing-a-development-branch`, skille z `disable-model-invocation`).
 - Chronione gałęzie (`main`/`master`/`dev`, `BASE`): tylko merge PR po zielonym CI, nigdy push.
@@ -54,8 +54,9 @@ z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch ti
    Wynik JSON: `ctx` (katalog nocy), `resumed`, `state` (baza, host, tickety w kolejności, `skipped`).
    - `resumed: true` → wznawiasz: tickety o stanie innym niż `merged`/`needs-human`/`skipped` kończysz
      od ich stanu (`working`, `review`, `fixing`, `pr`); `paused` czeka na `resume #N` z ticku.
-   - Ticket z `implement.error` albo `review.error` (brak targetu w Profilu, nieznany ref) → needs-human
+   - Ticket z `implement.error` albo `reviews[].error` (brak targetu w Profilu, nieznany ref) → needs-human
      tego ticketu z tym powodem, noc idzie dalej. Numer `#N` z nadpisania spoza listy → błąd startu.
+   - `state.plan.warnings` (np. etykieta `size:` spoza S/M/L) → do raportu.
    - Brak ticketów → raport (sekcja Koniec) i stop.
 3. **Baza zielona:** `gh run list --branch <BASE> --limit 1 --json conclusion,headSha`. Run na
    `origin/<BASE>` czerwony → halt (koniec nocy z powodem). Run z innego commita albo brak CI → idziesz dalej.
@@ -71,10 +72,10 @@ z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch ti
    na polach z `kit-ai run brief --ctx <CTX> #N --role implement [--goal "<polecenia z celu>"]`
    (w T3 karta §1). Zapisz `task`/`thread`/`worktree` z wyniku delegacji przez `kit-ai run set`, a z hand-backu `model`
    (model, który faktycznie pracował; trafia do raportu).
-2. **Hand-back.** `needs-human` → sekcja needs-human. Rozmiar S → sesja sama otwiera PR (krok 4).
-   M/L → hand-back `do-review` z branchem i worktree.
-3. **Review (M, L).** `status=review`; jedna delegacja review z `kit-ai run brief --ctx <CTX> #N --role review`
-   (karta §1a): tabela findingów i wiersze Spec.
+2. **Hand-back.** `needs-human` → sekcja needs-human. Puste `reviews` (`review: none`) → sesja sama otwiera PR
+   (krok 4); inaczej hand-back `do-review` z branchem i worktree.
+3. **Review.** `status=review`; po jednej delegacji na agenta z `reviews`:
+   `kit-ai run brief --ctx <CTX> #N --role review --agent <agent>` (karta §1a): tabela findingów i wiersze Spec.
    Do sesji ticketu (`status=fixing`, `rounds+=1`) wracają tylko **potwierdzone High/Medium**; reszta do body PR.
    Maks. 2 rundy review: druga tylko na nowym diffie i tylko gdy pierwsza miała High/Medium. Po 2 rundach
    nadal potwierdzone High → needs-human.
@@ -96,14 +97,14 @@ z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch ti
 7. **Repo kita** (`manifest.yaml` w root): `.ai/issue-run-reference.md` §7.
 
 **Porażka wykonawcy** sesji ticketu albo review, bez pytania:
-`kit-ai run limit --ctx <CTX> #N [--role review] --reason <powód> [--reset <godzina resetu z komunikatu, ISO UTC>]`.
+`kit-ai run limit --ctx <CTX> #N [--role review --agent <agent>] --reason <powód> [--reset <godzina resetu z komunikatu, ISO UTC>]`.
 Powody: `limit` (429 / quota / „session limit”), `provider` (5xx, odrzucony model, przerwana sesja),
 `no-handback` (sesja skończona bez hand-backu), `stuck` (po `cancel #N`), `unavailable` (model spoza
 `orchestrator_capabilities`, sprawdzanego dla każdego wpisu łańcucha przed startem sesji; jawny model z argumentu →
 `needs-human`, bez zapasu). Wynik:
 - `fallback` → następny wpis łańcucha (przejście i `model` zapisane w stanie): sesja z
   `kit-ai run brief --ctx <CTX> #N --role fallback` w worktree i na branchu poprzedniej sesji, nigdy od nowa
-  (`unavailable` przed startem: `--role implement`; review: `--role review`).
+  (`unavailable` przed startem: `--role implement`; review: `--role review --agent <agent>`).
 - `needs-human` → łańcuch wyczerpany przy powodzie innym niż `limit`; sekcja needs-human (stan już zapisany).
 - `paused` (tylko `limit`) → ticket czeka do `until`. W pauzie nie startujesz kolejnego ticketu na tym samym kliencie (limit
   jest wspólny dla konta). Tick po `until` zwraca `resume #N (<stan>)`: `kit-ai run set --ctx <CTX> #N status=<stan>`

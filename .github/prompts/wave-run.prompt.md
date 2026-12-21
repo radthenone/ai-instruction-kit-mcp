@@ -34,7 +34,7 @@ blokujących z poprzednich fal. W wątku trzymasz jedną linię stanu na ticket.
 
 ## Krok 2 — review i kolejka merge
 
-- Review wg rozmiaru z planu (S bez review, M `standard`, L `heavy`; karta §1a); do sesji ticketu wracają
+- Review: agenci z `reviews` ticketu, każdy na swoim `target` (karta §1a); do sesji ticketu wracają
   tylko potwierdzone High/Medium, reszta do body PR. Nie zakładasz issue z uwag review.
 - Merge szeregowo, jeden PR naraz, w kolejności fal: `link_pull_request` dla PR fali, `watch_pull_request`
   dla bieżącego, przed każdym kolejnym merge re-sync dziecka z `origin/<BASE>` (`t3_thread_send`: merge
