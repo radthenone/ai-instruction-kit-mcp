@@ -682,11 +682,11 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
         print(json.dumps(set_fields(ctx, number, pairs), ensure_ascii=False, indent=2))
     elif command == "limit":
         number = _issue_numbers([args.number])[0]
-        result = limit(ctx, number, role=args.role, reason=args.reason, reset=args.reset)
+        result = limit(ctx, number, role=args.role, agent=args.agent, reason=args.reason, reset=args.reset)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif command == "brief":
         number = _issue_numbers([args.number])[0] if args.number else None
-        result = brief(ctx, number, args.role, workspace=workspace, goal=args.goal)
+        result = brief(ctx, number, args.role, workspace=workspace, goal=args.goal, agent=args.agent)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif command == "tick":
         print("\n".join(tick(ctx)))
@@ -788,12 +788,14 @@ def main(argv: list[str] | None = None) -> int:
         if name == "limit":
             night_parser.add_argument("number", help="Ticket (#N albo N)")
             night_parser.add_argument("--role", choices=("implement", "review"), default="implement", help="Który target zawiódł")
+            night_parser.add_argument("--agent", help="Agent review, którego target zawiódł (przy kilku agentach review)")
             night_parser.add_argument("--reason", choices=tuple(FAILURE_REASONS), default="limit", help="Powód porażki wykonawcy (domyślnie: limit)")
             night_parser.add_argument("--reset", help="Godzina resetu z komunikatu limitu (ISO, np. 2026-12-21T03:00:00Z)")
         if name == "brief":
             night_parser.add_argument("number", nargs="?", help="Ticket (#N albo N); bez numeru dla tick i watchdog")
             night_parser.add_argument("--role", choices=BRIEF_ROLES, required=True, help="Rola delegacji albo zadania T3")
             night_parser.add_argument("--goal", help="Polecenia z tekstu celu dla tego ticketu")
+            night_parser.add_argument("--agent", help="Agent review z reviews ticketu (rola review)")
         if name == "watchdog":
             night_parser.add_argument("--status", required=True, help="thread.status wątku orkiestratora (t3_thread_read)")
 

@@ -22,6 +22,7 @@ from model_tiers import (  # noqa: E402
     parse_target_chains,
     resolve_chain,
     resolve_target,
+    sync_agents,
     template_tiers,
 )
 
@@ -110,10 +111,10 @@ class TestTemplates(unittest.TestCase):
 
 
 class TestDefaultModelTiers(unittest.TestCase):
-    """Domyślne model tiers z templates (#516): `review-*` heavy, `night-run` standard."""
+    """Domyślne model tiers z templates (#516, #775): `review-*` heavy poza bugbot/edge, `night-run` standard."""
 
     def test_sync_on_empty_profile_writes_default_tiers(self) -> None:
-        """Sync na pustym Profilu daje heavy dla `review-*` i standard dla `night-run`."""
+        """Sync na pustym Profilu: heavy dla `review-*`, standard dla tanich review (bugbot, edge) i `night-run`."""
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "project.profile.yaml"
             profile.write_text("", encoding="utf-8")
@@ -127,17 +128,26 @@ class TestDefaultModelTiers(unittest.TestCase):
             {
                 "review-architecture",
                 "review-backend",
-                "review-bugbot",
-                "review-edge",
                 "review-frontend",
                 "review-security",
                 "review-tests",
                 "review-ui",
             },
         )
-        self.assertLessEqual({path.stem for path in AGENTS_DIR.glob("review-*.md") if path.stem != "review-council"}, heavy)
-        self.assertIn("review-council", agents.get("standard", []))
+        cheap = {"review-council", "review-bugbot", "review-edge"}
+        self.assertLessEqual({path.stem for path in AGENTS_DIR.glob("review-*.md") if path.stem not in cheap}, heavy)
+        self.assertLessEqual(cheap, set(agents.get("standard", [])))
         self.assertIn("night-run", agents.get("standard", []))
+
+
+class TestSyncExternalReviewers(unittest.TestCase):
+    def test_sync_keeps_external_review_skill_without_report(self) -> None:
+        """Skill zewnętrzny review (#775) zostaje w `agents:` i nie trafia do raportu reloadu."""
+        text, _ = sync_agents("", template_tiers(AGENTS_DIR))
+        text = text.replace("  heavy: ", "  heavy: open-code-review-delegate,", 1)
+        synced, report = sync_agents(text, template_tiers(AGENTS_DIR))
+        self.assertEqual(report, [])
+        self.assertIn("open-code-review-delegate", (parse_profile(synced)[1] or {})["heavy"])
 
 
 class TestParseTargets(unittest.TestCase):

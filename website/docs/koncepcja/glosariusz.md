@@ -63,7 +63,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 
 - **Orchestrator**: główna sesja, która prowadzi `/issue-run`. Wybiera tickety i uruchamia subagenta dla każdego.
 - **Ticket**: jedno issue przeprowadzone przez `/issue-run` od brancha do merge albo do Needs-human.
-- **Rozmiar** (`size: S|M|L`): etykieta issue, która wybiera review w `/issue-run`: S bez agenta review, M review `standard`, L review `heavy`. Implementacja zawsze idzie na `standard`.
+- **Rozmiar** (`size: S|M|L`): etykieta issue, która wybiera zestaw agentów review w `/issue-run`: S `review-bugbot`, M także `review-edge`, L także `/open-code-review-delegate`. Model agenta review to jego klasa w `agents:`. Implementacja zawsze idzie na `standard`.
 - **Hand-back**: końcowy raport subagenta dla agenta, który go uruchomił.
 - **Needs-human**: wynik ticketu, którego nie da się dokończyć bez człowieka. To status, nie etykieta.
 - **Finding blokujący**: finding o wadze High na osi Spec, nierozwiązany po poprawkach. Blokuje merge swojego ticketu.

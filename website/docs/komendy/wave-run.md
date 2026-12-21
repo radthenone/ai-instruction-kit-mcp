@@ -17,7 +17,7 @@ Nadpisania targetów (globalne i per ticket `#N`, jawny model) działają jak w 
 
 1. **Plan:** `kit-ai issue waves #… --format json` dzieli issue na fale (niezależne w jednej fali, zależne w kolejnych; issue bez ścieżek w `## Zakres` zawsze osobno), `kit-ai run start #… --ctx wave` liczy rozmiary i modele.
 2. **Fala:** jedna sesja `issue-run-ticket` na ticket, wszystkie naraz (`delegate_task`, `isolation: worktree`).
-3. **Review** wg rozmiaru (S bez review, M `standard`, L `heavy`); do sesji wracają tylko potwierdzone High/Medium.
+3. **Review** wg rozmiaru: agenci z `reviews` planu, każdy na swojej klasie z `agents:`; do sesji wracają tylko potwierdzone High/Medium.
 4. **Kolejka merge:** jeden PR naraz, w kolejności fal; przed każdym merge re-sync z bazą, potem bramki i merge jak w `issue-run`.
 5. **Następna fala** startuje po opróżnieniu kolejki poprzedniej. Na końcu `kit-ai run report`.
 

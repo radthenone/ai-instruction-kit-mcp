@@ -21,42 +21,46 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 | --- | --- |
 | `#N …` | lista issue; bez listy kolejka `ready-for-agent` |
 | `implementacja: target <ref>` | model implementacji dla wszystkich ticketów (`--impl <ref>`) |
-| `review: target <ref>` / `review: none` | review dla wszystkich ticketów (`--review <ref>`) |
+| `review: target <ref>` / `review: none` | model każdego agenta review albo brak review, dla wszystkich ticketów (`--review <ref>`) |
 | `#N implementacja: …` / `#N review: …` | nadpisanie tylko dla ticketu N (`--impl N=<ref>`, `--review N=none`); wygrywa z globalnym |
 | `ctx: <sufiks>` | osobny katalog i stan dla równoległej nocy |
 | `godzin: <H>` / `bez-limitu: on` | sufit nocy (domyślnie 8 h) |
 | `pauzy: <N>` | ile pauz po limicie providera zniesie noc (domyślnie 3, `--pauses`) |
 | `bez merge` | PR-y zostają otwarte |
 
-`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-5@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`) w `implement.source` i `review.source`, a raport pokazuje je obok modelu.
+`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-5@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`) w `implement.source` i `reviews[].source`, a raport pokazuje je obok modelu.
 
-Walidacja na starcie: nieznany ref daje `implement.error` albo `review.error` i `needs-human` tego ticketu, bez cichej zamiany. Jawny model spoza `orchestrator_capabilities` też kończy się `needs-human`, nie przejściem na zapas. Numer `#N` spoza listy nocy to błąd `kit-ai run start`.
+Walidacja na starcie: nieznany ref daje `implement.error` albo `reviews[].error` i `needs-human` tego ticketu, bez cichej zamiany. Jawny model spoza `orchestrator_capabilities` też kończy się `needs-human`, nie przejściem na zapas. Numer `#N` spoza listy nocy to błąd `kit-ai run start`.
 
 Wolny tekst celu ma pierwszeństwo przed procedurą, np. `#155 bez PDF`.
 
 ## Rozmiar ticketu
 
-Etykieta `size:` (nadaje ją `create-task`) decyduje o review. Model implementacji nie słabnie dla małych ticketów, bo słabszy model robi więcej tur i więcej błędów. Oszczędność bierze się z mniejszej liczby delegacji.
+Etykieta `size:` (nadaje ją `create-task`) wybiera zestaw agentów review. Review dostaje każdy ticket, także `S`: fix, który w trakcie urośnie poza rozmiar z karty, nie wchodzi bez przeglądu. Model implementacji nie słabnie dla małych ticketów, bo słabszy model robi więcej tur i więcej błędów.
 
-| `size:` | Implementacja | Review |
+| `size:` | Implementacja | Agenci review |
 | --- | --- | --- |
-| `S` | `targets.<klient>.standard` | brak agenta; sesja ticketu sprawdza kryteria i `kit-ai gates` |
-| `M` | `targets.<klient>.standard` | jedno review na `standard` |
-| `L` | `targets.<klient>.standard` | review na `heavy` (`review-bugbot` + `review-security` albo `review-edge`) |
+| `S` | `targets.<klient>.standard` | `review-bugbot` |
+| `M` | `targets.<klient>.standard` | `review-bugbot`, `review-edge` |
+| `L` | `targets.<klient>.standard` | `review-bugbot`, `review-edge`, `/open-code-review-delegate` |
 
-Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule albo ścieżkach, albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Mapowanie zmienia blok `sizes:` w Profilu:
+Model agenta review to jego klasa w bloku `agents:` Profilu ([modele agentów](../konfiguracja/modele-agentow.md)), więc plan daje każdemu agentowi osobny `ref` = `<klient>.<klasa agenta>`. Domyślnie `review-bugbot` i `review-edge` są na `standard`, a `/open-code-review-delegate` i `review-security` na `heavy`. Agent spoza `agents:` (np. skill zewnętrzny) jedzie na `heavy`. Orkiestrator deleguje każdego agenta osobno: `kit-ai run brief … --role review --agent <agent>`, a porażka jednego przesuwa tylko jego łańcuch (`kit-ai run limit … --role review --agent <agent>`).
+
+Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule albo ścieżkach, albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Etykieta `size:` spoza S/M/L trafia do `warnings` planu, a rozmiar liczy heurystyka. Mapowanie zmienia blok `sizes:` w Profilu (pola `implement` i `reviews`):
 
 ```yaml
 sizes:
-  M: { review: heavy }
-  S: { implement: heavy }
+  L: { reviews: [review-bugbot, review-edge, review-security] }
+  S: { implement: heavy, reviews: none }
 ```
+
+Nieznany rozmiar (np. `m:`, `XL:`) albo nieznane pole to błąd `kit-ai run plan` z nazwą klucza.
 
 ## Łańcuch na ticket
 
 1. `kit-ai run start` — plan (baza, host, kolejność po `blocked_by`, pominięcia z powodem, model i zapasowy łańcuch z `targets`) i katalog stanu `~/.cache/issue-run-<repo>-<data>/`.
 2. Sesja ticketu: branch `<typ>/<N>-<slug>`, test-first, commit po każdym zielonym kroku, tabela Spec z kryteriów issue, `kit-ai gates --run`.
-3. Review (M, L): do sesji wracają tylko potwierdzone High/Medium. Low, niepewne i spoza zakresu idą do body PR. **Z uwag review nie powstają nowe issue.**
+3. Review (każdy agent z `reviews` na swoim modelu): do sesji wracają tylko potwierdzone High/Medium. Low, niepewne i spoza zakresu idą do body PR. **Z uwag review nie powstają nowe issue.**
 4. PR i CI: maks. 2 rundy poprawek po review i 2 po czerwonym CI.
 5. Merge po zielonym CI, gdy `kit-ai gates` pozwala na auto-merge (ścieżki auth, ACL, płatności, migracji, workflowów CI, guardów kita i `.env*` zawsze czekają na człowieka) i żaden wiersz Spec nie jest `niespełnione`. Komentarz `## Final report (issue-run) — #N` na PR, zamknięcie issue.
 6. Na końcu `kit-ai run report` jako ostatnia wiadomość.
