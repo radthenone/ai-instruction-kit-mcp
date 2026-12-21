@@ -476,6 +476,18 @@ class TestWavePlanner(unittest.TestCase):
         )
         self.assertEqual(plan.host_of(issue), "local")
 
+    def test_unknown_scope_is_local_only_in_kit_repo(self) -> None:
+        """Issue bez ścieżek w repo kita jest ``local``; poza kitem ``vps`` (#790)."""
+        snap = [".agents/skills/issue-stats/SKILL.md"]
+        issue = IssueInfo(1, "Bez zakresu", labels=["ready-for-agent"], body="Opis bez ścieżek.\n")
+        klass, why = issue.host_reasons(snap)
+        self.assertEqual(klass, "local")
+        self.assertTrue(any("nieznany zakres" in r for r in why), why)
+        self.assertEqual(issue.host_reasons()[0], "vps")
+        plan = build_wave_plan([issue], host="vps", snapshot_paths=snap)
+        self.assertEqual([i.number for i in plan.excluded], [1])
+        self.assertIn("nieznany zakres", plan.excluded_reasons[1])
+
     def test_commands_for_all_three_modes(self) -> None:
         a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
         b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")

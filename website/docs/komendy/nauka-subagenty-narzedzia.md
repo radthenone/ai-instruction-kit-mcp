@@ -60,7 +60,7 @@ Tabela `Fala | Tryb | Issues | Host | Ścieżki zakresu` — fale równoległe i
 
 ### VPS vs local
 
-Ocena per issue: **VPS-ready** albo **local-only** wraz z powodem (`needs-local`, `design:*` bez speca w `docs/design/*.md`; w repo kita dodatkowo zmiany objęte `tests/fixtures/reload_snapshot.json`). Flaga `--host vps` odrzuca local-only do `excluded` (zależne od nich też wypadają z planu); `--host local` planuje wszystko; `auto` tylko klasyfikuje, bez filtrowania (w raporcie: „bezpieczne na VPS”).
+Ocena per issue: **VPS-ready** albo **local-only** wraz z powodem (`needs-local`, `design:*` bez speca w `docs/design/*.md`; w repo kita dodatkowo zmiany objęte `tests/fixtures/reload_snapshot.json` oraz issue bez żadnej ścieżki w `## Zakres`, bo nieznany zakres może wymagać reloadu i snapshotu). Flaga `--host vps` odrzuca local-only do `excluded` (zależne od nich też wypadają z planu); `--host local` planuje wszystko; `auto` tylko klasyfikuje, bez filtrowania (w raporcie: „bezpieczne na VPS”).
 
 ### Kolejność krok po kroku
 
