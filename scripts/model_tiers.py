@@ -206,6 +206,11 @@ def _targets_tree(lines: list[str]) -> dict:
             node.append(item)
             item_path = f"{path}[{len(node) - 1}]"
             rest = line[indent + 1 :]
+            if rest.strip().startswith("{"):
+                raise ProfileError(
+                    f"Profil: `{item_path}` zapisz blokowo, nie inline `- {{ … }}`: "
+                    "`- providerInstanceId: …`, a pod nim `model:` i `options:` wcięte do pierwszego pola."
+                )
             if not rest.strip():
                 stack.append([indent, item, item_path, None, None])
                 continue

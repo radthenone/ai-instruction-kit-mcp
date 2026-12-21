@@ -47,6 +47,8 @@ targets:
 ```
 
 - Każdy wpis listy ma te same pola co pojedynczy wpis: `providerInstanceId`, `model`, `options`. Kolejność w liście to kolejność zapasu.
+- Wpis pisz blokowo, jak w przykładzie. Forma inline `- { providerInstanceId: …, model: … }` przerywa reload błędem ze ścieżką `[i]`.
+- `options` podawaj przy każdym wpisie osobno, bo wariant zależy od modelu. Wpis bez `options` nie dziedziczy ich z sąsiada.
 - Pojedynczy wpis bez `-` działa jak dotąd.
 - Model podany w celu nocy (`implementacja: target opencode.standard <model>`) idzie na początek łańcucha, a wpisy tieru zostają zapasem. Ten sam model z tieru nie jest w zapasie powtarzany.
 - Nadpisanie samego modelu w celu zostawia `options` z pierwszego wpisu tieru, np. effort. Inny poziom podaj przy modelu w celu, np. `@high`.

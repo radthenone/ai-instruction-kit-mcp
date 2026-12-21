@@ -66,17 +66,48 @@ targets:
       options: [{ id: thought_level, value: high }]
   opencode:
     light:
-      providerInstanceId: opencode
-      model: opencode/deepseek-v4.1-flash-free
-      options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: opencode/hy4-flash-free
+      - providerInstanceId: opencode
+        model: xkiro/minimax/minimax-m3.1-flash-free
+      - providerInstanceId: opencode
+        model: xkiro/z-ai/glm-5.3-flash-free
+      - providerInstanceId: opencode
+        model: opencode/muse-ember-1.1-free
+      - providerInstanceId: opencode
+        model: openrouter/baidu/ernie-5.5-flash-preview:free
+      - providerInstanceId: opencode
+        model: kilo/baidu/ernie-5.5-flash-preview:free
     standard:
-      providerInstanceId: opencode
-      model: opencode/deepseek-v4.1-flash-free
-      options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: opencode/deepseek-v4.1-flash-free
+        options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: xkiro/deepseek/deepseek-v4.1-flash-free
+      - providerInstanceId: opencode
+        model: tokenrouter/deepseek/deepseek-v4.1-flash-1214-free
+      - providerInstanceId: opencode
+        model: openrouter/z-ai/glm-5.3:free
+      - providerInstanceId: opencode
+        model: xkiro/qwen/qwen3.8-max:free
+      - providerInstanceId: opencode
+        model: xkiro/meta/muse-ember-1.1:free
+      - providerInstanceId: opencode
+        model: nvidia/qwen/qwen4-35b-a3b
     heavy:
-      providerInstanceId: opencode
-      model: opencode/deepseek-v4.1-flash-free
-      options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: nvidia/moonshotai/kimi-k3.1-pro
+      - providerInstanceId: opencode
+        model: xkiro/qwen/qwen3.8-max:free
+      - providerInstanceId: opencode
+        model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+      - providerInstanceId: opencode
+        model: openrouter/z-ai/glm-5.3:free
+      - providerInstanceId: opencode
+        model: opencode/deepseek-v4.1-flash-free
+        options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: tokenrouter/deepseek/deepseek-v4.1-flash-1214-free
 
 council:
   rounds: 2
