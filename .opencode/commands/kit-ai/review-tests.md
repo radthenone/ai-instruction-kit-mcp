@@ -1,6 +1,6 @@
 ---
 description: "Weryfikator dowodu — czy testy/komendy faktycznie przechodzą. Nie stylista. Use when /kit-ai/review-tests, użytkownik mówi „zrobione” lub „przetestowane”, albo trzeba potwierdzić przejście testów przed merge. Wywołuj jako /kit-ai/review-tests."
-model: opencode/deepseek-v4.1-flash-free#high
+model: nvidia/moonshotai/kimi-k3.1-pro
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS

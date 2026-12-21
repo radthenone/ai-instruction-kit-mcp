@@ -1,6 +1,6 @@
 ---
 description: "Inspekcja otwartych PR-ów — tabela stanu CI/checks, analiza ryzyk i konfliktów, rekomendowane akcje i blokery merge. Use when /kit-ai/pr-stats, 'status PR-ów', 'co wisi na PR', 'sprawdź otwarte PR-y'. Wywołuj jako /kit-ai/pr-stats."
-model: opencode/deepseek-v4.1-flash-free#high
+model: opencode/hy4-flash-free
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS

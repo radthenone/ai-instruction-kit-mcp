@@ -744,6 +744,53 @@ class TestTargetChains(unittest.TestCase):
         with self.assertRaises(ProfileError):
             parse_target_chains(text)
 
+    def test_inline_flow_entry_is_error_with_block_hint(self) -> None:
+        """Wpis `- { … }` (forma z body #794) daje jasny błąd z formą blokową, nie „nieznane pole `{ …`”."""
+        text = (
+            "targets:\n  opencode:\n    standard:\n"
+            "      - { providerInstanceId: opencode, model: m1 }\n"
+        )
+        with self.assertRaises(ProfileError) as ctx:
+            parse_target_chains(text)
+        self.assertIn("targets.opencode.standard[0]", str(ctx.exception))
+        self.assertIn("- providerInstanceId:", str(ctx.exception))
+
+
+class TestKitProfileOpencodeChains(unittest.TestCase):
+    """Profil kita: listy `targets.opencode.*` z darmowych modeli oznaczonych gwiazdką (#794)."""
+
+    def setUp(self) -> None:
+        text = (KIT_ROOT / ".ai" / "project.profile.yaml").read_text(encoding="utf-8")
+        self.chains = parse_target_chains(text)["opencode"]
+
+    def test_every_tier_has_fallback(self) -> None:
+        for tier in TIERS:
+            with self.subTest(tier=tier):
+                self.assertGreater(len(self.chains[tier]), 1)
+                self.assertEqual({e["providerInstanceId"] for e in self.chains[tier]}, {"opencode"})
+
+    def test_chain_heads(self) -> None:
+        heads = {tier: self.chains[tier][0]["model"] for tier in TIERS}
+        self.assertEqual(
+            heads,
+            {
+                "light": "opencode/hy4-flash-free",
+                "standard": "opencode/deepseek-v4.1-flash-free",
+                "heavy": "nvidia/moonshotai/kimi-k3.1-pro",
+            },
+        )
+
+    def test_variant_only_on_deepseek_flash(self) -> None:
+        for tier in TIERS:
+            for entry in self.chains[tier]:
+                with self.subTest(tier=tier, model=entry["model"]):
+                    expected = (
+                        [{"id": "variant", "value": "high"}]
+                        if entry["model"] == "opencode/deepseek-v4.1-flash-free"
+                        else []
+                    )
+                    self.assertEqual(entry["options"], expected)
+
 
 class TestChainTemplatesAndDocs(unittest.TestCase):
     """Szablony i strony kita opisują łańcuch zapasowy zgodnie z parserem (#729)."""
