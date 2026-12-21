@@ -928,3 +928,11 @@ class TestWorktreeCodegraph(unittest.TestCase):
         res = self._run("index", ".", env={**self.env, "FAKE_CG_EXIT": "3"})
         self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
         self.assertIn("[worktree] codegraph: błąd init (kod 3)", res.stdout)
+
+    def test_index_outside_git_skips_without_crash(self) -> None:
+        plain = self.root / "plain"
+        plain.mkdir()
+        res = self._run("index", str(plain))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: błąd info/exclude", res.stdout)
+        self.assertFalse((plain / ".codegraph").exists())
