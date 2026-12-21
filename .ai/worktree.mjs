@@ -469,14 +469,20 @@ function indexCodegraph(wtPath) {
   // `.codegraph/.gitignore` od codegraph odsłania sam siebie (`!.gitignore`): bez wpisu w ignore
   // drzewo pokazuje `?? .codegraph/`, więc dopisujemy go do wspólnego info/exclude (nie do commitu).
   if (gitTry(["check-ignore", "-q", ".codegraph/"], wtPath) === null) {
-    const exclude = path.resolve(wtPath, git(["rev-parse", "--git-path", "info/exclude"], wtPath));
-    fs.mkdirSync(path.dirname(exclude), { recursive: true });
-    const prev = fs.existsSync(exclude) ? fs.readFileSync(exclude, "utf8") : "";
-    fs.appendFileSync(exclude, (prev && !prev.endsWith("\n") ? "\n" : "") + ".codegraph/\n", "utf8");
+    try {
+      const exclude = path.resolve(wtPath, git(["rev-parse", "--git-path", "info/exclude"], wtPath));
+      fs.mkdirSync(path.dirname(exclude), { recursive: true });
+      const prev = fs.existsSync(exclude) ? fs.readFileSync(exclude, "utf8") : "";
+      fs.appendFileSync(exclude, (prev && !prev.endsWith("\n") ? "\n" : "") + ".codegraph/\n", "utf8");
+    } catch (e) {
+      // Bez wpisu indeks brudziłby drzewo (remove/prune odmówią), więc bez indeksu.
+      return `błąd info/exclude — ${e.message.split("\n")[0]}`;
+    }
   }
   const mode = fs.existsSync(path.join(wtPath, ".codegraph")) ? "sync" : "init";
   const started = Date.now();
   // Stała komenda w cwd worktree (bez ścieżki w argumentach); powłoka, bo na Windows to shim `.cmd`.
+  // shortcut: timeout zabija powłokę, na Windows codegraph może działać dalej; do poprawy, gdy init zacznie wisieć.
   const res = spawnSync(mode === "init" ? "codegraph init -y ." : "codegraph sync .", {
     shell: true,
     cwd: wtPath,
