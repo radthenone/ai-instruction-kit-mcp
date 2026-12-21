@@ -654,6 +654,8 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 workspace, numbers, client=args.client, impl=args.impl, review=args.review, host=host
             )
         else:
+            if args.pauses < 0:
+                raise ValueError("--pauses: oczekiwano liczby ≥ 0")
             result = start_night(
                 workspace,
                 numbers,

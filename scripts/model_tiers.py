@@ -342,6 +342,10 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
                 raise ProfileError(
                     f"Profil: `{where}` ma wartość zamiast pól (`providerInstanceId`, `model`, `options`)."
                 )
+        if not found:
+            raise ProfileError(
+                f"Profil: `targets.{client}` ma tylko wycofany `takeover` — dopisz tier ({', '.join(TIERS)}) albo usuń klienta."
+            )
         targets[client] = found
     return targets
 

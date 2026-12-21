@@ -634,21 +634,27 @@ def limit(
             albo ``{"verdict": "halt", "reason": …}``.
 
     Raises:
-        ValueError: Nieznany ticket albo rola.
+        ValueError: Nieznany ticket, zakończony ticket, rola albo format ``reset``.
     """
     if role not in ("implement", "review"):
         raise ValueError(f"rola {role!r}: oczekiwano implement albo review")
+    try:
+        reset_at = _parse_iso(reset) if reset else None
+    except ValueError as err:
+        raise ValueError(f"--reset {reset!r}: oczekiwano ISO UTC, np. 2026-12-21T03:00:00Z") from err
     state = read_state(ctx)
     ticket = state["tickets"].get(str(number))
     if ticket is None:
         raise ValueError(f"ticket #{number} nie należy do tej nocy")
+    if ticket.get("status") in DONE_STATUSES:
+        raise ValueError(f"ticket #{number} jest zakończony ({ticket['status']})")
     chain = (ticket.get(role) or {}).get("fallback") or []
     used = int(ticket.get(f"{role}_fallback") or 0)
     if used < len(chain):
         ticket[f"{role}_fallback"] = used + 1
         write_state(ctx, state)
         return {"verdict": "fallback", "index": used + 1, "target": chain[used]}
-    until = _parse_iso(reset) + PAUSE_MARGIN if reset else clock() + PAUSE_NO_RESET
+    until = reset_at + PAUSE_MARGIN if reset_at else clock() + PAUSE_NO_RESET
     if ticket.get("status") != "paused":
         ticket["paused_from"] = ticket.get("status")
     ticket.update(status="paused", until=_iso(until), idle_ticks=0, pauses=int(ticket.get("pauses") or 0) + 1)

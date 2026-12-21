@@ -286,6 +286,15 @@ class StateTest(NightTestCase):
         self.assertEqual(verdict["verdict"], "halt")
         self.assertIn("po sufitie nocy", verdict["reason"])
 
+    def test_limit_rejects_bad_reset_and_finished_ticket(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        with self.assertRaisesRegex(ValueError, "--reset"):
+            night.limit(ctx, 2, reset="2026-12-21T03:00+00:00")
+        night.set_fields(ctx, 1, ["status=merged"])
+        with self.assertRaisesRegex(ValueError, "merged"):
+            night.limit(ctx, 1)
+        self.assertEqual(night.read_state(ctx).get("pauses"), 0)
+
     def test_report_shows_pauses(self) -> None:
         ctx = Path(self.start()["ctx"])
         night.limit(ctx, 2, clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC))

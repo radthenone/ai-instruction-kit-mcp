@@ -166,10 +166,13 @@ class TestParseTargets(unittest.TestCase):
     def test_retired_takeover_is_skipped_not_copied(self) -> None:
         text = (
             "targets:\n  codex:\n    standard:\n      providerInstanceId: codex\n      model: gpt-5.5\n"
-            "  claude:\n    takeover:\n      providerInstanceId: claudeAgent\n      model: claude-haiku-5-5\n"
+            "    takeover:\n      providerInstanceId: codex\n      model: gpt-5.5-mini\n"
         )
         targets, _ = parse_profile(text)
-        self.assertEqual(targets, {"codex": {"standard": targets["codex"]["standard"]}, "claude": {}})
+        self.assertEqual(set(targets["codex"]), {"standard"})
+        with self.assertRaises(ProfileError) as ctx:
+            parse_profile("targets:\n  claude:\n    takeover:\n      providerInstanceId: claudeAgent\n")
+        self.assertIn("takeover", str(ctx.exception))
 
     def test_quoted_option_id_and_value_are_read(self) -> None:
         targets, _ = parse_profile(
