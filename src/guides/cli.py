@@ -804,6 +804,8 @@ def main(argv: list[str] | None = None) -> int:
     gates.add_argument("--run", action="store_true", help="Uruchom dopasowane komendy; kod 1 przy błędzie")
     gates.add_argument("--format", choices=("md", "json"), default="md", help="Format wyniku")
     gates.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
+    gates.add_argument("--ctx", help="Katalog nocy: zapis `protected` ticketu i sprawdzenie wykonanych `required_reviews`")
+    gates.add_argument("--ticket", help="Ticket nocy (#N) dla --ctx")
 
     doctor = sub.add_parser(
         "doctor", help="Czy reguły projektu wskazują istniejące ścieżki i komendy"
@@ -901,7 +903,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "run":
             return _run_command(args, workspace)
         elif args.command == "gates":
-            result = gates_for(workspace, args.base)
+            if bool(args.ctx) != bool(args.ticket):
+                raise ValueError("--ctx i --ticket podaje się razem")
+            number = int(args.ticket.lstrip("#")) if args.ticket else None
+            result = gates_for(workspace, args.base, ctx=Path(args.ctx) if args.ctx else None, number=number)
             print(json.dumps(result, ensure_ascii=False, indent=2) if args.format == "json" else render_gates(result))
             if args.run:
                 return run_gates(workspace, result)

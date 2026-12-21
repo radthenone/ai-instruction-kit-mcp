@@ -24,7 +24,6 @@ from guides.resolver import (
 
 NIGHT_CTX_VERSION = "v1"
 DEFAULT_TEST_GATE = "pytest <pliki dotknięte ticketem>"
-DEFAULT_GATES = ("ruff check", DEFAULT_TEST_GATE)
 CI_TRIGGERS = ("pull_request", "pull_request_target", "push")
 _CI_EXCLUDE = re.compile(r"\b(deploy|publish|release|secret)\b", re.IGNORECASE)
 # Krok testowy CI puszcza cały zestaw — lokalnie zastępuje go `test-fast` z overlayu (#647).
@@ -209,28 +208,6 @@ def _has_test_fast(overlay_text: str) -> bool:
     return False
 
 
-def quick_gates(workspace: Path, overlay_text: str) -> tuple[list[str], str]:
-    """Bramki szybkie (overlay + CI, bez duplikatów) i ich źródło.
-
-    Brak obu źródeł → jawne założenie, żeby nagłówek nie udawał danych z repo. Bez wpisu
-    ``test-fast`` w overlayu bramką testów jest ``DEFAULT_TEST_GATE`` (kroki testowe CI
-    odpadają, #647).
-    """
-    overlay = overlay_gates(overlay_text)
-    ci = ci_gates(workspace)
-    gates: list[str] = []
-    for gate in (*overlay, *ci):
-        if gate not in gates:
-            gates.append(gate)
-    sources = [name for name, items in (("overlay", overlay), ("CI", ci)) if items]
-    if not gates:
-        return list(DEFAULT_GATES), "założenie (brak overlayu i CI)"
-    if not _has_test_fast(overlay_text):
-        gates = [*gates[: _GATE_LIMIT - 1], DEFAULT_TEST_GATE]
-        sources.append("założenie (testy)")
-    return gates[:_GATE_LIMIT], " + ".join(sources)
-
-
 def path_rules(overlay_text: str) -> list[tuple[list[str], str]]:
     """Reguły z przestarzałej sekcji ``## Bramki po ścieżkach`` overlayu: ``- `glob`, `glob`: `komenda` ``."""
     rules: list[tuple[list[str], str]] = []
@@ -245,6 +222,17 @@ def path_rules(overlay_text: str) -> list[tuple[list[str], str]]:
         if match:
             rules.append((re.findall(r"`([^`]+)`", match.group("globs")), match.group("cmd").strip()))
     return rules
+
+
+def check_glob(where: str, glob: str) -> None:
+    """Odrzuć glob, który nigdy nie pasuje do ścieżki repo (``glob_match`` nie zna ``{}``, ``\\`` ani ``./``).
+
+    Raises:
+        ValueError: Glob z backslashem, klamrą albo wiodącym ``./`` lub ``/`` (komunikat z kluczem).
+    """
+    value = glob.strip()
+    if "\\" in value or "{" in value or value.startswith(("./", "/")):
+        raise ValueError(f"{where}: glob {glob!r} nigdy nie pasuje — ścieżka od korzenia repo, `/`, bez `{{}}` i `./`")
 
 
 def profile_gate_rules(profile: dict) -> list[tuple[list[str], str]] | None:
@@ -276,6 +264,8 @@ def profile_gate_rules(profile: dict) -> list[tuple[list[str], str]] | None:
         paths = [paths] if isinstance(paths, str) else paths
         if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p.strip() for p in paths):
             raise ValueError(f"{where}.paths: oczekiwano niepustej listy globów")
+        for glob in paths:
+            check_glob(f"{where}.paths", glob)
         run = item.get("run")
         if not isinstance(run, str) or not run.strip():
             raise ValueError(f"{where}.run: oczekiwano komendy")
@@ -284,12 +274,12 @@ def profile_gate_rules(profile: dict) -> list[tuple[list[str], str]] | None:
 
 
 def derived_gates(workspace: Path, overlay_text: str) -> list[str]:
-    """Bramki do uruchomienia wyprowadzone z ``## Komendy`` overlayu i kroków CI, bez założeń."""
+    """Bramki do uruchomienia wyprowadzone z ``## Komendy`` overlayu i kroków CI, bez założeń i bez obcinania."""
     gates: list[str] = []
     for gate in (*overlay_gates(overlay_text), *ci_gates(workspace)):
         if gate not in gates:
             gates.append(gate)
-    return gates[:_GATE_LIMIT]
+    return gates
 
 
 def gate_rules(
@@ -321,20 +311,23 @@ def gate_rules(
 
 
 def _header_gates(workspace: Path, overlay_text: str, profile: dict) -> tuple[list[str], str]:
-    """Bramki nagłówka: te same reguły co ``kit-ai gates``; bez reguł bramki szybkie jak dotąd."""
+    """Bramki nagłówka: ten sam wynik co ``kit-ai gates`` (#776), z etykietą źródła."""
     try:
-        rules, source, _ = gate_rules(profile, overlay_text, [])
-    except ValueError:
-        source = "brak"
-        rules = []
-    if source in ("profil", "overlay"):
-        commands: list[str] = []
-        for _, command in rules:
-            if command not in commands:
-                commands.append(command)
-        label = "Profil (`gates:`)" if source == "profil" else "overlay (`## Bramki po ścieżkach`, przestarzałe)"
-        return commands, label
-    return quick_gates(workspace, overlay_text)
+        rules, source, _ = gate_rules(profile, overlay_text, derived_gates(workspace, overlay_text))
+    except ValueError as err:
+        return [], f"błąd Profilu ({err})"
+    commands: list[str] = []
+    for _, command in rules:
+        if command not in commands:
+            commands.append(command)
+    if source == "profil":
+        return commands, "Profil (`gates:`)"
+    if source == "overlay":
+        return commands, "overlay (`## Bramki po ścieżkach`, przestarzałe)"
+    found = [name for name, items in (("overlay", overlay_gates(overlay_text)), ("CI", ci_gates(workspace))) if items]
+    if not found:
+        return [], "założenie: brak `gates:`, overlayu i CI — sesja dobiera testy dotkniętych modułów"
+    return commands, " + ".join(found) + " (pusty `gates:`)"
 
 
 def _profile(workspace: Path) -> dict[str, object]:
@@ -361,7 +354,7 @@ def render_night_ctx(workspace: Path, *, host: str | None = None) -> str:
     name = str(profile.get("name") or workspace.name)
     base, base_reason = base_branch(workspace, overlay_text)
     gates, gate_source = _header_gates(workspace, overlay_text, profile)
-    gate_text = ", ".join(f"`{gate}`" for gate in gates)
+    gate_text = ", ".join(f"`{gate}`" for gate in gates) or "brak"
     return "\n".join(
         [
             f"# Kontekst nocy — {name}",
@@ -371,6 +364,11 @@ def render_night_ctx(workspace: Path, *, host: str | None = None) -> str:
             f"- BASE: `{base}` — źródło: {base_reason}",
             f"- Host: `{host}` — źródło: `kit-ai host` (`detect_host_profile()`)",
             f"- Bramki szybkie: {gate_text} — źródło: {gate_source}",
+            *(
+                []
+                if _has_test_fast(overlay_text)
+                else [f"- Testy ticketu: `{DEFAULT_TEST_GATE}` — źródło: założenie (brak `test-fast` w overlayu)"]
+            ),
             f"- Język: `{language}` — źródło: Profil",
             "- Pełny zestaw testów: tylko CI",
             "",

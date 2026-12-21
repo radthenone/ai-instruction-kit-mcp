@@ -120,7 +120,7 @@ gates:
 
 Bez `merge.protected` działa lista domyślna: `**/auth/**`, `**/acl/**`, `**/permissions/**`, `**/payments/**`, `**/stripe/**`, `**/migrations/**`, `.github/workflows/**`, `.env*`. Pusty `gates:` daje bramki wyprowadzone z `## Komendy` overlayu i kroków CI dla każdej zmiany, z ostrzeżeniem; to ten sam wynik, który pokazuje linia „Bramki szybkie” w `context.md` nocy. Stara sekcja overlayu `## Bramki po ścieżkach` działa jeszcze jedno wydanie z ostrzeżeniem (`kit-ai gates` i doctor: `deprecated-overlay-gates`). Błędny typ, pusty glob, nieznany tryb albo pole to błąd `kit-ai gates` i ostrzeżenie doctora `invalid-gates-config` z nazwą klucza.
 
-`kit-ai gates --format json` zwraca m.in. `protected` (pliki), `protected_mode`, `required_reviews`, `auto_merge` i `warnings`.
+`kit-ai gates --format json` zwraca m.in. `protected` (pliki), `protected_mode`, `required_reviews`, `auto_merge` i `warnings`. Zmiana samego `.ai/project.profile.yaml` jest zawsze chroniona, a rename liczy obie ścieżki. Orkiestrator woła `kit-ai gates --ctx <CTX> --ticket N`: wtedy `protected` trafia do stanu nocy (raport), a `auto_merge` zostaje `false` z powodem „brak review”, dopóki `kit-ai run brief --role review --agent review-security` nie zapisze tego review w stanie ticketu. Błąd gita (np. brak `origin/<BASE>`) albo nieczytelny Profil kończą `kit-ai gates` błędem zamiast pustej listy plików.
 
 ## W T3 Code
 
