@@ -25,12 +25,11 @@ from frontmatter import find_frontmatter_end, parse_frontmatter
 
 TIERS = ("light", "standard", "heavy")
 _ALLOWED = ", ".join(TIERS)
-# Blok `targets:` (ADR-0018): klienci i tiery; `takeover` jest opcjonalny u każdego klienta (brak = kopia `standard`).
+# Blok `targets:` (ADR-0018): klienci i tiery.
 TARGET_CLIENTS = ("claude", "codex", "antigravity", "opencode")
-TARGET_TIERS = TIERS + ("takeover",)
+# Wycofany tier `takeover` (#778): pomijany, żeby stare Profile dalej przechodziły reload.
+RETIRED_TIERS = ("takeover",)
 TARGET_FIELDS = ("providerInstanceId", "model", "options")
-# Aliasy Claude Code dla przejęcia poza T3 (narzędzie Agent przyjmuje tylko alias).
-TAKEOVER_ALIASES = ("haiku", "sonnet", "opus", "fable")
 # Stare klucze modeli: nie są czytane, a ich obecność to błąd z instrukcją migracji.
 RETIRED_KEYS = ("models", "t3")
 
@@ -304,7 +303,7 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
 
     Tier to jeden wpis (pola pod kluczem tieru) albo lista `- providerInstanceId: …`.
     Powtórzona para `providerInstanceId` + `model` w liście to błąd `ProfileError`.
-    Brak `takeover` = kopia `standard` tego klienta.
+    Wycofany tier `takeover` jest pomijany.
     """
     tree = _targets_tree(lines)
     targets: dict[str, dict[str, list[dict]]] = {}
@@ -312,15 +311,17 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
         if client not in TARGET_CLIENTS:
             raise ProfileError(f"Profil: nieznany klient `targets.{client}`. Dozwolone: {', '.join(TARGET_CLIENTS)}.")
         if not isinstance(tiers, dict):
-            raise ProfileError(f"Profil: `targets.{client}` ma wartość zamiast tierów ({', '.join(TARGET_TIERS)}).")
+            raise ProfileError(f"Profil: `targets.{client}` ma wartość zamiast tierów ({', '.join(TIERS)}).")
         if not tiers:
             raise ProfileError(
-                f"Profil: `targets.{client}` bez tierów — dopisz co najmniej jeden tier ({', '.join(TARGET_TIERS)}) albo usuń klienta."
+                f"Profil: `targets.{client}` bez tierów — dopisz co najmniej jeden tier ({', '.join(TIERS)}) albo usuń klienta."
             )
         found: dict[str, list[dict]] = {}
         for tier, fields in tiers.items():
-            if tier not in TARGET_TIERS:
-                raise ProfileError(f"Profil: nieznany tier `targets.{client}.{tier}`. Dozwolone: {', '.join(TARGET_TIERS)}.")
+            if tier in RETIRED_TIERS:
+                continue
+            if tier not in TIERS:
+                raise ProfileError(f"Profil: nieznany tier `targets.{client}.{tier}`. Dozwolone: {', '.join(TIERS)}.")
             where = f"targets.{client}.{tier}"
             if isinstance(fields, list):
                 found[tier] = []
@@ -341,11 +342,9 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
                 raise ProfileError(
                     f"Profil: `{where}` ma wartość zamiast pól (`providerInstanceId`, `model`, `options`)."
                 )
-        if "takeover" not in found and "standard" in found:
-            found["takeover"] = copy.deepcopy(found["standard"])
-        if "standard" not in found and "takeover" not in found:
+        if not found:
             raise ProfileError(
-                f"Profil: `targets.{client}` bez `standard` wymaga wpisu `takeover` — kopia standard nie ma skąd wziąć."
+                f"Profil: `targets.{client}` ma tylko wycofany `takeover` — dopisz tier ({', '.join(TIERS)}) albo usuń klienta."
             )
         targets[client] = found
     return targets
@@ -555,24 +554,6 @@ def resolve_chain(entry: dict, chains: dict[str, dict[str, list[dict]]]) -> list
         return tail
     pair = (head["providerInstanceId"], head["model"])
     return [head] + [item for item in tail if (item["providerInstanceId"], item["model"]) != pair]
-
-
-def takeover_alias(model: str | None) -> str | None:
-    """
-    Alias Claude Code dla przejęcia poza T3 (ADR-0018).
-
-    Args:
-        model: Id modelu z ``targets.claude.takeover.model`` albo sam alias; None = brak modelu.
-
-    Returns:
-        str | None: ``haiku`` / ``sonnet`` / ``opus`` / ``fable``; None = brak albo nieznane id, czyli model sesji.
-    """
-    if not model:
-        return None
-    if model in TAKEOVER_ALIASES:
-        return model
-    match = re.fullmatch(r"claude-(haiku|sonnet|opus|fable)-.+", model)
-    return match.group(1) if match else None
 
 
 def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:

@@ -39,6 +39,8 @@ blokujących z poprzednich fal. W wątku trzymasz jedną linię stanu na ticket.
   dla bieżącego, przed każdym kolejnym merge re-sync dziecka z `origin/<BASE>` (`t3_thread_send`: merge
   `origin/<BASE>` + push), potem bramki i merge wg karty §4a, sprzątanie wg §5.
 - Czerwone CI, konflikty i niejasności: pytasz w wątku albo przekazujesz sesji ticketu; bez zielonego CI nie mergujesz.
+- Limit providera: `kit-ai run limit` jak w `@KIT_CMD_PREFIX@issue-run` (karta §2). Fala nie ma ticku: przy `paused`
+  piszesz w wątku godzinę `until`, a po niej `kit-ai run tick --ctx <CTX>` daje `resume #N` do wznowienia.
 
 ## Krok 3 — następna fala i koniec
 

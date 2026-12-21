@@ -33,22 +33,23 @@ wygrillowane za dnia, Ty je wykonujesz.
 ## Argumenty
 
 ```text
-/kit-ai/issue-run [#N1 #N2 …] [ctx: <sufiks>] [godzin: <H> | bez-limitu: on]
+/kit-ai/issue-run [#N1 #N2 …] [ctx: <sufiks>] [godzin: <H> | bez-limitu: on] [pauzy: <N>]
   [implementacja: target <klient>.<tier>] [review: target <klient>.<tier> | review: none] [bez merge]
 ```
 
 `implementacja:` i `review:` nadpisują plan dla wszystkich ticketów (`--impl` / `--review`).
 `ctx:` = równoległa noc w tym samym repo (osobny katalog i stan). Domyślny sufit nocy: 8 h.
+`pauzy:` = ile pauz po limicie providera zniesie noc (`--pauses`, domyślnie 3).
 
 ## Start nocy
 
 1. **Transport:** T3 Code = zmienna `T3CODE_THREAD_ID` ustawiona i plik `.ai/issue-run-t3.md` istnieje →
    karta T3 zastępuje transport (delegacja, PR, merge, tick); kroki procedury zostają. Bez T3 — sekcja
    „Poza T3”.
-2. `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] --client <klient sesji> [--impl …] [--review …]`.
+2. `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] [--pauses <N>] --client <klient sesji> [--impl …] [--review …]`.
    Wynik JSON: `ctx` (katalog nocy), `resumed`, `state` (baza, host, tickety w kolejności, `skipped`).
    - `resumed: true` → wznawiasz: tickety o stanie innym niż `merged`/`needs-human`/`skipped` kończysz
-     od ich stanu (`working`, `review`, `fixing`, `pr`).
+     od ich stanu (`working`, `review`, `fixing`, `pr`); `paused` czeka na `resume #N` z ticku.
    - Ticket z `implement.error` (brak targetu w Profilu) → needs-human tego ticketu, noc idzie dalej.
    - Brak ticketów → raport (sekcja Koniec) i stop.
 3. **Baza zielona:** `gh run list --branch <BASE> --limit 1 --json conclusion,headSha`. Run na
@@ -56,7 +57,8 @@ wygrillowane za dnia, Ty je wykonujesz.
 4. **Powrót na bazę** checkoutu orkiestratora: `git fetch origin`; linked worktree (`[ -f .git ]`) →
    `git switch --detach origin/<BASE>`; główny checkout → pusty `git status --porcelain`, potem
    `git checkout <BASE> && git pull --ff-only`. Błąd → halt.
-5. Tick nocy: w T3 wg karty §4b. Poza T3 brak ticka: wznowienie to ponowne `/kit-ai/issue-run` (stan wraca z `state.json`).
+5. Tick nocy: w T3 wg karty §4b. Poza T3 brak ticka: wznowienie to ponowne `/kit-ai/issue-run` (stan wraca z `state.json`;
+   po pauzie dopiero po `until`, wtedy `kit-ai run tick` zwraca `resume #N`).
 
 ## Łańcuch na ticket (po kolei, w kolejności z planu)
 
@@ -103,8 +105,15 @@ wygrillowane za dnia, Ty je wykonujesz.
 7. **Repo kita** (`manifest.yaml` w root) i PR dotykał `templates/` albo `src/guides/`: przy czystym drzewie
    `git pull --ff-only origin <BASE>` i `kit-ai reload .`; błąd → wpis w raporcie, noc idzie dalej.
 
-**Limit providera (429 / quota):** następny wpis z `fallback` targetu w planie, bez pytania; wyczerpany
-łańcuch → needs-human tego ticketu. **Utknięcie:** `kit-ai run tick` → `stuck #N (k=2)` → jedno szturchnięcie
+**Limit providera (429 / quota / „session limit”)** w sesji ticketu albo review, bez pytania:
+`kit-ai run limit --ctx <CTX> #N [--role review] [--reset <godzina resetu z komunikatu, ISO UTC>]`. Wynik:
+- `fallback` → następny wpis z `fallback` targetu w planie: nowa sesja na `target` z wyniku (`index` = numer zapasu), `kit-ai run set --ctx <CTX> #N model=<model>`.
+- `paused` → ticket czeka do `until`. W pauzie nie startujesz kolejnego ticketu na tym samym kliencie (limit
+  jest wspólny dla konta). Tick po `until` zwraca `resume #N (<stan>)`: `kit-ai run set --ctx <CTX> #N status=<stan>`
+  i wznawiasz sesję ticketu („limit minął, kontynuuj”); sesja nie żyje → nowa sesja „kontynuuj z brancha `<branch>`”.
+- `halt` → koniec nocy z powodem z wyniku; tickety nie dostają needs-human.
+
+**Utknięcie:** `kit-ai run tick` → `stuck #N (k=2)` → jedno szturchnięcie
 sesji („podaj stan i kontynuuj”); `k≥3` → anuluj sesję, needs-human.
 
 ## needs-human (zamknięta lista powodów)
@@ -127,7 +136,7 @@ migracji usuwającej dane → najbezpieczniejsze założenie jako Q/A w opisie P
 
 ## Koniec nocy
 
-Wszystkie tickety zakończone, sufit (`kit-ai run tick` → `halt`) albo halt:
+Wszystkie tickety zakończone, sufit albo pauzy (`kit-ai run tick` / `kit-ai run limit` → `halt`) albo halt:
 1. W T3 usuń tick nocy (karta §4b).
 2. `kit-ai run set --ctx <CTX> finished=now` (przy halt także `halt="<powód>"`).
 3. Opcjonalnie retro: `kit-ai retro scan --since <data nocy>` → jedna linia z liczbami do raportu.

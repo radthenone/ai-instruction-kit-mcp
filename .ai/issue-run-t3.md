@@ -25,7 +25,8 @@ bo `isolation: worktree` bierze jego `HEAD`.
 - `isolation: "worktree"`, `mode: "async"`, `role: "general"`;
 - `title`: branch z planu (`<typ>/<N>-<slug>`); T3 wyprowadza z niego nazwę brancha worktree;
 - `clientRequestId`: `<nazwa katalogu CTX>-<N>` (ponowienie nie tworzy drugiego dziecka);
-  po limicie providera: `<nazwa katalogu CTX>-<N>-zapas-<i>`;
+  po limicie providera: `<nazwa katalogu CTX>-<N>-zapas-<i>` (`i` = `index` z `kit-ai run limit`); nowa sesja
+  po pauzie: `<nazwa katalogu CTX>-<N>-wznowienie-<pauzy ticketu>`;
 - `target`: `implement.target` z planu: `providerInstanceId`, `model`, `options` jako obiekt
   `{<id>: <value>}` (lista `{id, value}` z Profilu);
 - `task`: „Wykonaj procedurę `issue-run-ticket`” + zlecenie z procedury (`delegate_task` nie ma `cwd`;
@@ -47,8 +48,10 @@ Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>
 - Raz na noc `orchestrator_capabilities`: `providerInstanceId` i `model` z planu muszą tam być (brak →
   needs-human tego ticketu, bez cichej zamiany). Wykonawca `opencode`: najpierw instancja `opencode2`, gdy
   wyłączona albo nieobecna — `opencode`.
-- Limit (429 / quota) sesji albo review → następny wpis z `fallback` w planie, nowy `clientRequestId`
-  z sufiksem `-zapas-<i>`, `kit-ai run set … model=<model>`; łańcuch wyczerpany → needs-human.
+- Limit (429 / quota / „session limit”) sesji albo review → `kit-ai run limit` wg procedury: `fallback` = nowe
+  `delegate_task` na `target` z wyniku z sufiksem `-zapas-<i>`; `paused` = żadnego `delegate_task` na tym kliencie
+  do `resume #N` z ticku; `halt` = koniec nocy. Wznowienie: `t3_thread_send(threadId: <thread>, message: „limit minął,
+  kontynuuj”)`; `task_status` pokazuje zakończone dziecko → nowe `delegate_task` „kontynuuj z brancha `<branch>`”.
 
 ## 4. Czekanie i PR
 
@@ -80,8 +83,8 @@ Na starcie nocy jeden cykliczny `schedule_task`: `schedule: {type: "interval", e
 `bindToCurrentThread: true`, `clientRequestId: <nazwa katalogu CTX>-tick` (ponowienie z tym samym kluczem
 zwraca istniejące zadanie), `title: "issue-run tick <nazwa katalogu CTX>"`, `prompt`:
 „Tick nocy: uruchom `kit-ai run tick --ctx <CTX>` i postępuj wg `/issue-run`: `ok` → jedna
-linia, bez narzędzi; `stuck #N (k=2)` → szturchnij sesję; `k≥3` → `task_cancel` i needs-human; `halt` →
-koniec nocy; `koniec` → usuń ten tick.” Zapisz `kit-ai run set --ctx <CTX> tick=<scheduledTaskId>`.
+linia, bez narzędzi; `resume #N (<stan>)` → wznów ticket (§2); `stuck #N (k=2)` → szturchnij sesję; `k≥3` →
+`task_cancel` i needs-human; `halt` → koniec nocy; `koniec` → usuń ten tick.” Zapisz `kit-ai run set --ctx <CTX> tick=<scheduledTaskId>`.
 Wiadomość ticku wznawia też wątek orkiestratora, który przerwał się albo padł. Koniec nocy:
 `delete_scheduled_task(scheduledTaskId: <tick>)`, dopiero potem ewentualne `settle` wątku orkiestratora
 (archiwizacja wątku z żywym zadaniem psuje jego biegi).

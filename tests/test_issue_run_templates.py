@@ -43,7 +43,7 @@ class IssueRunTemplatesTest(unittest.TestCase):
 
     def test_orchestrator_uses_kit_ai_run_and_gates(self) -> None:
         text = _read(AGENTS / "issue-run.md")
-        for needle in ("kit-ai run start", "kit-ai run set", "kit-ai run report", "kit-ai gates"):
+        for needle in ("kit-ai run start", "kit-ai run set", "kit-ai run limit", "kit-ai run report", "kit-ai gates"):
             self.assertIn(needle, text)
         self.assertIn("Nie zakładasz issue z findingów review", text)
         self.assertIn("issue-run-ticket", _read(AGENTS / "issue-run-ticket.md"))

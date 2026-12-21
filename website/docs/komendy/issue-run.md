@@ -22,6 +22,7 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 | `review: target <klient>.<tier>` / `review: none` | review dla wszystkich ticketów (`--review`) |
 | `ctx: <sufiks>` | osobny katalog i stan dla równoległej nocy |
 | `godzin: <H>` / `bez-limitu: on` | sufit nocy (domyślnie 8 h) |
+| `pauzy: <N>` | ile pauz po limicie providera zniesie noc (domyślnie 3, `--pauses`) |
 | `bez merge` | PR-y zostają otwarte |
 
 Wolny tekst celu ma pierwszeństwo przed procedurą, np. `#155 bez PDF`.
@@ -53,16 +54,27 @@ sizes:
 5. Merge po zielonym CI, gdy `kit-ai gates` pozwala na auto-merge (ścieżki auth, ACL, płatności, migracji, workflowów CI, guardów kita i `.env*` zawsze czekają na człowieka) i żaden wiersz Spec nie jest `niespełnione`. Komentarz `## Final report (issue-run) — #N` na PR, zamknięcie issue.
 6. Na końcu `kit-ai run report` jako ostatnia wiadomość.
 
-`needs-human` dostaje issue tylko z zamkniętej listy powodów: niejasna specyfikacja, auth/ACL/migracje bez jasnego kryterium, wyczerpane rundy, utknięcie, brak targetu, bramka auto-merge, niespełniony Spec. Etykieta przechodzi z `ready-for-agent` na `ready-for-human`, zależne tickety są pomijane, niezależne idą dalej.
+`needs-human` dostaje issue tylko z zamkniętej listy powodów: niejasna specyfikacja, auth/ACL/migracje bez jasnego kryterium, wyczerpane rundy, utknięcie, brak targetu, bramka auto-merge, niespełniony Spec. Etykieta przechodzi z `ready-for-agent` na `ready-for-human`, zależne tickety są pomijane, niezależne idą dalej. Limit providera nie jest na tej liście.
+
+## Limit providera
+
+Sesja ticketu albo review trafia w limit (429, quota, „session limit”). Orkiestrator woła `kit-ai run limit --ctx <katalog> #N [--role review] [--reset <ISO>]`, a wynik mówi, co dalej:
+
+- `fallback`: następny wpis łańcucha zapasowego targetu z planu ([modele agentów](../konfiguracja/modele-agentow.md)); sesja rusza od nowa na tym modelu;
+- `paused`: zapasu nie ma albo się skończył, więc ticket czeka do godziny resetu z komunikatu plus 5 min (bez godziny: 30 min). W tym czasie na tym samym kliencie nie startuje żaden kolejny ticket, bo limit jest wspólny dla konta. Tick po `until` zwraca `resume #N (<stan>)` i orkiestrator wznawia sesję ticketu albo, gdy sesja nie żyje, startuje nową, która kontynuuje z brancha;
+- `halt`: czwarta pauza nocy (sufit zmienia `pauzy: <N>`) albo reset po suficie nocy. Noc kończy się raportem z powodem, a tickety nie dostają `needs-human`.
+
+Raport pokazuje liczbę pauz nocy w nagłówku i pauzy ticketu w kolumnie Uwagi.
 
 ## `kit-ai run` i `kit-ai gates`
 
 ```text
 kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--review none]   # plan w JSON, nic nie zapisuje
-kit-ai run start #150 #151 [--ctx b] [--hours 8]                                    # start albo wznowienie
+kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3]                       # start albo wznowienie
 kit-ai run show --ctx <katalog>                                                     # state.json
 kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null
-kit-ai run tick --ctx <katalog>                                                     # ok / stuck #N (k=…) / halt / koniec
+kit-ai run limit --ctx <katalog> #150 [--role review] [--reset <ISO>]              # limit providera: fallback / paused / halt
+kit-ai run tick --ctx <katalog>                                                     # ok / resume #N / stuck #N (k=…) / halt / koniec
 kit-ai run report --ctx <katalog>                                                   # ISSUE-RUN REPORT
 kit-ai gates [--run] [--format json]                                                # bramki po zmienionych ścieżkach + auto-merge
 ```

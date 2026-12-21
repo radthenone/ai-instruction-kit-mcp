@@ -68,6 +68,10 @@ DONE_STATUSES = ("merged", "needs-human", "skipped", "halted")
 STATE_FILE = "state.json"
 DEFAULT_HOURS = 8.0
 STUCK_TICKS = 2
+# Limit providera przy wyczerpanym zapasie: pauza do resetu (+5 min), bez godziny resetu +30 min (#778).
+DEFAULT_MAX_PAUSES = 3
+PAUSE_MARGIN = timedelta(minutes=5)
+PAUSE_NO_RESET = timedelta(minutes=30)
 _RISKY_TITLE = re.compile(
     r"\b(auth\w*|acl|permission\w*|payment\w*|stripe|billing|migration\w*|migracj\w*|security|bezpiecze\w*)\b",
     re.IGNORECASE,
@@ -441,8 +445,12 @@ def repo_name(workspace: Path) -> str:
 
 
 def read_state(ctx: Path) -> dict[str, Any]:
-    """Stan nocy z ``<ctx>/state.json``."""
-    return json.loads((ctx / STATE_FILE).read_text(encoding="utf-8"))
+    """Stan nocy z ``<ctx>/state.json``; brak pliku → ``ValueError`` (komunikat CLI zamiast tracebacku)."""
+    try:
+        text = (ctx / STATE_FILE).read_text(encoding="utf-8")
+    except FileNotFoundError as err:
+        raise ValueError(f"brak stanu nocy w {ctx} — podaj pole ctx z `kit-ai run start`") from err
+    return json.loads(text)
 
 
 def write_state(ctx: Path, state: dict[str, Any]) -> None:
@@ -470,6 +478,7 @@ def start_night(
     *,
     suffix: str | None = None,
     hours: float | None = DEFAULT_HOURS,
+    max_pauses: int = DEFAULT_MAX_PAUSES,
     root: Path | None = None,
     clock: Clock = _now,
     plan_fn: Callable[..., dict[str, Any]] = build_plan,
@@ -487,6 +496,7 @@ def start_night(
         numbers: Numery issue albo ``None`` (kolejka).
         suffix: Sufiks katalogu dla równoległej nocy (``ctx: b``).
         hours: Sufit nocy w godzinach; ``None`` = bez sufitu.
+        max_pauses: Ile pauz po limicie providera zniesie noc; kolejna to halt.
         root: Katalog cache (testy).
         clock: Zegar (testy).
         plan_fn: Budowa planu (testy).
@@ -533,6 +543,8 @@ def start_night(
         "deadline": _iso(now + timedelta(hours=hours)) if hours else None,
         "finished": None,
         "halt": None,
+        "pauses": 0,
+        "max_pauses": max_pauses,
         "plan": {key: plan[key] for key in ("base", "base_reason", "host", "client")},
         "skipped": plan["skipped"],
         "tickets": tickets,
@@ -547,7 +559,7 @@ def _coerce(key: str, raw: str, clock: Clock) -> Any:
         return _iso(clock())
     if raw in ("null", "none", ""):
         return None
-    if key in ("rounds", "idle_ticks") and raw.lstrip("-").isdigit():
+    if key in ("rounds", "idle_ticks", "pauses", "max_pauses") and raw.lstrip("-").isdigit():
         return int(raw)
     return raw
 
@@ -588,6 +600,70 @@ def set_fields(ctx: Path, number: int | None, pairs: list[str], *, clock: Clock 
     return target
 
 
+def _pause_halt(state: dict[str, Any]) -> str | None:
+    """Powód halt nocy z pauz: przekroczony limit pauz albo reset limitu po sufitie nocy."""
+    pauses = int(state.get("pauses") or 0)
+    ceiling = int(state.get("max_pauses", DEFAULT_MAX_PAUSES))
+    if pauses > ceiling:
+        return f"limit pauz nocy ({pauses} > {ceiling})"
+    deadline = state.get("deadline")
+    for num, ticket in state["tickets"].items():
+        if ticket.get("status") == "paused" and deadline and _parse_iso(ticket["until"]) > _parse_iso(deadline):
+            return f"reset limitu #{num} ({ticket['until']}) po sufitie nocy {deadline}"
+    return None
+
+
+def limit(
+    ctx: Path, number: int, *, role: str = "implement", reset: str | None = None, clock: Clock = _now
+) -> dict[str, Any]:
+    """Limit providera (429 / quota / session limit) w sesji ticketu albo review (#778).
+
+    Najpierw następny wpis zapasu targetu z planu; po wyczerpaniu pauza ticketu do resetu
+    limitu (+5 min, bez godziny +30 min) liczona w ``pauses`` nocy. Pauza ponad
+    ``max_pauses`` albo reset po suficie nocy → halt, nie needs-human.
+
+    Args:
+        ctx: Katalog nocy.
+        number: Numer ticketu.
+        role: ``implement`` albo ``review`` (który target trafił w limit).
+        reset: Godzina resetu z komunikatu limitu (ISO ``…Z``) albo ``None``.
+        clock: Zegar (testy).
+
+    Returns:
+        dict: ``{"verdict": "fallback", "index": i, "target": …}``, ``{"verdict": "paused", "until": …}``
+            albo ``{"verdict": "halt", "reason": …}``.
+
+    Raises:
+        ValueError: Nieznany ticket, zakończony ticket, rola albo format ``reset``.
+    """
+    if role not in ("implement", "review"):
+        raise ValueError(f"rola {role!r}: oczekiwano implement albo review")
+    try:
+        reset_at = _parse_iso(reset) if reset else None
+    except ValueError as err:
+        raise ValueError(f"--reset {reset!r}: oczekiwano ISO UTC, np. 2026-12-21T03:00:00Z") from err
+    state = read_state(ctx)
+    ticket = state["tickets"].get(str(number))
+    if ticket is None:
+        raise ValueError(f"ticket #{number} nie należy do tej nocy")
+    if ticket.get("status") in DONE_STATUSES:
+        raise ValueError(f"ticket #{number} jest zakończony ({ticket['status']})")
+    chain = (ticket.get(role) or {}).get("fallback") or []
+    used = int(ticket.get(f"{role}_fallback") or 0)
+    if used < len(chain):
+        ticket[f"{role}_fallback"] = used + 1
+        write_state(ctx, state)
+        return {"verdict": "fallback", "index": used + 1, "target": chain[used]}
+    until = reset_at + PAUSE_MARGIN if reset_at else clock() + PAUSE_NO_RESET
+    if ticket.get("status") != "paused":
+        ticket["paused_from"] = ticket.get("status")
+    ticket.update(status="paused", until=_iso(until), idle_ticks=0, pauses=int(ticket.get("pauses") or 0) + 1)
+    state["pauses"] = int(state.get("pauses") or 0) + 1
+    write_state(ctx, state)
+    reason = _pause_halt(state)
+    return {"verdict": "halt", "reason": reason} if reason else {"verdict": "paused", "until": _iso(until)}
+
+
 def fingerprint(worktree: str) -> str:
     """Odcisk postępu worktree: HEAD, status i diff; ``ERR`` przy błędzie odczytu."""
     parts = []
@@ -602,10 +678,11 @@ def fingerprint(worktree: str) -> str:
 
 
 def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerprint) -> list[str]:
-    """Wybudzenie nocy: sufit, koniec albo ticket bez postępu.
+    """Wybudzenie nocy: sufit, pauzy, koniec albo ticket bez postępu.
 
     Returns:
-        list[str]: ``["koniec"]``, ``["halt: sufit nocy …"]``, linie ``stuck #N (k=…)`` albo ``["ok"]``.
+        list[str]: ``["koniec"]``, ``["halt: …"]`` (sufit albo pauzy), linie ``resume #N (<stan>)``
+            i ``stuck #N (k=…)`` albo ``["ok"]``.
     """
     state = read_state(ctx)
     if state.get("finished"):
@@ -613,7 +690,14 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
     now = clock()
     if state.get("deadline") and now >= _parse_iso(state["deadline"]):
         return [f"halt: sufit nocy minął {state['deadline']}"]
-    verdicts = []
+    reason = _pause_halt(state)
+    if reason:
+        return [f"halt: {reason}"]
+    verdicts = [
+        f"resume #{num} ({ticket.get('paused_from') or 'working'})"
+        for num, ticket in state["tickets"].items()
+        if ticket.get("status") == "paused" and now >= _parse_iso(ticket["until"])
+    ]
     for num, ticket in state["tickets"].items():
         if ticket.get("status") not in ACTIVE_STATUSES or not ticket.get("worktree"):
             continue
@@ -652,6 +736,7 @@ def render_report(ctx: Path) -> str:
         "## ISSUE-RUN REPORT",
         f"Baza: `{plan['base']}` — {plan['base_reason']} · Host: `{plan['host']}` · Klient: `{plan['client']}`",
         f"Start: {state['started']} · Koniec: {end} · Sufit: {state.get('deadline') or 'brak'}"
+        + f" · Pauzy: {state.get('pauses') or 0}/{state.get('max_pauses', DEFAULT_MAX_PAUSES)}"
         + (f" · Halt: {state['halt']}" if state.get("halt") else ""),
         f"Katalog: `{ctx}`",
         "",
@@ -669,7 +754,13 @@ def render_report(ctx: Path) -> str:
                 impl=_cell(ticket.get("model") or _model(ticket.get("implement"))),
                 rev=_cell(_model(ticket.get("review")) if ticket.get("review") else "bez review (S)"),
                 rounds=_cell(ticket.get("rounds")),
-                note=_cell(ticket.get("note")),
+                note=_cell(
+                    "; ".join(
+                        part
+                        for part in (ticket.get("note"), ticket.get("pauses") and f"pauzy: {ticket['pauses']}")
+                        if part
+                    )
+                ),
             )
         )
     design = [

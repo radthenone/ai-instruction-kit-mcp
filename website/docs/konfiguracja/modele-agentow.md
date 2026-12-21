@@ -9,7 +9,6 @@ Każdy agent kita ma w szablonie klasę modelu (`model-tier`): `light`, `standar
 | `light` | tanie, mechaniczne procedury: `git-*`, `pr-stats`, `cleanup` |
 | `standard` | większość pracy: `create-task`, `kit-project-*`, `teacher-*`, `subagent-*` |
 | `heavy` | mocne review: `review-backend`, `review-frontend`, `review-security`, `review-edge` |
-| `takeover` | opcjonalny model zapasowy klienta; `issue-run` przy limicie bierze następny wpis łańcucha targetu |
 
 ## Blok `targets:`
 
@@ -34,7 +33,7 @@ Każdy wpis to `providerInstanceId`, `model` i `options`. Brak wpisu klienta alb
 
 ## Łańcuch zapasowy
 
-Tier może mieć listę wpisów zamiast jednego. Pierwszy wpis jest domyślny, a kolejne są zapasem: po limicie providera (429 / quota) noc przechodzi o jeden krok w dół, bez pytania i bez `needs-human`.
+Tier może mieć listę wpisów zamiast jednego. Pierwszy wpis jest domyślny, a kolejne są zapasem: po limicie providera (429 / quota) noc przechodzi o jeden krok w dół, bez pytania i bez `needs-human`. Gdy zapasu nie ma albo się skończył, `issue-run` pauzuje ticket do resetu limitu ([issue-run](../komendy/issue-run.md#limit-providera)).
 
 ```yaml title=".ai/project.profile.yaml"
 targets:
@@ -86,11 +85,10 @@ Reload zatrzymuje się z opisem błędu, gdy:
 - klient albo klasa są nieznane,
 - wpis nie ma `providerInstanceId` albo `model` jest pusty,
 - blok `targets:` zapisano w jednej linii, np. `targets: {…}`,
-- klient nie ma klasy `standard` ani `takeover`,
 - ten sam agent jest w dwóch klasach.
 
 Bloki pisz z wcięciami, jak w przykładzie. Reload przepisuje blok `agents:` i komentarze w nim giną.
 
-## Takeover
+## Wycofany `takeover`
 
-`targets.<klient>.takeover` to opcjonalny wpis zapasowy klienta. Brak wpisu oznacza kopię `standard` tego klienta. `issue-run` nie przejmuje ticketu osobnym modelem: przy limicie providera (429, quota) bierze następny wpis łańcucha zapasowego z targetu ticketu (lista pod tierem), a po wyczerpaniu łańcucha oznacza ticket jako needs-human. Zob. [issue-run](../komendy/issue-run.md).
+Klasa `targets.<klient>.takeover` nie jest już czytana (#778). Reload pomija ją bez błędu, więc starszy Profil działa, ale wpis nic nie zmienia i możesz go usunąć. Zapas po limicie zapisujesz jako listę pod tierem (sekcja „Łańcuch zapasowy” wyżej).
