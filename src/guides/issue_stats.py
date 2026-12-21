@@ -68,6 +68,7 @@ _PLAIN_GLOB_RE = re.compile(
     r"[A-Za-z0-9_.\-]*\*+[A-Za-z0-9_.\-]*(?:/[A-Za-z0-9_.\-*]+)*)"
 )
 _SPEC_SECTION_RE = re.compile(r"^#{1,6}\s+(?:design\s+)?spec\b", re.IGNORECASE)
+_NO_SCOPE_REASON = "brak ścieżek w ## Zakres — szeregowo"
 
 
 def _clean_md(text: str) -> str:
@@ -394,10 +395,17 @@ class IssueInfo:
         # Katalog jednosegmentowy z ``/`` (``src/``) oraz goły znany katalog główny.
         for match in re.finditer(r"(?<![\w./-])([A-Za-z0-9_.\-]+/)(?![\w./-])", plain):
             add(match.group(1))
-        for match in re.finditer(r"(?<![\w./-])([A-Za-z0-9_.\-]+)(?![\w./-])", plain):
-            if match.group(1) in _KNOWN_ROOT_DIRS:
-                add(match.group(1))
+        # Fallback na całe body: goły ``docs`` w prozie to zwykłe słowo, nie katalog (#787).
+        if seen_scope:
+            for match in re.finditer(r"(?<![\w./-])([A-Za-z0-9_.\-]+)(?![\w./-])", plain):
+                if match.group(1) in _KNOWN_ROOT_DIRS:
+                    add(match.group(1))
         return paths
+
+    @property
+    def has_scope_section(self) -> bool:
+        """Czy body ma sekcję ``## Zakres``."""
+        return any(_SCOPE_HEADER_RE.match(line.strip()) for line in (self.body or "").splitlines())
 
     def host_reasons(
         self,
@@ -422,7 +430,9 @@ class IssueInfo:
             self.body or "", number=self.number, workspace=workspace
         ):
             reasons.append(f"etykieta `{self.design_labels[0]}` bez speca (brak `docs/design/*.md`)")
-        if snapshot_paths and _touches_reload_snapshot(self.scope_paths, snapshot_paths):
+        if snapshot_paths and not self.scope_paths:
+            reasons.append("nieznany zakres (brak ścieżek w ## Zakres) — możliwy reload/snapshot")
+        elif snapshot_paths and _touches_reload_snapshot(self.scope_paths, snapshot_paths):
             reasons.append("zmiany objęte `reload_snapshot.json` (wymaga snapshotu/reloadu)")
         return ("local" if reasons else "vps"), reasons
 
@@ -707,6 +717,13 @@ class Wave:
         return "parallel" if len(self.issues) > 1 else "serial"
 
     @property
+    def reason(self) -> str:
+        """Powód fali szeregowej wymuszonej nieznanym zakresem (pusty, gdy brak)."""
+        if any(not issue.scope_paths for issue in self.issues):
+            return _NO_SCOPE_REASON
+        return ""
+
+    @property
     def paths(self) -> list[str]:
         """Suma ścieżek zakresu wszystkich issues fali."""
         out: list[str] = []
@@ -739,6 +756,19 @@ class WavePlan:
     def ordered_numbers(self) -> list[int]:
         """Numery issues w kolejności krok po kroku."""
         return [i.number for i in self.ordered_issues]
+
+    @property
+    def warnings(self) -> list[dict[str, Any]]:
+        """Ostrzeżenia o zaplanowanych issues bez sekcji ``## Zakres`` (#787)."""
+        return [
+            {
+                "number": i.number,
+                "message": "brak sekcji `## Zakres` — zakres zgadnięty z body; "
+                "uzupełnij ją przez `/kit-ai:create-task`",
+            }
+            for i in self.ordered_issues
+            if not i.has_scope_section
+        ]
 
     @property
     def steps(self) -> list[IssueInfo]:
@@ -923,7 +953,13 @@ def build_wave_plan(
         while True:
             while idx >= len(waves):
                 waves.append(Wave(index=len(waves) + 1))
-            if not any(paths_collide(issue.scope_paths, other.scope_paths) for other in waves[idx].issues):
+            # Pusta lista ścieżek = nieznany zakres = kolizja z każdym issue (#787).
+            if not any(
+                not issue.scope_paths
+                or not other.scope_paths
+                or paths_collide(issue.scope_paths, other.scope_paths)
+                for other in waves[idx].issues
+            ):
                 waves[idx].issues.append(issue)
                 wave_of[issue.number] = idx
                 break
@@ -965,6 +1001,7 @@ def wave_plan_to_dict(plan: WavePlan | list[IssueInfo]) -> dict[str, Any]:
                 "kind": wave.kind,
                 "numbers": wave.numbers,
                 "paths": wave.paths,
+                "reason": wave.reason,
                 "hosts": {str(i.number): plan.host_of(i) for i in wave.issues},
             }
             for wave in plan.waves
@@ -1007,6 +1044,7 @@ def wave_plan_to_dict(plan: WavePlan | list[IssueInfo]) -> dict[str, Any]:
         ],
         "commands": plan.commands,
         "tiers": plan.tiers,
+        "warnings": plan.warnings,
     }
 
 
@@ -1041,10 +1079,18 @@ def render_wave_plan(
         nums = ", ".join(f"#{n}" for n in wave.numbers)
         hosts = ", ".join(sorted({plan.host_of(i) for i in wave.issues}))
         paths = ", ".join(f"`{p}`" for p in wave.paths) or "—"
+        if wave.reason:
+            paths = f"{paths} ({wave.reason})"
         lines.append(f"| {wave.index} | {mode} | {nums} | {hosts} | {paths} |")
     if not plan.waves:
         lines.append("| — | — | brak issues do zaplanowania | — | — |")
     lines.append("")
+    if plan.warnings:
+        lines.append("## Ostrzeżenia")
+        lines.append("")
+        for warning in plan.warnings:
+            lines.append(f"- #{warning['number']}: {warning['message']}")
+        lines.append("")
     lines.append("## VPS vs local")
     lines.append("")
     lines.append("| # | Tytuł | Host | Powód | `blocked_by` | Kryteria |")

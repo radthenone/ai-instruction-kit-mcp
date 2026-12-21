@@ -12,7 +12,7 @@
 
 ## Przebieg
 
-1. **Plan:** `kit-ai issue waves #… --format json` dzieli issue na fale (niezależne w jednej fali, zależne w kolejnych), `kit-ai run start #… --ctx wave` liczy rozmiary i modele.
+1. **Plan:** `kit-ai issue waves #… --format json` dzieli issue na fale (niezależne w jednej fali, zależne w kolejnych; issue bez ścieżek w `## Zakres` zawsze osobno), `kit-ai run start #… --ctx wave` liczy rozmiary i modele.
 2. **Fala:** jedna sesja `issue-run-ticket` na ticket, wszystkie naraz (`delegate_task`, `isolation: worktree`).
 3. **Review** wg rozmiaru (S bez review, M `standard`, L `heavy`); do sesji wracają tylko potwierdzone High/Medium.
 4. **Kolejka merge:** jeden PR naraz, w kolejności fal; przed każdym merge re-sync z bazą, potem bramki i merge jak w `issue-run`.

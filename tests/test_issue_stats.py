@@ -476,6 +476,18 @@ class TestWavePlanner(unittest.TestCase):
         )
         self.assertEqual(plan.host_of(issue), "local")
 
+    def test_unknown_scope_is_local_only_in_kit_repo(self) -> None:
+        """Issue bez ścieżek w repo kita jest ``local``; poza kitem ``vps`` (#790)."""
+        snap = [".agents/skills/issue-stats/SKILL.md"]
+        issue = IssueInfo(1, "Bez zakresu", labels=["ready-for-agent"], body="Opis bez ścieżek.\n")
+        klass, why = issue.host_reasons(snap)
+        self.assertEqual(klass, "local")
+        self.assertTrue(any("nieznany zakres" in r for r in why), why)
+        self.assertEqual(issue.host_reasons()[0], "vps")
+        plan = build_wave_plan([issue], host="vps", snapshot_paths=snap)
+        self.assertEqual([i.number for i in plan.excluded], [1])
+        self.assertIn("nieznany zakres", plan.excluded_reasons[1])
+
     def test_commands_for_all_three_modes(self) -> None:
         a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
         b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
@@ -589,6 +601,52 @@ class TestReviewRound2Fixes(unittest.TestCase):
         """Pusty plan: ``commands.issue_run == \"\"`` (#708)."""
         plan = build_wave_plan([], host="vps")
         self.assertEqual(plan.commands["issue_run"], "")
+
+    def test_issues_without_scope_paths_get_separate_waves_with_reason(self) -> None:
+        """Dwa issue bez ścieżek nie idą równolegle; każde ma powód w planie (#787)."""
+        a = IssueInfo(1, "Fix login redirect", labels=["ready-for-agent"], body="Popraw logowanie.\n")
+        b = IssueInfo(2, "Change login copy", labels=["ready-for-agent"], body="Zmień tekst.\n")
+        self.assertEqual((a.scope_paths, b.scope_paths), ([], []))
+        plan = build_wave_plan([a, b])
+        self.assertEqual([w.numbers for w in plan.waves], [[1], [2]])
+        for wave in plan.waves:
+            self.assertEqual(wave.reason, "brak ścieżek w ## Zakres — szeregowo")
+        data = wave_plan_to_dict(plan)
+        self.assertEqual(
+            [w["reason"] for w in data["waves"]], ["brak ścieżek w ## Zakres — szeregowo"] * 2
+        )
+        self.assertIn("brak ścieżek w ## Zakres — szeregowo", render_wave_plan(plan))
+
+    def test_issue_without_scope_paths_not_with_scoped_issue(self) -> None:
+        """Issue bez ścieżek i issue z ``## Zakres`` nie trafiają do jednej fali (#787)."""
+        scoped = IssueInfo(3, "S", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/issue_run.py`\n")
+        unscoped = IssueInfo(1, "U", labels=["ready-for-agent"], body="Bez ścieżek.\n")
+        other = IssueInfo(5, "O", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        plan = build_wave_plan([scoped, unscoped, other])
+        for wave in plan.waves:
+            if 1 in wave.numbers:
+                self.assertEqual(wave.numbers, [1])
+        self.assertIn([3, 5], [w.numbers for w in plan.waves])
+
+    def test_fallback_body_bare_root_word_is_not_a_path(self) -> None:
+        """Bez ``## Zakres`` goły ``docs`` w prozie nie jest ścieżką; `` `docs/` `` jest (#787)."""
+        self.assertEqual(IssueInfo(1, "A", body="Popraw kod and docs w tym pliku.\n").scope_paths, [])
+        self.assertEqual(IssueInfo(1, "A", body="Popraw `docs/`.\n").scope_paths, ["docs/"])
+        self.assertEqual(IssueInfo(1, "A", body="Popraw `docs`.\n").scope_paths, ["docs"])
+        self.assertEqual(IssueInfo(1, "A", body="Popraw docs/ i tyle.\n").scope_paths, ["docs/"])
+
+    def test_waves_json_warns_issue_without_scope_section(self) -> None:
+        """``--format json`` ostrzega o issue bez sekcji ``## Zakres`` (#787)."""
+        scoped = IssueInfo(1, "S", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        prose = IssueInfo(2, "P", labels=["ready-for-agent"], body="Zmień `src/b.py`.\n")
+        plan = build_wave_plan([scoped, prose])
+        data = json.loads(render_wave_plan(plan, fmt="json"))
+        self.assertEqual([w["number"] for w in data["warnings"]], [2])
+        self.assertIn("## Zakres", data["warnings"][0]["message"])
+        self.assertIn("/kit-ai:create-task", data["warnings"][0]["message"])
+        text = render_wave_plan(plan)
+        self.assertIn("## Ostrzeżenia", text)
+        self.assertIn("#2", text.split("## Ostrzeżenia", 1)[1])
 
     def test_parent_and_dep_regex_word_boundary(self) -> None:
         """``\\b`` w regexach parent/dep nie łapie środków słów (#708)."""

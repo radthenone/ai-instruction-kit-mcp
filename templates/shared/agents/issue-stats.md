@@ -77,8 +77,8 @@ kit-ai issue waves --host local               # wszystko (host local wykona też
 
 `kit-ai issue waves` pobiera otwarte issues (`gh`), relacje `blocked_by`, parent/epiki, etykiety (`ready-for-agent`, `needs-local`, `design:*`) oraz ścieżki z sekcji `## Zakres`, a potem:
 
-- grupuje tickety w **fale równoległe** (brak `blocked_by` i brak przecięć ścieżek) oraz **fale szeregowe** (kolizja plikowa albo `blocked_by` wymusza osobną falę);
-- klasyfikuje każde issue jako **VPS-ready** albo **local-only** (`needs-local`, `design:*` bez speca w `docs/design/*.md`, w repo kita zmiany objęte `tests/fixtures/reload_snapshot.json`);
+- grupuje tickety w **fale równoległe** (brak `blocked_by` i brak przecięć ścieżek) oraz **fale szeregowe** (kolizja plikowa albo `blocked_by` wymusza osobną falę; issue bez żadnej ścieżki dostaje własną falę z powodem `brak ścieżek w ## Zakres — szeregowo`, a brak sekcji `## Zakres` trafia do `warnings` z sugestią `@KIT_CMD_PREFIX@create-task`);
+- klasyfikuje każde issue jako **VPS-ready** albo **local-only** (`needs-local`, `design:*` bez speca w `docs/design/*.md`, w repo kita zmiany objęte `tests/fixtures/reload_snapshot.json` albo issue bez żadnej ścieżki w `## Zakres` — nieznany zakres);
 - liczy nakład z `## Kryterium ukończenia` i `## Plan skrócony` (nie tylko `## Kryteria akceptacji`) — nie raportuj wszędzie `S (0 kryteriów)`, gdy te sekcje mają treść;
 - dobiera review domenowe do faktycznych Tierów Profilu (`.ai/project.profile.yaml`): przy `backend`/`web`/`mobile = none` nie podpowiadaj `@KIT_CMD_PREFIX@review-backend` ani `@KIT_CMD_PREFIX@review-frontend` (zostaje `@KIT_CMD_PREFIX@review-bugbot`);
 - podaje rekomendowaną kolejność krok po kroku oraz gotowe komendy copy-paste dla trzech trybów: `@KIT_CMD_PREFIX@issue-run` (szeregowo), `@KIT_CMD_PREFIX@issue-run --parallel` (fale równoległe) i tryb `wave-run` (fala po fali). Sam planner nie wykonuje fal w T3 Code — to robią osobne tickety na `--parallel` i `wave-run`.
