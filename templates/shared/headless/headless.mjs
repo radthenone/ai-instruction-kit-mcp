@@ -423,7 +423,8 @@ export function profileModel(client, tier, text = profileText()) {
       open.length = 0
       continue
     }
-    const key = /^(\s+)([\w-]+):(?:[ \t]+(.*?))?[ \t]*$/.exec(line)
+    // Pozycja listy `- klucz: …` (#737): myślnik zamieniamy na spację, pole zostaje w kolumnie z Profilu.
+    const key = /^(\s+)([\w-]+):(?:[ \t]+(.*?))?[ \t]*$/.exec(line.replace(/^(\s*)-(?=\s)/, "$1 "))
     if (!inTargets || !key) continue
     const indent = key[1].length
     while (open.length && open[open.length - 1].indent >= indent) open.pop()
