@@ -59,10 +59,11 @@ integrations: []
 #       - providerInstanceId: opencode
 #         model: tokenrouter/<model>
 
-# Rozmiar ticketu (etykieta size: S|M|L) → tier implementacji i review w @KIT_CMD_PREFIX@issue-run (#751).
-# Domyślnie: implementacja standard; review S brak, M standard, L heavy. Nadpisanie:
+# Rozmiar ticketu (etykieta size: S|M|L) → tier implementacji i agenci review w @KIT_CMD_PREFIX@issue-run (#775).
+# Domyślnie: implementacja standard; review S review-bugbot, M + review-edge, L + open-code-review-delegate.
+# Model agenta review = jego klasa w `agents:` (agent spoza bloku: heavy). Nadpisanie:
 # sizes:
-#   M: { review: heavy }
+#   L: { reviews: [review-bugbot, review-edge, review-security] }
 
 # Git worktree (.ai/worktree.mjs) — konfiguracja Managed Worktree kita (ADR-0014).
 # Worktree jest opcjonalny. Brak sekcji = domyślne kopiowanie plików maszynowych

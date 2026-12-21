@@ -14,11 +14,13 @@ Na każdy ticket: branch → test-first → `kit-ai gates --run` → review wg r
 
 ### Rozmiar wybiera review
 
-| `size:` | Implementacja | Review | Przykład |
+| `size:` | Implementacja | Agenci review | Przykład |
 | --- | --- | --- | --- |
-| `S` | tier `standard` | brak agenta review; sesja sama sprawdza kryteria i bramki | docs, 1–2 pliki bez logiki |
-| `M` | tier `standard` | jedno review na tierze `standard` | logika w jednym module |
-| `L` | tier `standard` | review na tierze `heavy` | kilka modułów, auth, migracje |
+| `S` | tier `standard` | `review-bugbot` | docs, 1–2 pliki bez logiki |
+| `M` | tier `standard` | `review-bugbot`, `review-edge` | logika w jednym module |
+| `L` | tier `standard` | `review-bugbot`, `review-edge`, `/open-code-review-delegate` | kilka modułów, auth, migracje |
+
+Model agenta review to jego klasa w `agents:` Profilu (domyślnie bugbot i edge na `standard`, reszta na `heavy`).
 
 Bez etykiety rozmiar liczy heurystyka (`kit-ai run plan` pokazuje źródło). Mapowanie zmieniasz blokiem `sizes:` w Profilu.
 

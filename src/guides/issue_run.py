@@ -27,18 +27,20 @@ from guides.issue_stats import GhRun, IssueInfo, _gh_run
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import base_branch, render_night_ctx
 from guides.resolver import PROFILE_REL_PATH, normalize_language
-from model_tiers import parse_target_chains, resolve_chain
+from model_tiers import EXTERNAL_REVIEWERS, TIERS, parse_profile, parse_target_chains, resolve_chain
 
 SIZES = ("S", "M", "L")
 SIZE_PREFIX = "size: "
-# Rozmiar → tier implementacji i review; review None = bez delegacji review (#751).
-# Implementacja zostaje na tierze standard: oszczędność daje mniej delegacji (S bez review,
-# M bez Opusa), nie słabszy model, bo słabszy model robi więcej tur i więcej błędów.
-DEFAULT_SIZES: dict[str, dict[str, str | None]] = {
-    "S": {"implement": "standard", "review": None},
-    "M": {"implement": "standard", "review": "standard"},
-    "L": {"implement": "standard", "review": "heavy"},
+# Rozmiar → tier implementacji i agenci review (#751, #775). Review dostaje każdy rozmiar, a model
+# agenta review to jego tier w `agents:` Profilu. Implementacja zostaje na tierze standard, bo słabszy
+# model robi więcej tur i więcej błędów.
+DEFAULT_SIZES: dict[str, dict[str, Any]] = {
+    "S": {"implement": "standard", "reviews": ["review-bugbot"]},
+    "M": {"implement": "standard", "reviews": ["review-bugbot", "review-edge"]},
+    "L": {"implement": "standard", "reviews": ["review-bugbot", "review-edge", "open-code-review-delegate"]},
 }
+# Tier agenta review spoza `agents:` Profilu (np. skill zewnętrzny `open-code-review-delegate`).
+REVIEW_TIER_DEFAULT = "heavy"
 STATE_SKIP = ("ready-for-human", "needs-info", "needs-triage", "wontfix")
 NEVER_AUTO_MERGE = (
     "**/auth/**",
@@ -139,33 +141,40 @@ def size_of(issue: IssueInfo) -> tuple[str, str]:
     return "M", "heurystyka"
 
 
-def size_routing(profile: dict[str, Any]) -> dict[str, dict[str, str | None]]:
-    """Mapowanie rozmiaru na tiery: domyślne nadpisane blokiem ``sizes:`` z Profilu.
+def size_routing(profile: dict[str, Any]) -> dict[str, dict[str, Any]]:
+    """Mapowanie rozmiaru na tier implementacji i agentów review: domyślne nadpisane blokiem ``sizes:`` z Profilu.
 
     Args:
         profile: Wczytany Profil.
 
     Returns:
-        dict: ``{rozmiar: {"implement": tier, "review": tier | None}}``.
+        dict: ``{rozmiar: {"implement": tier, "reviews": [agent, …]}}``; ``reviews: none`` albo ``[]`` = bez review.
 
     Raises:
-        ValueError: Nieznany tier w bloku ``sizes:``.
+        ValueError: Nieznany rozmiar, pole albo tier w bloku ``sizes:`` (komunikat z nazwą klucza).
     """
-    routing = {size: dict(tiers) for size, tiers in DEFAULT_SIZES.items()}
+    routing = {size: {"implement": tiers["implement"], "reviews": list(tiers["reviews"])} for size, tiers in DEFAULT_SIZES.items()}
     block = profile.get("sizes")
     if not isinstance(block, dict):
         return routing
-    for size, tiers in block.items():
-        if str(size) not in SIZES or not isinstance(tiers, dict):
-            continue
-        for key in ("implement", "review"):
-            if key not in tiers:
-                continue
-            raw = tiers[key]
-            value = None if raw in (None, False) or str(raw).strip().lower() == "none" else str(raw).strip()
-            if value is not None and value not in ("light", "standard", "heavy"):
-                raise ValueError(f"sizes.{size}.{key}: nieznany tier {value!r} (light, standard, heavy, none)")
-            routing[str(size)][key] = value
+    for size, fields in block.items():
+        if str(size) not in SIZES:
+            raise ValueError(f"sizes.{size}: nieznany rozmiar (S, M, L)")
+        if not isinstance(fields, dict):
+            raise ValueError(f"sizes.{size}: oczekiwano mapy z polami implement i reviews")
+        for key, raw in fields.items():
+            if key == "implement":
+                if str(raw).strip() not in TIERS:
+                    raise ValueError(f"sizes.{size}.implement: nieznany tier {raw!r} (light, standard, heavy)")
+                routing[str(size)]["implement"] = str(raw).strip()
+            elif key == "reviews":
+                names = [] if raw in (None, False) or str(raw).strip().lower() == "none" else raw
+                names = names.split(",") if isinstance(names, str) else names
+                if not isinstance(names, list):
+                    raise ValueError(f"sizes.{size}.reviews: oczekiwano listy agentów albo none, jest {raw!r}")
+                routing[str(size)]["reviews"] = [str(name).strip() for name in names if str(name).strip()]
+            else:
+                raise ValueError(f"sizes.{size}.{key}: nieznane pole (implement, reviews)")
     return routing
 
 
@@ -373,14 +382,16 @@ def build_plan(
         client: Klient sesji orkiestratora (klucz ``targets``).
         impl: Nadpisanie implementacji: ``<wartość>`` dla wszystkich, ``N=<wartość>`` dla ticketu N
             (per ticket wygrywa); wartość ``<klient>.<tier>`` albo ``<klient>:<model>[@<effort>]``.
-        review: Nadpisanie review jak ``impl``, wartość także ``none``.
+        review: Nadpisanie review jak ``impl`` dla każdego agenta review, wartość także ``none`` (bez review).
         host: ``local`` | ``vps``; ``None`` = wykryty.
         gh_run: Wywołanie ``gh`` (atrapa w testach).
         design_spec: Treść speca ``docs/design/<N>.md`` z bazy albo ``None``.
         busy: Tickety trwające w innej nocy: ``{numer: katalog}``.
 
     Returns:
-        dict: Plan gotowy do JSON; ``implement`` i ``review`` ticketu mają ``source``.
+        dict: Plan gotowy do JSON; ``implement`` i każdy wpis ``reviews`` (``{agent, ref, source, target,
+            fallback}``, ref z tieru agenta w ``agents:``, spoza bloku ``heavy``) mają ``source``;
+            ``warnings`` z etykietami ``size:`` spoza S/M/L.
 
     Raises:
         ValueError: Błędny Profil albo nadpisanie dla numeru spoza listy nocy.
@@ -396,8 +407,10 @@ def build_plan(
     routing = size_routing(profile)
     try:
         chains = parse_target_chains(profile_text) if profile_text else {}
+        agents = parse_profile(profile_text)[1] if profile_text else None
     except ProfileError as err:
         raise ValueError(f"Profil: {err}") from err
+    agent_tier = {name: tier for tier, names in (agents or {}).items() for name in names}
     issues = fetch_plan_issues(workspace, numbers, gh_run)
     listed = {issue.number for issue in issues}
     impl_all, impl_by = _overrides("--impl", impl, listed)
@@ -419,11 +432,17 @@ def build_plan(
     for issue in taken:
         size, source = size_of(issue)
         tiers = routing[size]
-        roles = {}
+        picked = {}
         for role, every, by in (("implement", impl_all, impl_by), ("review", review_all, review_by)):
-            value = by.get(issue.number, every)
             origin = f"argument #{issue.number}" if issue.number in by else "argument globalny" if every else "profil"
-            roles[role] = _resolve(chains, value, tiers[role], client, origin, role)
+            picked[role] = (by.get(issue.number, every), origin)
+        value, origin = picked["implement"]
+        implement = _resolve(chains, value, tiers["implement"], client, origin, "implement")
+        value, origin = picked["review"]
+        reviews = [
+            {"agent": agent, **(_resolve(chains, value, agent_tier.get(agent, REVIEW_TIER_DEFAULT), client, origin, "review") or {})}
+            for agent in ([] if value == "none" else tiers["reviews"])
+        ]
         tickets.append(
             {
                 "number": issue.number,
@@ -431,11 +450,17 @@ def build_plan(
                 "size": size,
                 "size_source": source,
                 "branch": branch_name(issue),
-                "implement": roles["implement"],
-                "review": roles["review"],
+                "implement": implement,
+                "reviews": reviews,
                 "blocked_by": sorted(num for num in blockers[issue.number] if num in listed),
             }
         )
+    warnings = [
+        f"#{issue.number}: etykieta `{label}` spoza S/M/L, pominięta"
+        for issue in taken
+        for label in issue.labels
+        if label.startswith(SIZE_PREFIX) and label[len(SIZE_PREFIX) :] not in SIZES
+    ]
     return {
         "base": base,
         "base_reason": base_reason,
@@ -443,6 +468,7 @@ def build_plan(
         "client": client,
         "tickets": tickets,
         "skipped": skipped,
+        "warnings": warnings,
     }
 
 
@@ -758,7 +784,7 @@ def start_night(
         "halt": None,
         "pauses": 0,
         "max_pauses": max_pauses,
-        "plan": {key: plan[key] for key in ("base", "base_reason", "host", "client")},
+        "plan": {key: plan[key] for key in ("base", "base_reason", "host", "client")} | {"warnings": plan.get("warnings") or []},
         "skipped": plan["skipped"],
         "tickets": tickets,
     }
@@ -851,6 +877,7 @@ def limit(
     number: int,
     *,
     role: str = "implement",
+    agent: str | None = None,
     reason: str = "limit",
     reset: str | None = None,
     clock: Clock = _now,
@@ -867,6 +894,7 @@ def limit(
         ctx: Katalog nocy.
         number: Numer ticketu.
         role: ``implement`` albo ``review`` (który target zawiódł).
+        agent: Agent review, którego target zawiódł; potrzebny przy kilku agentach review ticketu.
         reason: Klucz z ``FAILURE_REASONS``.
         reset: Godzina resetu z komunikatu limitu (ISO ``…Z``) albo ``None``.
         clock: Zegar (testy).
@@ -876,7 +904,7 @@ def limit(
             ``{"verdict": "needs-human", "reason": …}`` albo ``{"verdict": "halt", "reason": …}``.
 
     Raises:
-        ValueError: Nieznany ticket, zakończony ticket, rola, powód albo format ``reset``.
+        ValueError: Nieznany ticket, zakończony ticket, rola, agent review, powód albo format ``reset``.
     """
     if role not in ("implement", "review"):
         raise ValueError(f"rola {role!r}: oczekiwano implement albo review")
@@ -892,21 +920,22 @@ def limit(
         raise ValueError(f"ticket #{number} nie należy do tej nocy")
     if ticket.get("status") in DONE_STATUSES:
         raise ValueError(f"ticket #{number} jest zakończony ({ticket['status']})")
-    entry = ticket.get(role) or {}
+    entry, counter = _role_entry(ticket, role, agent)
+    who = entry.get("agent", role)
     chain = entry.get("fallback") or []
-    used = int(ticket.get(f"{role}_fallback") or 0)
+    used = int(ticket.get(counter) or 0)
     label = FAILURE_REASONS[reason]
     if reason == "unavailable" and used == 0 and entry.get("explicit"):
         # Jawny model z argumentu bez cichej zamiany na zapas (#792).
-        note = f"jawny model {_target_label(entry['target'])} ({role}) spoza orchestrator_capabilities"
+        note = f"jawny model {_target_label(entry['target'])} ({who}) spoza orchestrator_capabilities"
         ticket.update(status="needs-human", note=note)
         write_state(ctx, state)
         return {"verdict": "needs-human", "reason": note}
     if used < len(chain):
         current = entry["target"] if used == 0 else chain[used - 1]
-        ticket[f"{role}_fallback"] = used + 1
+        ticket[counter] = used + 1
         ticket.setdefault("transitions", []).append(
-            f"{_target_label(current)} → {_target_label(chain[used])} ({label})"
+            ("" if role == "implement" else f"{who}: ") + f"{_target_label(current)} → {_target_label(chain[used])} ({label})"
         )
         if role == "implement":
             ticket["model"] = chain[used].get("model")
@@ -915,7 +944,7 @@ def limit(
         write_state(ctx, state)
         return {"verdict": "fallback", "index": used + 1, "target": chain[used]}
     if reason != "limit":
-        note = f"łańcuch wyczerpany ({role}): {label}"
+        note = f"łańcuch wyczerpany ({who}): {label}"
         ticket.update(status="needs-human", note=note)
         write_state(ctx, state)
         return {"verdict": "needs-human", "reason": note}
@@ -1038,15 +1067,42 @@ def _cmd(client: str, name: str) -> str:
         return f"/{name}"
 
 
-def _current_target(ticket: dict[str, Any], kind: str) -> dict[str, Any]:
+def _role_entry(ticket: dict[str, Any], role: str, agent: str | None = None) -> tuple[dict[str, Any], str]:
+    """Wpis targetu roli i klucz licznika zapasu w tickecie; review wybiera agenta z ``reviews`` (#775).
+
+    Args:
+        ticket: Ticket ze stanu nocy.
+        role: ``implement`` albo ``review``.
+        agent: Agent review; bez niego tylko przy jednym agencie review ticketu.
+
+    Returns:
+        tuple: ``(wpis, klucz licznika)``; implementacja: ``implement_fallback``, review: ``review_fallback:<agent>``.
+
+    Raises:
+        ValueError: Ticket bez review, kilku agentów bez ``agent`` albo agent spoza review ticketu.
+    """
+    if role == "implement":
+        return ticket.get("implement") or {}, "implement_fallback"
+    reviews = ticket.get("reviews") or []
+    names = ", ".join(str(item.get("agent")) for item in reviews)
+    if not reviews:
+        raise ValueError(f"ticket #{ticket['number']} bez review")
+    if agent is None and len(reviews) > 1:
+        raise ValueError(f"ticket #{ticket['number']}: agenci review {names} — podaj --agent")
+    entry = reviews[0] if agent is None else next((item for item in reviews if item.get("agent") == agent), None)
+    if entry is None:
+        raise ValueError(f"ticket #{ticket['number']}: {agent} spoza agentów review ({names})")
+    return entry, f"review_fallback:{entry['agent']}"
+
+
+def _current_target(ticket: dict[str, Any], entry: dict[str, Any], counter: str) -> dict[str, Any]:
     """Bieżący wpis łańcucha (po ``kit-ai run limit`` zapas) z opcjami jako obiekt ``{id: value}``."""
-    entry = ticket.get(kind)
     if not entry:
-        raise ValueError(f"ticket #{ticket['number']} bez review (rozmiar {ticket.get('size')})")
+        raise ValueError(f"ticket #{ticket['number']} bez targetu implementacji")
     if "error" in entry:
         raise ValueError(f"ticket #{ticket['number']}: {entry['error']}")
     chain = [entry["target"], *(entry.get("fallback") or [])]
-    target = dict(chain[min(int(ticket.get(f"{kind}_fallback") or 0), len(chain) - 1)])
+    target = dict(chain[min(int(ticket.get(counter) or 0), len(chain) - 1)])
     target["options"] = {
         str(opt["id"]): opt.get("value") for opt in target.get("options") or [] if isinstance(opt, dict) and "id" in opt
     }
@@ -1093,7 +1149,7 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
 
 
 def brief(
-    ctx: Path, number: int | None, role: str, *, workspace: Path, goal: str | None = None
+    ctx: Path, number: int | None, role: str, *, workspace: Path, goal: str | None = None, agent: str | None = None
 ) -> dict[str, Any]:
     """Gotowe pola ``delegate_task`` / ``Agent`` / ``schedule_task`` dla kroku nocy (#799).
 
@@ -1104,15 +1160,17 @@ def brief(
             zapasie po ``kit-ai run limit``), ``tick`` albo ``watchdog``.
         workspace: Repo aplikacji (język z Profilu).
         goal: Polecenia z tekstu celu dla tego ticketu.
+        agent: Agent review z ``reviews`` ticketu (rola ``review``; bez niego tylko przy jednym agencie).
 
     Returns:
         dict: Sesja ticketu: ``title``, ``clientRequestId``, ``isolation`` (``shared`` dla zapasu i
             wznowienia w znanym worktree ticketu, inaczej ``worktree``), ``target`` (``options`` jako
-            obiekt), ``alias`` (model ``Agent`` poza T3) i ``task``; review bez ``title``,
+            obiekt), ``alias`` (model ``Agent`` poza T3) i ``task``; review z ``agent``, bez ``title``,
             ``clientRequestId`` i ``isolation``; ``tick``/``watchdog``: pola ``schedule_task``.
 
     Raises:
-        ValueError: Nieznana rola, brak numeru, brak targetu, review albo zapas bez worktree, zapas bez limitu.
+        ValueError: Nieznana rola, brak numeru, brak targetu, agent review, review albo zapas bez worktree,
+            zapas bez limitu.
     """
     if role not in BRIEF_ROLES:
         raise ValueError(f"rola {role!r}: oczekiwano {', '.join(BRIEF_ROLES)}")
@@ -1128,22 +1186,18 @@ def brief(
     profile, _ = _load_profile(workspace)
     language = normalize_language(str(profile.get("language", "pl")))
     if role == "review":
-        target = _current_target(ticket, "review")
+        entry, counter = _role_entry(ticket, "review", agent)
+        target = _current_target(ticket, entry, counter)
         worktree = ticket.get("worktree")
         if not worktree:
             raise ValueError(f"ticket #{number} bez worktree — najpierw `kit-ai run set --ctx {ctx} #{number} worktree=<ścieżka>`")
-        client = state["plan"]["client"]
-        skills = f"`{_cmd(client, 'review-bugbot')}`"
-        if ticket.get("size") == "L":
-            skills += (
-                f"; przy plikach wykonywalnych dodatkowo `{_cmd(client, 'review-security')}` (auth, sekrety, guardy)"
-                f" albo `{_cmd(client, 'review-edge')}`"
-            )
+        name = entry["agent"]
+        skill = f"/{name}" if name in EXTERNAL_REVIEWERS else _cmd(state["plan"]["client"], name)
         task = "\n".join(
             (
                 f"Review ticketu #{number} (rozmiar {ticket.get('size')}): worktree {worktree}, branch {ticket['branch']}, baza {base}.",
                 f"Diff: `git diff origin/{base}...HEAD` w worktree ticketu.",
-                f"Skille: {skills}.",
+                f"Skill: `{skill}`.",
                 "Zwróć tabelę `Severity | Location | Finding | Fix` (każdy finding: potwierdzony albo niepewny) i wiersze Spec: "
                 f"każde kryterium z `Kryterium ukończenia` / `Kryteria akceptacji` issue #{number} "
                 "(niespełnione = High, linie `Ręcznie:` = niesprawdzalne).",
@@ -1151,7 +1205,7 @@ def brief(
                 f"Język wyjścia: {language}",
             )
         )
-        return {"role": role, "target": target, "alias": _alias(str(target.get("model", ""))), "task": task}
+        return {"role": role, "agent": name, "target": target, "alias": _alias(str(target.get("model", ""))), "task": task}
     request = f"{ctx.name}-{number}"
     if role == "fallback":
         used = int(ticket.get("implement_fallback") or 0)
@@ -1160,12 +1214,12 @@ def brief(
         request += f"-zapas-{used}"
     elif role == "resume":
         request += f"-wznowienie-{int(ticket.get('pauses') or 0)}"
-    target = _current_target(ticket, "implement")
+    target = _current_target(ticket, *_role_entry(ticket, "implement"))
     handoffs = ", ".join(str(ctx / f"handoff-{num}.md") for num in ticket.get("blocked_by") or []) or "brak"
     lines = [
         "Wykonaj procedurę `issue-run-ticket`. Masz zgodę na dalszą delegację.",
         f"Ticket #{number}, baza {base}, CTX {state.get('ctx') or ctx}, branch {ticket['branch']}, rozmiar {ticket.get('size')}",
-        "Review: " + ("przez orkiestratora" if ticket.get("review") else "brak — sam sprawdzasz Spec"),
+        "Review: " + ("przez orkiestratora" if ticket.get("reviews") else "brak — sam sprawdzasz Spec"),
         f"Handoffy blokujących: {handoffs}",
         f"Polecenia z celu: {goal or 'brak'}",
         f"Język wyjścia: {language}",
@@ -1260,7 +1314,8 @@ def render_report(ctx: Path) -> str:
                 pr=_cell(ticket.get("pr")),
                 impl=_cell(_sourced(_impl_model(ticket), ticket.get("implement"))),
                 rev=_cell(
-                    _sourced(_model(ticket["review"]), ticket["review"]) if ticket.get("review") else "bez review (S)"
+                    "; ".join(f"{item['agent']}: {_sourced(_model(item), item)}" for item in ticket.get("reviews") or [])
+                    or "bez review"
                 ),
                 rounds=_cell(ticket.get("rounds")),
                 note=_cell(

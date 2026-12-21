@@ -32,6 +32,8 @@ RETIRED_TIERS = ("takeover",)
 TARGET_FIELDS = ("providerInstanceId", "model", "options")
 # Stare klucze modeli: nie są czytane, a ich obecność to błąd z instrukcją migracji.
 RETIRED_KEYS = ("models", "t3")
+# Skille zewnętrzne review (#775): bez szablonu w kicie, a reload zostawia je w `agents:`.
+EXTERNAL_REVIEWERS = ("open-code-review-delegate",)
 
 # Pole opcji bez przecinka i nawiasów, bez spacji na brzegach: dopasowanie jednoznaczne, czas liniowy.
 _FIELD = r"[^,{}\s](?:[^,{}]*[^,{}\s])?"
@@ -474,7 +476,7 @@ def sync_agents(text: str, template: dict[str, str]) -> tuple[str, list[str]]:
     synced: dict[str, list[str]] = {tier: [] for tier in TIERS}
     for tier, names in (agents or {}).items():
         for name in names:
-            if name in template:
+            if name in template or name in EXTERNAL_REVIEWERS:
                 synced[tier].append(name)
             else:
                 report.append(f"- agents.{tier}: {name} (nie ma takiego agenta w kicie)")

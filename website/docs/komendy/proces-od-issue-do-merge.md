@@ -21,7 +21,7 @@ Obie drogi używają tych samych komend, zasad i bramek.
 
 1. **Jeden wątek to jedna zmiana albo jedna noc.** Nie kontynuuj starego wątku nową pracą, bo każda tura czyta całą historię. Po skończonej pracy archiwizujesz wątek.
 2. **Issue ma kryteria i rozmiar.** Sekcję `Kryterium ukończenia` i etykietę `size: S|M|L` nadaje `create-task`. Bez kryteriów agent nie startuje.
-3. **Rozmiar wybiera review, nie model.** Implementacja zawsze idzie na tierze `standard`. Review zależy od rozmiaru: przy S nie ma agenta review, przy M jest review na `standard`, przy L na `heavy`.
+3. **Rozmiar wybiera review, nie model.** Implementacja zawsze idzie na tierze `standard`. Review dostaje każdy rozmiar, a rozmiar wybiera zestaw agentów: S `review-bugbot`, M także `review-edge`, L także `/open-code-review-delegate`. Model agenta review to jego klasa w `agents:` Profilu.
 4. **Review nie produkuje issue.** Potwierdzone uwagi High i Medium poprawiasz w tym samym PR. Low i Minor lądują w opisie PR.
 5. **Bramki przed pushem.** `kit-ai gates --run` uruchamia sprawdzenia przypisane do zmienionych ścieżek (overlay `## Bramki po ścieżkach`). Dzięki temu CI nie wykrywa błędów dopiero po pushu.
 6. **Maks. 2 rundy poprawek** po review i 2 po CI. Potem decyduje człowiek, a nie kolejna runda.
@@ -77,8 +77,8 @@ Kroki, po kolei, bez pomijania:
 3. Implementacja test-first według kryteriów #<N> (/tdd albo /implement). Commit po każdym zielonym
    kroku przez /kit-ai:git-commit.
 4. kit-ai gates --run — czerwone poprawiasz do zielonego.
-5. Review wg rozmiaru: size: S → bez review; M → /kit-ai:review-bugbot; L → /kit-ai:review-bugbot
-   i /kit-ai:review-security. Poprawiasz tylko potwierdzone High/Medium (z testem), resztę wpisujesz do
+5. Review wg rozmiaru: size: S → /kit-ai:review-bugbot; M → także /kit-ai:review-edge; L → także
+   /open-code-review-delegate. Poprawiasz tylko potwierdzone High/Medium (z testem), resztę wpisujesz do
    opisu PR. Nie zakładasz nowych issue z uwag review.
 6. /kit-ai:git-end, potem watch_pull_request. Czerwone CI naprawiasz, maks. 2 rundy.
 7. Po zielonym CI pokaż mi podsumowanie. Merge (gh pr merge <PR> --merge) dopiero po mojej zgodzie,
@@ -157,4 +157,4 @@ Wydanie mergujesz **merge commitem**, nigdy squashem. Squash tworzy na `master` 
 
 ## Jak dobrać model
 
-Model wybiera Profil (`targets` w `.ai/project.profile.yaml`), a rozmiar decyduje tylko o review. Domyślnie implementacja idzie na tierze `standard`, review M na `standard`, a review L na `heavy`. Ustawienia per projekt zmieniasz blokiem `sizes:` w Profilu ([issue-run](issue-run.md#rozmiar-ticketu)). Porażka wykonawcy (limit, błąd providera, sesja bez hand-backu, utknięcie, niedostępny model) przełącza na następny wpis łańcucha zapasowego targetu ([modele agentów](../konfiguracja/modele-agentow.md)).
+Model wybiera Profil (`targets` w `.ai/project.profile.yaml`), a rozmiar decyduje tylko o zestawie agentów review. Domyślnie implementacja idzie na tierze `standard`, a każdy agent review na swojej klasie z `agents:` (`review-bugbot` i `review-edge` na `standard`, `/open-code-review-delegate` na `heavy`). Ustawienia per projekt zmieniasz blokiem `sizes:` w Profilu ([issue-run](issue-run.md#rozmiar-ticketu)). Porażka wykonawcy (limit, błąd providera, sesja bez hand-backu, utknięcie, niedostępny model) przełącza na następny wpis łańcucha zapasowego targetu ([modele agentów](../konfiguracja/modele-agentow.md)).

@@ -7,8 +7,8 @@ Każdy agent kita ma w szablonie klasę modelu (`model-tier`): `light`, `standar
 | Klasa | Do czego |
 |---|---|
 | `light` | tanie, mechaniczne procedury: `git-*`, `pr-stats`, `cleanup` |
-| `standard` | większość pracy: `create-task`, `kit-project-*`, `teacher-*`, `subagent-*` |
-| `heavy` | mocne review: `review-backend`, `review-frontend`, `review-security`, `review-edge` |
+| `standard` | większość pracy: `create-task`, `kit-project-*`, `teacher-*`, `subagent-*`; tanie review `review-bugbot`, `review-edge` |
+| `heavy` | mocne review: `review-backend`, `review-frontend`, `review-security`, `open-code-review-delegate` |
 
 ## Blok `targets:`
 
@@ -66,7 +66,9 @@ agents:                   # synchronizowany przez reload
   heavy: issue-run,review-edge
 ```
 
-Reload dopisuje brakujących agentów kita do klasy z szablonu i usuwa nazwy spoza kita. Przypisania, które już istnieją, zostają, bo Profil wygrywa.
+Reload dopisuje brakujących agentów kita do klasy z szablonu i usuwa nazwy spoza kita. Wyjątek to skille zewnętrzne review (`open-code-review-delegate`): zostają w klasie, którą im wpiszesz. Przypisania, które już istnieją, zostają, bo Profil wygrywa.
+
+Klasa agenta review wybiera też jego model w `/issue-run`: plan daje każdemu agentowi z zestawu rozmiaru ticketu `ref` = `<klient>.<klasa>`. Agent review spoza `agents:` jedzie na `heavy`.
 
 ## Gdzie model trafia
 

@@ -15,6 +15,9 @@ from guides.issue_stats import IssueInfo
 
 PROFILE = """name: demo
 language: pl
+agents:
+  standard: review-bugbot,review-edge
+  heavy: review-security
 targets:
   claude:
     light:
@@ -113,10 +116,27 @@ class SizeTest(unittest.TestCase):
         self.assertEqual(night.size_of(IssueInfo(1, "Fix typo", ["type: docs"])), ("S", "heurystyka"))
         self.assertEqual(night.size_of(IssueInfo(2, "Add filter", ["type: feature"])), ("M", "heurystyka"))
 
+    def test_default_reviewer_sets_grow_with_size(self) -> None:
+        routing = night.size_routing({})
+        self.assertEqual(routing["S"], {"implement": "standard", "reviews": ["review-bugbot"]})
+        self.assertEqual(routing["M"]["reviews"], ["review-bugbot", "review-edge"])
+        self.assertEqual(routing["L"]["reviews"], ["review-bugbot", "review-edge", "open-code-review-delegate"])
+
     def test_profile_sizes_override_and_validation(self) -> None:
-        routing = night.size_routing({"sizes": {"S": {"review": "light"}, "M": {"review": "none"}}})
-        self.assertEqual(routing["S"], {"implement": "standard", "review": "light"})
-        self.assertIsNone(routing["M"]["review"])
+        routing = night.size_routing({"sizes": {"L": {"reviews": ["review-bugbot"]}, "M": {"reviews": "none"}}})
+        self.assertEqual(routing["L"], {"implement": "standard", "reviews": ["review-bugbot"]})
+        self.assertEqual(routing["M"]["reviews"], [])
+        self.assertEqual(routing["S"]["reviews"], ["review-bugbot"])
+        with self.assertRaisesRegex(ValueError, "sizes.m"):
+            night.size_routing({"sizes": {"m": {"reviews": []}}})
+        with self.assertRaisesRegex(ValueError, "sizes.XL"):
+            night.size_routing({"sizes": {"XL": {"implement": "heavy"}}})
+        with self.assertRaisesRegex(ValueError, "sizes.S.foo"):
+            night.size_routing({"sizes": {"S": {"foo": 1}}})
+        with self.assertRaisesRegex(ValueError, "sizes.L.reviews"):
+            night.size_routing({"sizes": {"L": {"reviews": 3}}})
+        with self.assertRaisesRegex(ValueError, "sizes.M.review"):
+            night.size_routing({"sizes": {"M": {"review": "heavy"}}})
         with self.assertRaises(ValueError):
             night.size_routing({"sizes": {"L": {"implement": "ultra"}}})
 
@@ -126,35 +146,55 @@ class SizeTest(unittest.TestCase):
 
 
 class PlanTest(NightTestCase):
-    def test_targets_follow_size_and_review_none_for_small(self) -> None:
+    def test_reviewers_follow_size_and_agent_tier(self) -> None:
         gh = FakeGh([_issue(1, labels=["size: S"]), _issue(2, labels=["size: L"])])
         plan = self.plan(gh, [1, 2])
         small, large = plan["tickets"]
         self.assertEqual(small["implement"]["ref"], "claude.standard")
-        self.assertIsNone(small["review"])
+        self.assertEqual([(r["agent"], r["ref"]) for r in small["reviews"]], [("review-bugbot", "claude.standard")])
+        self.assertEqual(small["reviews"][0]["target"]["model"], "claude-haiku-5-5")
         self.assertEqual(large["implement"]["ref"], "claude.standard")
-        self.assertEqual(large["review"]["target"]["model"], "claude-opus-5-5")
-        self.assertEqual(large["review"]["fallback"][0]["model"], "claude-haiku-5-5")
+        self.assertEqual(
+            [(r["agent"], r["ref"]) for r in large["reviews"]],
+            [("review-bugbot", "claude.standard"), ("review-edge", "claude.standard"), ("open-code-review-delegate", "claude.heavy")],
+        )
+        ocr = large["reviews"][2]
+        self.assertEqual((ocr["target"]["model"], ocr["fallback"][0]["model"]), ("claude-opus-5-5", "claude-haiku-5-5"))
+        self.assertEqual(ocr["source"], "profil")
         self.assertEqual(plan["base"], "dev")
+
+    def test_agent_tier_in_profile_changes_review_ref(self) -> None:
+        profile = PROFILE.replace("  standard: review-bugbot,review-edge\n", "  standard: review-edge,open-code-review-delegate\n")
+        profile = profile.replace("  heavy: review-security\n", "  heavy: review-security,review-bugbot\n")
+        (self.ws / ".ai" / "project.profile.yaml").write_text(profile, encoding="utf-8")
+        reviews = self.plan(FakeGh([_issue(1, labels=["size: L"])]), [1])["tickets"][0]["reviews"]
+        self.assertEqual([r["ref"] for r in reviews], ["claude.heavy", "claude.standard", "claude.standard"])
+
+    def test_size_label_outside_s_m_l_warns_in_plan(self) -> None:
+        plan = self.plan(FakeGh([_issue(1, labels=["size: XL"]), _issue(2, labels=["size: M"])]), [1, 2])
+        self.assertEqual(plan["tickets"][0]["size_source"], "heurystyka")
+        self.assertEqual(len(plan["warnings"]), 1)
+        self.assertIn("#1", plan["warnings"][0])
+        self.assertIn("size: XL", plan["warnings"][0])
 
     def test_overrides_apply_to_all_tickets(self) -> None:
         gh = FakeGh([_issue(1, labels=["size: S"])])
         ticket = self.plan(gh, [1], impl="claude.heavy", review="claude.light")["tickets"][0]
         self.assertEqual(ticket["implement"]["ref"], "claude.heavy")
-        self.assertEqual(ticket["review"]["ref"], "claude.light")
-        self.assertIsNone(self.plan(gh, [1], review="none")["tickets"][0]["review"])
+        self.assertEqual([(r["agent"], r["ref"]) for r in ticket["reviews"]], [("review-bugbot", "claude.light")])
+        self.assertEqual(self.plan(gh, [1], review="none")["tickets"][0]["reviews"], [])
 
     def test_per_ticket_override_hits_only_that_ticket(self) -> None:
         gh = FakeGh([_issue(1, labels=["size: S"]), _issue(2, labels=["size: M"])])
         first, second = self.plan(gh, [1, 2], impl=["2=claude.heavy"], review=["#1=claude.light"])["tickets"]
         self.assertEqual((first["implement"]["ref"], first["implement"]["source"]), ("claude.standard", "profil"))
         self.assertEqual((second["implement"]["ref"], second["implement"]["source"]), ("claude.heavy", "argument #2"))
-        self.assertEqual((first["review"]["ref"], first["review"]["source"]), ("claude.light", "argument #1"))
-        self.assertEqual(second["review"]["source"], "profil")
+        self.assertEqual((first["reviews"][0]["ref"], first["reviews"][0]["source"]), ("claude.light", "argument #1"))
+        self.assertEqual({r["source"] for r in second["reviews"]}, {"profil"})
         first, second = self.plan(gh, [1, 2], impl=["claude.light", "2=claude.heavy"], review=["2=none"])["tickets"]
         self.assertEqual((first["implement"]["ref"], first["implement"]["source"]), ("claude.light", "argument globalny"))
         self.assertEqual(second["implement"]["ref"], "claude.heavy")
-        self.assertIsNone(second["review"])
+        self.assertEqual(second["reviews"], [])
 
     def test_explicit_model_is_target_and_tier_chain_is_fallback(self) -> None:
         gh = FakeGh([_issue(1, labels=["size: M"])])
@@ -171,7 +211,7 @@ class PlanTest(NightTestCase):
         gh = FakeGh([_issue(1, labels=["size: M"]), _issue(2, labels=["size: M"])])
         first, second = self.plan(gh, [1, 2], impl=["1=claude.ultra"], review=["2=nope"])["tickets"]
         self.assertIn("error", first["implement"])
-        self.assertIn("error", second["review"])
+        self.assertIn("error", second["reviews"][0])
         self.assertNotIn("error", second["implement"])
         self.assertIn("error", self.plan(gh, [1], impl=["1=codex:gpt-x"])["tickets"][0]["implement"])
         self.assertIn("error", self.plan(gh, [1], impl=["1=none"])["tickets"][0]["implement"])
@@ -446,14 +486,29 @@ class StateTest(NightTestCase):
         ctx = Path(self.start(max_pauses=1)["ctx"])
         night.set_fields(ctx, 2, ["status=review"])
         at = lambda m: (lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC) + timedelta(minutes=m))  # noqa: E731
-        night.limit(ctx, 2, role="review", clock=at(0))
+        night.limit(ctx, 2, role="review", agent="review-edge", clock=at(0))
         self.assertEqual(night.tick(ctx, clock=at(20)), ["ok"])
         self.assertEqual(night.tick(ctx, clock=at(31)), ["resume #2 (review)"])
         night.set_fields(ctx, 2, ["status=review"])
-        verdict = night.limit(ctx, 2, role="review", clock=at(40))
+        verdict = night.limit(ctx, 2, role="review", agent="review-bugbot", clock=at(40))
         self.assertEqual(verdict["verdict"], "halt")
         self.assertIn("limit pauz", verdict["reason"])
         self.assertTrue(night.tick(ctx, clock=at(41))[0].startswith("halt: limit pauz"))
+
+    def test_review_fallback_moves_only_that_agent(self) -> None:
+        ctx = Path(self.start(review="claude.heavy")["ctx"])
+        night.set_fields(ctx, 2, ["status=review", "worktree=/wt/2"])
+        with self.assertRaisesRegex(ValueError, "--agent"):
+            night.limit(ctx, 2, role="review")
+        with self.assertRaisesRegex(ValueError, "review-security"):
+            night.limit(ctx, 2, role="review", agent="review-security")
+        verdict = night.limit(ctx, 2, role="review", agent="review-edge", reason="provider")
+        self.assertEqual((verdict["verdict"], verdict["target"]["model"]), ("fallback", "claude-haiku-5-5"))
+        brief = lambda agent: night.brief(ctx, 2, "review", workspace=self.ws, agent=agent)  # noqa: E731
+        self.assertEqual(brief("review-edge")["target"]["model"], "claude-haiku-5-5")
+        self.assertEqual(brief("review-bugbot")["target"]["model"], "claude-opus-5-5")
+        transitions = night.read_state(ctx)["tickets"]["2"]["transitions"]
+        self.assertEqual(transitions, ["review-edge: claude-opus-5-5@medium → claude-haiku-5-5@max (błąd providera)"])
 
     def test_limit_reset_after_deadline_halts_night(self) -> None:
         ctx = Path(self.start()["ctx"])
@@ -531,7 +586,11 @@ class StateTest(NightTestCase):
     def test_report_shows_model_and_source(self) -> None:
         ctx = Path(self.start(impl=["2=claude:claude-opus-5-5@medium"])["ctx"])
         report = night.render_report(ctx)
-        self.assertIn("| claude-opus-5-5@medium · argument #2 | claude-haiku-5-5@high · profil |", report)
+        self.assertIn(
+            "| claude-opus-5-5@medium · argument #2 | review-bugbot: claude-haiku-5-5@high · profil;"
+            " review-edge: claude-haiku-5-5@high · profil |",
+            report,
+        )
 
     def test_cli_impl_and_review_repeat_per_ticket(self) -> None:
         from contextlib import redirect_stdout
@@ -550,7 +609,7 @@ class StateTest(NightTestCase):
                       "--impl", "claude.light", "--impl", "2=claude.heavy", "--review", "1=none"])
         first, second = json.loads(buf.getvalue())["tickets"]
         self.assertEqual((first["implement"]["ref"], second["implement"]["ref"]), ("claude.light", "claude.heavy"))
-        self.assertIsNone(first["review"])
+        self.assertEqual(first["reviews"], [])
 
     def test_report_shows_transition_chain(self) -> None:
         ctx = self.chain_night("report")
@@ -587,7 +646,10 @@ class StateTest(NightTestCase):
         (ctx / "handoff-1.md").write_text("- nowy endpoint /api/x", encoding="utf-8")
         report = night.render_report(ctx)
         self.assertIn("## ISSUE-RUN REPORT", report)
-        self.assertIn("| #1 | S (etykieta) | merged | https://x/pull/7 | claude-haiku-5-5@high · profil | bez review (S)", report)
+        self.assertIn(
+            "| #1 | S (etykieta) | merged | https://x/pull/7 | claude-haiku-5-5@high · profil | review-bugbot: claude-haiku-5-5@high · profil |",
+            report,
+        )
         self.assertIn("### #1\n- nowy endpoint /api/x", report)
 
     def test_report_model_from_handback_keeps_effort(self) -> None:
@@ -640,9 +702,10 @@ class BriefTest(NightTestCase):
         self.assertIn(expected, out["task"])
         self.assertIn("dalszą delegację", out["task"])
 
-    def test_small_ticket_checks_spec_itself_and_gets_handoffs_and_goal(self) -> None:
+    def test_ticket_without_reviews_checks_spec_itself_and_gets_handoffs_and_goal(self) -> None:
         state = night.read_state(self.ctx)
         state["tickets"]["1"]["blocked_by"] = [7, 9]
+        state["tickets"]["1"]["reviews"] = []
         night.write_state(self.ctx, state)
         task = self.brief(1, "implement", goal="#1 pomiń PDF")["task"]
         self.assertIn("Review: brak — sam sprawdzasz Spec", task)
@@ -680,21 +743,28 @@ class BriefTest(NightTestCase):
             self.assertIn("nie zaczynaj od nowa", out["task"])
             self.assertIn("WIP", out["task"])
 
-    def test_review_skills_follow_size_and_need_worktree(self) -> None:
+    def test_review_brief_per_agent_needs_worktree(self) -> None:
         with self.assertRaisesRegex(ValueError, "worktree"):
-            self.brief(2, "review")
+            self.brief(2, "review", agent="review-edge")
         night.set_fields(self.ctx, 2, ["worktree=/wt/2"])
-        out = self.brief(2, "review")
+        with self.assertRaisesRegex(ValueError, "--agent"):
+            self.brief(2, "review")
+        out = self.brief(2, "review", agent="review-edge")
         self.assertNotIn("clientRequestId", out)
-        self.assertEqual(out["target"]["model"], "claude-haiku-5-5")
+        self.assertEqual((out["agent"], out["target"]["model"]), ("review-edge", "claude-haiku-5-5"))
         for needle in (
-            "/wt/2", "git diff origin/dev...HEAD", "`/kit-ai:review-bugbot`", "Severity | Location | Finding | Fix",
+            "/wt/2", "git diff origin/dev...HEAD", "`/kit-ai:review-edge`", "Severity | Location | Finding | Fix",
             "Kryterium ukończenia", "Nie edytuj plików", "Język wyjścia: pl",
         ):
             self.assertIn(needle, out["task"])
-        self.assertNotIn("review-security", out["task"])
-        night.set_fields(self.ctx, 2, ["size=L"])
-        self.assertIn("`/kit-ai:review-security`", self.brief(2, "review")["task"])
+        self.assertNotIn("review-bugbot", out["task"])
+        night.set_fields(self.ctx, 1, ["worktree=/wt/1"])
+        self.assertIn("`/kit-ai:review-bugbot`", self.brief(1, "review")["task"])
+        state = night.read_state(self.ctx)
+        state["tickets"]["2"]["reviews"].append({**state["tickets"]["2"]["reviews"][0], "agent": "open-code-review-delegate"})
+        state["tickets"]["1"]["reviews"] = []
+        night.write_state(self.ctx, state)
+        self.assertIn("`/open-code-review-delegate`", self.brief(2, "review", agent="open-code-review-delegate")["task"])
         with self.assertRaisesRegex(ValueError, "bez review"):
             self.brief(1, "review")
 
@@ -738,6 +808,16 @@ class BriefTest(NightTestCase):
             code = cli.main(["run", "brief", "--ctx", str(self.ctx), "--path", str(self.ws), "#1", "--role", "implement"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(buf.getvalue())["clientRequestId"], "issue-run-demo-2026-12-20-1")
+        night.set_fields(self.ctx, 2, ["worktree=/wt/2"])
+        buf = StringIO()
+        with redirect_stdout(buf):
+            cli.main(["run", "brief", "--ctx", str(self.ctx), "--path", str(self.ws), "#2", "--role", "review", "--agent", "review-edge"])
+        self.assertEqual(json.loads(buf.getvalue())["agent"], "review-edge")
+        buf = StringIO()
+        with redirect_stdout(buf):
+            cli.main(["run", "limit", "--ctx", str(self.ctx), "--path", str(self.ws), "#2", "--role", "review",
+                      "--agent", "review-edge", "--reason", "provider"])
+        self.assertEqual(json.loads(buf.getvalue())["verdict"], "needs-human")
 
 
 class GatesTest(unittest.TestCase):
