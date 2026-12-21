@@ -41,8 +41,29 @@ Wątek T3: <pole `link` z delegate_task; poza T3 → n/d>
 Wpływ: blokuje #X · nie blokuje #Y
 ```
 
+Etykiety: `gh issue edit <N> --remove-label ready-for-agent --add-label ready-for-human` (nazwy z
+`triage-labels.md` projektu, nie dosłownie); deny `server-guard:` → `needs-local`; brak danych → `needs-info`.
+
 ## 4. Nowe ekrany (raport)
 
 Zmergowany PR dodał plik w `routes-web` / `routes-mobile` (`.ai/project.md ## Ścieżki`) bez etykiety
 `design: *` (`gh api repos/<owner>/<repo>/pulls/<PR>/files --jq '.[] | select(.status=="added") | .filename'`) → linia w notatce ticketu (`kit-ai run set … note="nowy ekran <route>"`). Issue
 „zaprojektuj layout” zakłada człowiek po raporcie.
+
+## 5. Design-files push (merge)
+
+`.ai/design.json` istnieje, a PR zmienił pliki ścieżki `design-tokens` (`.ai/project.md ## Ścieżki`; brak
+klucza → n/d — brak `design-tokens` w ## Ścieżki) albo katalogów ścieżek z `assets` (`.ai/design.json`) →
+`kit-ai run set --ctx <CTX> #N design_push="<pliki>"`. Nowego issue nie zakładasz; `design-files push`
+uruchamia człowiek.
+
+## 6. `watch_pull_request` w T3
+
+T3 sprawdza obserwowany PR co ~2 min i budzi wątek przy padniętych checkach, zielonych wymaganych checkach,
+nowych komentarzach i review, konflikcie, merge albo zamknięciu. Obserwacja wygasa po 10 wybudzeniach samymi
+komentarzami albo 8 błędach odczytu; wtedy PR sprawdza tick nocy i woła `watch_pull_request` ponownie.
+
+## 7. Repo kita (`manifest.yaml` w root)
+
+PR dotykał `templates/` albo `src/guides/`: po merge przy czystym drzewie `git pull --ff-only origin <BASE>` i
+`kit-ai reload .`; błąd → wpis w raporcie, noc idzie dalej.
