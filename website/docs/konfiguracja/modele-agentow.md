@@ -33,7 +33,7 @@ Każdy wpis to `providerInstanceId`, `model` i `options`. Brak wpisu klienta alb
 
 ## Łańcuch zapasowy
 
-Tier może mieć listę wpisów zamiast jednego, np. modele kilku dostawców dostępnych przez opencode. Pierwszy wpis jest domyślny, a kolejne są zapasem: po porażce wykonawcy (limit, błąd providera, sesja bez hand-backu, utknięcie, model niedostępny w T3) noc przechodzi o jeden krok w dół, bez pytania. Zapas kontynuuje pracę w tym samym worktree i na tym samym branchu. Gdy łańcuch się skończył, `issue-run` pauzuje ticket do resetu limitu, a przy innym powodzie daje `needs-human` ([issue-run](../komendy/issue-run.md#porażka-wykonawcy)). `kit-ai run plan` pokazuje cały łańcuch.
+Tier może mieć listę wpisów zamiast jednego, np. modele kilku dostawców dostępnych przez opencode. Pierwszy wpis jest domyślny, a kolejne są zapasem: po porażce wykonawcy (limit, błąd providera, sesja bez hand-backu, utknięcie, model niedostępny w T3) noc przechodzi o jeden krok w dół, bez pytania. Zapas kontynuuje pracę w tym samym worktree i na tym samym branchu. Gdy łańcuch się skończył, `issue-run` pauzuje ticket do resetu limitu, a przy innym powodzie daje `needs-human` ([issue-run](../komendy/issue-run.md#porazka-wykonawcy)). `kit-ai run plan` pokazuje cały łańcuch.
 
 ```yaml title=".ai/project.profile.yaml"
 targets:
