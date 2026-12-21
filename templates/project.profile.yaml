@@ -43,9 +43,6 @@ integrations: []
 #       providerInstanceId: claudeAgent
 #       model: claude-haiku-5-5
 #       options: [{ id: effort, value: low }]
-#     takeover:                  # brak wpisu = kopia standard
-#       providerInstanceId: claudeAgent
-#       model: claude-sonnet-5-5
 #   codex:
 #     standard:
 #       providerInstanceId: codex

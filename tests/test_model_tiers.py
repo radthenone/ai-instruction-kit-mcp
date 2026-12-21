@@ -22,7 +22,6 @@ from model_tiers import (  # noqa: E402
     parse_target_chains,
     resolve_chain,
     resolve_target,
-    takeover_alias,
     template_tiers,
 )
 
@@ -142,12 +141,12 @@ class TestDefaultModelTiers(unittest.TestCase):
 
 
 class TestParseTargets(unittest.TestCase):
-    def test_reads_four_clients_with_four_tiers(self) -> None:
+    def test_reads_four_clients_with_three_tiers_and_skips_retired_takeover(self) -> None:
         targets, _ = parse_profile(FOUR_CLIENTS)
         self.assertEqual(set(targets), {"claude", "codex", "antigravity", "opencode"})
         for client in targets:
             with self.subTest(client=client):
-                self.assertEqual(set(targets[client]), {"light", "standard", "heavy", "takeover"})
+                self.assertEqual(set(targets[client]), {"light", "standard", "heavy"})
 
     def test_codex_entry_keeps_provider_model_and_options(self) -> None:
         targets, _ = parse_profile(FOUR_CLIENTS)
@@ -164,26 +163,13 @@ class TestParseTargets(unittest.TestCase):
         targets, _ = parse_profile(FOUR_CLIENTS)
         self.assertEqual(targets["claude"]["heavy"]["options"], [])
 
-    def test_takeover_without_entry_copies_standard_of_same_client(self) -> None:
-        text = "targets:\n  codex:\n    standard:\n      providerInstanceId: codex\n      model: gpt-5.5\n"
-        targets, _ = parse_profile(text)
-        self.assertEqual(targets["codex"]["takeover"], targets["codex"]["standard"])
-
-    def test_takeover_entry_keeps_its_own_full_shape(self) -> None:
+    def test_retired_takeover_is_skipped_not_copied(self) -> None:
         text = (
             "targets:\n  codex:\n    standard:\n      providerInstanceId: codex\n      model: gpt-5.5\n"
-            "    takeover:\n      providerInstanceId: codex\n      model: gpt-5.5-mini\n"
-            "      options: [{ id: reasoningEffort, value: low }]\n"
+            "  claude:\n    takeover:\n      providerInstanceId: claudeAgent\n      model: claude-haiku-5-5\n"
         )
         targets, _ = parse_profile(text)
-        self.assertEqual(
-            targets["codex"]["takeover"],
-            {
-                "providerInstanceId": "codex",
-                "model": "gpt-5.5-mini",
-                "options": [{"id": "reasoningEffort", "value": "low"}],
-            },
-        )
+        self.assertEqual(targets, {"codex": {"standard": targets["codex"]["standard"]}, "claude": {}})
 
     def test_quoted_option_id_and_value_are_read(self) -> None:
         targets, _ = parse_profile(
@@ -299,12 +285,11 @@ class TestParseTargets(unittest.TestCase):
         assert agents is not None
         self.assertEqual(agents["light"], ["git-start", "cleanup"])
 
-    def test_client_without_standard_or_takeover_is_error(self) -> None:
-        with self.assertRaises(ProfileError) as ctx:
-            parse_profile(
-                "targets:\n  claude:\n    heavy:\n      providerInstanceId: claudeAgent\n      model: claude-opus-5-5\n"
-            )
-        self.assertIn("takeover", str(ctx.exception))
+    def test_client_without_standard_is_valid(self) -> None:
+        targets, _ = parse_profile(
+            "targets:\n  claude:\n    heavy:\n      providerInstanceId: claudeAgent\n      model: claude-opus-5-5\n"
+        )
+        self.assertEqual(set(targets["claude"]), {"heavy"})
 
     def test_empty_agents_tier_is_error_but_explicit_list_is_kept(self) -> None:
         for raw in ('""', '",,,"', ""):
@@ -478,7 +463,7 @@ class TestParseTargets(unittest.TestCase):
         with self.assertRaises(ProfileError) as ctx:
             parse_profile("targets:\n  claude:\n    fast:\n      providerInstanceId: claudeAgent\n")
         self.assertIn("targets.claude.fast", str(ctx.exception))
-        self.assertIn("light, standard, heavy, takeover", str(ctx.exception))
+        self.assertIn("Dozwolone: light, standard, heavy.", str(ctx.exception))
 
     def test_list_at_tier_key_indent_gets_indent_hint(self) -> None:
         with self.assertRaises(ProfileError) as ctx:
@@ -782,30 +767,6 @@ class TestChainTemplatesAndDocs(unittest.TestCase):
             with self.subTest(page=page):
                 text = (self.DOCS / page).read_text(encoding="utf-8")
                 self.assertIn("- providerInstanceId:", text)
-
-
-class TestTakeoverAlias(unittest.TestCase):
-    def test_alias_is_derived_from_claude_model_id(self) -> None:
-        cases = {
-            "claude-haiku-5-5": "haiku",
-            "claude-sonnet-5-5": "sonnet",
-            "claude-opus-5-5": "opus",
-            "claude-fable-5-2": "fable",
-        }
-        for model, alias in cases.items():
-            with self.subTest(model=model):
-                self.assertEqual(takeover_alias(model), alias)
-
-    def test_alias_passes_through(self) -> None:
-        self.assertEqual(takeover_alias("haiku"), "haiku")
-
-    def test_missing_model_means_session_model(self) -> None:
-        self.assertIsNone(takeover_alias(None))
-
-    def test_unknown_model_id_means_session_model(self) -> None:
-        for model in ("gpt-5.5", "ollama/llama3:8b", "claude-unknown-family"):
-            with self.subTest(model=model):
-                self.assertIsNone(takeover_alias(model))
 
 
 class TestApplyModels(unittest.TestCase):

@@ -1267,8 +1267,8 @@ class TestCodeRabbitIntegration(unittest.TestCase):
         )
         profile = yaml.safe_load((KIT_ROOT / ".ai" / "project.profile.yaml").read_text(encoding="utf-8"))
         self.assertEqual(profile.get("integrations"), ["t3code"])
-        takeover_opts = profile["targets"]["antigravity"]["takeover"]["options"]
-        self.assertEqual(takeover_opts, [{"id": "thought_level", "value": "medium"}])
+        standard_opts = profile["targets"]["antigravity"]["standard"]["options"]
+        self.assertEqual(standard_opts, [{"id": "thought_level", "value": "medium"}])
 
 
 class TestIntegrationCardInstall(unittest.TestCase):
