@@ -25,7 +25,7 @@ from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys
 from guides.host_profile import get_host_profile
 from guides.issue_stats import GhRun, IssueInfo, _gh_run
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
-from guides.night_ctx import base_branch, render_night_ctx
+from guides.night_ctx import base_branch, derived_gates, gate_rules, profile_gate_rules, render_night_ctx
 from guides.resolver import PROFILE_REL_PATH, normalize_language
 from model_tiers import EXTERNAL_REVIEWERS, TIERS, parse_profile, parse_target_chains, resolve_chain
 
@@ -42,7 +42,8 @@ DEFAULT_SIZES: dict[str, dict[str, Any]] = {
 # Tier agenta review spoza `agents:` Profilu (np. skill zewnętrzny `open-code-review-delegate`).
 REVIEW_TIER_DEFAULT = "heavy"
 STATE_SKIP = ("ready-for-human", "needs-info", "needs-triage", "wontfix")
-NEVER_AUTO_MERGE = (
+# Ścieżki chronione bez bloku `merge.protected` w Profilu (#776); wpisy jednego repo idą do jego Profilu.
+DEFAULT_PROTECTED = (
     "**/auth/**",
     "**/acl/**",
     "**/permissions/**",
@@ -50,9 +51,13 @@ NEVER_AUTO_MERGE = (
     "**/stripe/**",
     "**/migrations/**",
     ".github/workflows/**",
-    "templates/shared/guards/**",
     ".env*",
 )
+# `review`: mocniejsze review i auto-merge; `human`: PR czeka na człowieka (ready-for-human).
+PROTECTED_MODES = ("review", "human")
+MERGE_FIELDS = ("protected", "protected_mode")
+PROTECTED_REVIEW = "review-security"
+PROTECTED_REVIEW_TIER = "heavy"
 BRANCH_TYPES = {
     "feature": "feat",
     "enhancement": "feat",
@@ -97,8 +102,6 @@ _RISKY_TITLE = re.compile(
 )
 _RISKY_PATH = re.compile(r"(^|/)(auth|acl|permissions|payments|stripe|migrations)/", re.IGNORECASE)
 _SMALL_TYPES = ("docs", "chore", "test", "style")
-_GATES_HEADER = re.compile(r"^##\s+Bramki po ścieżkach\s*$", re.IGNORECASE)
-_GATE_LINE = re.compile(r"^\s*[-*]\s+(?P<globs>`[^`]+`(?:\s*,\s*`[^`]+`)*)\s*:\s*`(?P<cmd>[^`]+)`")
 
 Clock = Callable[[], datetime]
 
@@ -405,6 +408,7 @@ def build_plan(
     base, base_reason = base_branch(workspace, overlay_text)
     profile, profile_text = _load_profile(workspace)
     routing = size_routing(profile)
+    protected_mode = merge_policy(profile)[1]
     try:
         chains = parse_target_chains(profile_text) if profile_text else {}
         agents = parse_profile(profile_text)[1] if profile_text else None
@@ -443,18 +447,24 @@ def build_plan(
             {"agent": agent, **(_resolve(chains, value, agent_tier.get(agent, REVIEW_TIER_DEFAULT), client, origin, "review") or {})}
             for agent in ([] if value == "none" else tiers["reviews"])
         ]
-        tickets.append(
-            {
-                "number": issue.number,
-                "title": issue.title,
-                "size": size,
-                "size_source": source,
-                "branch": branch_name(issue),
-                "implement": implement,
-                "reviews": reviews,
-                "blocked_by": sorted(num for num in blockers[issue.number] if num in listed),
+        ticket = {
+            "number": issue.number,
+            "title": issue.title,
+            "size": size,
+            "size_source": source,
+            "branch": branch_name(issue),
+            "implement": implement,
+            "reviews": reviews,
+            "blocked_by": sorted(num for num in blockers[issue.number] if num in listed),
+        }
+        if protected_mode == "review":
+            # Ścieżki chronione w diffie dokładają review-security na heavy także przy `review: none` (#776).
+            security = None if value == "none" else value
+            ticket["protected_review"] = {
+                "agent": PROTECTED_REVIEW,
+                **(_resolve(chains, security, PROTECTED_REVIEW_TIER, client, origin, "review") or {}),
             }
-        )
+        tickets.append(ticket)
     warnings = [
         f"#{issue.number}: etykieta `{label}` spoza S/M/L, pominięta"
         for issue in taken
@@ -466,6 +476,7 @@ def build_plan(
         "base_reason": base_reason,
         "host": host,
         "client": client,
+        "protected_mode": protected_mode,
         "tickets": tickets,
         "skipped": skipped,
         "warnings": warnings,
@@ -1083,7 +1094,10 @@ def _role_entry(ticket: dict[str, Any], role: str, agent: str | None = None) -> 
     """
     if role == "implement":
         return ticket.get("implement") or {}, "implement_fallback"
-    reviews = ticket.get("reviews") or []
+    reviews = list(ticket.get("reviews") or [])
+    # review-security z `kit-ai gates` (`required_reviews`) spoza zestawu rozmiaru: wpis z planu (#776).
+    if agent == PROTECTED_REVIEW and ticket.get("protected_review") and all(item.get("agent") != agent for item in reviews):
+        reviews.append(ticket["protected_review"])
     names = ", ".join(str(item.get("agent")) for item in reviews)
     if not reviews:
         raise ValueError(f"ticket #{ticket['number']} bez review")
@@ -1337,6 +1351,10 @@ def render_report(ctx: Path) -> str:
         if t.get("design_push")
     ]
     lines += ["", f"Design: wymaga design-files push: {', '.join(design) or 'brak'}"]
+    protected = [
+        f"#{num} {t.get('pr') or '(bez PR)'} — {t['protected']}" for num, t in state["tickets"].items() if t.get("protected")
+    ]
+    lines.append(f"Ścieżki chronione ({plan.get('protected_mode', 'review')}): {'; '.join(protected) or 'brak'}")
     if state.get("skipped"):
         lines += ["", "### Pominięte", ""]
         lines += [f"- #{item['number']} {item['title']} — {item['reason']}" for item in state["skipped"]]
@@ -1382,20 +1400,46 @@ def glob_match(glob: str, path: str) -> bool:
     return bool(_glob_regex(glob).match(path))
 
 
-def path_rules(overlay_text: str) -> list[tuple[list[str], str]]:
-    """Reguły z sekcji ``## Bramki po ścieżkach`` overlayu: ``- `glob`, `glob`: `komenda` ``."""
-    rules: list[tuple[list[str], str]] = []
-    inside = False
-    for line in overlay_text.splitlines():
-        if line.startswith("## "):
-            inside = bool(_GATES_HEADER.match(line))
-            continue
-        if not inside:
-            continue
-        match = _GATE_LINE.match(line)
-        if match:
-            rules.append((re.findall(r"`([^`]+)`", match.group("globs")), match.group("cmd").strip()))
-    return rules
+def merge_policy(profile: dict[str, Any]) -> tuple[list[str], str]:
+    """Ścieżki chronione i tryb z bloku ``merge:`` Profilu; bez bloku ``DEFAULT_PROTECTED`` i ``review``.
+
+    Args:
+        profile: Wczytany Profil.
+
+    Returns:
+        tuple: ``(globy, tryb)``; ``merge.protected`` zastępuje listę domyślną w całości.
+
+    Raises:
+        ValueError: Zły typ, pusty glob, nieznany tryb albo pole (komunikat z nazwą klucza).
+    """
+    block = profile.get("merge")
+    if block is None:
+        return list(DEFAULT_PROTECTED), PROTECTED_MODES[0]
+    if not isinstance(block, dict):
+        raise ValueError("merge: oczekiwano mapy z polami protected i protected_mode")
+    for key in block:
+        if key not in MERGE_FIELDS:
+            raise ValueError(f"merge.{key}: nieznane pole (protected, protected_mode)")
+    globs = block.get("protected", list(DEFAULT_PROTECTED))
+    if not isinstance(globs, list):
+        raise ValueError("merge.protected: oczekiwano listy globów")
+    for index, glob in enumerate(globs):
+        if not isinstance(glob, str) or not glob.strip():
+            raise ValueError(f"merge.protected[{index}]: pusty albo nietekstowy glob")
+    mode = block.get("protected_mode", PROTECTED_MODES[0])
+    if mode not in PROTECTED_MODES:
+        raise ValueError(f"merge.protected_mode: nieznany tryb {mode!r} (review, human)")
+    return [glob.strip() for glob in globs], mode
+
+
+def validate_gate_config(profile: dict[str, Any]) -> None:
+    """Walidacja bloków ``merge:`` i ``gates:`` Profilu (doctor przy ``kit-ai reload``).
+
+    Raises:
+        ValueError: Pierwszy błąd z nazwą klucza.
+    """
+    merge_policy(profile)
+    profile_gate_rules(profile)
 
 
 def changed_files(workspace: Path, base: str) -> list[str]:
@@ -1415,32 +1459,70 @@ def changed_files(workspace: Path, base: str) -> list[str]:
     return files
 
 
-def evaluate_gates(overlay_text: str, files: list[str], base: str) -> dict[str, Any]:
-    """Bramki dla listy plików: dopasowane komendy i decyzja o auto-merge."""
+def evaluate_gates(
+    files: list[str],
+    base: str,
+    *,
+    profile: dict[str, Any] | None = None,
+    overlay_text: str = "",
+    fallback: list[str] | tuple[str, ...] = (),
+) -> dict[str, Any]:
+    """Bramki dla listy plików: dopasowane komendy, ścieżki chronione i decyzja o auto-merge (#776).
+
+    Args:
+        files: Zmienione pliki repo.
+        base: Gałąź bazowa.
+        profile: Wczytany Profil (bloki ``merge:`` i ``gates:``).
+        overlay_text: Treść ``.ai/project.md`` (przestarzała sekcja bramek).
+        fallback: Bramki wyprowadzone z overlayu i CI na pusty ``gates:``.
+
+    Returns:
+        dict: ``checks``, ``gates_source``, ``warnings``, ``protected`` (pliki), ``protected_mode``,
+            ``required_reviews`` (``review-security`` przy trybie ``review``), ``auto_merge``, ``auto_merge_reason``.
+
+    Raises:
+        ValueError: Błędny blok ``merge:`` albo ``gates:`` Profilu.
+    """
+    profile = profile or {}
+    globs_protected, mode = merge_policy(profile)
+    rules, source, warnings = gate_rules(profile, overlay_text, list(fallback))
     checks = []
-    for globs, command in path_rules(overlay_text):
+    for globs, command in rules:
         hits = [path for path in files if any(glob_match(glob, path) for glob in globs)]
         if hits and all(check["command"] != command for check in checks):
             checks.append({"globs": globs, "command": command, "files": hits})
-    protected = sorted({path for path in files for glob in NEVER_AUTO_MERGE if glob_match(glob, path)})
+    protected = sorted({path for path in files for glob in globs_protected if glob_match(glob, path)})
+    human = bool(protected) and mode == "human"
     return {
         "base": base,
         "files": files,
         "checks": checks,
-        "auto_merge": not protected,
-        "auto_merge_reason": None if not protected else "ścieżki nigdy-auto-merge: " + ", ".join(protected),
+        "gates_source": source,
+        "warnings": warnings,
+        "protected": protected,
+        "protected_mode": mode,
+        "required_reviews": [PROTECTED_REVIEW] if protected and mode == "review" else [],
+        "auto_merge": not human,
+        "auto_merge_reason": "ścieżki chronione (merge.protected_mode: human): " + ", ".join(protected) if human else None,
     }
 
 
 def gates_for(workspace: Path, base: str | None = None) -> dict[str, Any]:
-    """Bramki dla bieżącego diffu repo."""
+    """Bramki dla bieżącego diffu repo z Profilu (``merge:``, ``gates:``)."""
     workspace = workspace.resolve()
     try:
         overlay_text = (workspace / ".ai" / "project.md").read_text(encoding="utf-8")
     except OSError:
         overlay_text = ""
     base = base or base_branch(workspace, overlay_text)[0]
-    return evaluate_gates(overlay_text, changed_files(workspace, base), base)
+    profile, _ = _load_profile(workspace)
+    return evaluate_gates(
+        changed_files(workspace, base),
+        base,
+        profile=profile,
+        overlay_text=overlay_text,
+        fallback=derived_gates(workspace, overlay_text),
+    )
 
 
 def run_gates(workspace: Path, result: dict[str, Any], *, out: Callable[[str], None] = print) -> int:
@@ -1458,11 +1540,18 @@ def run_gates(workspace: Path, result: dict[str, Any], *, out: Callable[[str], N
 def render_gates(result: dict[str, Any]) -> str:
     """Bramki w markdownie dla człowieka i agenta."""
     lines = [f"Baza: `{result['base']}` · zmienione pliki: {len(result['files'])}"]
+    lines += [f"Ostrzeżenie: {warning}" for warning in result.get("warnings") or []]
     if result["checks"]:
         lines += [f"- `{check['command']}` ← {', '.join(check['files'][:5])}" for check in result["checks"]]
     else:
         lines.append("- brak bramek po ścieżkach dla tego diffu")
-    lines.append(
-        "Auto-merge: tak" if result["auto_merge"] else f"Auto-merge: NIE — {result['auto_merge_reason']} (ready-for-human)"
-    )
+    if result.get("protected"):
+        lines.append(f"Ścieżki chronione ({result['protected_mode']}): {', '.join(result['protected'][:5])}")
+    if not result["auto_merge"]:
+        lines.append(f"Auto-merge: NIE — {result['auto_merge_reason']} (ready-for-human)")
+    elif result.get("required_reviews"):
+        reviews = ", ".join(result["required_reviews"])
+        lines.append(f"Auto-merge: tak, po {reviews} ({PROTECTED_REVIEW_TIER}) i Spec bez `niespełnione`")
+    else:
+        lines.append("Auto-merge: tak")
     return "\n".join(lines)

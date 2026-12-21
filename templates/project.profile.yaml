@@ -65,6 +65,20 @@ integrations: []
 # sizes:
 #   L: { reviews: [review-bugbot, review-edge, review-security] }
 
+# Ścieżki chronione i bramki po ścieżkach dla `kit-ai gates` i @KIT_CMD_PREFIX@issue-run (#776).
+# Brak `merge.protected` = lista domyślna (auth, acl, permissions, payments, stripe, migrations,
+# .github/workflows, .env*); wpis zastępuje ją w całości. protected_mode: review (domyślnie) —
+# review-security na heavy i Spec, potem auto-merge; human — PR czeka na człowieka (ready-for-human).
+# Pusty `gates:` = bramki wyprowadzone z `## Komendy` overlayu i CI, z ostrzeżeniem.
+# merge:
+#   protected:
+#     - "backend/src/apps/accounts/**"
+#     - "**/migrations/**"
+#   protected_mode: review
+# gates:
+#   - paths: ["backend/**/*.py"]
+#     run: "task lints:backend:ruff:check && task lints:backend:typecheck"
+
 # Git worktree (.ai/worktree.mjs) — konfiguracja Managed Worktree kita (ADR-0014).
 # Worktree jest opcjonalny. Brak sekcji = domyślne kopiowanie plików maszynowych
 # (konfiguracje MCP, .env itp.) i automatyczny overlay venv. Zapisz w Profilu tylko

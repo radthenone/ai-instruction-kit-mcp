@@ -23,7 +23,7 @@ Obie drogi używają tych samych komend, zasad i bramek.
 2. **Issue ma kryteria i rozmiar.** Sekcję `Kryterium ukończenia` i etykietę `size: S|M|L` nadaje `create-task`. Bez kryteriów agent nie startuje.
 3. **Rozmiar wybiera review, nie model.** Implementacja zawsze idzie na tierze `standard`. Review dostaje każdy rozmiar, a rozmiar wybiera zestaw agentów: S `review-bugbot`, M także `review-edge`, L także `/open-code-review-delegate`. Model agenta review to jego klasa w `agents:` Profilu.
 4. **Review nie produkuje issue.** Potwierdzone uwagi High i Medium poprawiasz w tym samym PR. Low i Minor lądują w opisie PR.
-5. **Bramki przed pushem.** `kit-ai gates --run` uruchamia sprawdzenia przypisane do zmienionych ścieżek (overlay `## Bramki po ścieżkach`). Dzięki temu CI nie wykrywa błędów dopiero po pushu.
+5. **Bramki przed pushem.** `kit-ai gates --run` uruchamia sprawdzenia przypisane do zmienionych ścieżek (blok `gates:` w Profilu). Dzięki temu CI nie wykrywa błędów dopiero po pushu.
 6. **Maks. 2 rundy poprawek** po review i 2 po CI. Potem decyduje człowiek, a nie kolejna runda.
 
 ## 1. Analiza: co jest do zrobienia
@@ -115,7 +115,7 @@ W T3 Code orkiestrator obsługuje każdy ticket tak samo:
 1. Deleguje ticket do świeżej sesji w osobnym worktree.
 2. Robi review według rozmiaru.
 3. Obserwuje PR (`watch_pull_request`).
-4. Merguje po zielonym CI, o ile `kit-ai gates` pozwala na auto-merge. Ścieżki auth, ACL, płatności, migracji, workflowów CI, guardów i `.env*` zawsze czekają na człowieka.
+4. Merguje po zielonym CI, o ile `kit-ai gates` pozwala na auto-merge. Ścieżki chronione (`merge.protected` w Profilu, domyślnie auth, ACL, płatności, migracje, workflowy CI i `.env*`) dostają dodatkowe `review-security` i merge idzie dalej; tylko przy `merge.protected_mode: human` PR czeka na człowieka.
 
 Co godzinę tick (`schedule_task`) sprawdza stan nocy i budzi wątek, który się zatrzymał. Komputer z T3 musi działać i nie usypiać do końca nocy.
 

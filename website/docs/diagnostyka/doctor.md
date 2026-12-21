@@ -41,6 +41,8 @@ doctor: INFO .ai/project.md — katalog `packages/ui/` z workspace'u nie jest op
 | `uncertain-migration` | ostrzeżenie | migracja pliku bez bloku projektu jest niepewna. Propozycja w polu `value` |
 | `missing-path-key` | ostrzeżenie | brak klucza w `## Ścieżki`, a domyślna ścieżka nie istnieje |
 | `missing-command` | ostrzeżenie | komenda `/nazwa` bez agenta, komendy ani skilla |
+| `invalid-gates-config` | ostrzeżenie | błędny blok `merge:` albo `gates:` w Profilu (komunikat z nazwą klucza) |
+| `deprecated-overlay-gates` | ostrzeżenie | overlay ma przestarzałą sekcję `## Bramki po ścieżkach`. Przenieś reguły do `gates:` w Profilu |
 | `undescribed-package` | info | pakiet workspace'u bez opisu w `.ai/project.md` |
 | `invalid-clients` | info | nieprawidłowe `clients:` w Profilu |
 | `path-candidates` | info | tylko z `--verbose`: ścieżka pasuje do kilku miejsc |

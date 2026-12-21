@@ -130,6 +130,26 @@ worktree:
             self.assertIn("opencode.json", resolved["copy"])
             self.assertIn(".mcp.json", resolved["copy"])
 
+    def test_doctor_validates_merge_and_gates_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / ".ai").mkdir()
+            profile = workspace / ".ai" / "project.profile.yaml"
+            profile.write_text("name: test\nmerge:\n  protected_mode: auto\n", encoding="utf-8")
+            (workspace / ".ai" / "project.md").write_text(
+                "# Overlay\n\n## Bramki po ścieżkach\n\n- `src/**`: `make lint`\n", encoding="utf-8"
+            )
+            report = run_doctor(workspace, KIT_ROOT, clients="claude")
+            found = {w.kind: w.message for w in report.warnings}
+            self.assertIn("merge.protected_mode", found["invalid-gates-config"])
+            self.assertIn("gates:", found["deprecated-overlay-gates"])
+
+            profile.write_text('name: test\ngates:\n  - paths: ["src/**"]\n    run: make lint\n', encoding="utf-8")
+            (workspace / ".ai" / "project.md").write_text("# Overlay\n", encoding="utf-8")
+            kinds = [w.kind for w in run_doctor(workspace, KIT_ROOT, clients="claude").warnings]
+            self.assertNotIn("invalid-gates-config", kinds)
+            self.assertNotIn("deprecated-overlay-gates", kinds)
+
     def test_doctor_validates_worktree_and_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp)

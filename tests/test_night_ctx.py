@@ -169,6 +169,20 @@ class NightCtxTest(unittest.TestCase):
         self.assertIn("Bramki szybkie: `make test-fast`", out)
         self.assertIn("overlay", out)
 
+    def test_header_gates_come_from_profile_like_kit_ai_gates(self) -> None:
+        from guides.night_ctx import render_night_ctx
+
+        _write_overlay(self.repo, commands=("Szybko: `make test-fast`",))
+        _write_profile(self.repo)
+        profile = self.repo / ".ai" / "project.profile.yaml"
+        profile.write_text(
+            profile.read_text(encoding="utf-8")
+            + 'gates:\n  - paths: ["src/**"]\n    run: "make lint"\n  - paths: ["tests/**"]\n    run: "make lint"\n',
+            encoding="utf-8",
+        )
+        out = render_night_ctx(self.repo, host="local")
+        self.assertIn("Bramki szybkie: `make lint` — źródło: Profil (`gates:`)", out)
+
     def test_quick_gates_merge_overlay_and_ci(self) -> None:
         _init_repo(self.repo)
         _write_overlay(self.repo, commands=("Szybko: `make test-fast`",))

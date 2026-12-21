@@ -44,6 +44,27 @@ integrations:
 | `targets`, `agents` | bloki | modele agentów. Zob. [Modele agentów](modele-agentow.md) |
 | `worktree` | blok | synchronizacja worktree. Zob. [Managed Worktree](../koncepcja/managed-worktree.md) |
 | `server` | blok | konfiguracja server guarda. Zob. [Server guard](../hosty/server-guard.md) |
+| `merge` | blok | ścieżki chronione (`protected`, lista globów) i tryb (`protected_mode`: `review` \| `human`) dla `kit-ai gates` i `issue-run`, zob. niżej |
+| `gates` | lista `{paths, run}` | bramki po ścieżkach przed pushem (`kit-ai gates --run`), zob. niżej |
+
+## Ścieżki chronione i bramki
+
+```yaml title=".ai/project.profile.yaml"
+merge:
+  protected:
+    - "backend/src/apps/accounts/**"
+    - "backend/src/core/services/allauth/**"
+    - "**/migrations/**"
+  protected_mode: review
+gates:
+  - paths: ["backend/**/*.py"]
+    run: "task lints:backend:ruff:check && task lints:backend:typecheck"
+```
+
+- `merge.protected` zastępuje listę domyślną w całości. Bez bloku obowiązuje: `**/auth/**`, `**/acl/**`, `**/permissions/**`, `**/payments/**`, `**/stripe/**`, `**/migrations/**`, `.github/workflows/**`, `.env*`. Ścieżki jednego repo (np. `templates/shared/guards/**` w repo kita) wpisujesz do jego Profilu.
+- `merge.protected_mode: review` (domyślnie): PR z plikami chronionymi dostaje dodatkowe `review-security` na tierze `heavy` i Spec bez `niespełnione`, potem merge idzie sam. `human`: PR czeka na człowieka z `ready-for-human`. W obu trybach raport nocy wymienia PR-y z plikami chronionymi.
+- `gates`: komenda `run` startuje, gdy zmieniony plik pasuje do któregoś globu z `paths`. Pusty `gates:` daje bramki wyprowadzone z `## Komendy` overlayu i kroków CI, z ostrzeżeniem.
+- Błędny typ, pusty glob, nieznany tryb albo pole: ostrzeżenie doctora `invalid-gates-config` po `kit-ai reload` i błąd `kit-ai gates`, oba z nazwą klucza.
 
 `targets` może mieć w tierze listę wpisów, czyli łańcuch zapasowy. Pierwszy wpis jest domyślny:
 
