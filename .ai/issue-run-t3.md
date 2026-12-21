@@ -69,7 +69,7 @@ Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>
 
 ## 4a. Merge po zielonym CI (tylko wątek główny)
 
-1. Bramki z procedury (`kit-ai gates --format json` w worktree ticketu: `auto_merge`, Spec bez `niespełnione`,
+1. Bramki z procedury (`kit-ai gates --ctx <CTX> --ticket N --format json` w worktree ticketu: `auto_merge`, Spec bez `niespełnione`,
    brak „bez merge” w celu). Nie przechodzi → needs-human albo PR otwarty; bez merge.
 2. Odczytaj PR tuż przed merge (`gh pr view <PR> --json headRefOid,mergeable,statusCheckRollup`) i merguj ten head:
    `gh pr merge <PR> --merge --match-head-commit <headRefOid>` (T3 też odrzuca merge, gdy head przesunął się od odczytu).

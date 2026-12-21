@@ -72,7 +72,8 @@ z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch ti
    (model, który faktycznie pracował; trafia do raportu).
 2. **Hand-back.** `needs-human` → sekcja needs-human. Puste `reviews` (`review: none`) → sesja sama otwiera PR
    (krok 4); inaczej hand-back `do-review` z branchem i worktree.
-3. **Review.** `status=review`; po jednej delegacji na agenta z `reviews`:
+3. **Review.** `status=review`; bramki (krok 5, zapisują `protected`): `required_reviews` dochodzą do `reviews`.
+   Po jednej delegacji na agenta z `reviews`:
    `kit-ai run brief --ctx <CTX> #N --role review --agent <agent>` (karta §1a): tabela findingów i wiersze Spec.
    Do sesji ticketu (`status=fixing`, `rounds+=1`) wracają tylko **potwierdzone High/Medium**; reszta do body PR.
    Maks. 2 rundy review: druga tylko na nowym diffie i tylko gdy pierwsza miała High/Medium. Po 2 rundach
@@ -81,8 +82,8 @@ z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch ti
    Obserwacja CI: T3 karta §4; poza T3 sesja ticketu. Czerwone CI → log do sesji ticketu (`rounds+=1`),
    maks. 2 rundy CI; potem needs-human.
 5. **Merge** po zielonym CI (T3 karta §4a), bramki:
-   - `kit-ai gates --base <BASE> --format json` w worktree ticketu: `auto_merge: false` → needs-human
-     z powodem (ścieżki nigdy-auto-merge), bez merge.
+   - `kit-ai gates --base <BASE> --ctx <CTX> --ticket N --format json` w worktree ticketu: `auto_merge: false` →
+     „brak review” → krok 3, inaczej needs-human (`protected_mode: human`), bez merge.
    - Wiersz Spec `niespełnione` → needs-human, bez merge.
    - Karty `.ai/integration-*.md` z sekcją „Bramka merge” → stosujesz ją przed merge.
    - „bez merge” w celu → PR zostaje otwarty, `status=pr`.
@@ -115,7 +116,7 @@ Powody: `limit` (429 / quota / „session limit”), `provider` (5xx, odrzucony 
 ## needs-human (zamknięta lista powodów)
 
 Auth/ACL/migracje/billing bez jasnej specyfikacji, brak sekcji kryteriów w issue, sprzeczność z ADR,
-wyczerpane rundy (2 review albo 2 CI), utknięcie, brak targetu, bramka nigdy-auto-merge, niespełniony Spec.
+wyczerpane rundy (2 review albo 2 CI), utknięcie, brak targetu, ścieżki chronione przy `protected_mode: human`, niespełniony Spec.
 Wtedy: branch wypchnięty, PR (jeśli jest) otwarty bez merge; komentarz na issue i zmiana etykiety
 `ready-for-agent` → `ready-for-human` wg `.ai/issue-run-reference.md` §3;
 `kit-ai run set --ctx <CTX> #N status=needs-human note="<powód>"`. Ticket z planu zależny od niego

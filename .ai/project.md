@@ -27,14 +27,6 @@ Brak — repo nie ma pary backend + klient. Źródło prawdy: `codegen:` w
 
 Brak Taskfile i Dockera.
 
-## Bramki po ścieżkach
-
-`kit-ai gates --run` uruchamia je przed pushem (#754). Czerwona bramka kopii albo snapshotu:
-`uv run kit-ai reload .`, potem `KIT_UPDATE_SNAPSHOT=1 uv run python -m unittest discover -s tests -p "test_reload_snapshot.py"` (tylko host `local`) i osobny commit `chore:`.
-
-- `templates/**`, `manifest.yaml`, `scripts/**`, `modules/**`, `instructions/**`: `uv run python -m unittest discover -s tests -p "test_reload_snapshot.py" && uv run python -m unittest discover -s tests -p "test_generated_artifacts.py"`
-- `src/**/*.py`, `tests/**/*.py`, `scripts/**/*.py`: `uv run --no-sync ruff check . && uv run --no-sync ty check`
-
 ## Lockfile (weryfikacja wersji)
 
 - `pyproject.toml`, `uv.lock`

@@ -500,8 +500,8 @@ class StateTest(NightTestCase):
         night.set_fields(ctx, 2, ["status=review", "worktree=/wt/2"])
         with self.assertRaisesRegex(ValueError, "--agent"):
             night.limit(ctx, 2, role="review")
-        with self.assertRaisesRegex(ValueError, "review-security"):
-            night.limit(ctx, 2, role="review", agent="review-security")
+        with self.assertRaisesRegex(ValueError, "review-tests"):
+            night.limit(ctx, 2, role="review", agent="review-tests")
         verdict = night.limit(ctx, 2, role="review", agent="review-edge", reason="provider")
         self.assertEqual((verdict["verdict"], verdict["target"]["model"]), ("fallback", "claude-haiku-5-5"))
         brief = lambda agent: night.brief(ctx, 2, "review", workspace=self.ws, agent=agent)  # noqa: E731
@@ -826,6 +826,12 @@ class GatesTest(unittest.TestCase):
         "- `templates/**`, `manifest.yaml`: `uv run python -m unittest tests.test_reload_snapshot`\n"
         "- `src/**/*.py`: `uv run ruff check src`\n\n## Inne\n- `docs/**`: `nie bramka`\n"
     )
+    # Te same reguły co w sekcji OVERLAY, zapisane blokiem `gates:` Profilu (#776).
+    GATES = [
+        {"paths": ["templates/**", "manifest.yaml"], "run": "uv run python -m unittest tests.test_reload_snapshot"},
+        {"paths": ["src/**/*.py"], "run": "uv run ruff check src"},
+    ]
+    FILES = ["templates/a.md", "src/guides/x.py", "docs/x.md"]
 
     def test_glob_match(self) -> None:
         self.assertTrue(night.glob_match("**/auth/**", "backend/auth/views.py"))
@@ -834,13 +840,106 @@ class GatesTest(unittest.TestCase):
         self.assertTrue(night.glob_match("src/**/*.py", "src/guides/night.py"))
         self.assertFalse(night.glob_match("src/*.py", "src/guides/night.py"))
 
-    def test_rules_only_from_section_and_auto_merge_block(self) -> None:
-        result = night.evaluate_gates(self.OVERLAY, ["templates/a.md", "docs/x.md"], "dev")
-        self.assertEqual([c["command"] for c in result["checks"]], ["uv run python -m unittest tests.test_reload_snapshot"])
+    def test_profile_gates_match_overlay_section_commands(self) -> None:
+        legacy = night.evaluate_gates(self.FILES, "dev", overlay_text=self.OVERLAY)
+        profile = night.evaluate_gates(self.FILES, "dev", profile={"gates": self.GATES}, overlay_text=self.OVERLAY)
+        commands = ["uv run python -m unittest tests.test_reload_snapshot", "uv run ruff check src"]
+        self.assertEqual([c["command"] for c in legacy["checks"]], commands)
+        self.assertEqual([c["command"] for c in profile["checks"]], commands)
+        self.assertEqual(profile["gates_source"], "profil")
+        self.assertEqual(profile["warnings"], [])
+
+    def test_overlay_section_gives_migration_warning(self) -> None:
+        result = night.evaluate_gates(self.FILES, "dev", overlay_text=self.OVERLAY)
+        self.assertEqual(result["gates_source"], "overlay")
+        self.assertTrue(any("gates:" in warning and "Bramki po ścieżkach" in warning for warning in result["warnings"]))
+
+    def test_empty_gates_fall_back_to_derived_with_warning(self) -> None:
+        result = night.evaluate_gates(["a.py"], "dev", profile={"gates": []}, fallback=["uv run ruff check ."])
+        self.assertEqual([c["command"] for c in result["checks"]], ["uv run ruff check ."])
+        self.assertEqual(result["gates_source"], "CI")
+        self.assertTrue(any("gates:" in warning for warning in result["warnings"]))
+        self.assertIn("gates:", night.render_gates(result))
+        empty = night.evaluate_gates(["a.py"], "dev")
+        self.assertEqual(empty["checks"], [])
+        self.assertTrue(empty["warnings"])
+
+    def test_default_protected_list_without_kit_guards(self) -> None:
+        globs, mode = night.merge_policy({})
+        self.assertEqual(mode, "review")
+        self.assertNotIn("templates/shared/guards/**", globs)
+        result = night.evaluate_gates([".github/workflows/ci.yml", "templates/shared/guards/git-guard.mjs"], "dev")
+        self.assertEqual(result["protected"], [".github/workflows/ci.yml"])
+
+    def test_profile_change_is_always_protected(self) -> None:
+        result = night.evaluate_gates([".ai/project.profile.yaml"], "dev", profile={"merge": {"protected": []}})
+        self.assertEqual(result["protected"], [".ai/project.profile.yaml"])
+
+    def test_changed_files_keeps_rename_source_and_fails_closed(self) -> None:
+        import subprocess
+
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp)
+            git = lambda *a: subprocess.run(["git", *a], cwd=repo, check=True, capture_output=True)  # noqa: E731
+            git("init", "-q")
+            git("config", "user.email", "t@example.com")
+            git("config", "user.name", "t")
+            (repo / "auth").mkdir()
+            (repo / "auth" / "x.py").write_text("x = 1\n" * 20, encoding="utf-8")
+            git("add", ".")
+            git("commit", "-qm", "init")
+            git("update-ref", "refs/remotes/origin/dev", "HEAD")
+            (repo / "core").mkdir()
+            git("mv", "auth/x.py", "core/x.py")
+            self.assertEqual(sorted(night.changed_files(repo, "dev")), ["auth/x.py", "core/x.py"])
+            with self.assertRaisesRegex(ValueError, "origin/brak"):
+                night.changed_files(repo, "brak")
+
+    def test_profile_protected_replaces_default_list(self) -> None:
+        profile = {"merge": {"protected": ["backend/src/apps/accounts/**", "backend/src/core/services/allauth/**"]}}
+        files = [
+            "backend/src/apps/accounts/models.py",
+            "frontend/web/src/components/auth/LoginForm.tsx",
+            "backend/src/apps/orders/migrations/0002_x.py",
+        ]
+        result = night.evaluate_gates(files, "dev", profile=profile)
+        self.assertEqual(result["protected"], ["backend/src/apps/accounts/models.py"])
+
+    def test_protected_mode_review_merges_after_security_review(self) -> None:
+        result = night.evaluate_gates([".github/workflows/ci.yml", "docs/x.md"], "dev")
         self.assertTrue(result["auto_merge"])
-        blocked = night.evaluate_gates(self.OVERLAY, [".github/workflows/ci.yml"], "dev")
+        self.assertEqual(result["protected_mode"], "review")
+        self.assertEqual(result["required_reviews"], ["review-security"])
+        self.assertIn("review-security", night.render_gates(result))
+        plain = night.evaluate_gates(["docs/x.md"], "dev")
+        self.assertEqual((plain["auto_merge"], plain["required_reviews"]), (True, []))
+
+    def test_protected_mode_human_blocks_auto_merge(self) -> None:
+        profile = {"merge": {"protected_mode": "human"}}
+        blocked = night.evaluate_gates([".github/workflows/ci.yml"], "dev", profile=profile)
         self.assertFalse(blocked["auto_merge"])
+        self.assertEqual(blocked["required_reviews"], [])
         self.assertIn(".github/workflows/ci.yml", blocked["auto_merge_reason"])
+        self.assertTrue(night.evaluate_gates(["docs/x.md"], "dev", profile=profile)["auto_merge"])
+
+    def test_invalid_blocks_name_the_key(self) -> None:
+        cases = {
+            "merge": {"merge": "x"},
+            "merge.when": {"merge": {"when": 1}},
+            "merge.protected": {"merge": {"protected": "a/**"}},
+            r"merge.protected\[1\]": {"merge": {"protected": ["a/**", " "]}},
+            "merge.protected_mode": {"merge": {"protected_mode": "auto"}},
+            "gates": {"gates": {"paths": ["a"]}},
+            r"gates\[0\].run": {"gates": [{"paths": ["a/**"]}]},
+            r"gates\[0\].paths": {"gates": [{"paths": [], "run": "x"}]},
+            r"gates\[0\].when": {"gates": [{"paths": ["a/**"], "run": "x", "when": "y"}]},
+            r"merge.protected\[0\]: glob": {"merge": {"protected": ["./backend/**"]}},
+            r"gates\[0\].paths: glob": {"gates": [{"paths": ["**/*.{py,md}"], "run": "x"}]},
+            r"gates\[1\].paths: glob": {"gates": [{"paths": ["a/**"], "run": "x"}, {"paths": ["src\\**"], "run": "y"}]},
+        }
+        for key, profile in cases.items():
+            with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
+                night.validate_gate_config(profile)
 
     def test_run_gates_stops_at_first_failure(self) -> None:
         result = {"checks": [{"command": "exit 3", "files": []}, {"command": "exit 0", "files": []}]}
@@ -849,6 +948,50 @@ class GatesTest(unittest.TestCase):
             self.assertEqual(night.run_gates(Path("."), result, out=lines.append), 1)
         self.assertEqual(run.call_count, 1)
         self.assertIn("BRAMKA CZERWONA", lines[-1])
+
+
+class ProtectedReviewTest(NightTestCase):
+    def test_plan_keeps_security_review_on_heavy_for_review_mode(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: S"])])
+        ticket = self.plan(gh, [1])["tickets"][0]
+        self.assertEqual(ticket["protected_review"]["agent"], "review-security")
+        self.assertEqual(ticket["protected_review"]["target"]["model"], "claude-opus-5-5")
+        light = self.plan(gh, [1], review="claude.light")["tickets"][0]
+        self.assertEqual(light["protected_review"]["target"]["model"], "claude-opus-5-5")
+        profile = self.ws / ".ai" / "project.profile.yaml"
+        profile.write_text(PROFILE + "merge:\n  protected_mode: human\n", encoding="utf-8")
+        self.assertNotIn("protected_review", self.plan(gh, [1])["tickets"][0])
+
+    def test_security_review_brief_and_report_list_protected_files(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 1, ["worktree=/wt/1", "pr=https://x/pull/9"])
+        with self.assertRaisesRegex(ValueError, "review-security"):
+            night.brief(ctx, 1, "review", workspace=self.ws, agent="review-security")
+        night.set_fields(ctx, 1, ["protected=.github/workflows/ci.yml"])
+        out = night.brief(ctx, 1, "review", workspace=self.ws, agent="review-security")
+        self.assertEqual(out["agent"], "review-security")
+        self.assertEqual(out["target"]["model"], "claude-opus-5-5")
+        self.assertIn("review-security", night.read_state(ctx)["tickets"]["1"]["reviewed"])
+        report = night.render_report(ctx)
+        self.assertIn("Ścieżki chronione (review): #1 https://x/pull/9 — .github/workflows/ci.yml", report)
+
+    def test_gates_with_ctx_record_protected_and_wait_for_review(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 1, ["worktree=/wt/1"])
+        files = [".github/workflows/ci.yml"]
+        with mock.patch.object(night, "changed_files", return_value=files):
+            first = night.gates_for(self.ws, "dev", ctx=ctx, number=1)
+            self.assertEqual((first["auto_merge"], first["auto_merge_reason"]), (False, "brak review: review-security"))
+            self.assertEqual(night.read_state(ctx)["tickets"]["1"]["protected"], ".github/workflows/ci.yml")
+            night.brief(ctx, 1, "review", workspace=self.ws, agent="review-security")
+            self.assertTrue(night.gates_for(self.ws, "dev", ctx=ctx, number=1)["auto_merge"])
+            self.assertTrue(night.gates_for(self.ws, "dev")["auto_merge"])
+
+    def test_report_names_human_mode(self) -> None:
+        profile = self.ws / ".ai" / "project.profile.yaml"
+        profile.write_text(PROFILE + "merge:\n  protected_mode: human\n", encoding="utf-8")
+        ctx = Path(self.start()["ctx"])
+        self.assertIn("Ścieżki chronione (human): brak", night.render_report(ctx))
 
 
 if __name__ == "__main__":

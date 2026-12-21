@@ -46,7 +46,9 @@ from guides.agent_classes import MATCHER_KEY, procedure_agents
 from guides.bugbot_md import overlay_paths as overlay_path_keys
 from guides import kit_copies
 from guides.clients import expand_clients, parse_clients
+from guides.issue_run import validate_gate_config
 from guides.kit_status import STAMP_REL_PATH
+from guides.night_ctx import GATES_MIGRATION, path_rules
 from guides.worktree import (
     check_worktree_drift,
     check_worktree_hook,
@@ -1405,11 +1407,24 @@ def run_doctor(
                 )
 
     findings.extend(_package_infos(workspace, overlay_text, overlay_paths))
+    if path_rules(overlay_text):
+        findings.append(Finding("warning", ".ai/project.md", None, GATES_MIGRATION, "deprecated-overlay-gates"))
 
     profile_path = workspace / ".ai" / "project.profile.yaml"
     if profile_path.is_file():
         profile_content = _read(profile_path)
         has_worktree = any(line.strip() == "worktree:" for line in profile_content.splitlines())
+        try:
+            profile_data = yaml.safe_load(profile_content)
+        except yaml.YAMLError:
+            profile_data = None
+        if isinstance(profile_data, dict):
+            try:
+                validate_gate_config(profile_data)
+            except ValueError as err:
+                findings.append(
+                    Finding("warning", ".ai/project.profile.yaml", None, f"Profil: {err}", "invalid-gates-config")
+                )
         parsed_wt = parse_worktree_section(profile_content)
         for warning in parsed_wt.get("warnings", []):
             findings.append(

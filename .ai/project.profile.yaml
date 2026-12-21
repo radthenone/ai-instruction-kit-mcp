@@ -19,6 +19,29 @@ server:
 overlays:
   - .ai/project.md
 
+# Ścieżki chronione (#776): lista domyślna kita + guardy, które obowiązują tylko w repo kita.
+merge:
+  protected:
+    - "**/auth/**"
+    - "**/acl/**"
+    - "**/permissions/**"
+    - "**/payments/**"
+    - "**/stripe/**"
+    - "**/migrations/**"
+    - ".github/workflows/**"
+    - "templates/shared/guards/**"
+    - ".env*"
+  protected_mode: review
+
+# Bramki po ścieżkach: `kit-ai gates --run` przed pushem (#754, #776). Czerwona bramka kopii albo
+# snapshotu: `uv run kit-ai reload .`, potem `KIT_UPDATE_SNAPSHOT=1 uv run python -m unittest discover
+# -s tests -p "test_reload_snapshot.py"` (tylko host `local`) i osobny commit `chore:`.
+gates:
+  - paths: ["templates/**", "manifest.yaml", "scripts/**", "modules/**", "instructions/**"]
+    run: 'uv run python -m unittest discover -s tests -p "test_reload_snapshot.py" && uv run python -m unittest discover -s tests -p "test_generated_artifacts.py"'
+  - paths: ["src/**/*.py", "tests/**/*.py", "scripts/**/*.py"]
+    run: "uv run --no-sync ruff check . && uv run --no-sync ty check"
+
 agents:
   light: cleanup,git-check,git-commit,git-end,git-start,headless,issue-stats,pr-stats
   standard: create-skill,create-task,kit-project-begin,kit-project-edit,night-run,subagent-backend,subagent-frontend,teacher-agent,teacher-architecture,teacher-backend,teacher-frontend,review-council,design-link,design-audit,design-spec,design-files,wave-run,issue-run,issue-run-ticket,review-bugbot,review-edge
