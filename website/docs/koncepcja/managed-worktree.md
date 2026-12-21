@@ -6,6 +6,7 @@ Zwykły `git worktree add` tworzy katalog bez plików, których nie ma w gicie: 
 
 ```bash title="Git Bash · bash"
 node .ai/worktree.mjs add ../moja-appka-feat --detach <commit>   # nowy worktree z synchronizacją
+node .ai/worktree.mjs index                                       # sam indeks codegraph w bieżącym worktree
 node .ai/worktree.mjs remove ../moja-appka-feat                   # sprzątanie
 ```
 
@@ -30,6 +31,12 @@ worktree:
 ## Automatyczna synchronizacja
 
 `kit-ai install` i `kit-ai reload` dopisują blok kita do hooka gita `post-checkout`. Każdy nowy worktree, także zakładany z terminala, Orci albo przez agenta, dostaje `copy`, `link` i overlay venv. Cudzy hook zostaje. Pole `setup:` uruchamia się tylko przy `node .ai/worktree.mjs add`.
+
+## Indeks codegraph
+
+Gdy `codegraph` jest w `PATH`, `add`, `sync` i `index` budują indeks w worktree: bez katalogu `.codegraph/` uruchamiają `codegraph init`, a przy istniejącym `codegraph sync`. Dzięki temu agent szuka kodu przez `codegraph_search` i `codegraph_context`, a nie zgaduje nazw Grepem. Wynik trafia do linii `[worktree] codegraph:`. Brak CLI albo błąd indeksowania nie przerywa komendy, tylko kończy się wpisem `pominięty` albo `błąd`. Zmienna `KIT_WORKTREE_CODEGRAPH=0` wyłącza ten krok.
+
+Gdy repo nie ignoruje `.codegraph/` w `.gitignore`, skrypt dopisuje wpis do lokalnego `.git/info/exclude`, więc `git status` zostaje czysty. `remove` usuwa worktree razem z indeksem.
 
 ## Python: overlay venv
 

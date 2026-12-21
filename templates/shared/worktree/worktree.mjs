@@ -8,6 +8,7 @@
  *   sync [<ścieżka>]
  *   remove <ścieżka> [--force]
  *   prune [--base <ref>]
+ *   index [<ścieżka>]
  *
  * Format wyjścia: linie `[worktree] key: value`.
  * Kody wyjścia: 0 = OK, 1 = błąd setup: (worktree zostaje), 2 = błędne wywołanie.
@@ -453,6 +454,44 @@ function checkLockfileDrift(mainRoot, wtPath, warnings) {
   }
 }
 
+function onPath(name) {
+  const exts = process.platform === "win32" ? (process.env.PATHEXT || ".EXE;.CMD;.BAT").split(";") : [""];
+  return (process.env.PATH || "")
+    .split(path.delimiter)
+    .some((dir) => dir && exts.some((ext) => fs.existsSync(path.join(dir, name + ext))));
+}
+
+// Indeks codegraph (#784): brak `.codegraph/` → init, jest → sync. Błąd nie przerywa komendy;
+// KIT_WORKTREE_CODEGRAPH=0 wyłącza krok. Zwraca opis wyniku do linii `[worktree] codegraph:`.
+function indexCodegraph(wtPath) {
+  if (process.env.KIT_WORKTREE_CODEGRAPH === "0") return "pominięty — KIT_WORKTREE_CODEGRAPH=0";
+  if (!onPath("codegraph")) return "pominięty — brak codegraph w PATH";
+  // `.codegraph/.gitignore` od codegraph odsłania sam siebie (`!.gitignore`): bez wpisu w ignore
+  // drzewo pokazuje `?? .codegraph/`, więc dopisujemy go do wspólnego info/exclude (nie do commitu).
+  if (gitTry(["check-ignore", "-q", ".codegraph/"], wtPath) === null) {
+    const exclude = path.resolve(wtPath, git(["rev-parse", "--git-path", "info/exclude"], wtPath));
+    fs.mkdirSync(path.dirname(exclude), { recursive: true });
+    const prev = fs.existsSync(exclude) ? fs.readFileSync(exclude, "utf8") : "";
+    fs.appendFileSync(exclude, (prev && !prev.endsWith("\n") ? "\n" : "") + ".codegraph/\n", "utf8");
+  }
+  const mode = fs.existsSync(path.join(wtPath, ".codegraph")) ? "sync" : "init";
+  const started = Date.now();
+  // Stała komenda w cwd worktree (bez ścieżki w argumentach); powłoka, bo na Windows to shim `.cmd`.
+  const res = spawnSync(mode === "init" ? "codegraph init -y ." : "codegraph sync .", {
+    shell: true,
+    cwd: wtPath,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 600_000,
+  });
+  if (res.error || res.status !== 0) {
+    const why = res.error ? res.error.code || res.error.message : `kod ${res.status}`;
+    const last = `${res.stderr || ""}${res.stdout || ""}`.trim().split(/\r?\n/).pop() || "";
+    return `błąd ${mode} (${why})${last ? ` — ${last}` : ""}`;
+  }
+  return `${mode} (${((Date.now() - started) / 1000).toFixed(1)}s)`;
+}
+
 function cmdAdd(args) {
   const plain = args.includes("--plain");
   const filtered = args.filter((a) => a !== "--plain");
@@ -545,6 +584,7 @@ function cmdAdd(args) {
   console.log(`[worktree] venv: ${venvType}`);
 
   checkLockfileDrift(mainRoot, targetPath, warnings);
+  console.log(`[worktree] codegraph: ${indexCodegraph(targetPath)}`);
 
   for (const w of warnings) {
     console.log(`[worktree] ${w}`);
@@ -587,6 +627,7 @@ function cmdSync(args) {
   console.log(`[worktree] venv: ${venvType}`);
 
   checkLockfileDrift(mainRoot, targetPath, warnings);
+  console.log(`[worktree] codegraph: ${indexCodegraph(targetPath)}`);
 
   for (const w of warnings) {
     console.log(`[worktree] ${w}`);
@@ -628,6 +669,14 @@ function cmdRemove(args) {
   git(["worktree", "remove", ...(force ? ["--force"] : []), targetPath], mainRoot);
   gitTry(["worktree", "prune"], mainRoot);
   console.log(`[worktree] removed: ${targetPath}`);
+  process.exit(0);
+}
+
+// Sam indeks codegraph, np. w worktree z T3, które nie przechodzi przez add/sync (#784).
+function cmdIndex(args) {
+  const targetPath = path.resolve(process.cwd(), args[0] || ".");
+  console.log(`[worktree] path: ${targetPath}`);
+  console.log(`[worktree] codegraph: ${indexCodegraph(targetPath)}`);
   process.exit(0);
 }
 
@@ -692,7 +741,10 @@ switch (cmd) {
   case "prune":
     cmdPrune(rest);
     break;
+  case "index":
+    cmdIndex(rest);
+    break;
   default:
-    console.error("Nieznana komenda. Dozwolone: add, sync, remove, prune");
+    console.error("Nieznana komenda. Dozwolone: add, sync, remove, prune, index");
     process.exit(2);
 }
