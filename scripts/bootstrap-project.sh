@@ -982,6 +982,8 @@ install_claude() {
   copy_prefixed claude "$SHARED_GUARDS/retro-session-end.mjs" "$TARGET/.claude/hooks/retro-session-end.mjs"
   # Blokada narzędzi zdalnej sesji dla subagentów (#403): przestrzeń istnieje tylko w Claude Code.
   copy_prefixed claude "$SHARED_GUARDS/subagent-remote-guard.mjs" "$TARGET/.claude/hooks/subagent-remote-guard.mjs"
+  # Odczyt dużego pliku bez zakresu (#785): Read istnieje jako osobne narzędzie tylko tu.
+  copy_prefixed claude "$SHARED_GUARDS/read-range-guard.mjs" "$TARGET/.claude/hooks/read-range-guard.mjs"
   # Przypomnienie języka (#248, #356): hook UserPromptSubmit dla każdego języka (ADR 0010).
   cp "$KIT_ROOT/templates/claude/language-reminder.mjs" "$TARGET/.claude/hooks/language-reminder.mjs"
   SETTINGS_TEMPLATE="$(mktemp)"

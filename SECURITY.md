@@ -26,7 +26,7 @@ OpenCode itd.), a nie sandboxem ani kontrolą dostępu serwera:
 | `git-guard.mjs` | destrukcyjne operacje gita: `reset --hard`, `clean -f`, force-push i push na `main`/`master`/`dev`, `branch -D`, `checkout .`, szerokie `rm -rf`, mutacje w katalogach systemowych | nie chroni przed poprawnie sformatowanymi, ale szkodliwymi poleceniami dopuszczonymi przez reguły; nie jest zamiennikiem review kodu |
 | `sensitive-files-guard.mjs` | odczyt/zapis plików sekretów (klucze, `.env`, credenciale) oraz ręczną edycję lockfile'ów | nie wykryje sekretu wpisanego w inny plik ani nie zastąpi skanera sekretów w CI |
 | `server-guard.mjs` (tylko host VPS) | kontenery, instalację pakietów i buildy poza lockfile-only poza dozwolonymi wrapperami projektu | aktywny tylko przy profilu hosta `vps`; lokalnie nie ogranicza komend |
-| `bash-guard.mjs`, `linters-guard.mjs`, `rtk-check.mjs` | wymuszają właściwą powłokę (Git Bash na Windows), uruchamiają format+lint po edycji, przypominają o `rtk init -g` | to guardy higieny pracy agenta, nie granica bezpieczeństwa |
+| `bash-guard.mjs`, `linters-guard.mjs`, `rtk-check.mjs`, `read-range-guard.mjs` | wymuszają właściwą powłokę (Git Bash na Windows), uruchamiają format+lint po edycji, przypominają o `rtk init -g`, blokują odczyt dużego pliku bez zakresu | to guardy higieny pracy agenta, nie granica bezpieczeństwa |
 
 ## Model zagrożeń i granice
 
