@@ -23,6 +23,9 @@ needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGEN
    Zlecenie z linią `Kontynuacja: worktree <ścieżka>` (zapas po porażce poprzedniej sesji): wszystkie komendy
    w tym worktree, na stojącym tam branchu; WIP to praca poprzedniej sesji (nie needs-human): testy, commit WIP,
    dalej od pierwszego niespełnionego kroku.
+   Na końcu kroku indeks codegraph: `node .ai/worktree.mjs index > <CTX>/codegraph-<N>.log 2>&1` (brak
+   `.codegraph/` → init, jest → sync). `pominięty`/`błąd` w logu → wpis w hand-backu, dalej bez codegraph
+   (nie needs-human). Z indeksem kod szukasz `codegraph_search`/`codegraph_context`, nie zgadujesz Grepem.
 2. **Specyfikacja:** `gh issue view <N> --comments` (body + komentarz `AGENT-BRIEF`). Brak sekcji `Kryterium ukończenia`
    / `Kryteria akceptacji` → needs-human przed kodem. Frontend z `docs/design/<N>.md` w drzewie → layout
    wyłącznie według tego pliku.

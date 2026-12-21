@@ -33,7 +33,8 @@ def setUpModule() -> None:
     """Doctor czyta pluginy z pustego CLAUDE_HOME, nie z prawdziwego ~/.claude (#316)."""
     tmp = tempfile.TemporaryDirectory()
     unittest.addModuleCleanup(tmp.cleanup)
-    patcher = mock.patch.dict(os.environ, {"CLAUDE_HOME": tmp.name})
+    # Prawdziwy codegraph z PATH nie indeksuje repo testowych; TestWorktreeCodegraph zdejmuje flagę (#784).
+    patcher = mock.patch.dict(os.environ, {"CLAUDE_HOME": tmp.name, "KIT_WORKTREE_CODEGRAPH": "0"})
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
 
@@ -853,3 +854,85 @@ class TestOrcaWorktreeConfig(unittest.TestCase):
         self.assertEqual(setup_cmd.strip(), "node .ai/worktree.mjs sync .")
         # Orca odpala komendę w katalogu worktree, więc skrypt musi być trackowany pod tą ścieżką.
         self.assertTrue((KIT_ROOT / ".ai" / "worktree.mjs").is_file())
+
+
+_FAKE_CODEGRAPH_SH = """#!/bin/sh
+echo "$@" >> "$FAKE_CG_LOG"
+if [ "$1" = init ]; then mkdir -p .codegraph && printf '*\\n!.gitignore\\n' > .codegraph/.gitignore; fi
+exit "${FAKE_CG_EXIT:-0}"
+"""
+
+_FAKE_CODEGRAPH_CMD = """@echo off
+echo %* >> "%FAKE_CG_LOG%"
+if "%1"=="init" ( mkdir .codegraph 2>nul & (echo *& echo !.gitignore) > .codegraph\\.gitignore )
+exit /b %FAKE_CG_EXIT%
+"""
+
+
+class TestWorktreeCodegraph(unittest.TestCase):
+    """Indeks codegraph w worktree (#784): brak indeksu → init, jest → sync, brak CLI → pominięcie."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        _init_git_repo(self.repo)
+        _write_config(self.repo, {"copy": [], "link": [], "setup": [], "venv": "none"})
+        self.log = self.root / "cg.log"
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        (self.bin / "codegraph.cmd").write_text(_FAKE_CODEGRAPH_CMD, encoding="utf-8")
+        script = self.bin / "codegraph"
+        script.write_text(_FAKE_CODEGRAPH_SH, encoding="utf-8")
+        script.chmod(0o755)
+        self.env = {k: v for k, v in os.environ.items() if k != "KIT_WORKTREE_CODEGRAPH"}
+        self.env.update({"FAKE_CG_LOG": str(self.log), "FAKE_CG_EXIT": "0"})
+        self.env["PATH"] = str(self.bin) + os.pathsep + os.environ["PATH"]
+
+    def _run(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [NODE, str(WRAPPER), *args], cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
+            env=env or self.env,
+        )
+
+    def test_add_inits_then_sync_syncs_and_remove_drops_index(self) -> None:
+        wt = self.repo / ".worktrees" / "cg-wt"
+        res = self._run("add", str(wt), "feat-cg")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: init", res.stdout)
+        self.assertTrue((wt / ".codegraph").is_dir())
+        # Repo bez `.codegraph/` w .gitignore: indeks nie brudzi drzewa (warunek kroku 1 ticketu).
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=wt, capture_output=True, text=True)
+        self.assertEqual(status.stdout.strip(), "")
+
+        res_sync = self._run("sync", str(wt))
+        self.assertEqual(res_sync.returncode, 0, res_sync.stdout + res_sync.stderr)
+        self.assertIn("[worktree] codegraph: sync", res_sync.stdout)
+        self.assertEqual([line.split()[0] for line in self.log.read_text().splitlines()], ["init", "sync"])
+
+        res_rm = self._run("remove", str(wt))
+        self.assertEqual(res_rm.returncode, 0, res_rm.stdout + res_rm.stderr)
+        self.assertFalse(wt.exists())
+
+    def test_index_without_cli_is_skipped(self) -> None:
+        git_dir = os.path.dirname(shutil.which("git") or "git")
+        env = {**self.env, "PATH": git_dir}
+        res = self._run("index", ".", env=env)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: pominięty — brak codegraph w PATH", res.stdout)
+        self.assertFalse((self.repo / ".codegraph").exists())
+
+    def test_index_failure_does_not_fail_command(self) -> None:
+        res = self._run("index", ".", env={**self.env, "FAKE_CG_EXIT": "3"})
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: błąd init (kod 3)", res.stdout)
+
+    def test_index_outside_git_skips_without_crash(self) -> None:
+        plain = self.root / "plain"
+        plain.mkdir()
+        res = self._run("index", str(plain))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: błąd info/exclude", res.stdout)
+        self.assertFalse((plain / ".codegraph").exists())
