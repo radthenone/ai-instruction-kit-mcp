@@ -74,6 +74,19 @@ class NightTestCase(unittest.TestCase):
             self.ws, numbers, host=kwargs.pop("host", "local"), gh_run=gh, design_spec=kwargs.pop("spec", lambda *_: None), **kwargs
         )
 
+    def start(self, **kwargs) -> dict:
+        gh = FakeGh([_issue(1, labels=["size: S"]), _issue(2, labels=["size: M"])])
+        defaults: dict[str, Any] = {
+            "root": self.root / "cache",
+            "clock": lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
+            "header_fn": lambda _ws: "# Kontekst nocy",
+            "plan_fn": lambda ws, nums, **kw: night.build_plan(
+                ws, nums, host="local", gh_run=gh, design_spec=lambda *_: None, **kw
+            ),
+        }
+        defaults.update(kwargs)
+        return night.start_night(self.ws, [1, 2], **defaults)
+
 
 class SizeTest(unittest.TestCase):
     def test_label_wins_over_heuristic(self) -> None:
@@ -177,19 +190,6 @@ class PlanTest(NightTestCase):
 
 
 class StateTest(NightTestCase):
-    def start(self, **kwargs) -> dict:
-        gh = FakeGh([_issue(1, labels=["size: S"]), _issue(2, labels=["size: M"])])
-        defaults: dict[str, Any] = {
-            "root": self.root / "cache",
-            "clock": lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
-            "header_fn": lambda _ws: "# Kontekst nocy",
-            "plan_fn": lambda ws, nums, **kw: night.build_plan(
-                ws, nums, host="local", gh_run=gh, design_spec=lambda *_: None, **kw
-            ),
-        }
-        defaults.update(kwargs)
-        return night.start_night(self.ws, [1, 2], **defaults)
-
     def test_start_writes_state_and_resume_keeps_it(self) -> None:
         first = self.start()
         ctx = Path(first["ctx"])
@@ -306,7 +306,9 @@ class StateTest(NightTestCase):
         self.assertEqual((verdict["verdict"], verdict["index"]), ("fallback", 1))
         self.assertEqual(verdict["target"]["options"], [{"id": "effort", "value": "max"}])
         self.assertEqual(night.read_state(ctx)["tickets"]["1"]["status"], "working")
-        self.assertEqual(night.limit(ctx, 1)["verdict"], "paused")
+        # Zegar przed sufitem nocy: realny czas po 2026-12-21T06:00Z dawał halt zamiast pauzy.
+        clock = lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC)  # noqa: E731
+        self.assertEqual(night.limit(ctx, 1, clock=clock)["verdict"], "paused")
 
     def test_tick_resumes_after_until_and_halts_past_pause_ceiling(self) -> None:
         ctx = Path(self.start(max_pauses=1)["ctx"])
@@ -366,6 +368,124 @@ class StateTest(NightTestCase):
         self.assertIn("Wznowienie: ręczne", night.render_report(ctx))
         night.set_fields(ctx, None, ["tick=st-1"])
         self.assertNotIn("Wznowienie: ręczne", night.render_report(ctx))
+
+
+# Zlecenie sesji ticketu dosłownie z karty `issue-run.md` sprzed #799: `brief` ma dawać ten sam tekst.
+ORDER = """Ticket #{n}, baza {base}, CTX {ctx}, branch {branch}, rozmiar {size}
+Review: {review}
+Handoffy blokujących: {handoffs}
+Polecenia z celu: {goal}
+Język wyjścia: {lang}"""
+
+
+class BriefTest(NightTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.ctx = Path(self.start(impl="claude.heavy")["ctx"])
+
+    def brief(self, number: int | None, role: str, **kwargs) -> dict:
+        return night.brief(self.ctx, number, role, workspace=self.ws, **kwargs)
+
+    def test_implement_brief_keeps_order_text_and_t3_fields(self) -> None:
+        ticket = night.read_state(self.ctx)["tickets"]["2"]
+        out = self.brief(2, "implement")
+        self.assertEqual(out["title"], ticket["branch"])
+        self.assertEqual(out["clientRequestId"], "issue-run-demo-2026-12-20-2")
+        self.assertEqual(
+            out["target"],
+            {"providerInstanceId": "claudeAgent", "model": "claude-opus-5-5", "options": {"effort": "medium"}},
+        )
+        self.assertEqual(out["alias"], "opus")
+        expected = ORDER.format(
+            n=2, base="dev", ctx=self.ctx, branch=ticket["branch"], size="M",
+            review="przez orkiestratora", handoffs="brak", goal="brak", lang="pl",
+        )
+        self.assertTrue(out["task"].startswith("Wykonaj procedurę `issue-run-ticket`"))
+        self.assertIn(expected, out["task"])
+        self.assertIn("dalszą delegację", out["task"])
+
+    def test_small_ticket_checks_spec_itself_and_gets_handoffs_and_goal(self) -> None:
+        state = night.read_state(self.ctx)
+        state["tickets"]["1"]["blocked_by"] = [7, 9]
+        night.write_state(self.ctx, state)
+        task = self.brief(1, "implement", goal="#1 pomiń PDF")["task"]
+        self.assertIn("Review: brak — sam sprawdzasz Spec", task)
+        self.assertIn(f"Handoffy blokujących: {self.ctx / 'handoff-7.md'}, {self.ctx / 'handoff-9.md'}", task)
+        self.assertIn("Polecenia z celu: #1 pomiń PDF", task)
+
+    def test_fallback_and_resume_suffixes_follow_limit_state(self) -> None:
+        with self.assertRaisesRegex(ValueError, "kit-ai run limit"):
+            self.brief(2, "fallback")
+        night.set_fields(self.ctx, 2, ["status=working"])
+        night.limit(self.ctx, 2)
+        out = self.brief(2, "fallback")
+        self.assertEqual(out["clientRequestId"], "issue-run-demo-2026-12-20-2-zapas-1")
+        self.assertEqual(out["target"]["options"], {"effort": "max"})
+        self.assertEqual(out["alias"], "haiku")
+        # Po zapasie zwykłe zlecenie i wznowienie też idą na bieżący wpis łańcucha.
+        self.assertEqual(self.brief(2, "implement")["target"]["model"], "claude-haiku-5-5")
+        night.limit(self.ctx, 2, clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC))
+        resume = self.brief(2, "resume")
+        self.assertEqual(resume["clientRequestId"], "issue-run-demo-2026-12-20-2-wznowienie-1")
+        self.assertIn("kontynuuj z brancha", resume["task"].lower())
+
+    def test_review_skills_follow_size_and_need_worktree(self) -> None:
+        with self.assertRaisesRegex(ValueError, "worktree"):
+            self.brief(2, "review")
+        night.set_fields(self.ctx, 2, ["worktree=/wt/2"])
+        out = self.brief(2, "review")
+        self.assertNotIn("clientRequestId", out)
+        self.assertEqual(out["target"]["model"], "claude-haiku-5-5")
+        for needle in (
+            "/wt/2", "git diff origin/dev...HEAD", "`/kit-ai:review-bugbot`", "Severity | Location | Finding | Fix",
+            "Kryterium ukończenia", "Nie edytuj plików", "Język wyjścia: pl",
+        ):
+            self.assertIn(needle, out["task"])
+        self.assertNotIn("review-security", out["task"])
+        night.set_fields(self.ctx, 2, ["size=L"])
+        self.assertIn("`/kit-ai:review-security`", self.brief(2, "review")["task"])
+        with self.assertRaisesRegex(ValueError, "bez review"):
+            self.brief(1, "review")
+
+    def test_missing_target_is_error(self) -> None:
+        state = night.read_state(self.ctx)
+        state["tickets"]["2"]["implement"] = {"ref": "claude.x", "error": "brak targets.claude.x w Profilu"}
+        night.write_state(self.ctx, state)
+        with self.assertRaisesRegex(ValueError, "brak targets.claude.x"):
+            self.brief(2, "implement")
+
+    def test_tick_and_watchdog_schedules(self) -> None:
+        tick = self.brief(None, "tick")
+        self.assertEqual(tick["clientRequestId"], "issue-run-demo-2026-12-20-tick")
+        self.assertEqual(tick["schedule"], {"type": "interval", "everyMs": 3600000})
+        self.assertTrue(tick["bindToCurrentThread"])
+        self.assertIn(f"kit-ai run tick --ctx {self.ctx}", tick["prompt"])
+        self.assertIn("/kit-ai:issue-run", tick["prompt"])
+        with mock.patch.dict("os.environ", {"T3CODE_THREAD_ID": "th-1"}):
+            dog = self.brief(None, "watchdog")
+        self.assertEqual(dog["clientRequestId"], "issue-run-demo-2026-12-20-watchdog")
+        self.assertEqual(dog["schedule"], {"type": "interval", "everyMs": 1800000})
+        self.assertEqual((dog["bindToCurrentThread"], dog["freshSession"]), (False, True))
+        self.assertIn("t3_thread_read(threadId: th-1", dog["prompt"])
+        self.assertIn(f"kit-ai run watchdog --ctx {self.ctx}", dog["prompt"])
+        with mock.patch.dict("os.environ", {"T3CODE_THREAD_ID": ""}), self.assertRaisesRegex(ValueError, "T3CODE_THREAD_ID"):
+            self.brief(None, "watchdog")
+
+    def test_ticket_roles_need_number(self) -> None:
+        with self.assertRaisesRegex(ValueError, "#N"):
+            self.brief(None, "implement")
+
+    def test_cli_prints_brief_json(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from guides import cli
+
+        buf = StringIO()
+        with redirect_stdout(buf):
+            code = cli.main(["run", "brief", "--ctx", str(self.ctx), "--path", str(self.ws), "#1", "--role", "implement"])
+        self.assertEqual(code, 0)
+        self.assertEqual(json.loads(buf.getvalue())["clientRequestId"], "issue-run-demo-2026-12-20-1")
 
 
 class GatesTest(unittest.TestCase):

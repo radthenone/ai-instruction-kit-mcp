@@ -189,6 +189,9 @@ w runtime: deny kontenery, instalacja paczek, buildy, e2e, `pytest -n`; wrappery
 nie pwsh/cmd), `linters-guard.mjs` (format+lint po edycji, wynik do modelu),
 `rtk-check.mjs` (SessionStart: przypomnienie o `rtk init -g`).
 Polityka mówi kontraktem Claude Code; `invoke-hook.js --to cursor` tłumaczy dla Cursora.
+Budżet kart issue-run (`LIMITS` w `tests/test_issue_run_templates.py`, #799): PR zmieniający taką kartę podaje
+w body rozmiar przed i po; limit karty podnosisz tylko z uzasadnieniem w PR. Treść, którą da się policzyć,
+idzie do `kit-ai run` (np. `kit-ai run brief`), rzadkie ścieżki do `templates/shared/issue-run/reference.md`.
 <!-- /project:agents -->
 
 ## Agent skills
