@@ -996,6 +996,8 @@ print(json.dumps(t))' "$KIT_ROOT/templates/claude/settings.json" "$KIT_ROOT/temp
   rm -f "$SETTINGS_TEMPLATE"
   # Matcher ponytaila poza gitem: lista agentów zależy od wersji kita (#316).
   "$PYTHON_BIN" "$KIT_ROOT/scripts/claude_settings.py" sync-local  "$TARGET/.claude/settings.local.json"
+  # Chudy zestaw MCP nocy w T3 (#783): `kit-ai run start` dopisuje go do settings.local.json, `finished` zdejmuje.
+  cp "$KIT_ROOT/templates/claude/issue-run-settings.json" "$TARGET/.claude/issue-run-settings.json"
   # Claude Code czyta CLAUDE.md, nie AGENTS.md: import, żeby reguła języka była w kontekście.
   if [[ ! -f "$TARGET/CLAUDE.md" ]]; then
     printf '@AGENTS.md\n' > "$TARGET/CLAUDE.md"

@@ -26,6 +26,8 @@
 !.claude/skills/kit-ai/
 !.claude/skills/kit-ai/**
 !.claude/settings.json
+# Zestaw MCP nocy issue-run w T3 (#783) — plik kita, wspólny dla repo.
+!.claude/issue-run-settings.json
 # Prywatne nadpisania: uprawnienia, włączone serwery MCP. Per maszyna, nie per repo.
 .claude/settings.local.json
 

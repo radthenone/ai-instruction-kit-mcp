@@ -567,6 +567,107 @@ def _active_nights(root: Path, repo: str) -> list[tuple[Path, dict[str, Any]]]:
     return found
 
 
+# --- chudy zestaw MCP nocy w T3 (#783) ------------------------------------------------
+
+LEAN_SETTINGS = Path(".claude") / "issue-run-settings.json"
+LOCAL_SETTINGS = Path(".claude") / "settings.local.json"
+
+
+def _lean_targets(workspace: Path) -> list[Path]:
+    """``settings.local.json`` checkoutu orkiestratora i głównego checkoutu (T3 kopiuje go do nowych worktree)."""
+    roots = [workspace.resolve()]
+    try:
+        top, common = subprocess.run(
+            ["git", "-C", str(workspace), "rev-parse", "--show-toplevel", "--git-common-dir"],
+            capture_output=True, text=True, encoding="utf-8", check=True,
+        ).stdout.split("\n")[:2]
+    except (OSError, subprocess.CalledProcessError, ValueError):
+        return [roots[0] / LOCAL_SETTINGS]
+    main = Path(os.path.normpath(workspace / common)).parent.resolve()
+    # Workspace musi być rootem repo, inaczej główny checkout to cudze repo nad katalogiem.
+    if Path(top).resolve() == roots[0] and main != roots[0]:
+        roots.append(main)
+    return [root / LOCAL_SETTINGS for root in roots]
+
+
+def _merge_lean(lean: dict[str, Any], current: dict[str, Any]) -> dict[str, Any]:
+    merged = dict(current)
+    for key, value in lean.items():
+        have = current.get(key)
+        if isinstance(value, list):
+            have = have if isinstance(have, list) else []
+            merged[key] = have + [item for item in value if item not in have]
+        elif isinstance(value, dict):
+            merged[key] = {**(have if isinstance(have, dict) else {}), **value}
+        else:
+            merged[key] = value
+    return merged
+
+
+def _write_json(path: Path, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(json.dumps(data, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+
+
+def apply_lean_settings(workspace: Path) -> dict[str, Any]:
+    """Dopisz zestaw nocy (``.claude/issue-run-settings.json``) do ``.claude/settings.local.json``.
+
+    Sesje Claude Code w T3 czytają ustawienia przy starcie procesu (świeża sesja, każda tura),
+    więc od tej chwili sesje ticketu, review i kolejne tury orkiestratora nie ładują serwerów
+    z ``deniedMcpServers`` ani konektorów claude.ai.
+
+    Args:
+        workspace: Checkout orkiestratora (root repo).
+
+    Returns:
+        dict: ``{ścieżka: {"before": {...}, "after": {...}}}`` dla ``revert_lean_settings``;
+        pusty, gdy projekt nie ma zestawu albo pliku ustawień nie da się odczytać.
+    """
+    try:
+        lean = json.loads((workspace / LEAN_SETTINGS).read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    if not isinstance(lean, dict):
+        return {}
+    applied: dict[str, Any] = {}
+    for path in _lean_targets(workspace):
+        try:
+            current = json.loads(path.read_text(encoding="utf-8")) if path.is_file() else {}
+        except (OSError, ValueError):
+            continue  # nie nadpisujemy pliku, którego nie umiemy odczytać
+        if not isinstance(current, dict):
+            continue
+        merged = _merge_lean(lean, current)
+        applied[str(path)] = {
+            "before": {key: current[key] for key in lean if key in current},
+            "after": {key: merged[key] for key in lean},
+        }
+        _write_json(path, merged)
+    return applied
+
+
+def revert_lean_settings(applied: dict[str, Any]) -> None:
+    """Przywróć klucze sprzed nocy; klucz zmieniony w trakcie nocy (inny niż zapisany) zostaje.
+
+    Args:
+        applied: Wynik ``apply_lean_settings`` zapisany w stanie nocy (``lean``).
+    """
+    for raw, entry in applied.items():
+        path = Path(raw)
+        try:
+            current = json.loads(path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        for key, after in entry["after"].items():
+            if current.get(key) != after:
+                continue
+            if key in entry["before"]:
+                current[key] = entry["before"][key]
+            else:
+                current.pop(key, None)
+        _write_json(path, current)
+
+
 def start_night(
     workspace: Path,
     numbers: list[int] | None = None,
@@ -578,6 +679,7 @@ def start_night(
     clock: Clock = _now,
     plan_fn: Callable[..., dict[str, Any]] = build_plan,
     header_fn: Callable[[Path], str] = render_night_ctx,
+    lean: bool | None = None,
     **plan_kwargs: Any,
 ) -> dict[str, Any]:
     """Start albo wznowienie nocy.
@@ -597,6 +699,8 @@ def start_night(
         clock: Zegar (testy).
         plan_fn: Budowa planu (testy).
         header_fn: Nagłówek ``night-ctx`` (testy).
+        lean: Dopisać chudy zestaw MCP (``apply_lean_settings``); ``None`` = tylko w T3
+            (``T3CODE_THREAD_ID``), gdzie każda tura i delegacja to nowy proces Claude Code.
         **plan_kwargs: Parametry dla ``build_plan``.
 
     Returns:
@@ -658,6 +762,8 @@ def start_night(
         "skipped": plan["skipped"],
         "tickets": tickets,
     }
+    if bool(os.environ.get("T3CODE_THREAD_ID")) if lean is None else lean:
+        state["lean"] = apply_lean_settings(workspace)
     (ctx / "context.md").write_text(header_fn(workspace) + "\n", encoding="utf-8", newline="\n")
     write_state(ctx, state)
     return {"ctx": str(ctx), "resumed": False, "state": state}
@@ -682,6 +788,8 @@ def set_fields(ctx: Path, number: int | None, pairs: list[str], *, clock: Clock 
         pairs: ``klucz=wartość``; ``now`` = bieżący czas ISO, ``null`` = brak.
         clock: Zegar (testy).
 
+    ``finished`` nocy zdejmuje chudy zestaw MCP (``revert_lean_settings``), jeśli start go dopisał.
+
     Returns:
         dict: Zmieniony fragment stanu.
 
@@ -705,6 +813,22 @@ def set_fields(ctx: Path, number: int | None, pairs: list[str], *, clock: Clock 
             target[key] = int(target.get(key) or 0) + int(raw or 1)
         else:
             target[key] = _coerce(key, raw.strip(), clock)
+    if number is None and state.get("finished") and "lean" in state:
+        lean = state.pop("lean")
+        # Równoległa noc (``ctx: <sufiks>``) dalej potrzebuje zestawu: przejmuje zapis stanu sprzed nocy.
+        others = [
+            (other_ctx, other)
+            for other_ctx, other in _active_nights(ctx.resolve().parent, state.get("repo", ""))
+            if other_ctx.resolve() != ctx.resolve() and "lean" in other
+        ]
+        if others:
+            other_ctx, other = others[0]
+            # Stan sprzed obu nocy zna zapis nocy, która wystartowała wcześniej.
+            if state.get("started", "") < other.get("started", ""):
+                other["lean"] = lean
+                write_state(other_ctx, other)
+        else:
+            revert_lean_settings(lean)
     write_state(ctx, state)
     return target
 

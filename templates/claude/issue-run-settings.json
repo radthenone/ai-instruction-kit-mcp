@@ -1,0 +1,11 @@
+{
+  "deniedMcpServers": [
+    { "serverName": "mikrus" },
+    { "serverName": "wmux" },
+    { "serverName": "headroom" },
+    { "serverName": "claude-artifacts" },
+    { "serverName": "context7" },
+    { "serverName": "github" }
+  ],
+  "disableClaudeAiConnectors": true
+}

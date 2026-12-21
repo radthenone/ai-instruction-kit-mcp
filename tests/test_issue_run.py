@@ -261,6 +261,93 @@ class StateTest(NightTestCase):
         night.set_fields(ctx, None, ["finished=now"])
         self.assertTrue(self.start()["ctx"].endswith("-2026-12-20-b"))
 
+    def _lean_files(self) -> Path:
+        claude = self.ws / ".claude"
+        claude.mkdir()
+        (claude / "issue-run-settings.json").write_text(
+            json.dumps(
+                {
+                    "deniedMcpServers": [{"serverName": "mikrus"}, {"serverName": "wmux"}],
+                    "disableClaudeAiConnectors": True,
+                    "enabledPlugins": {"context7@claude-plugins-official": False},
+                }
+            ),
+            encoding="utf-8",
+        )
+        local = claude / "settings.local.json"
+        local.write_text(
+            json.dumps(
+                {
+                    "permissions": {"allow": ["Bash(ls *)"]},
+                    "deniedMcpServers": [{"serverName": "wmux"}],
+                    "enabledPlugins": {"moj@market": True},
+                }
+            ),
+            encoding="utf-8",
+        )
+        return local
+
+    def test_t3_night_applies_lean_set_and_finished_reverts_it(self) -> None:
+        local = self._lean_files()
+        before = json.loads(local.read_text(encoding="utf-8"))
+        ctx = Path(self.start(lean=True)["ctx"])
+        during = json.loads(local.read_text(encoding="utf-8"))
+        self.assertEqual(during["deniedMcpServers"], [{"serverName": "wmux"}, {"serverName": "mikrus"}])
+        self.assertIs(during["disableClaudeAiConnectors"], True)
+        self.assertEqual(during["enabledPlugins"], {"moj@market": True, "context7@claude-plugins-official": False})
+        self.assertEqual(during["permissions"], before["permissions"])
+        self.assertIn(str(local), night.read_state(ctx)["lean"])
+        self.assertTrue(self.start(lean=True)["resumed"])  # wznowienie nie dubluje wpisów
+        self.assertEqual(json.loads(local.read_text(encoding="utf-8")), during)
+        night.set_fields(ctx, None, ["finished=now"])
+        self.assertEqual(json.loads(local.read_text(encoding="utf-8")), before)
+        self.assertNotIn("lean", night.read_state(ctx))
+
+    def test_lean_set_stays_until_last_parallel_night_finishes(self) -> None:
+        local = self._lean_files()
+        before = json.loads(local.read_text(encoding="utf-8"))
+        first = Path(self.start(lean=True)["ctx"])
+        night.set_fields(first, 1, ["status=working"])
+        second = Path(self.start(lean=True, suffix="b", clock=lambda: datetime(2026, 12, 20, 23, 0, tzinfo=UTC))["ctx"])
+        during = json.loads(local.read_text(encoding="utf-8"))
+        night.set_fields(first, None, ["finished=now"])
+        self.assertEqual(json.loads(local.read_text(encoding="utf-8")), during)  # druga noc trwa
+        night.set_fields(second, None, ["finished=now"])
+        self.assertEqual(json.loads(local.read_text(encoding="utf-8")), before)
+
+    def test_lean_set_reverts_when_later_parallel_night_finishes_first(self) -> None:
+        local = self._lean_files()
+        before = json.loads(local.read_text(encoding="utf-8"))
+        first = Path(self.start(lean=True)["ctx"])
+        night.set_fields(first, 1, ["status=working"])
+        second = Path(self.start(lean=True, suffix="b", clock=lambda: datetime(2026, 12, 20, 23, 0, tzinfo=UTC))["ctx"])
+        night.set_fields(second, None, ["finished=now"])
+        night.set_fields(first, None, ["finished=now"])
+        self.assertEqual(json.loads(local.read_text(encoding="utf-8")), before)
+
+    def test_lean_revert_keeps_key_changed_during_night(self) -> None:
+        local = self._lean_files()
+        ctx = Path(self.start(lean=True)["ctx"])
+        data = json.loads(local.read_text(encoding="utf-8"))
+        data["disableClaudeAiConnectors"] = False  # użytkownik zmienił w nocy: zostaje
+        local.write_text(json.dumps(data), encoding="utf-8")
+        night.set_fields(ctx, None, ["finished=now"])
+        after = json.loads(local.read_text(encoding="utf-8"))
+        self.assertIs(after["disableClaudeAiConnectors"], False)
+        self.assertEqual(after["deniedMcpServers"], [{"serverName": "wmux"}])
+
+    def test_lean_set_skipped_outside_t3_and_on_broken_local_settings(self) -> None:
+        local = self._lean_files()
+        before = local.read_text(encoding="utf-8")
+        ctx = Path(self.start(lean=False)["ctx"])
+        self.assertEqual(local.read_text(encoding="utf-8"), before)
+        self.assertNotIn("lean", night.read_state(ctx))
+        night.set_fields(ctx, None, ["finished=now"])
+        local.write_text("{zepsuty", encoding="utf-8")
+        ctx = Path(self.start(lean=True)["ctx"])
+        self.assertEqual(local.read_text(encoding="utf-8"), "{zepsuty")  # nie nadpisujemy pliku, którego nie umiemy czytać
+        self.assertEqual(night.read_state(ctx)["lean"], {})
+
     def test_set_fields_counters_and_errors(self) -> None:
         ctx = Path(self.start()["ctx"])
         night.set_fields(ctx, 2, ["rounds+=1", "pr=https://x/pull/7"])

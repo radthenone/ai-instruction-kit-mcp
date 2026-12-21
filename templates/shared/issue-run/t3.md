@@ -15,6 +15,9 @@ Stan nocy trzyma `kit-ai run` (`state.json` w `<CTX>`), nie ta karta.
 - PR obserwuje **wątek główny** (orkiestrator albo sesja interaktywna, która otworzyła PR): po
   `link_pull_request` woła `watch_pull_request` przed końcem tury. **Dziecko delegowane nigdy nie woła
   `watch_pull_request` i nie merguje.**
+- Chudy zestaw MCP (#783): `kit-ai run start` w T3 dopisuje `.claude/issue-run-settings.json` do
+  `.claude/settings.local.json` checkoutu orkiestratora i głównego (T3 kopiuje go do nowych worktree), więc
+  sesje ticketu, review i kolejne tury orkiestratora nie ładują serwerów z listy zakazanych; `finished=now` je zdejmuje.
 
 ## 1. Sesja ticketu
 
