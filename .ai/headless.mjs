@@ -415,6 +415,8 @@ function profileText() {
 export function profileModel(client, tier, text = profileText()) {
   const open = [] // otwarte klucze pod `targets:`: { indent, key }
   let inTargets = false
+  let entries = 0 // wpisy listy `- …` w szukanym tierze
+
   for (const raw of lines(text)) {
     if (/^\s*#/.test(raw)) continue
     const line = raw.replace(/\r$/, "").replace(/\s+#.*$/, "")
@@ -429,8 +431,10 @@ export function profileModel(client, tier, text = profileText()) {
     const indent = key[1].length
     while (open.length && open[open.length - 1].indent >= indent) open.pop()
     open.push({ indent, key: key[2] })
-    if (open.length === 3 && open[0].key === client && open[1].key === tier && key[2] === "model") {
-      return key[3]?.replace(/^["']|["']$/g, "") || null
+    if (open.length === 3 && open[0].key === client && open[1].key === tier) {
+      // #781: model tylko z pierwszego wpisu łańcucha, jak `_first_entries` w model_tiers.py; bez niego — model sesji.
+      if (/^\s*-\s/.test(line) && ++entries > 1) return null
+      if (key[2] === "model") return key[3]?.replace(/^["']|["']$/g, "") || null
     }
   }
   return null
