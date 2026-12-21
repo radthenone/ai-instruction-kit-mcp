@@ -52,6 +52,18 @@ class IssueRunTemplatesTest(unittest.TestCase):
         text = _read(AGENTS / "issue-run-ticket.md")
         self.assertLess(text.index("kit-ai gates --run"), text.index("git push -u origin"))
 
+    def test_ticket_session_lists_all_labels_and_flags_deps_drift(self) -> None:
+        text = _read(AGENTS / "issue-run-ticket.md")
+        self.assertIn("gh label list --limit 200", text)
+        self.assertIn("deps differ from main checkout", text)
+        self.assertIn("weryfikacja w CI", text)
+
+    def test_t3_card_resumes_orchestrator_from_separate_watchdog(self) -> None:
+        card = _read(CARDS / "t3.md")
+        for needle in ("kit-ai run watchdog", "bindToCurrentThread: false", "freshSession: true", "worktreePath"):
+            self.assertIn(needle, card)
+        self.assertNotIn("Wiadomość ticku wznawia", card)
+
     def test_night_run_is_alias(self) -> None:
         text = _read(AGENTS / "night-run.md")
         self.assertIn("@KIT_CMD_PREFIX@issue-run", text)

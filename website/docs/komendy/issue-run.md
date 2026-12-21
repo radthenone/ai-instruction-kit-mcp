@@ -70,11 +70,12 @@ Raport pokazuje liczbę pauz nocy w nagłówku i pauzy ticketu w kolumnie Uwagi.
 
 ```text
 kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--review none]   # plan w JSON, nic nie zapisuje
-kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3]                       # start albo wznowienie
+kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3]                       # start albo wznowienie (inne numery na trwającej nocy = błąd)
 kit-ai run show --ctx <katalog>                                                     # state.json
 kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null
 kit-ai run limit --ctx <katalog> #150 [--role review] [--reset <ISO>]              # limit providera: fallback / paused / halt
-kit-ai run tick --ctx <katalog>                                                     # ok / resume #N / stuck #N (k=…) / halt / koniec
+kit-ai run tick --ctx <katalog>                                                     # ok / resume #N / stuck #N / cancel #N / halt / koniec
+kit-ai run watchdog --ctx <katalog> --status <thread.status>                        # T3: ok / resume (n/3) / halt / koniec
 kit-ai run report --ctx <katalog>                                                   # ISSUE-RUN REPORT
 kit-ai gates [--run] [--format json]                                                # bramki po zmienionych ścieżkach + auto-merge
 ```
@@ -95,10 +96,13 @@ Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `inte
 - sesja ticketu = `delegate_task` z `isolation: worktree`, `title` = nazwa brancha, `clientRequestId` per ticket;
 - review = `delegate_task` z `role: review`, `mode: wait`, w worktree ticketu;
 - PR obserwuje wątek główny (`link_pull_request`, `watch_pull_request`): T3 budzi go przy checkach, komentarzach, konflikcie i merge; dziecko nigdy nie obserwuje PR;
-- tick nocy = cykliczne `schedule_task` co 60 min związane z wątkiem orkiestratora, uruchamia `kit-ai run tick`; wznawia też wątek, który się przerwał;
+- tick nocy = cykliczne `schedule_task` co 60 min związane z wątkiem orkiestratora, uruchamia `kit-ai run tick`. Ticket bez postępu przez jedno okno dostaje szturchnięcie (`stuck #N`), przez dwa: anulowanie i `needs-human` (`cancel #N`). Postęp to zmiana w worktree (commity, diff, także treść nowych plików), a przed pojawieniem się ścieżki worktree zmiana stanu ticketu;
+- watchdog = osobne `schedule_task` co 30 min, bez wiązania z wątkiem i ze świeżą sesją. Czyta stan wątku orkiestratora i po Stop albo błędzie wysyła „wznów noc”, bo tick związany z przerwanym wątkiem go nie budzi. Po 3 kolejnych wznowieniach noc dostaje halt;
 - przed merge świeży odczyt head (`--match-head-commit`), bo T3 odrzuca merge po przesunięciu head.
 
 Komputer z T3 musi działać przez całą noc: wyłączony albo uśpiony host zatrzymuje wybudzenia, a noc kończy się na suficie.
+
+Poza T3 (Claude Code CLI, Codex) nie ma ticku ani watchdoga. Przerwaną noc wznawiasz ręcznie: `/kit-ai:issue-run` bez numerów wraca do trwającej nocy, a raport ma wtedy linię `Wznowienie: ręczne`. `kit-ai run start` z innymi numerami na trwającej nocy kończy się błędem z podpowiedzią: `ctx: <sufiks>` dla równoległej nocy albo `kit-ai run set --ctx <katalog> finished=now`.
 
 ## Bez `issue-run`: ten sam łańcuch ręcznie
 

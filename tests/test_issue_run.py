@@ -231,12 +231,53 @@ class StateTest(NightTestCase):
         night.set_fields(ctx, 2, ["status=working", "worktree=/wt"])
         at = lambda h: (lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC) + timedelta(hours=h))  # noqa: E731
         self.assertEqual(night.tick(ctx, clock=at(1), fp=lambda _: "aaa"), ["ok"])
-        self.assertEqual(night.tick(ctx, clock=at(2), fp=lambda _: "aaa"), ["ok"])
-        self.assertEqual(night.tick(ctx, clock=at(3), fp=lambda _: "aaa"), ["stuck #2 (k=2)"])
+        self.assertEqual(night.tick(ctx, clock=at(2), fp=lambda _: "aaa"), ["stuck #2 (k=1)"])
+        self.assertEqual(night.tick(ctx, clock=at(3), fp=lambda _: "aaa"), ["cancel #2 (k=2)"])
         self.assertEqual(night.tick(ctx, clock=at(4), fp=lambda _: "bbb"), ["ok"])
         self.assertTrue(night.tick(ctx, clock=at(9), fp=lambda _: "bbb")[0].startswith("halt: sufit nocy"))
         night.set_fields(ctx, None, ["finished=now"])
         self.assertEqual(night.tick(ctx, clock=at(10)), ["koniec"])
+
+    def test_tick_detects_stuck_working_ticket_without_worktree(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 2, ["status=working", "task=t-2"])
+        at = lambda h: (lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC) + timedelta(hours=h))  # noqa: E731
+        fp = mock.Mock(side_effect=AssertionError("bez worktree nie ma odcisku git"))
+        self.assertEqual(night.tick(ctx, clock=at(1), fp=fp), ["ok"])
+        self.assertEqual(night.tick(ctx, clock=at(2), fp=fp), ["stuck #2 (k=1)"])
+        night.set_fields(ctx, 2, ["model=claude-haiku-5-5"])  # hand-back zmienia stan ticketu
+        self.assertEqual(night.tick(ctx, clock=at(3), fp=fp), ["ok"])
+
+    def test_fingerprint_follows_untracked_file_content(self) -> None:
+        repo = self.root / "wt"
+        repo.mkdir()
+        for args in (["init", "-q"], ["-c", "user.email=a@b", "-c", "user.name=a", "commit", "-q", "--allow-empty", "-m", "x"]):
+            night.subprocess.run(["git", "-C", str(repo), *args], check=True)
+        (repo / "new.py").write_text("a = 1\n", encoding="utf-8")
+        first = night.fingerprint(str(repo))
+        (repo / "new.py").write_text("a = 2\n", encoding="utf-8")
+        self.assertNotEqual(night.fingerprint(str(repo)), first)
+
+    def test_start_with_other_numbers_on_active_night_is_error(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        with self.assertRaisesRegex(ValueError, f"ctx: <sufiks>.*{ctx.name}.*finished=now"):
+            night.start_night(self.ws, [3], root=self.root / "cache", clock=lambda: datetime(2026, 12, 21, 22, 0, tzinfo=UTC))
+        resumed = night.start_night(self.ws, None, root=self.root / "cache")
+        self.assertEqual((resumed["resumed"], resumed["ctx"]), (True, str(ctx)))
+
+    def test_watchdog_resumes_dead_orchestrator_and_halts_after_limit(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        self.assertEqual(night.watchdog(ctx, "running"), "ok")
+        for n in range(1, night.MAX_RESUMES + 1):
+            self.assertEqual(night.watchdog(ctx, "interrupted"), f"resume ({n}/{night.MAX_RESUMES})")
+        self.assertEqual(night.watchdog(ctx, "idle"), "ok")
+        self.assertEqual(night.read_state(ctx)["resumes"], 0)
+        for _ in range(night.MAX_RESUMES):
+            night.watchdog(ctx, "failed")
+        self.assertTrue(night.watchdog(ctx, "failed").startswith("halt: orkiestrator"))
+        self.assertIn("orkiestrator", night.read_state(ctx)["halt"])
+        self.assertEqual(night.watchdog(ctx, "failed"), "koniec")
+        self.assertTrue(night.tick(ctx, clock=lambda: datetime(2026, 12, 20, 23, 0, tzinfo=UTC))[0].startswith("halt: orkiestrator"))
 
     def test_missing_night_dir_is_value_error(self) -> None:
         with self.assertRaisesRegex(ValueError, "brak stanu nocy"):
@@ -310,6 +351,21 @@ class StateTest(NightTestCase):
         self.assertIn("## ISSUE-RUN REPORT", report)
         self.assertIn("| #1 | S (etykieta) | merged | https://x/pull/7 | claude-haiku-5-5@high | bez review (S)", report)
         self.assertIn("### #1\n- nowy endpoint /api/x", report)
+
+    def test_report_model_from_handback_keeps_effort(self) -> None:
+        ctx = Path(self.start(impl="claude.heavy")["ctx"])
+        night.set_fields(ctx, 1, ["model=claude-opus-5-5"])
+        night.limit(ctx, 2)
+        night.set_fields(ctx, 2, ["model=claude-haiku-5-5"])
+        report = night.render_report(ctx)
+        self.assertIn("| claude-opus-5-5@medium |", report)
+        self.assertIn("| claude-haiku-5-5@max |", report)
+
+    def test_report_says_resume_is_manual_without_t3_tick(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        self.assertIn("Wznowienie: ręczne", night.render_report(ctx))
+        night.set_fields(ctx, None, ["tick=st-1"])
+        self.assertNotIn("Wznowienie: ręczne", night.render_report(ctx))
 
 
 class GatesTest(unittest.TestCase):
