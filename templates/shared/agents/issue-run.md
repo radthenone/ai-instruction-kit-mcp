@@ -90,16 +90,22 @@ wygrillowane za dnia, Ty je wykonujesz.
    zmienione kontrakty), bez streszczenia pracy. Powrót na bazę jak w Start nocy krok 4.
 7. **Repo kita** (`manifest.yaml` w root): `.ai/issue-run-reference.md` §7.
 
-**Limit providera (429 / quota / „session limit”)** w sesji ticketu albo review, bez pytania:
-`kit-ai run limit --ctx <CTX> #N [--role review] [--reset <godzina resetu z komunikatu, ISO UTC>]`. Wynik:
-- `fallback` → nowa sesja z `kit-ai run brief --ctx <CTX> #N --role fallback` (review: `--role review`), `kit-ai run set --ctx <CTX> #N model=<model>`.
-- `paused` → ticket czeka do `until`. W pauzie nie startujesz kolejnego ticketu na tym samym kliencie (limit
+**Porażka wykonawcy** sesji ticketu albo review, bez pytania:
+`kit-ai run limit --ctx <CTX> #N [--role review] --reason <powód> [--reset <godzina resetu z komunikatu, ISO UTC>]`.
+Powody: `limit` (429 / quota / „session limit”), `provider` (5xx, odrzucony model, przerwana sesja),
+`no-handback` (sesja skończona bez hand-backu), `stuck` (po `cancel #N`), `unavailable` (model spoza
+`orchestrator_capabilities`, sprawdzanego dla każdego wpisu łańcucha przed startem sesji). Wynik:
+- `fallback` → następny wpis łańcucha (przejście i `model` zapisane w stanie): sesja z
+  `kit-ai run brief --ctx <CTX> #N --role fallback` w worktree i na branchu poprzedniej sesji, nigdy od nowa
+  (`unavailable` przed startem: `--role implement`; review: `--role review`).
+- `needs-human` → łańcuch wyczerpany przy powodzie innym niż `limit`; sekcja needs-human (stan już zapisany).
+- `paused` (tylko `limit`) → ticket czeka do `until`. W pauzie nie startujesz kolejnego ticketu na tym samym kliencie (limit
   jest wspólny dla konta). Tick po `until` zwraca `resume #N (<stan>)`: `kit-ai run set --ctx <CTX> #N status=<stan>`
   i wznawiasz sesję ticketu („limit minął, kontynuuj”); sesja nie żyje → nowa sesja z `--role resume`.
 - `halt` → koniec nocy z powodem z wyniku; tickety nie dostają needs-human.
 
 **Utknięcie:** `kit-ai run tick` → `stuck #N` → szturchnięcie sesji („podaj stan i kontynuuj”);
-`cancel #N` → anuluj sesję, needs-human.
+`cancel #N` → anuluj sesję, potem `kit-ai run limit … --reason stuck`.
 
 ## needs-human (zamknięta lista powodów)
 

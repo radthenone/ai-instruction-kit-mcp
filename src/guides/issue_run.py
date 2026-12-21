@@ -66,6 +66,14 @@ BRANCH_TYPES = {
 }
 ACTIVE_STATUSES = ("working", "fixing")
 DONE_STATUSES = ("merged", "needs-human", "skipped", "halted")
+# Porażki wykonawcy przesuwające target na następny wpis łańcucha (#793) → etykieta w raporcie.
+FAILURE_REASONS = {
+    "limit": "limit",
+    "provider": "błąd providera",
+    "no-handback": "brak hand-backu",
+    "stuck": "utknięcie",
+    "unavailable": "niedostępny",
+}
 STATE_FILE = "state.json"
 DEFAULT_HOURS = 8.0
 # Tick co 60 min: szturchnięcie po 1. oknie bez postępu, anulowanie po 2. (jak stary watchdog, #780).
@@ -636,30 +644,41 @@ def _pause_halt(state: dict[str, Any]) -> str | None:
 
 
 def limit(
-    ctx: Path, number: int, *, role: str = "implement", reset: str | None = None, clock: Clock = _now
+    ctx: Path,
+    number: int,
+    *,
+    role: str = "implement",
+    reason: str = "limit",
+    reset: str | None = None,
+    clock: Clock = _now,
 ) -> dict[str, Any]:
-    """Limit providera (429 / quota / session limit) w sesji ticketu albo review (#778).
+    """Porażka wykonawcy ticketu albo review: następny wpis łańcucha targetu (#778, #793).
 
-    Najpierw następny wpis zapasu targetu z planu; po wyczerpaniu pauza ticketu do resetu
-    limitu (+5 min, bez godziny +30 min) liczona w ``pauses`` nocy. Pauza ponad
-    ``max_pauses`` albo reset po suficie nocy → halt, nie needs-human.
+    Każdy powód z ``FAILURE_REASONS`` (limit, błąd providera, brak hand-backu, utknięcie,
+    niedostępny model) przesuwa target na następny wpis i dopisuje przejście do ``transitions``.
+    Po wyczerpaniu łańcucha: limit → pauza ticketu do resetu limitu (+5 min, bez godziny
+    +30 min) liczona w ``pauses`` nocy, pauza ponad ``max_pauses`` albo reset po suficie nocy
+    → halt; inny powód → needs-human.
 
     Args:
         ctx: Katalog nocy.
         number: Numer ticketu.
-        role: ``implement`` albo ``review`` (który target trafił w limit).
+        role: ``implement`` albo ``review`` (który target zawiódł).
+        reason: Klucz z ``FAILURE_REASONS``.
         reset: Godzina resetu z komunikatu limitu (ISO ``…Z``) albo ``None``.
         clock: Zegar (testy).
 
     Returns:
-        dict: ``{"verdict": "fallback", "index": i, "target": …}``, ``{"verdict": "paused", "until": …}``
-            albo ``{"verdict": "halt", "reason": …}``.
+        dict: ``{"verdict": "fallback", "index": i, "target": …}``, ``{"verdict": "paused", "until": …}``,
+            ``{"verdict": "needs-human", "reason": …}`` albo ``{"verdict": "halt", "reason": …}``.
 
     Raises:
-        ValueError: Nieznany ticket, zakończony ticket, rola albo format ``reset``.
+        ValueError: Nieznany ticket, zakończony ticket, rola, powód albo format ``reset``.
     """
     if role not in ("implement", "review"):
         raise ValueError(f"rola {role!r}: oczekiwano implement albo review")
+    if reason not in FAILURE_REASONS:
+        raise ValueError(f"powód {reason!r}: oczekiwano {', '.join(FAILURE_REASONS)}")
     try:
         reset_at = _parse_iso(reset) if reset else None
     except ValueError as err:
@@ -670,20 +689,35 @@ def limit(
         raise ValueError(f"ticket #{number} nie należy do tej nocy")
     if ticket.get("status") in DONE_STATUSES:
         raise ValueError(f"ticket #{number} jest zakończony ({ticket['status']})")
-    chain = (ticket.get(role) or {}).get("fallback") or []
+    entry = ticket.get(role) or {}
+    chain = entry.get("fallback") or []
     used = int(ticket.get(f"{role}_fallback") or 0)
+    label = FAILURE_REASONS[reason]
     if used < len(chain):
+        current = entry["target"] if used == 0 else chain[used - 1]
         ticket[f"{role}_fallback"] = used + 1
+        ticket.setdefault("transitions", []).append(
+            f"{_target_label(current)} → {_target_label(chain[used])} ({label})"
+        )
+        if role == "implement":
+            ticket["model"] = chain[used].get("model")
+        # Nowa sesja zaczyna od zera w liczniku utknięcia, inaczej następny tick od razu ją anuluje.
+        ticket.update(idle_ticks=0, fingerprint=None)
         write_state(ctx, state)
         return {"verdict": "fallback", "index": used + 1, "target": chain[used]}
-    until = reset_at + PAUSE_MARGIN if reset_at else clock() + PAUSE_NO_RESET
+    if reason != "limit":
+        note = f"łańcuch wyczerpany ({role}): {label}"
+        ticket.update(status="needs-human", note=note)
+        write_state(ctx, state)
+        return {"verdict": "needs-human", "reason": note}
+    until =reset_at + PAUSE_MARGIN if reset_at else clock() + PAUSE_NO_RESET
     if ticket.get("status") != "paused":
         ticket["paused_from"] = ticket.get("status")
     ticket.update(status="paused", until=_iso(until), idle_ticks=0, pauses=int(ticket.get("pauses") or 0) + 1)
     state["pauses"] = int(state.get("pauses") or 0) + 1
     write_state(ctx, state)
-    reason = _pause_halt(state)
-    return {"verdict": "halt", "reason": reason} if reason else {"verdict": "paused", "until": _iso(until)}
+    halt = _pause_halt(state)
+    return {"verdict": "halt", "reason": halt} if halt else {"verdict": "paused", "until": _iso(until)}
 
 
 def fingerprint(worktree: str) -> str:
@@ -829,7 +863,7 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
             "prompt": (
                 f"Tick nocy: uruchom `kit-ai run tick --ctx {ctx}` i postępuj wg `{night}`: `ok` → jedna linia, "
                 "bez narzędzi; `resume #N (<stan>)` → wznów ticket (karta T3 §2); `stuck #N` → szturchnij sesję; "
-                "`cancel #N` → `task_cancel` i needs-human; `halt` → koniec nocy; `koniec` → usuń ten tick."
+                f"`cancel #N` → `task_cancel`, potem `kit-ai run limit --ctx {ctx} #N --reason stuck` (zapas albo needs-human); `halt` → koniec nocy; `koniec` → usuń ten tick."
             ),
         }
     thread = os.environ.get("T3CODE_THREAD_ID", "").strip()
@@ -863,12 +897,13 @@ def brief(
         goal: Polecenia z tekstu celu dla tego ticketu.
 
     Returns:
-        dict: Sesja ticketu: ``title``, ``clientRequestId``, ``target`` (``options`` jako obiekt),
-            ``alias`` (model ``Agent`` poza T3) i ``task``; review bez ``title`` i ``clientRequestId``;
-            ``tick``/``watchdog``: pola ``schedule_task``.
+        dict: Sesja ticketu: ``title``, ``clientRequestId``, ``isolation`` (``shared`` dla zapasu i
+            wznowienia w znanym worktree ticketu, inaczej ``worktree``), ``target`` (``options`` jako
+            obiekt), ``alias`` (model ``Agent`` poza T3) i ``task``; review bez ``title``,
+            ``clientRequestId`` i ``isolation``; ``tick``/``watchdog``: pola ``schedule_task``.
 
     Raises:
-        ValueError: Nieznana rola, brak numeru, brak targetu, review bez worktree albo zapas bez limitu.
+        ValueError: Nieznana rola, brak numeru, brak targetu, review albo zapas bez worktree, zapas bez limitu.
     """
     if role not in BRIEF_ROLES:
         raise ValueError(f"rola {role!r}: oczekiwano {', '.join(BRIEF_ROLES)}")
@@ -928,10 +963,23 @@ def brief(
     ]
     if role == "resume":
         lines.append(f"Limit providera minął: kontynuuj z brancha `{ticket['branch']}`.")
+    worktree = ticket.get("worktree")
+    if role == "fallback" and not worktree:
+        raise ValueError(
+            f"ticket #{number} bez worktree — zapas kontynuuje pracę poprzedniej sesji: "
+            f"`t3_thread_read` dziecka, potem `kit-ai run set --ctx {ctx} #{number} worktree=<ścieżka>`"
+        )
+    # Zapas i wznowienie pracują w worktree poprzedniej sesji (#793): nowy worktree z HEAD orkiestratora gubi commity i WIP.
+    if role in ("fallback", "resume") and worktree:
+        lines.append(
+            f"Kontynuacja: worktree {worktree}, branch {ticket['branch']} — pracuj tylko tam, nie zaczynaj od nowa. "
+            "Niezacommitowany WIP poprzedniej sesji: najpierw testy dotkniętych modułów, potem commit WIP, potem dalej od kroku, na którym stanęła."
+        )
     return {
         "role": role,
         "title": ticket["branch"],
         "clientRequestId": request,
+        "isolation": "shared" if role in ("fallback", "resume") and worktree else "worktree",
         "target": target,
         "alias": _alias(str(target.get("model", ""))),
         "task": "\n".join(lines),
@@ -1001,7 +1049,11 @@ def render_report(ctx: Path) -> str:
                 note=_cell(
                     "; ".join(
                         part
-                        for part in (ticket.get("note"), ticket.get("pauses") and f"pauzy: {ticket['pauses']}")
+                        for part in (
+                            ticket.get("note"),
+                            ticket.get("pauses") and f"pauzy: {ticket['pauses']}",
+                            ticket.get("transitions") and "przejścia: " + "; ".join(ticket["transitions"]),
+                        )
                         if part
                     )
                 ),

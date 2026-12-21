@@ -56,15 +56,24 @@ sizes:
 
 `needs-human` dostaje issue tylko z zamkniętej listy powodów: niejasna specyfikacja, auth/ACL/migracje bez jasnego kryterium, wyczerpane rundy, utknięcie, brak targetu, bramka auto-merge, niespełniony Spec. Etykieta przechodzi z `ready-for-agent` na `ready-for-human`, zależne tickety są pomijane, niezależne idą dalej. Limit providera nie jest na tej liście.
 
-## Limit providera
+## Porażka wykonawcy
 
-Sesja ticketu albo review trafia w limit (429, quota, „session limit”). Orkiestrator woła `kit-ai run limit --ctx <katalog> #N [--role review] [--reset <ISO>]`, a wynik mówi, co dalej:
+Sesja ticketu albo review może paść na kilka sposobów. Orkiestrator woła `kit-ai run limit --ctx <katalog> #N [--role review] --reason <powód> [--reset <ISO>]` z jednym z powodów:
 
-- `fallback`: następny wpis łańcucha zapasowego targetu z planu ([modele agentów](../konfiguracja/modele-agentow.md)); sesja rusza od nowa na tym modelu;
-- `paused`: zapasu nie ma albo się skończył, więc ticket czeka do godziny resetu z komunikatu plus 5 min (bez godziny: 30 min). W tym czasie na tym samym kliencie nie startuje żaden kolejny ticket, bo limit jest wspólny dla konta. Tick po `until` zwraca `resume #N (<stan>)` i orkiestrator wznawia sesję ticketu albo, gdy sesja nie żyje, startuje nową, która kontynuuje z brancha;
+- `limit`: 429, quota, „session limit” (domyślny powód);
+- `provider`: błąd providera, np. 5xx, odrzucony model albo przerwana sesja;
+- `no-handback`: sesja skończyła się bez hand-backu;
+- `stuck`: tick zwrócił `cancel #N` i sesja została anulowana;
+- `unavailable`: modelu nie ma w `orchestrator_capabilities`. Orkiestrator sprawdza każdy wpis łańcucha przed startem sesji, więc niedostępny wpis jest pomijany, a ticket startuje na następnym.
+
+Wynik mówi, co dalej:
+
+- `fallback`: następny wpis łańcucha targetu z planu ([modele agentów](../konfiguracja/modele-agentow.md)). Stan zapisuje przejście (`<model-1> → <model-2> (powód)`) i nowy `model`. Zapas pracuje w worktree i na branchu poprzedniej sesji (`isolation: "shared"` z `kit-ai run brief --role fallback`), więc commity i WIP zostają: najpierw testy i commit WIP, potem dalej. Nie zaczyna od nowa w czystym worktree;
+- `needs-human`: łańcuch się skończył przy powodzie innym niż `limit`;
+- `paused` (tylko `limit`): zapasu nie ma albo się skończył, więc ticket czeka do godziny resetu z komunikatu plus 5 min (bez godziny: 30 min). W tym czasie na tym samym kliencie nie startuje żaden kolejny ticket, bo limit jest wspólny dla konta. Tick po `until` zwraca `resume #N (<stan>)` i orkiestrator wznawia sesję ticketu albo, gdy sesja nie żyje, startuje nową, która kontynuuje z brancha;
 - `halt`: czwarta pauza nocy (sufit zmienia `pauzy: <N>`) albo reset po suficie nocy. Noc kończy się raportem z powodem, a tickety nie dostają `needs-human`.
 
-Raport pokazuje liczbę pauz nocy w nagłówku i pauzy ticketu w kolumnie Uwagi.
+Raport pokazuje liczbę pauz nocy w nagłówku, a w kolumnie Uwagi pauzy ticketu i łańcuch przejść (`przejścia: opencode/a → nvidia/b (limit); …`).
 
 ## `kit-ai run` i `kit-ai gates`
 
@@ -73,8 +82,8 @@ kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--review none
 kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3]                       # start albo wznowienie (inne numery na trwającej nocy = błąd)
 kit-ai run show --ctx <katalog>                                                     # state.json
 kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null
-kit-ai run limit --ctx <katalog> #150 [--role review] [--reset <ISO>]              # limit providera: fallback / paused / halt
-kit-ai run brief --ctx <katalog> #150 --role implement|review|fallback|resume       # pola delegate_task / Agent: title, clientRequestId, target, alias, task
+kit-ai run limit --ctx <katalog> #150 [--role review] [--reason <powód>] [--reset <ISO>]  # porażka wykonawcy: fallback / needs-human / paused / halt
+kit-ai run brief --ctx <katalog> #150 --role implement|review|fallback|resume       # pola delegate_task / Agent: title, clientRequestId, isolation, target, alias, task
 kit-ai run brief --ctx <katalog> --role tick|watchdog                               # T3: pola schedule_task ticku i watchdoga
 kit-ai run tick --ctx <katalog>                                                     # ok / resume #N / stuck #N / cancel #N / halt / koniec
 kit-ai run watchdog --ctx <katalog> --status <thread.status>                        # T3: ok / resume (n/3) / halt / koniec
@@ -98,7 +107,7 @@ Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `inte
 - sesja ticketu = `delegate_task` z `isolation: worktree`; `title` (nazwa brancha), `clientRequestId` per ticket (z sufiksem `-zapas-<i>` albo `-wznowienie-<k>`), `target` i treść zlecenia daje `kit-ai run brief`;
 - review = `delegate_task` z `role: review`, `mode: wait`, w worktree ticketu; zlecenie (skille wg rozmiaru, tabela findingów, wiersze Spec) z `kit-ai run brief --role review`;
 - PR obserwuje wątek główny (`link_pull_request`, `watch_pull_request`): T3 budzi go przy checkach, komentarzach, konflikcie i merge; dziecko nigdy nie obserwuje PR;
-- tick nocy = cykliczne `schedule_task` co 60 min związane z wątkiem orkiestratora, uruchamia `kit-ai run tick`. Ticket bez postępu przez jedno okno dostaje szturchnięcie (`stuck #N`), przez dwa: anulowanie i `needs-human` (`cancel #N`). Postęp to zmiana w worktree (commity, diff, także treść nowych plików), a przed pojawieniem się ścieżki worktree zmiana stanu ticketu;
+- tick nocy = cykliczne `schedule_task` co 60 min związane z wątkiem orkiestratora, uruchamia `kit-ai run tick`. Ticket bez postępu przez jedno okno dostaje szturchnięcie (`stuck #N`), przez dwa: anulowanie i następny wpis łańcucha (`cancel #N`, potem `kit-ai run limit --reason stuck`; po wyczerpaniu `needs-human`). Postęp to zmiana w worktree (commity, diff, także treść nowych plików), a przed pojawieniem się ścieżki worktree zmiana stanu ticketu;
 - watchdog = osobne `schedule_task` co 30 min, bez wiązania z wątkiem i ze świeżą sesją. Czyta stan wątku orkiestratora i po Stop albo błędzie wysyła „wznów noc”, bo tick związany z przerwanym wątkiem go nie budzi. Po 3 kolejnych wznowieniach noc dostaje halt;
 - przed merge świeży odczyt head (`--match-head-commit`), bo T3 odrzuca merge po przesunięciu head.
 

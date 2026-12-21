@@ -48,6 +48,16 @@ integrations: []
 #       providerInstanceId: codex
 #       model: <id modelu z listy providera>
 #       options: [{ id: reasoningEffort, value: medium }]
+#   opencode:
+#     # Lista pod tierem = łańcuch: @KIT_CMD_PREFIX@issue-run przy limicie, błędzie providera, braku hand-backu
+#     # albo niedostępnym modelu bierze następny wpis (`kit-ai run plan` pokazuje cały łańcuch).
+#     standard:
+#       - providerInstanceId: opencode
+#         model: opencode/<model>
+#       - providerInstanceId: opencode
+#         model: nvidia/<model>
+#       - providerInstanceId: opencode
+#         model: tokenrouter/<model>
 
 # Rozmiar ticketu (etykieta size: S|M|L) → tier implementacji i review w @KIT_CMD_PREFIX@issue-run (#751).
 # Domyślnie: implementacja standard; review S brak, M standard, L heavy. Nadpisanie:

@@ -45,6 +45,7 @@ from guides.labels import LabelsError, ensure_labels
 from guides.manifest import find_kit_root, load_manifest
 from guides.issue_run import (
     BRIEF_ROLES,
+    FAILURE_REASONS,
     brief,
     build_plan,
     gates_for,
@@ -681,7 +682,8 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
         print(json.dumps(set_fields(ctx, number, pairs), ensure_ascii=False, indent=2))
     elif command == "limit":
         number = _issue_numbers([args.number])[0]
-        print(json.dumps(limit(ctx, number, role=args.role, reset=args.reset), ensure_ascii=False, indent=2))
+        result = limit(ctx, number, role=args.role, reason=args.reason, reset=args.reset)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif command == "brief":
         number = _issue_numbers([args.number])[0] if args.number else None
         result = brief(ctx, number, args.role, workspace=workspace, goal=args.goal)
@@ -766,7 +768,7 @@ def main(argv: list[str] | None = None) -> int:
     for name, help_text in (
         ("show", "Stan nocy (state.json)"),
         ("set", "Ustaw pola: [#N] klucz=wartość … (now, null, rounds+=1)"),
-        ("limit", "Limit providera ticketu: następny zapas, pauza do resetu albo halt"),
+        ("limit", "Porażka wykonawcy ticketu: następny wpis łańcucha, pauza do resetu, needs-human albo halt"),
         ("brief", "Pola delegate_task / Agent / schedule_task dla roli: zlecenie, target, clientRequestId"),
         ("tick", "Wybudzenie: ok / resume #N / stuck #N / cancel #N / halt / koniec"),
         ("watchdog", "T3: stan wątku orkiestratora → ok / resume / halt / koniec"),
@@ -779,7 +781,8 @@ def main(argv: list[str] | None = None) -> int:
             night_parser.add_argument("pairs", nargs="+", help="[#N] klucz=wartość …")
         if name == "limit":
             night_parser.add_argument("number", help="Ticket (#N albo N)")
-            night_parser.add_argument("--role", choices=("implement", "review"), default="implement", help="Który target trafił w limit")
+            night_parser.add_argument("--role", choices=("implement", "review"), default="implement", help="Który target zawiódł")
+            night_parser.add_argument("--reason", choices=tuple(FAILURE_REASONS), default="limit", help="Powód porażki wykonawcy (domyślnie: limit)")
             night_parser.add_argument("--reset", help="Godzina resetu z komunikatu limitu (ISO, np. 2026-12-21T03:00:00Z)")
         if name == "brief":
             night_parser.add_argument("number", nargs="?", help="Ticket (#N albo N); bez numeru dla tick i watchdog")
