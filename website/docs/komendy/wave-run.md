@@ -8,7 +8,10 @@
 /kit-ai:wave-run #150 #151 #152          # plan fal do potwierdzenia: [t] start / [a] anuluj
 /kit-ai:wave-run #150 #151 --auto        # bez pytania
 /kit-ai:wave-run #150 review: target claude.heavy
+/kit-ai:wave-run #150 #151 #151 implementacja: target claude:claude-opus-5-5@medium   # tylko #151
 ```
+
+Nadpisania targetów (globalne i per ticket `#N`, jawny model) działają jak w [`issue-run`](issue-run.md).
 
 ## Przebieg
 

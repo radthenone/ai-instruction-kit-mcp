@@ -27,7 +27,7 @@ from guides.issue_stats import GhRun, IssueInfo, _gh_run
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import base_branch, render_night_ctx
 from guides.resolver import PROFILE_REL_PATH, normalize_language
-from model_tiers import parse_target_chains
+from model_tiers import parse_target_chains, resolve_chain
 
 SIZES = ("S", "M", "L")
 SIZE_PREFIX = "size: "
@@ -180,6 +180,78 @@ def _target(chains: dict[str, dict[str, list[dict]]], ref: str | None) -> dict[s
     return {"ref": ref, "target": entries[0], "fallback": entries[1:]}
 
 
+_REF = re.compile(r"[a-z]+\.(?:light|standard|heavy)")
+_EXPLICIT = re.compile(r"([a-z]+):([^@\s]+)(?:@(\S+))?")
+
+
+def _overrides(flag: str, values: str | list[str] | None, listed: set[int]) -> tuple[str | None, dict[int, str]]:
+    """Nadpisania ``--impl`` / ``--review``: globalne ``<wartość>`` i per ticket ``[#]N=<wartość>`` (#792).
+
+    Args:
+        flag: Nazwa flagi do komunikatu błędu.
+        values: Jedna wartość albo lista z powtórzonej flagi.
+        listed: Numery ticketów listy nocy.
+
+    Returns:
+        tuple: ``(globalna wartość albo None, {numer: wartość})``.
+
+    Raises:
+        ValueError: Numer spoza listy nocy.
+    """
+    found: str | None = None
+    per_ticket: dict[int, str] = {}
+    for value in [values] if isinstance(values, str) else values or []:
+        match = re.fullmatch(r"#?(\d+)=(.+)", value.strip())
+        if not match:
+            found = value.strip()
+            continue
+        number = int(match.group(1))
+        if number not in listed:
+            raise ValueError(f"{flag} #{number}: ticketu nie ma na liście nocy")
+        per_ticket[number] = match.group(2).strip()
+    return found, per_ticket
+
+
+def _resolve(
+    chains: dict[str, dict[str, list[dict]]], value: str | None, tier: str | None, client: str, source: str, role: str
+) -> dict[str, Any] | None:
+    """Target roli z refu ``<klient>.<tier>``, jawnego modelu ``<klient>:<model>[@<effort>]`` albo tieru z rozmiaru.
+
+    Jawny model idzie pierwszy, łańcuch tieru tego klienta zostaje zapasem (``explicit: True``).
+
+    Args:
+        chains: Łańcuchy ``targets`` z Profilu.
+        value: Nadpisanie z argumentu, ``none`` albo ``None`` (tier z rozmiaru).
+        tier: Tier z rozmiaru ticketu; ``None`` = bez review.
+        client: Klient orkiestratora.
+        source: Źródło do planu i raportu (``profil``, ``argument globalny``, ``argument #N``).
+        role: ``implement`` albo ``review``; ``none`` tylko dla review.
+
+    Returns:
+        dict | None: Wpis ``{ref, source, target, fallback}`` albo ``{ref, source, error}``; ``None`` bez review.
+    """
+    if value is None:
+        return None if tier is None else {**(_target(chains, f"{client}.{tier}") or {}), "source": source}
+    if value == "none":
+        return None if role == "review" else {"ref": value, "source": source, "error": "implementacja bez targetu"}
+    explicit = _EXPLICIT.fullmatch(value)
+    if explicit:
+        name, model, effort = explicit.groups()
+        ref = f"{name}.{tier or 'standard'}"
+        tail = chains.get(name, {}).get(tier or "standard") or []
+        if not tail:
+            return {"ref": value, "source": source, "error": f"brak targets.{ref} w Profilu (zapas jawnego modelu)"}
+        entry: dict[str, Any] = {"target": ref, "model": model}
+        if effort:
+            key = next((opt["id"] for opt in tail[0].get("options") or []), "effort")
+            entry["options"] = [{"id": key, "value": effort}]
+        head, *rest = resolve_chain(entry, chains)
+        return {"ref": value, "source": source, "explicit": True, "target": head, "fallback": rest}
+    if not _REF.fullmatch(value):
+        return {"ref": value, "source": source, "error": "nieznany ref: <klient>.<tier> albo <klient>:<model>[@<effort>]"}
+    return {**(_target(chains, value) or {}), "source": source}
+
+
 def branch_name(issue: IssueInfo) -> str:
     """Nazwa brancha ``<typ>/<N>-<slug>`` z konwencji ``git-start``."""
     kind = BRANCH_TYPES.get(issue.issue_type, "feat")
@@ -286,8 +358,8 @@ def build_plan(
     numbers: list[int] | None = None,
     *,
     client: str = "claude",
-    impl: str | None = None,
-    review: str | None = None,
+    impl: str | list[str] | None = None,
+    review: str | list[str] | None = None,
     host: str | None = None,
     gh_run: GhRun = _gh_run,
     design_spec: Callable[[Path, str, int], str | None] = _design_spec,
@@ -299,15 +371,19 @@ def build_plan(
         workspace: Repo aplikacji.
         numbers: Numery z argumentów; ``None`` = kolejka ``ready-for-agent``.
         client: Klient sesji orkiestratora (klucz ``targets``).
-        impl: Nadpisanie tieru implementacji dla wszystkich ticketów (``<klient>.<tier>``).
-        review: Nadpisanie review (``<klient>.<tier>`` albo ``none``).
+        impl: Nadpisanie implementacji: ``<wartość>`` dla wszystkich, ``N=<wartość>`` dla ticketu N
+            (per ticket wygrywa); wartość ``<klient>.<tier>`` albo ``<klient>:<model>[@<effort>]``.
+        review: Nadpisanie review jak ``impl``, wartość także ``none``.
         host: ``local`` | ``vps``; ``None`` = wykryty.
         gh_run: Wywołanie ``gh`` (atrapa w testach).
         design_spec: Treść speca ``docs/design/<N>.md`` z bazy albo ``None``.
         busy: Tickety trwające w innej nocy: ``{numer: katalog}``.
 
     Returns:
-        dict: Plan gotowy do JSON.
+        dict: Plan gotowy do JSON; ``implement`` i ``review`` ticketu mają ``source``.
+
+    Raises:
+        ValueError: Błędny Profil albo nadpisanie dla numeru spoza listy nocy.
     """
     workspace = workspace.resolve()
     host = host or get_host_profile()
@@ -324,6 +400,8 @@ def build_plan(
         raise ValueError(f"Profil: {err}") from err
     issues = fetch_plan_issues(workspace, numbers, gh_run)
     listed = {issue.number for issue in issues}
+    impl_all, impl_by = _overrides("--impl", impl, listed)
+    review_all, review_by = _overrides("--review", review, listed)
     busy = busy or {}
     skipped: list[dict[str, Any]] = []
     candidates: list[IssueInfo] = []
@@ -341,11 +419,11 @@ def build_plan(
     for issue in taken:
         size, source = size_of(issue)
         tiers = routing[size]
-        impl_ref = impl or f"{client}.{tiers['implement']}"
-        if review is not None:
-            review_ref = None if review == "none" else review
-        else:
-            review_ref = f"{client}.{tiers['review']}" if tiers["review"] else None
+        roles = {}
+        for role, every, by in (("implement", impl_all, impl_by), ("review", review_all, review_by)):
+            value = by.get(issue.number, every)
+            origin = f"argument #{issue.number}" if issue.number in by else "argument globalny" if every else "profil"
+            roles[role] = _resolve(chains, value, tiers[role], client, origin, role)
         tickets.append(
             {
                 "number": issue.number,
@@ -353,8 +431,8 @@ def build_plan(
                 "size": size,
                 "size_source": source,
                 "branch": branch_name(issue),
-                "implement": _target(chains, impl_ref),
-                "review": _target(chains, review_ref),
+                "implement": roles["implement"],
+                "review": roles["review"],
                 "blocked_by": sorted(num for num in blockers[issue.number] if num in listed),
             }
         )
@@ -558,8 +636,9 @@ def start_night(
             ctx = root / f"{name}-{letter}"
             if not (ctx / STATE_FILE).exists():
                 break
-    ctx.mkdir(parents=True, exist_ok=True)
     plan = plan_fn(workspace, numbers, busy=busy, **plan_kwargs)
+    # Katalog dopiero po planie: błąd startu nie zostawia pustej nocy.
+    ctx.mkdir(parents=True, exist_ok=True)
     tickets = {
         str(ticket["number"]): {**ticket, "status": "pending", "rounds": 0, "idle_ticks": 0}
         for ticket in plan["tickets"]
@@ -693,6 +772,12 @@ def limit(
     chain = entry.get("fallback") or []
     used = int(ticket.get(f"{role}_fallback") or 0)
     label = FAILURE_REASONS[reason]
+    if reason == "unavailable" and used == 0 and entry.get("explicit"):
+        # Jawny model z argumentu bez cichej zamiany na zapas (#792).
+        note = f"jawny model {_target_label(entry['target'])} ({role}) spoza orchestrator_capabilities"
+        ticket.update(status="needs-human", note=note)
+        write_state(ctx, state)
+        return {"verdict": "needs-human", "reason": note}
     if used < len(chain):
         current = entry["target"] if used == 0 else chain[used - 1]
         ticket[f"{role}_fallback"] = used + 1
@@ -998,6 +1083,12 @@ def _model(entry: dict[str, Any] | None) -> str:
     return _target_label(entry["target"])
 
 
+def _sourced(text: str, entry: dict[str, Any] | None) -> str:
+    """Model i źródło targetu (``profil`` / ``argument globalny`` / ``argument #N``); stary stan bez źródła."""
+    source = (entry or {}).get("source")
+    return f"{text} · {source}" if source else text
+
+
 def _target_label(target: dict[str, Any]) -> str:
     effort = next((opt.get("value") for opt in target.get("options") or [] if isinstance(opt, dict)), None)
     return f"{target.get('model', '?')}" + (f"@{effort}" if effort else "")
@@ -1043,8 +1134,10 @@ def render_report(ctx: Path) -> str:
                 src=ticket.get("size_source"),
                 status=_cell(ticket.get("status")),
                 pr=_cell(ticket.get("pr")),
-                impl=_cell(_impl_model(ticket)),
-                rev=_cell(_model(ticket.get("review")) if ticket.get("review") else "bez review (S)"),
+                impl=_cell(_sourced(_impl_model(ticket), ticket.get("implement"))),
+                rev=_cell(
+                    _sourced(_model(ticket["review"]), ticket["review"]) if ticket.get("review") else "bez review (S)"
+                ),
                 rounds=_cell(ticket.get("rounds")),
                 note=_cell(
                     "; ".join(

@@ -34,10 +34,14 @@ wygrillowane za dnia, Ty je wykonujesz.
 
 ```text
 @KIT_CMD_PREFIX@issue-run [#N1 #N2 …] [ctx: <sufiks>] [godzin: <H> | bez-limitu: on] [pauzy: <N>]
-  [implementacja: target <klient>.<tier>] [review: target <klient>.<tier> | review: none] [bez merge]
+  [[#N] implementacja: target <ref>] [[#N] review: target <ref> | review: none] [bez merge]
 ```
 
-`implementacja:` i `review:` nadpisują plan dla wszystkich ticketów (`--impl` / `--review`).
+`implementacja:` i `review:` nadpisują plan dla wszystkich ticketów (`--impl <ref>` / `--review <ref>`), z `#N`
+przed nimi tylko dla ticketu N (`--impl N=<ref>`; flagi powtarzalne, per ticket wygrywa). `<ref>` = `<klient>.<tier>`
+z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch tieru zostaje zapasem). Przykład:
+`#696 #699 #727 #699 implementacja: target claude.heavy #727 review: target codex.heavy` →
+`kit-ai run start #696 #699 #727 --impl 699=claude.heavy --review 727=codex.heavy`.
 `ctx:` = równoległa noc w tym samym repo (osobny katalog i stan). Domyślny sufit nocy: 8 h.
 `pauzy:` = ile pauz po limicie providera zniesie noc (`--pauses`, domyślnie 3).
 
@@ -50,7 +54,8 @@ wygrillowane za dnia, Ty je wykonujesz.
    Wynik JSON: `ctx` (katalog nocy), `resumed`, `state` (baza, host, tickety w kolejności, `skipped`).
    - `resumed: true` → wznawiasz: tickety o stanie innym niż `merged`/`needs-human`/`skipped` kończysz
      od ich stanu (`working`, `review`, `fixing`, `pr`); `paused` czeka na `resume #N` z ticku.
-   - Ticket z `implement.error` (brak targetu w Profilu) → needs-human tego ticketu, noc idzie dalej.
+   - Ticket z `implement.error` albo `review.error` (brak targetu w Profilu, nieznany ref) → needs-human
+     tego ticketu z tym powodem, noc idzie dalej. Numer `#N` z nadpisania spoza listy → błąd startu.
    - Brak ticketów → raport (sekcja Koniec) i stop.
 3. **Baza zielona:** `gh run list --branch <BASE> --limit 1 --json conclusion,headSha`. Run na
    `origin/<BASE>` czerwony → halt (koniec nocy z powodem). Run z innego commita albo brak CI → idziesz dalej.
@@ -94,7 +99,8 @@ wygrillowane za dnia, Ty je wykonujesz.
 `kit-ai run limit --ctx <CTX> #N [--role review] --reason <powód> [--reset <godzina resetu z komunikatu, ISO UTC>]`.
 Powody: `limit` (429 / quota / „session limit”), `provider` (5xx, odrzucony model, przerwana sesja),
 `no-handback` (sesja skończona bez hand-backu), `stuck` (po `cancel #N`), `unavailable` (model spoza
-`orchestrator_capabilities`, sprawdzanego dla każdego wpisu łańcucha przed startem sesji). Wynik:
+`orchestrator_capabilities`, sprawdzanego dla każdego wpisu łańcucha przed startem sesji; jawny model z argumentu →
+`needs-human`, bez zapasu). Wynik:
 - `fallback` → następny wpis łańcucha (przejście i `model` zapisane w stanie): sesja z
   `kit-ai run brief --ctx <CTX> #N --role fallback` w worktree i na branchu poprzedniej sesji, nigdy od nowa
   (`unavailable` przed startem: `--role implement`; review: `--role review`).

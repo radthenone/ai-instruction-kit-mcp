@@ -15,8 +15,11 @@ Transport: karta `.ai/issue-run-t3.md`. Poza T3 Code zatrzymujesz się z komunik
 „`@KIT_CMD_PREFIX@wave-run` działa tylko w T3 Code. Poza T3 użyj `@KIT_CMD_PREFIX@issue-run`.”
 
 ```text
-@KIT_CMD_PREFIX@wave-run [#N1 #N2 …] [--auto] [implementacja: target <klient>.<tier>] [review: target <klient>.<tier> | review: none]
+@KIT_CMD_PREFIX@wave-run [#N1 #N2 …] [--auto] [[#N] implementacja: target <ref>] [[#N] review: target <ref> | review: none]
 ```
+
+Nadpisania jak w `@KIT_CMD_PREFIX@issue-run` (sekcja Argumenty): z `#N` tylko dla ticketu N (`--impl N=<ref>`),
+`<ref>` = `<klient>.<tier>` albo `<klient>:<model>[@<effort>]`, np. `#699 implementacja: target claude:claude-opus-5-5@medium`.
 
 ## Krok 0 — plan
 

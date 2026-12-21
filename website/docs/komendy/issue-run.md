@@ -11,6 +11,8 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 /kit-ai:issue-run                                  # kolejka ready-for-agent
 /kit-ai:issue-run #150 #151 bez merge              # same PR-y, merge robisz Ty
 /kit-ai:issue-run #150 review: target claude.heavy # mocniejsze review dla wszystkich
+/kit-ai:issue-run #696 #699 #727 #699 implementacja: target claude.heavy #727 review: target codex.heavy
+/kit-ai:issue-run #150 #151 #151 implementacja: target claude:claude-opus-5-5@medium
 /kit-ai:issue-run #150 #151 ctx: b                 # druga, równoległa noc w tym samym repo
 /kit-ai:issue-run #150 godzin: 4                   # sufit 4 h zamiast 8 h
 ```
@@ -18,12 +20,17 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 | Argument | Działanie |
 | --- | --- |
 | `#N …` | lista issue; bez listy kolejka `ready-for-agent` |
-| `implementacja: target <klient>.<tier>` | model implementacji dla wszystkich ticketów (`--impl`) |
-| `review: target <klient>.<tier>` / `review: none` | review dla wszystkich ticketów (`--review`) |
+| `implementacja: target <ref>` | model implementacji dla wszystkich ticketów (`--impl <ref>`) |
+| `review: target <ref>` / `review: none` | review dla wszystkich ticketów (`--review <ref>`) |
+| `#N implementacja: …` / `#N review: …` | nadpisanie tylko dla ticketu N (`--impl N=<ref>`, `--review N=none`); wygrywa z globalnym |
 | `ctx: <sufiks>` | osobny katalog i stan dla równoległej nocy |
 | `godzin: <H>` / `bez-limitu: on` | sufit nocy (domyślnie 8 h) |
 | `pauzy: <N>` | ile pauz po limicie providera zniesie noc (domyślnie 3, `--pauses`) |
 | `bez merge` | PR-y zostają otwarte |
+
+`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-5@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`) w `implement.source` i `review.source`, a raport pokazuje je obok modelu.
+
+Walidacja na starcie: nieznany ref daje `implement.error` albo `review.error` i `needs-human` tego ticketu, bez cichej zamiany. Jawny model spoza `orchestrator_capabilities` też kończy się `needs-human`, nie przejściem na zapas. Numer `#N` spoza listy nocy to błąd `kit-ai run start`.
 
 Wolny tekst celu ma pierwszeństwo przed procedurą, np. `#155 bez PDF`.
 
@@ -78,7 +85,7 @@ Raport pokazuje liczbę pauz nocy w nagłówku, a w kolumnie Uwagi pauzy ticketu
 ## `kit-ai run` i `kit-ai gates`
 
 ```text
-kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--review none]   # plan w JSON, nic nie zapisuje
+kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--impl 151=claude:claude-opus-5-5@medium] [--review none]   # plan w JSON, nic nie zapisuje
 kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3]                       # start albo wznowienie (inne numery na trwającej nocy = błąd)
 kit-ai run show --ctx <katalog>                                                     # state.json
 kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null

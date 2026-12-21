@@ -406,10 +406,10 @@ ISSUE_STATS_WAVE_NEEDLES = (
     "## Fale",
     "/kit-ai:issue-run #150 #151",
     "/kit-ai:wave-run #150 #151",
-    "targets.<host>.<tier>",
+    "targets.<klient>.<tier>",
     "implementacja: target antigravity.light",
-    "implementacja: opencode <model-id> @high",
-    "git-start: model haiku",
+    "implementacja: target opencode:<model-id>@high",
+    "#151 review: target claude.heavy",
 )
 
 NIGHT_RUN_PAGE = DOCS / "komendy" / "issue-run.md"
