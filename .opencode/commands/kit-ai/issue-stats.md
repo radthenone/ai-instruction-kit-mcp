@@ -1,6 +1,6 @@
 ---
 description: "Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (/kit-ai/issue-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Use when /kit-ai/issue-stats, 'przegląd backlogu', 'jakie issue do night-run', 'kolejność zadań'. Wywołuj jako /kit-ai/issue-stats."
-model: opencode/deepseek-v4.1-flash-free#high
+model: opencode/hy4-flash-free
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS
