@@ -238,6 +238,61 @@ class StateTest(NightTestCase):
         night.set_fields(ctx, None, ["finished=now"])
         self.assertEqual(night.tick(ctx, clock=at(10)), ["koniec"])
 
+    def test_missing_night_dir_is_value_error(self) -> None:
+        with self.assertRaisesRegex(ValueError, "brak stanu nocy"):
+            night.read_state(self.root / "nie-ma")
+
+    def test_limit_with_empty_fallback_pauses_instead_of_needs_human(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 2, ["status=working", "idle_ticks=1"])
+        at = lambda h: (lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC) + timedelta(hours=h))  # noqa: E731
+        verdict = night.limit(ctx, 2, reset="2026-12-20T23:00:00Z", clock=at(0))
+        self.assertEqual(verdict, {"verdict": "paused", "until": "2026-12-20T23:05:00Z"})
+        state = night.read_state(ctx)
+        ticket = state["tickets"]["2"]
+        self.assertEqual(
+            (ticket["status"], ticket["until"], ticket["paused_from"], ticket["pauses"], ticket["idle_ticks"]),
+            ("paused", "2026-12-20T23:05:00Z", "working", 1, 0),
+        )
+        self.assertEqual(state["pauses"], 1)
+        night.set_fields(ctx, 2, ["status=working"])
+        self.assertEqual(night.limit(ctx, 2, clock=at(1))["until"], "2026-12-20T23:30:00Z")
+
+    def test_limit_takes_next_fallback_entry_first(self) -> None:
+        ctx = Path(self.start(impl="claude.heavy")["ctx"])
+        night.set_fields(ctx, 1, ["status=working"])
+        verdict = night.limit(ctx, 1)
+        self.assertEqual((verdict["verdict"], verdict["index"]), ("fallback", 1))
+        self.assertEqual(verdict["target"]["options"], [{"id": "effort", "value": "max"}])
+        self.assertEqual(night.read_state(ctx)["tickets"]["1"]["status"], "working")
+        self.assertEqual(night.limit(ctx, 1)["verdict"], "paused")
+
+    def test_tick_resumes_after_until_and_halts_past_pause_ceiling(self) -> None:
+        ctx = Path(self.start(max_pauses=1)["ctx"])
+        night.set_fields(ctx, 2, ["status=review"])
+        at = lambda m: (lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC) + timedelta(minutes=m))  # noqa: E731
+        night.limit(ctx, 2, role="review", clock=at(0))
+        self.assertEqual(night.tick(ctx, clock=at(20)), ["ok"])
+        self.assertEqual(night.tick(ctx, clock=at(31)), ["resume #2 (review)"])
+        night.set_fields(ctx, 2, ["status=review"])
+        verdict = night.limit(ctx, 2, role="review", clock=at(40))
+        self.assertEqual(verdict["verdict"], "halt")
+        self.assertIn("limit pauz", verdict["reason"])
+        self.assertTrue(night.tick(ctx, clock=at(41))[0].startswith("halt: limit pauz"))
+
+    def test_limit_reset_after_deadline_halts_night(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        verdict = night.limit(ctx, 2, reset="2026-12-21T07:00:00Z", clock=lambda: datetime(2026, 12, 20, 23, 0, tzinfo=UTC))
+        self.assertEqual(verdict["verdict"], "halt")
+        self.assertIn("po sufitie nocy", verdict["reason"])
+
+    def test_report_shows_pauses(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.limit(ctx, 2, clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC))
+        report = night.render_report(ctx)
+        self.assertIn("Pauzy: 1/3", report)
+        self.assertIn("| pauzy: 1 |", report)
+
     def test_report_lists_tickets_skips_and_handoffs(self) -> None:
         ctx = Path(self.start()["ctx"])
         night.set_fields(ctx, 1, ["status=merged", "pr=https://x/pull/7"])

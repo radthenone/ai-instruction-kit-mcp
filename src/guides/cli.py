@@ -46,6 +46,7 @@ from guides.manifest import find_kit_root, load_manifest
 from guides.issue_run import (
     build_plan,
     gates_for,
+    limit,
     read_state,
     render_gates,
     render_report,
@@ -643,7 +644,7 @@ def _issue_numbers(raw: list[str]) -> list[int]:
 
 
 def _run_command(args: argparse.Namespace, workspace: Path) -> int:
-    """Obsługa `kit-ai run <plan|start|show|set|tick|report>`."""
+    """Obsługa `kit-ai run <plan|start|show|set|limit|tick|report>`."""
     command = args.run_command
     if command in ("plan", "start"):
         numbers = _issue_numbers(args.numbers) or None
@@ -658,6 +659,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 numbers,
                 suffix=args.suffix,
                 hours=args.hours or None,
+                max_pauses=args.pauses,
                 client=args.client,
                 impl=args.impl,
                 review=args.review,
@@ -672,6 +674,9 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
         pairs = list(args.pairs)
         number = _issue_numbers([pairs.pop(0)])[0] if pairs and re.fullmatch(r"#?\d+", pairs[0]) else None
         print(json.dumps(set_fields(ctx, number, pairs), ensure_ascii=False, indent=2))
+    elif command == "limit":
+        number = _issue_numbers([args.number])[0]
+        print(json.dumps(limit(ctx, number, role=args.role, reset=args.reset), ensure_ascii=False, indent=2))
     elif command == "tick":
         print("\n".join(tick(ctx)))
     else:
@@ -729,7 +734,7 @@ def main(argv: list[str] | None = None) -> int:
 
     night = sub.add_parser(
         "run",
-        help="Kroki procedury issue-run: plan, start, show, set, tick, report",
+        help="Kroki procedury issue-run: plan, start, show, set, limit, tick, report",
     )
     night_sub = night.add_subparsers(dest="run_command", required=True)
     for name, help_text in (
@@ -746,10 +751,12 @@ def main(argv: list[str] | None = None) -> int:
         if name == "start":
             night_parser.add_argument("--ctx", dest="suffix", help="Sufiks katalogu równoległej nocy (np. b)")
             night_parser.add_argument("--hours", type=float, default=8.0, help="Sufit nocy w godzinach; 0 = bez sufitu")
+            night_parser.add_argument("--pauses", type=int, default=3, help="Pauzy po limicie providera na noc (domyślnie: 3)")
     for name, help_text in (
         ("show", "Stan nocy (state.json)"),
         ("set", "Ustaw pola: [#N] klucz=wartość … (now, null, rounds+=1)"),
-        ("tick", "Wybudzenie: ok / stuck #N / halt / koniec"),
+        ("limit", "Limit providera ticketu: następny zapas, pauza do resetu albo halt"),
+        ("tick", "Wybudzenie: ok / resume #N / stuck #N / halt / koniec"),
         ("report", "NIGHT-RUN REPORT ze stanu i handoffów"),
     ):
         night_parser = night_sub.add_parser(name, help=help_text)
@@ -757,6 +764,10 @@ def main(argv: list[str] | None = None) -> int:
         night_parser.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
         if name == "set":
             night_parser.add_argument("pairs", nargs="+", help="[#N] klucz=wartość …")
+        if name == "limit":
+            night_parser.add_argument("number", help="Ticket (#N albo N)")
+            night_parser.add_argument("--role", choices=("implement", "review"), default="implement", help="Który target trafił w limit")
+            night_parser.add_argument("--reset", help="Godzina resetu z komunikatu limitu (ISO, np. 2026-12-21T03:00:00Z)")
 
     gates = sub.add_parser("gates", help="Bramki po zmienionych ścieżkach i decyzja auto-merge")
     gates.add_argument("--base", help="Gałąź bazowa (domyślnie: reguła bazy kita)")
