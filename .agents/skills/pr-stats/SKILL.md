@@ -1,6 +1,6 @@
 ---
 name: kit-ai:pr-stats
-description: Inspekcja otwartych PR-ów — tabela stanu CI/checks, analiza ryzyk i konfliktów, rekomendowane akcje i blokery merge. Use when /pr-stats, "status PR-ów", "co wisi na PR", "sprawdź otwarte PR-y". Wywołuj jako /pr-stats.
+description: "Inspekcja otwartych PR-ów — tabela stanu CI/checks, analiza ryzyk i konfliktów, rekomendowane akcje i blokery merge. Use when /pr-stats, \"status PR-ów\", \"co wisi na PR\", \"sprawdź otwarte PR-y\". Wywołuj jako /pr-stats."
 ---
 
 Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od języka wejścia.

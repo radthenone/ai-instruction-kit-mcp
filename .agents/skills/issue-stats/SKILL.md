@@ -1,6 +1,6 @@
 ---
 name: kit-ai:issue-stats
-description: Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (/issue-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Use when /issue-stats, "przegląd backlogu", "jakie issue do night-run", "kolejność zadań". Wywołuj jako /issue-stats.
+description: "Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (/issue-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Use when /issue-stats, \"przegląd backlogu\", \"jakie issue do night-run\", \"kolejność zadań\". Wywołuj jako /issue-stats."
 ---
 
 Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od języka wejścia.

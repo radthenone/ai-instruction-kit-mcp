@@ -378,6 +378,22 @@ def render_mcp_template(
     return text
 
 
+def upgrade_opencode_mcp(mcp: dict) -> dict:
+    """Przenieś wpisy opencode 1 (``mcp.<nazwa>``) pod ``mcp.servers`` (opencode 2) i je zwróć."""
+    servers = mcp.setdefault("servers", {})
+    if not isinstance(servers, dict):
+        raise ValueError("`mcp.servers` nie jest obiektem")
+    for name, entry in list(mcp.items()):
+        if name == "servers" or not isinstance(entry, dict) or not {"type", "enabled"} & entry.keys():
+            continue
+        if "enabled" in entry:
+            entry["disabled"] = not entry.pop("enabled")
+        if isinstance(timeout := entry.get("timeout"), int):
+            entry["timeout"] = {"catalog": timeout, "execution": timeout}
+        servers[name] = mcp.pop(name)
+    return servers
+
+
 def merge_json_config(old_text: str, new_text: str) -> str:
     """Scal nowy wpis serwera MCP kita z istniejącym plikiem JSON użytkownika."""
     old = json.loads(old_text)
@@ -390,9 +406,14 @@ def merge_json_config(old_text: str, new_text: str) -> str:
         if k != key:
             merged.setdefault(k, v)
     servers = merged.setdefault(key, {})
+    new_servers = new[key]
+    if key == "mcp":
+        for stale in (*LEGACY_KIT_SERVERS, KIT_SERVER):
+            servers.pop(stale, None)
+        servers, new_servers = upgrade_opencode_mcp(servers), new_servers["servers"]
     for legacy in LEGACY_KIT_SERVERS:
         servers.pop(legacy, None)
-    servers[KIT_SERVER] = new[key][KIT_SERVER]
+    servers[KIT_SERVER] = new_servers[KIT_SERVER]
     if merged == old:
         return old_text
     return json.dumps(merged, indent=2, ensure_ascii=False) + "\n"

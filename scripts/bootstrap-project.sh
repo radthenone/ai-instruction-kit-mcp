@@ -213,8 +213,8 @@ client_enabled() {
 # Pliki kita jednego klienta = to, co install_<id> kładzie w pustym katalogu. Lista
 # pochodzi z tych samych funkcji co instalacja (agenci wg `clients:`, bez filtra Tierów), więc
 # prune i `--remove` nie trzymają drugiej, rozjeżdżającej się mapy ścieżek.
-# `.claude/settings.json` pomijamy — należy do użytkownika, wpisy kita zdejmuje
-# `claude_settings.py prune`. Tak samo `.agents/hooks.json` Antigravity: workspace'owy
+# `.claude/settings.json` i `settings.local.json` pomijamy — należą do użytkownika, wpisy kita
+# zdejmują `claude_settings.py prune` i `prune-local` (#809). Tak samo `.agents/hooks.json` Antigravity: workspace'owy
 # plik hooków użytkownika, klucz kita zdejmuje `antigravity_hooks.py prune`.
 kit_files() {
   local id="$1" sandbox staged
@@ -228,7 +228,7 @@ kit_files() {
     echo "Nie udało się ustalić plików kita klienta $id" >&2
     return 1
   fi
-  (cd "$sandbox" && find . -type f ! -path ./.claude/settings.json ! -path ./.agents/hooks.json | sed 's|^\./||' | sort)
+  (cd "$sandbox" && find . -type f ! -path ./.claude/settings.json ! -path ./.claude/settings.local.json ! -path ./.agents/hooks.json | sed 's|^\./||' | sort)
   rm -rf "$sandbox" "$staged"
 }
 
@@ -1065,7 +1065,6 @@ render_agent_commands() {
   fi
   "$PYTHON_BIN" "$KIT_ROOT/scripts/render_agent_commands.py" "$fmt" "$SHARED_AGENTS" "$dest_dir"
   # Agenty tylko dla tego klienta (`clients:` we frontmatter) z podkatalogu `<klient>/` (#659).
-  # shortcut: install_agent_skills.py (codex, antigravity) jeszcze nie czyta podkatalogów; dopisać, gdy agent dostanie `clients:` dla nich.
   if [[ -d "$SHARED_AGENTS/$fmt" ]]; then
     "$PYTHON_BIN" "$KIT_ROOT/scripts/render_agent_commands.py" "$fmt" "$SHARED_AGENTS/$fmt" "$dest_dir"
   fi
