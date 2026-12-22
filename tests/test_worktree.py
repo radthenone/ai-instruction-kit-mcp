@@ -271,15 +271,18 @@ class TestWorktreeCLI(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, f"stdout: {res.stdout}, stderr: {res.stderr}")
             self.assertIn("[worktree] copied: .env", res.stdout)
-            self.assertIn("[worktree] linked: node_modules", res.stdout)
             self.assertTrue((wt_dir / ".env").is_file())
             self.assertEqual((wt_dir / ".env").read_text(encoding="utf-8"), "SECRET=123\n")
-            self.assertTrue((wt_dir / "node_modules").exists())
             link = wt_dir / "node_modules"
-            # Na Windows katalog linkujemy jako junction (bez trybu dewelopera) — `is_symlink()`
-            # go nie widzi; `is_junction()` jest od Pythona 3.12, a wspieramy 3.11.
-            self.assertTrue(link.is_symlink() or os.path.realpath(link) != os.path.abspath(link))
-            self.assertIn("link do node_modules", res.stdout)
+            if sys.platform == "win32":
+                # Junction nie powstaje: git kasowałby przez niego pliki głównego checkoutu (#817).
+                self.assertFalse(os.path.lexists(link))
+                self.assertIn("pominięto link do katalogu na Windows", res.stdout)
+                self.assertNotIn("link do node_modules", res.stdout)
+            else:
+                self.assertTrue(link.is_symlink())
+                self.assertIn("[worktree] linked: node_modules", res.stdout)
+                self.assertIn("link do node_modules", res.stdout)
 
     def test_cli_setup_guard_denial(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -595,7 +598,13 @@ class TestWorktreeSafety(unittest.TestCase):
                 _write_config(repo, {"copy": [], "link": ["node_modules"], "setup": [], "venv": "none"})
                 wt = repo / ".worktrees" / "junction-wt"
                 res = _run_wt(repo, "add", str(wt), "feat")
-                self.assertIn("linked: node_modules", res.stdout, res.stderr)
+                self.assertEqual(res.returncode, 0, res.stderr)
+                # Stan po starej wersji kita (przed #817): junction z worktree.link.
+                subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(wt / "node_modules"), str(repo / "node_modules")],
+                    check=True,
+                    capture_output=True,
+                )
                 _git(wt, "commit", "--allow-empty", "-m", "feat")
                 _git(repo, "merge", "--ff-only", "feat")
                 # Stan po starej wersji kita: śledzony katalog jest junction do głównego checkoutu.
