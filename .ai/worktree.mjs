@@ -436,6 +436,10 @@ function setupVenvOverlay(mainRoot, wtPath, venvMode, warnings) {
   if (!mainSp || !wtSp) return "overlay";
 
   const rewrittenPaths = [];
+  // Python nie czyta .pth z katalogu dodanego przez .pth, więc ich względne ścieżki i proste importy
+  // (np. pywin32: `win32`, `import pywin32_bootstrap`) przenosimy do pliku overlay (#817).
+  const nestedDirs = [];
+  const nestedImports = [];
   const pthFiles = fs.readdirSync(mainSp).filter((f) => f.endsWith(".pth"));
   for (const pth of pthFiles) {
     const fullPth = path.join(mainSp, pth);
@@ -448,7 +452,15 @@ function setupVenvOverlay(mainRoot, wtPath, venvMode, warnings) {
     for (const l of lines) {
       const trimmed = l.trim();
       if (!trimmed || trimmed.startsWith("#")) continue;
-      if (!path.isAbsolute(trimmed)) continue;
+      if (/^import [A-Za-z_][\w.]*$/.test(trimmed)) {
+        nestedImports.push(trimmed);
+        continue;
+      }
+      if (!path.isAbsolute(trimmed)) {
+        const nested = path.join(mainSp, trimmed);
+        if (!trimmed.startsWith("import ") && fs.existsSync(nested)) nestedDirs.push(nested);
+        continue;
+      }
       const rel = relInside(mainRoot, trimmed);
       if (rel !== null) {
         rewrittenPaths.push(path.join(wtPath, rel));
@@ -456,7 +468,7 @@ function setupVenvOverlay(mainRoot, wtPath, venvMode, warnings) {
     }
   }
 
-  const pthContent = [...rewrittenPaths, mainSp].join("\n") + "\n";
+  const pthContent = [...rewrittenPaths, mainSp, ...nestedDirs, ...nestedImports].join("\n") + "\n";
   fs.writeFileSync(path.join(wtSp, "_kit_worktree.pth"), pthContent, "utf8");
 
   warnings.push("Overlay nie ma console scripts w bin/, więc testy uruchamia się przez python -m …");
