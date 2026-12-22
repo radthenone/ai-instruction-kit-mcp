@@ -1,6 +1,6 @@
 ---
 description: "Sesja ticketu procedury /kit-ai/issue-run — wykonuje jedno issue od brancha do PR pod nadzorem orkiestratora. Nie wywołuj samodzielnie w głównej sesji — uruchamia ją wyłącznie orkiestrator /kit-ai/issue-run albo /kit-ai/wave-run."
-model: opencode/deepseek-v4.1-flash-free#high
+model: nvidia/moonshotai/kimi-k3.1-pro
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS

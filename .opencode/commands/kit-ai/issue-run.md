@@ -1,6 +1,6 @@
 ---
 description: "Autonomiczna praca na liście issue w nocy albo w dzień — orkiestrator na `kit-ai run` (plan, stan, tick, raport), na każdy ticket świeża sesja `issue-run-ticket`, review zależne od rozmiaru `size:`, merge po zielonym CI, needs-human zamiast pytań, na końcu ISSUE-RUN REPORT. Użyj TYLKO gdy cel lub użytkownik wprost nazywa /kit-ai/issue-run. Wywołuj jako /kit-ai/issue-run."
-model: opencode/deepseek-v4.1-flash-free#high
+model: opencode/hy4-flash-free
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS

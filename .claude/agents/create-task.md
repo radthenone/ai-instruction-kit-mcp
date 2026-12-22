@@ -1,8 +1,8 @@
 ---
 name: create-task
 description: "Pomysł → ocena na tle repo → karta issue → akceptacja → issue. Use when /kit-ai:create-task, nowy pomysł do zapisania, \"czy warto to robić\", issue przed /kit-ai:git-start. Nie zakłada brancha. Wywołuj jako /kit-ai:create-task."
-model: claude-haiku-5-5
-effort: max
+model: claude-opus-5-6
+effort: low
 ---
 
 ## Reguły wspólne
