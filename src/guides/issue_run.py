@@ -27,7 +27,7 @@ from typing import Any
 import yaml
 
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
-from guides.host_profile import get_host_profile
+from guides.host_profile import VPS_PROFILE, get_host_profile
 from guides.issue_stats import SIZE_PREFIX, SIZES, GhRun, IssueInfo, _gh_run
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import (
@@ -1564,6 +1564,7 @@ def evaluate_gates(
     profile: dict[str, Any] | None = None,
     overlay_text: str = "",
     fallback: list[str] | tuple[str, ...] = (),
+    host: str | None = None,
 ) -> dict[str, Any]:
     """Bramki dla listy plików: dopasowane komendy, ścieżki chronione i decyzja o auto-merge (#776).
 
@@ -1573,10 +1574,12 @@ def evaluate_gates(
         profile: Wczytany Profil (bloki ``merge:`` i ``gates:``).
         overlay_text: Treść ``.ai/project.md`` (przestarzała sekcja bramek).
         fallback: Bramki wyprowadzone z overlayu i CI na pusty ``gates:``.
+        host: ``local`` albo ``vps``; domyślnie host bieżący.
 
     Returns:
-        dict: ``checks``, ``gates_source``, ``warnings``, ``protected`` (pliki), ``protected_mode``,
-            ``required_reviews`` (``review-security`` przy trybie ``review``), ``auto_merge``, ``auto_merge_reason``.
+        dict: ``checks``, ``skipped`` (reguły innego hosta z ``reason``), ``gates_source``, ``warnings``,
+            ``protected`` (pliki), ``protected_mode``, ``required_reviews`` (``review-security`` przy trybie
+            ``review``), ``auto_merge``, ``auto_merge_reason``.
 
     Raises:
         ValueError: Błędny blok ``merge:`` albo ``gates:`` Profilu.
@@ -1584,11 +1587,20 @@ def evaluate_gates(
     profile = profile or {}
     globs_protected, mode = merge_policy(profile)
     rules, source, warnings = gate_rules(profile, overlay_text, list(fallback))
-    checks = []
-    for globs, command in rules:
+    host = host or get_host_profile()
+    checks: list[dict[str, Any]] = []
+    other_host: list[dict[str, Any]] = []
+    for globs, command, only_host in rules:
         hits = [path for path in files if any(glob_match(glob, path) for glob in globs)]
-        if hits and all(check["command"] != command for check in checks):
-            checks.append({"globs": globs, "command": command, "files": hits})
+        entry = {"globs": globs, "command": command, "files": hits}
+        target = checks
+        if only_host not in (None, host):
+            target = other_host
+            reason = f"tylko host {only_host}" + (", weryfikuje CI" if host == VPS_PROFILE else "")
+            entry |= {"host": only_host, "reason": reason}
+        if hits and all(item["command"] != command for item in target):
+            target.append(entry)
+    running = {check["command"] for check in checks}
     # Zmiana samego Profilu (np. zdjęcie ochrony w tym samym PR) jest zawsze chroniona.
     protected = sorted(
         {path for path in files for glob in (*globs_protected, Path(PROFILE_REL_PATH).as_posix()) if glob_match(glob, path)}
@@ -1598,6 +1610,7 @@ def evaluate_gates(
         "base": base,
         "files": files,
         "checks": checks,
+        "skipped": [item for item in other_host if item["command"] not in running],
         "gates_source": source,
         "warnings": warnings,
         "protected": protected,
@@ -1609,7 +1622,12 @@ def evaluate_gates(
 
 
 def gates_for(
-    workspace: Path, base: str | None = None, *, ctx: Path | None = None, number: int | None = None
+    workspace: Path,
+    base: str | None = None,
+    *,
+    ctx: Path | None = None,
+    number: int | None = None,
+    host: str | None = None,
 ) -> dict[str, Any]:
     """Bramki dla bieżącego diffu repo z Profilu (``merge:``, ``gates:``).
 
@@ -1618,6 +1636,7 @@ def gates_for(
         base: Gałąź bazowa; domyślnie reguła bazy kita.
         ctx: Katalog nocy; z ``number`` zapisuje ``protected`` ticketu i sprawdza wykonane review.
         number: Ticket nocy.
+        host: ``local`` albo ``vps``; domyślnie host bieżący.
 
     Returns:
         dict: Wynik ``evaluate_gates``; z nocą ``auto_merge: false``, dopóki ``required_reviews``
@@ -1641,6 +1660,7 @@ def gates_for(
         profile=profile,
         overlay_text=overlay_text,
         fallback=derived_gates(workspace, overlay_text),
+        host=host,
     )
     if ctx is None or number is None:
         return result
@@ -1719,7 +1739,9 @@ def run_gates(workspace: Path, result: dict[str, Any], *, out: Callable[[str], N
         if code != 0:
             out(f"BRAMKA CZERWONA (kod {code}): {command}")
             return 1
-    out("Bramki zielone." if result["checks"] else "Brak bramek dla zmienionych ścieżek.")
+    summary = "Bramki zielone" if result["checks"] else "Brak bramek dla zmienionych ścieżek"
+    skipped = [f"`{item['command']}` ({item['reason']})" for item in result.get("skipped") or []]
+    out(summary + (f"; pominięte: {', '.join(skipped)}." if skipped else "."))
     return 0
 
 
@@ -1729,8 +1751,9 @@ def render_gates(result: dict[str, Any]) -> str:
     lines += [f"Ostrzeżenie: {warning}" for warning in result.get("warnings") or []]
     if result["checks"]:
         lines += [f"- `{check['command']}` ← {', '.join(check['files'][:5])}" for check in result["checks"]]
-    else:
+    elif not result.get("skipped"):
         lines.append("- brak bramek po ścieżkach dla tego diffu")
+    lines += [f"- pominięte: `{item['command']}` — {item['reason']}" for item in result.get("skipped") or []]
     if result.get("protected"):
         lines.append(f"Ścieżki chronione ({result['protected_mode']}): {', '.join(result['protected'][:5])}")
     if not result["auto_merge"]:

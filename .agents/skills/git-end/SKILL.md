@@ -84,7 +84,7 @@ kit-ai gates --run
 
 - Czerwona bramka → STOP przed pushem z wynikiem bramki; po poprawce i `/git-commit` ponów `/git-end`. Błąd samej komendy (kod ≠ 0) → tak samo.
 - Bramka zmieniła pliki (`git status` niepusty) → STOP → `/git-commit`.
-- `Brak bramek dla zmienionych ścieżek` → przepisz tę linię do raportu i idź dalej.
+- `Brak bramek dla zmienionych ścieżek` albo `pominięte: …` (bramka innego hosta) → przepisz tę linię do raportu i idź dalej.
 
 ### 3. Push
 
@@ -237,7 +237,7 @@ Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone ch
 ```markdown
 ## /git-end OK
 - Branch: … (branch feature, z którego poszedł push/PR)
-- Bramki: zielone / `Brak bramek dla zmienionych ścieżek`
+- Bramki: zielone / `Brak bramek dla zmienionych ścieżek` / `pominięte: …`
 - PR: <url>
 - Base: … (target PR-a — merge base, nie branch powrotu)
 - Closes: #N

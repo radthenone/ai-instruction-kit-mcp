@@ -23,7 +23,7 @@ Obie drogi używają tych samych komend, zasad i bramek.
 2. **Issue ma kryteria i rozmiar.** Sekcję `Kryterium ukończenia` i etykietę `size: S|M|L` nadaje `create-task`. Bez kryteriów agent nie startuje.
 3. **Rozmiar wybiera review, nie model.** Implementacja zawsze idzie na tierze `standard`. Review dostaje każdy rozmiar, a rozmiar wybiera zestaw agentów: S `review-bugbot`, M także `review-edge`, L także `/open-code-review-delegate`. Model agenta review to jego klasa w `agents:` Profilu.
 4. **Review nie produkuje issue.** Potwierdzone uwagi High i Medium poprawiasz w tym samym PR. Low i Minor lądują w opisie PR.
-5. **Bramki przed pushem.** `/kit-ai:git-end` (a w nocy sesja ticketu) uruchamia `kit-ai gates --run`: sprawdzenia przypisane do zmienionych ścieżek (blok `gates:` w Profilu). Samo `kit-ai gates` bez `--run` pokazuje, które bramki obejmą zmianę i czy przejdzie auto-merge. Dzięki temu CI nie wykrywa błędów dopiero po pushu.
+5. **Bramki przed pushem.** `/kit-ai:git-end` (a w nocy sesja ticketu) uruchamia `kit-ai gates --run`: sprawdzenia przypisane do zmienionych ścieżek (blok `gates:` w Profilu). Samo `kit-ai gates` bez `--run` pokazuje, które bramki obejmą zmianę i czy przejdzie auto-merge. Dzięki temu CI nie wykrywa błędów dopiero po pushu. Bramka z `host: local`, np. smoke `task backend:run && curl -fsS http://127.0.0.1:8020/health/`, działa tylko na Twoim komputerze, a na VPS jest pomijana z adnotacją „weryfikuje CI” ([przykład](issue-run.md#bramka-tylko-na-jednym-hoscie)).
 6. **Maks. 2 rundy poprawek** po review i 2 po CI. Potem decyduje człowiek, a nie kolejna runda.
 
 ## 1. Analiza: co jest do zrobienia

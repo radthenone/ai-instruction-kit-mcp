@@ -119,9 +119,24 @@ gates:
     run: "bun run --cwd frontend typecheck"
 ```
 
-Bez `merge.protected` działa lista domyślna: `**/auth/**`, `**/acl/**`, `**/permissions/**`, `**/payments/**`, `**/stripe/**`, `**/migrations/**`, `.github/workflows/**`, `.env*`. Pusty `gates:` daje bramki wyprowadzone z `## Komendy` overlayu i kroków CI dla każdej zmiany, z ostrzeżeniem; to ten sam wynik, który pokazuje linia „Bramki szybkie” w `context.md` nocy. Stara sekcja overlayu `## Bramki po ścieżkach` działa jeszcze jedno wydanie z ostrzeżeniem (`kit-ai gates` i doctor: `deprecated-overlay-gates`). Błędny typ, pusty glob, nieznany tryb albo pole to błąd `kit-ai gates` i ostrzeżenie doctora `invalid-gates-config` z nazwą klucza.
+Bez `merge.protected` działa lista domyślna: `**/auth/**`, `**/acl/**`, `**/permissions/**`, `**/payments/**`, `**/stripe/**`, `**/migrations/**`, `.github/workflows/**`, `.env*`. Pusty `gates:` daje bramki wyprowadzone z `## Komendy` overlayu i kroków CI dla każdej zmiany, z ostrzeżeniem; to ten sam wynik, który pokazuje linia „Bramki szybkie” w `context.md` nocy. Stara sekcja overlayu `## Bramki po ścieżkach` działa jeszcze jedno wydanie z ostrzeżeniem (`kit-ai gates` i doctor: `deprecated-overlay-gates`). Błędny typ, pusty glob, nieznany tryb, host albo pole to błąd `kit-ai gates` i ostrzeżenie doctora `invalid-gates-config` z nazwą klucza.
 
-`kit-ai gates --format json` zwraca m.in. `protected` (pliki), `protected_mode`, `required_reviews`, `auto_merge` i `warnings`. Zmiana samego `.ai/project.profile.yaml` jest zawsze chroniona, a rename liczy obie ścieżki. Orkiestrator woła `kit-ai gates --ctx <CTX> --ticket N`: wtedy `protected` trafia do stanu nocy (raport), a `auto_merge` zostaje `false` z powodem „brak review”, dopóki `kit-ai run brief --role review --agent review-security` nie zapisze tego review w stanie ticketu. Błąd gita (np. brak `origin/<BASE>`) albo nieczytelny Profil kończą `kit-ai gates` błędem zamiast pustej listy plików.
+`kit-ai gates --format json` zwraca m.in. `checks`, `skipped` (bramki innego hosta z powodem), `protected` (pliki), `protected_mode`, `required_reviews`, `auto_merge` i `warnings`. Zmiana samego `.ai/project.profile.yaml` jest zawsze chroniona, a rename liczy obie ścieżki. Orkiestrator woła `kit-ai gates --ctx <CTX> --ticket N`: wtedy `protected` trafia do stanu nocy (raport), a `auto_merge` zostaje `false` z powodem „brak review”, dopóki `kit-ai run brief --role review --agent review-security` nie zapisze tego review w stanie ticketu. Błąd gita (np. brak `origin/<BASE>`) albo nieczytelny Profil kończą `kit-ai gates` błędem zamiast pustej listy plików.
+
+### Bramka tylko na jednym hoście
+
+Klucz `host: local` albo `host: vps` ogranicza bramkę do hosta, który zwraca `kit-ai host`. Tak dodasz runtime smoke, czyli postawienie backendu i sprawdzenie `/health/`, którego nie uruchamiasz na VPS:
+
+```yaml
+gates:
+  - paths: ["backend/**"]
+    run: "task backend:run && curl -fsS http://127.0.0.1:8020/health/"
+    host: local
+```
+
+Na hoście `local` to zwykła bramka: czerwona zatrzymuje push. Na `vps` komenda nie startuje, a `kit-ai gates` pokazuje ją jako `pominięte: … — tylko host local, weryfikuje CI` (w JSON: `skipped`), więc odpowiednik smoke musi być w CI. Bez `host` bramka działa wszędzie.
+
+Komenda musi się sama zakończyć: usługę uruchom w tle i poczekaj, aż wstanie. Sprzątanie kontenerów i konflikty portów między równoległymi sesjami są po stronie projektu.
 
 ## W T3 Code
 

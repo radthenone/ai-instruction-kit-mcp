@@ -994,6 +994,10 @@ class GatesTest(unittest.TestCase):
             r"gates\[0\].run": {"gates": [{"paths": ["a/**"]}]},
             r"gates\[0\].paths": {"gates": [{"paths": [], "run": "x"}]},
             r"gates\[0\].when": {"gates": [{"paths": ["a/**"], "run": "x", "when": "y"}]},
+            r"gates\[0\].host: nieznany host 'windows'": {
+                "gates": [{"paths": ["a/**"], "run": "x", "host": "windows"}]
+            },
+            r"gates\[0\].host: nieznany host None": {"gates": [{"paths": ["a/**"], "run": "x", "host": None}]},
             r"merge.protected\[0\]: glob": {"merge": {"protected": ["./backend/**"]}},
             r"gates\[0\].paths: glob": {"gates": [{"paths": ["**/*.{py,md}"], "run": "x"}]},
             r"gates\[1\].paths: glob": {"gates": [{"paths": ["a/**"], "run": "x"}, {"paths": ["src\\**"], "run": "y"}]},
@@ -1001,6 +1005,48 @@ class GatesTest(unittest.TestCase):
         for key, profile in cases.items():
             with self.subTest(key=key), self.assertRaisesRegex(ValueError, key):
                 night.validate_gate_config(profile)
+
+    def test_host_scoped_gate_runs_on_its_host_and_is_skipped_elsewhere(self) -> None:
+        profile = {
+            "gates": [
+                {"paths": ["backend/**"], "run": "lint"},
+                {"paths": ["backend/**"], "run": "smoke", "host": "local"},
+                {"paths": ["docs/**"], "run": "docs", "host": "local"},
+            ]
+        }
+        files = ["backend/app.py"]
+        local = night.evaluate_gates(files, "dev", profile=profile, host="local")
+        self.assertEqual([c["command"] for c in local["checks"]], ["lint", "smoke"])
+        self.assertEqual(local["skipped"], [])
+        with mock.patch("guides.issue_run.get_host_profile", return_value="vps"):
+            vps = night.evaluate_gates(files, "dev", profile=profile)
+        self.assertEqual([c["command"] for c in vps["checks"]], ["lint"])
+        self.assertEqual(
+            [(s["command"], s["host"], s["reason"]) for s in vps["skipped"]],
+            [("smoke", "local", "tylko host local, weryfikuje CI")],
+        )
+        self.assertIn("- pominięte: `smoke` — tylko host local, weryfikuje CI", night.render_gates(vps))
+
+    def test_only_skipped_gates_are_reported_and_do_not_fall_back(self) -> None:
+        profile = {"gates": [{"paths": ["**"], "run": "smoke", "host": "local"}]}
+        result = night.evaluate_gates(["a.py"], "dev", profile=profile, fallback=["ruff"], host="vps")
+        self.assertEqual((result["checks"], result["gates_source"]), ([], "profil"))
+        self.assertNotIn("brak bramek", night.render_gates(result))
+        lines: list[str] = []
+        self.assertEqual(night.run_gates(Path("."), result, out=lines.append), 0)
+        self.assertEqual(
+            lines, ["Brak bramek dla zmienionych ścieżek; pominięte: `smoke` (tylko host local, weryfikuje CI)."]
+        )
+
+    def test_command_running_on_this_host_is_not_listed_as_skipped(self) -> None:
+        gates = [
+            {"paths": ["src/**"], "run": "x", "host": "vps"},
+            {"paths": ["src/**"], "run": "x", "host": "local"},
+            {"paths": ["src/**"], "run": "y", "host": "vps"},
+        ]
+        result = night.evaluate_gates(["src/a.py"], "dev", profile={"gates": gates}, host="local")
+        self.assertEqual([c["command"] for c in result["checks"]], ["x"])
+        self.assertEqual([(s["command"], s["reason"]) for s in result["skipped"]], [("y", "tylko host vps")])
 
     def test_run_gates_stops_at_first_failure(self) -> None:
         result = {"checks": [{"command": "exit 3", "files": []}, {"command": "exit 0", "files": []}]}

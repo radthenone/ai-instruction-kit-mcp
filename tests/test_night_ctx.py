@@ -182,6 +182,12 @@ class NightCtxTest(unittest.TestCase):
         )
         out = render_night_ctx(self.repo, host="local")
         self.assertIn("Bramki szybkie: `make lint` — źródło: Profil (`gates:`)", out)
+        profile.write_text(
+            profile.read_text(encoding="utf-8") + '  - paths: ["src/**"]\n    run: "make smoke"\n    host: local\n',
+            encoding="utf-8",
+        )
+        self.assertIn("`make lint`, `make smoke` —", render_night_ctx(self.repo, host="local"))
+        self.assertNotIn("make smoke", render_night_ctx(self.repo, host="vps"))
 
     def test_quick_gates_merge_overlay_and_ci(self) -> None:
         _init_repo(self.repo)
