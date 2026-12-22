@@ -71,5 +71,5 @@ needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGEN
 ## Hand-back (bez streszczania pracy)
 
 Stan (`do-review` / `pr` / `needs-human`); branch; worktree; PR; testy uruchomione i wynik; tabela Spec;
-założenia; findingi odroczone; fakty dla następców (≤ 10 linii: modele, endpointy, migracje, kontrakty);
-model, na którym pracowałeś.
+założenia; findingi odroczone i propozycje issue `needs-local`; fakty dla następców (≤ 10 linii: modele, endpointy, migracje, kontrakty);
+model, na którym pracowałeś; id sesji (`echo $CLAUDE_CODE_SESSION_ID`, puste → n/d).
