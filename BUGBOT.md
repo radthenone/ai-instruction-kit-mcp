@@ -1,7 +1,7 @@
 # Bugbot — reguły projektu
 
 Sekcje Tierów (backend, web/mobile) Bootstrap zostawia tylko dla Tierów wybranych w `.ai/project.profile.yaml`.
-Stack każdego Tieru: MCP `get_bundle`. Dostosuj ścieżki i taski do `.ai/project.md` (sekcja `## Ścieżki`). Bugbot ładuje ten plik przy review PR.
+Stack każdego Tieru: MCP `get_bundle`. Ścieżki: `paths:` w `.ai/project.profile.yaml`, taski: `.ai/project.md`. Bugbot ładuje ten plik przy review PR.
 
 ## Reguły projektu
 

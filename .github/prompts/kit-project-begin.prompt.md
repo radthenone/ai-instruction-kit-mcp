@@ -80,7 +80,7 @@ Gdzie trafia odpowiedź — linia `Zapis` w katalogu:
 | --- | --- |
 | klucz Profilu (`backend`, `web`, `mobile`, `codegen`) | Ta jedna linia w Profilu |
 | `include:` / `patterns:` (pytania tak/nie) | „tak" → dopisz wpisy do listy w Profilu (bez duplikatów); „nie" → usuń te same wpisy, jeśli są |
-| `paths.<klucz>` (`backend`, `web`, `mobile`, `design-tokens`, `routes-web`, `routes-mobile`) | Linia `- <klucz>: \`<ścieżka>\`` w sekcji `## Ścieżki` w `.ai/project.md`; pytanie nieaktywne (Tier `none`) → usuń jego linię |
+| `paths.<klucz>` (`backend`, `web`, `mobile`, `design-tokens`, `routes-web`, `routes-mobile`) | Linia `<klucz>: <ścieżka>` w mapie `paths:` w Profilu (brak mapy → dodaj ją); pytanie nieaktywne (Tier `none`) → usuń jego linię |
 | `merge:` / `gates:` (#776) | Po pytaniach: katalogi auth, płatności i migracji wykryte w repo (bez komponentów UI i kodu generowanego) → propozycja `merge.protected` w karcie; lint/typecheck z workflow → propozycja `gates` (`{paths, run}`); bez wykrycia → bez bloków (lista domyślna kita) |
 | `server:` (server-guard na VPS — tylko na życzenie użytkownika) | Sekcja `server` w Profilu (`guard: auto` albo `off`, listy `deny`/`allow`); jedna zmiana przez `/kit-project-edit` |
 
@@ -96,9 +96,9 @@ i dopasuj do realnych katalogów repo. Ostrzeżenie (⚠) cytuj użytkownikowi d
   web: react             (było: none)
   codegen: orval
   include: [arch:docker-structure, arch:taskfile]
-.ai/project.md — ## Ścieżki
-  - backend: `backend/`
-  - web: `frontend/web/`
+  paths:
+    backend: backend/
+    web: frontend/web/
 Potem: reload_workspace (agenci Tierów, BUGBOT.md), etykiety GitHuba (za zgodą)
 ╰──────────────────────────────────────────────────────────────╯
 Akceptujesz? [tak / zmień N / anuluj]
