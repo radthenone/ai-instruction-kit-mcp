@@ -63,7 +63,7 @@ gates:
 
 - `merge.protected` zastępuje listę domyślną w całości. Bez bloku obowiązuje: `**/auth/**`, `**/acl/**`, `**/permissions/**`, `**/payments/**`, `**/stripe/**`, `**/migrations/**`, `.github/workflows/**`, `.env*`. Ścieżki jednego repo (np. `templates/shared/guards/**` w repo kita) wpisujesz do jego Profilu. Zmiana samego Profilu jest chroniona zawsze, także przy `protected: []`. Globy liczysz od korzenia repo, z `/`, bez `./`, `\` i `{}` (takie odrzuca walidacja, bo nigdy nie pasują).
 - `merge.protected_mode: review` (domyślnie): PR z plikami chronionymi dostaje dodatkowe `review-security` na tierze `ultra` (bez wpisu: `heavy`) i Spec bez `niespełnione`, potem merge idzie sam. `human`: PR czeka na człowieka z `ready-for-human`. W obu trybach raport nocy wymienia PR-y z plikami chronionymi.
-- `gates`: komenda `run` startuje, gdy zmieniony plik pasuje do któregoś globu z `paths`. Pusty `gates:` daje bramki wyprowadzone z `## Komendy` overlayu i kroków CI, z ostrzeżeniem.
+- `gates`: komenda `run` startuje, gdy zmieniony plik pasuje do któregoś globu z `paths`. Pusty `gates:` daje bramki wyprowadzone z `## Komendy` overlayu i kroków CI, z ostrzeżeniem. Na hoście z `rtk` w PATH `kit-ai gates --run` skraca wyjście: zielona bramka pokazuje ostatnie 5 linii, czerwona wszystko poza testami, które przeszły, i ścieżkę pełnego logu. Komenda i kod wyjścia się nie zmieniają; bez `rtk` wyjście idzie w całości.
 - Błędny typ, pusty glob, nieznany tryb albo pole: ostrzeżenie doctora `invalid-gates-config` po `kit-ai reload` i błąd `kit-ai gates`, oba z nazwą klucza.
 
 `targets` może mieć w tierze listę wpisów, czyli łańcuch zapasowy. Pierwszy wpis jest domyślny:

@@ -8,11 +8,15 @@ policzyć (implementacja, ocena findingów, needs-human).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import locale
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unicodedata
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
@@ -63,6 +67,12 @@ PROTECTED_MODES = ("review", "human")
 MERGE_FIELDS = ("protected", "protected_mode")
 PROTECTED_REVIEW = "review-security"
 PROTECTED_REVIEW_TIER = "ultra"
+# Skrót wyjścia bramek (#786): ogon zielonej i linie bez treści w czerwonej (kropki postępu pytest
+# i unittest, testy zaliczone w trybie `-v`).
+GREEN_TAIL = 5
+PASS_NOISE = re.compile(
+    r"^(\S+\.py )?[.sx]+(\s*\[\s*\d+%\])?$|^\w+ \(.* \.\.\. ok$|^\S+::.*\sPASSED(\s+\[\s*\d+%\])?$|^\[gw\d+\] \[\s*\d+%\] PASSED "
+)
 BRANCH_TYPES = {
     "feature": "feat",
     "enhancement": "feat",
@@ -1604,13 +1614,66 @@ def gates_for(
     return result
 
 
+def condense_gate_output(text: str, *, ok: bool) -> str:
+    """Skróć wyjście bramki dla agenta; przy błędzie nie ucina żadnego komunikatu.
+
+    Args:
+        text: Połączone stdout i stderr komendy.
+        ok: Czy komenda zwróciła 0.
+
+    Returns:
+        str: Zielona: ostatnie ``GREEN_TAIL`` niepustych linii. Czerwona: całość bez linii postępu
+            i testów, które przeszły.
+    """
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    if ok:
+        return "\n".join(lines[-GREEN_TAIL:])
+    return "\n".join(line for line in lines if not PASS_NOISE.search(line))
+
+
+def _run_condensed(command: str, workspace: Path, out: Callable[[str], None]) -> int:
+    """Uruchom komendę bez zmian, z wyjściem do pliku; wypisz skrót, a przy błędzie ścieżkę całości."""
+    # Plik zamiast potoku: proces w tle z odziedziczonym stdout nie zawiesza bramki.
+    fd, name = tempfile.mkstemp(prefix="kit-ai-gate-", suffix=".log")
+    log = Path(name)
+    with os.fdopen(fd, "wb") as stream:
+        proc = subprocess.run(
+            command, cwd=workspace, shell=True, check=False, stdout=stream, stderr=subprocess.STDOUT
+        )
+    raw = log.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        # Windows: Python pisze do pliku w stronie kodowej systemu, nie w UTF-8.
+        text = raw.decode(locale.getpreferredencoding(False), errors="replace")
+    ok = proc.returncode == 0
+    if summary := condense_gate_output(text, ok=ok):
+        out(summary)
+    if ok:
+        with contextlib.suppress(OSError):
+            log.unlink()
+    else:
+        out(f"Pełne wyjście: {log}")
+    return proc.returncode
+
+
 def run_gates(workspace: Path, result: dict[str, Any], *, out: Callable[[str], None] = print) -> int:
-    """Uruchom dopasowane komendy po kolei; kod 1 przy pierwszym błędzie."""
+    """Uruchom dopasowane komendy po kolei; kod 1 przy pierwszym błędzie.
+
+    Z ``rtk`` w PATH (host, który skraca wyjście komend) wyjście bramki jest skrócone (#786).
+    Komenda nie idzie przez ``rtk test`` ani ``rtk pytest``: gubią nazwy testów, a na Windows
+    psują cudzysłowy, więc skrót robi kit.
+    """
+    condense = shutil.which("rtk") is not None
     for check in result["checks"]:
-        out(f"$ {check['command']}")
-        proc = subprocess.run(check["command"], cwd=workspace, shell=True, check=False)
-        if proc.returncode != 0:
-            out(f"BRAMKA CZERWONA (kod {proc.returncode}): {check['command']}")
+        command = check["command"]
+        out(f"$ {command}")
+        if condense:
+            code = _run_condensed(command, workspace, out)
+        else:
+            code = subprocess.run(command, cwd=workspace, shell=True, check=False).returncode
+        if code != 0:
+            out(f"BRAMKA CZERWONA (kod {code}): {command}")
             return 1
     out("Bramki zielone." if result["checks"] else "Brak bramek dla zmienionych ścieżek.")
     return 0
