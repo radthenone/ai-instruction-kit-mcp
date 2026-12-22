@@ -655,7 +655,13 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
         host = None if args.host == "auto" else args.host
         if command == "plan":
             result = build_plan(
-                workspace, numbers, client=args.client, impl=args.impl, review=args.review, host=host
+                workspace,
+                numbers,
+                client=args.client,
+                impl=args.impl,
+                review=args.review,
+                host=host,
+                local_env=args.local_env,
             )
         else:
             if args.pauses < 0:
@@ -666,6 +672,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 suffix=args.suffix,
                 hours=args.hours or None,
                 max_pauses=args.pauses,
+                local_env=args.local_env,
                 client=args.client,
                 impl=args.impl,
                 review=args.review,
@@ -766,6 +773,11 @@ def main(argv: list[str] | None = None) -> int:
             "--review", action="append", help="Nadpisanie review (powtarzalne): jak --impl albo [N=]none"
         )
         night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
+        night_parser.add_argument(
+            "--local-env",
+            metavar="ENVIRONMENT_ID",
+            help="T3: połączone środowisko local, które na hoście vps wykona tickety needs-local zamiast je pomijać",
+        )
         night_parser.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
         if name == "start":
             night_parser.add_argument("--ctx", dest="suffix", help="Sufiks katalogu równoległej nocy (np. b)")

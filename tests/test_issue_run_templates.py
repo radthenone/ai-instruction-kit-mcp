@@ -105,6 +105,15 @@ class IssueRunTemplatesTest(unittest.TestCase):
         for needle in ("--role group", "`t3_thread_group`", "threadId: <childThreadId>", "bez `ungroup`", "bez needs-human"):
             self.assertIn(needle, card)
 
+    def test_cards_send_needs_local_to_linked_environment(self) -> None:
+        for name in ("issue-run.md", "wave-run.md"):
+            self.assertIn("`.ai/issue-run-reference.md` §8 (`--local-env`)", _read(AGENTS / name))
+        self.assertIn("target.environmentId", _read(CARDS / "t3.md"))
+        self.assertIn("`kit-ai host`; wynik `vps` → hand-back needs-human", _read(AGENTS / "issue-run-ticket.md"))
+        section = _read(CARDS / "reference.md").split("## 8.")[1]
+        for needle in ("t3_environment_links", "--local-env", "progress=", "git switch --detach origin/<branch>"):
+            self.assertIn(needle, section)
+
     def test_night_run_is_alias(self) -> None:
         text = _read(AGENTS / "night-run.md")
         self.assertIn("@KIT_CMD_PREFIX@issue-run", text)

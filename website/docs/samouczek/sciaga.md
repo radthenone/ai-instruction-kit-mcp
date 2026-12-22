@@ -35,7 +35,7 @@ Etykiety [stanu](../koncepcja/glosariusz.md) i warunku wpływają na to, co noc 
 | `ready-for-agent` | Noc bierze issue. Gdy kolejka jest pusta, raport kończy się wpisem „brak ready-for-agent”. |
 | `ready-for-human` | Noc pomija issue (`skipped: ready-for-human`). Zmianę na `ready-for-agent` robi człowiek. |
 | `needs-info` | Noc pomija issue (`skipped: needs-info`). Czeka na odpowiedź zgłaszającego. |
-| [`needs-local`](../koncepcja/glosariusz.md) | Na hoście `vps` noc pomija issue (`skipped: needs-local`). Na hoście `local` bierze je normalnie. |
+| [`needs-local`](../koncepcja/glosariusz.md) | Na hoście `vps` noc pomija issue (`skipped: needs-local`), chyba że w T3 Code dostała `--local-env`. Na hoście `local` bierze je normalnie. |
 | `design: layout` | Noc bierze issue, gdy spec layoutu `docs/design/<N>.md` jest już na bazie. Bez speca wpis `skipped: design spec missing`. |
 | `design: tokens` | Noc pomija issue (`skipped: design: tokens`). Paczkę tokenów wypycha człowiek przez [`/kit-ai:design-files push`](../design/komendy.md#design-files). |
 
@@ -45,7 +45,7 @@ Etykiety [stanu](../koncepcja/glosariusz.md) i warunku wpływają na to, co noc 
 - Komendę kita zaczynaj od pierwszej linii wiadomości. Komenda w środku zdania może nie zadziałać, więc po wysłaniu sprawdź w wątku, czy ruszyła.
 - Osobną pracę zaczynaj w nowym wątku. Jeden długi wątek na kilka issue zjada kontekst i gubi ślad między ticketami.
 - Po utworzeniu PR wątek podpina go przez `link_pull_request`, więc PR jest podpięty do wątku.
-- Ticket z `needs-local` noc na hoście `vps` pomija. Wykonujesz go na swoim komputerze, na hoście `local`.
+- Ticket z `needs-local` noc na hoście `vps` pomija, o ile T3 Code nie ma połączonego komputera (`--local-env`). Wykonujesz go na swoim komputerze, na hoście `local`.
 - Wbudowanego `/design-sync` uruchamia tylko człowiek w swojej sesji Claude Code. Agent go nie woła.
 
 ## Codzienna praca

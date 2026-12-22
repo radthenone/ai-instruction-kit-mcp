@@ -91,6 +91,7 @@ Raport pokazuje liczbę pauz nocy w nagłówku, a w kolumnie Uwagi pauzy ticketu
 ```text
 kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--impl 151=claude:claude-opus-5-6@medium] [--review none]   # plan w JSON, nic nie zapisuje
 kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3]                       # start albo wznowienie (inne numery na trwającej nocy = błąd)
+kit-ai run start #150 --local-env <environmentId>                                    # T3 na VPS: ticket needs-local w połączonym środowisku local (także `plan`)
 kit-ai run show --ctx <katalog>                                                     # state.json
 kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null
 kit-ai run limit --ctx <katalog> #150 [--role review] [--reason <powód>] [--reset <ISO>]  # porażka wykonawcy: fallback / needs-human / paused / halt
@@ -146,6 +147,7 @@ Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `inte
 - review = osobny `delegate_task` z `role: review`, `mode: wait` na każdego agenta z `reviews` ticketu, w worktree ticketu; zlecenie (skill agenta, tabela findingów, wiersze Spec) i `target` z `kit-ai run brief --role review --agent <agent>`;
 - wątki runu (orkiestrator, tickety, review, zapas, wznowienia) trafiają do jednej grupy w sidebarze, np. `issue-run #150 #151`; id i nazwa z `kit-ai run brief --role group` są stałe przez cały run. Wątek w innej grupie zostaje, a błąd grupowania nie zatrzymuje runu;
 - PR obserwuje wątek główny (`link_pull_request`, `watch_pull_request`): T3 budzi go przy checkach, komentarzach, konflikcie i merge; dziecko nigdy nie obserwuje PR;
+- noc na hoście `vps` może oddać tickety `needs-local` połączonemu komputerowi (`t3_environment_links`): `--local-env <environmentId>` wpisuje je do planu z polem `env`, a `brief` daje `target.environmentId`. Sesja zaczyna od `kit-ai host` i przy wyniku `vps` wraca z `needs-human`. PR i merge zostają w wątku orkiestratora, a raport pokazuje `host wykonania: local (<environmentId>)`. Połączenie zakłada wcześniej człowiek; bez niego tickety są pomijane;
 - tick nocy = cykliczne `schedule_task` co 60 min związane z wątkiem orkiestratora, uruchamia `kit-ai run tick`. Ticket bez postępu przez jedno okno dostaje szturchnięcie (`stuck #N`), przez dwa: anulowanie i następny wpis łańcucha (`cancel #N`, potem `kit-ai run limit --reason stuck`; po wyczerpaniu `needs-human`). Postęp to zmiana w worktree (commity, diff, także treść nowych plików), a przed pojawieniem się ścieżki worktree zmiana stanu ticketu;
 - watchdog = osobne `schedule_task` co 30 min, bez wiązania z wątkiem i ze świeżą sesją. Czyta stan wątku orkiestratora i po Stop albo błędzie wysyła „wznów noc”, bo tick związany z przerwanym wątkiem go nie budzi. Po 3 kolejnych wznowieniach noc dostaje halt;
 - przed merge świeży odczyt head (`--match-head-commit`), bo T3 odrzuca merge po przesunięciu head.
