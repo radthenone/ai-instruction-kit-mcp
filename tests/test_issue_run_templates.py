@@ -46,6 +46,15 @@ class IssueRunTemplatesTest(unittest.TestCase):
             for needle in RETIRED:
                 self.assertNotIn(needle, text, f"{path.name}: {needle}")
 
+    def test_agents_and_modules_do_not_name_retired_commands(self) -> None:
+        paths = [*AGENTS.rglob("*.md"), *(ROOT / "modules").rglob("*.md")]
+        self.assertTrue(paths)
+        for path in paths:
+            text = _read(path)
+            for needle in ("kit-ai night ", "--parallel"):
+                with self.subTest(path=path.relative_to(ROOT).as_posix(), needle=needle):
+                    self.assertNotIn(needle, text)
+
     def test_orchestrator_uses_kit_ai_run_and_gates(self) -> None:
         text = _read(AGENTS / "issue-run.md")
         for needle in (

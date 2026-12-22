@@ -75,9 +75,10 @@ Profilu. Nową wersję guarda wdrażasz w projekcie przez aktualizację klona ki
 ## Issue-run na VPS (dotyczy @KIT_CMD_PREFIX@issue-run)
 
 - Nagłówek CTX składa `kit-ai night-ctx` (BASE, `Host:` z `kit-ai host`, bramki szybkie,
-  język, linia-znacznik generatora). Nie ustalasz `Host` z bundle'a; watchdog kończy noc,
-  gdy znacznika brak albo `host=` się nie zgadza.
-- CTX, `## Stan` i logi pracy w tle w `~/.cache/issue-run-<repo>-<data>/`, nigdy
+  język, linia-znacznik generatora). Nie ustalasz `Host` z bundle'a.
+- Stan nocy trzyma `state.json` w katalogu CTX (zapis przez `kit-ai run set`). Noc zatrzymuje
+  `kit-ai run tick`: `halt: …` (minął sufit nocy albo wyczerpane pauzy) lub `koniec`.
+- CTX (`context.md`, `state.json`) i logi pracy w tle w `~/.cache/issue-run-<repo>-<data>/`, nigdy
   w `/tmp` (restart kontenera kasuje `/tmp`). Commit po każdym zielonym kroku —
   restart nie gubi pracy.
 - Bramki z kroków CI: krok odrzucony przez guard = tylko CI — w nagłówku CTX oznaczasz
