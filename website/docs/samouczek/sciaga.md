@@ -48,6 +48,14 @@ Etykiety [stanu](../koncepcja/glosariusz.md) i warunku wpływają na to, co noc 
 - Ticket z `needs-local` noc na hoście `vps` pomija. Wykonujesz go na swoim komputerze, na hoście `local`.
 - Wbudowanego `/design-sync` uruchamia tylko człowiek w swojej sesji Claude Code. Agent go nie woła.
 
+## Codzienna praca
+
+- Przed nową pracą zrób `git pull` na gałęzi bazowej (np. `dev`). Auto-pull w T3 Code przesuwa tylko czystą gałąź domyślną.
+- Komendy kita biorą model z Profilu i etykiety rozmiaru `size:` ([modele agentów](../konfiguracja/modele-agentow.md)). Model wybrany w T3 Code dotyczy wątku głównego, więc do zwykłej rozmowy nie potrzebujesz najdroższego.
+- Po zmianie w kicie uruchom w projekcie `kit-ai reload` ([aktualizacja](../start/aktualizacja.md)).
+- `kit-ai doctor` zgłasza „Kit Copy zmieniona ręcznie” dla wielu plików przy czystym `git status`? Stempel `.ai/.kit-bootstrap.json` jest lokalny i nie przyszedł z `git pull`. Odświeża go `kit-ai reload`.
+- Sprzątanie worktree w T3 Code: reguła „scalone” patrzy na gałąź domyślną. Gdy PR-y idą do `dev`, włącz usuwanie dokończonych worktree.
+
 ## Co zapamiętać
 
 - Zacznij od celu w tabeli, nie od nazwy komendy.
