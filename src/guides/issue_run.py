@@ -19,7 +19,7 @@ import subprocess
 import tempfile
 import unicodedata
 import uuid
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -116,7 +116,11 @@ _RISKY_TITLE = re.compile(
     r"\b(auth\w*|acl|permission\w*|payment\w*|stripe|billing|migration\w*|migracj\w*|security|bezpiecze\w*)\b",
     re.IGNORECASE,
 )
-_RISKY_PATH = re.compile(r"(^|/)(auth|acl|permissions|payments|stripe|migrations)/", re.IGNORECASE)
+# Kandydaci na ścieżki w body: token w backtickach albo dowolny token z „/”.
+_BODY_PATHS = (
+    re.compile(r"`([^`\s]+)`"),
+    re.compile(r"[^\s`'\"()\[\]<>,;|]*/[^\s`'\"()\[\]<>,;|]*"),
+)
 _SMALL_TYPES = ("docs", "chore", "test", "style")
 
 Clock = Callable[[], datetime]
@@ -137,22 +141,33 @@ def _parse_iso(raw: str) -> datetime:
 # --- rozmiar i targety (#751) ---------------------------------------------------------
 
 
-def size_of(issue: IssueInfo) -> tuple[str, str]:
+def _mentions_protected(body: str, protected: Sequence[str]) -> bool:
+    for pattern in _BODY_PATHS:
+        for token in pattern.findall(body):
+            path = re.sub(r":\d+(-\d+)?$", "", token.rstrip(".:")).removeprefix("./").lstrip("/")
+            if any(glob_match(glob, path) for glob in protected):
+                return True
+    return False
+
+
+def size_of(issue: IssueInfo, protected: Sequence[str] = DEFAULT_PROTECTED) -> tuple[str, str]:
     """Rozmiar ticketu i jego źródło.
 
     Args:
         issue: Issue z etykietami i treścią.
+        protected: Globy ścieżek chronionych (``merge_policy``).
 
     Returns:
         tuple[str, str]: ``(S|M|L, "etykieta"|"heurystyka")``. Etykieta ``size: X`` wygrywa;
-        bez niej L przy ryzykownym tytule, ścieżce albo >4 kryteriach, S dla docs/chore/test/style
-        z ≤2 kryteriami, reszta M.
+        bez niej L przy ryzykownym tytule, ścieżce chronionej w body albo >4 kryteriach,
+        S dla docs/chore/test/style z ≤2 kryteriami, reszta M.
     """
     if issue.size_label:
         return issue.size_label, "etykieta"
     kind = issue.issue_type
     criteria = issue.acceptance_criteria_count
-    if kind == "security" or _RISKY_TITLE.search(issue.title) or _RISKY_PATH.search(issue.body) or criteria > 4:
+    risky = _RISKY_TITLE.search(issue.title) or _mentions_protected(issue.body, protected)
+    if kind == "security" or risky or criteria > 4:
         return "L", "heurystyka"
     if kind in _SMALL_TYPES and criteria <= 2:
         return "S", "heurystyka"
@@ -429,7 +444,7 @@ def build_plan(
     base, base_reason = base_branch(workspace, overlay_text)
     profile, profile_text = _load_profile(workspace)
     routing = size_routing(profile)
-    protected_mode = merge_policy(profile)[1]
+    protected, protected_mode = merge_policy(profile)
     try:
         chains = parse_target_chains(profile_text) if profile_text else {}
         agents = parse_profile(profile_text)[1] if profile_text else None
@@ -455,7 +470,7 @@ def build_plan(
     taken = _order(candidates, blockers, listed, skipped)
     tickets = []
     for issue in taken:
-        size, source = size_of(issue)
+        size, source = size_of(issue, protected)
         tiers = routing[size]
         picked = {}
         for role, every, by in (("implement", impl_all, impl_by), ("review", review_all, review_by)):
