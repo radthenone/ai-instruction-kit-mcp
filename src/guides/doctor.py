@@ -36,7 +36,6 @@ from guides.bugbot_md import (
     extract_brief,
     needs_migration,
     overlay_path_entries,
-    overlay_paths as overlay_path_keys,
     path_defaults,
     propose_migration,
     read_template_history,
@@ -49,7 +48,7 @@ from guides.clients import expand_clients, parse_clients
 from guides.issue_run import validate_gate_config
 from guides.kit_status import STAMP_REL_PATH
 from guides.night_ctx import GATES_MIGRATION, path_rules
-from guides.project_paths import profile_path_entries, profile_paths
+from guides.project_paths import merge_paths, profile_path_entries
 from guides.worktree import (
     check_worktree_drift,
     check_worktree_hook,
@@ -1345,19 +1344,19 @@ def run_doctor(
 
     overlay_text = ""
     project_paths: list[str] = []
-    path_keys: dict[str, str] = {}
+    profile_keys: dict[str, str] = {}
     tree = _tree(workspace)
     profile_file = workspace / PROFILE_FILE
     if profile_file.is_file():
         profile_text = _read(profile_file)
         try:
-            path_keys = profile_paths(profile_text)
             entries = profile_path_entries(profile_text)
         except ValueError as err:
             findings.append(
                 Finding("warning", PROFILE_FILE, None, f"Profil: {err}", "invalid-paths-config")
             )
         else:
+            profile_keys = {key: value for _, key, value in entries}
             path_findings, project_paths = _project_path_findings(
                 workspace, PROFILE_FILE, entries, reported, tree
             )
@@ -1380,7 +1379,7 @@ def run_doctor(
         )
         findings.extend(path_findings)
         project_paths.extend(legacy_paths)
-        path_keys = {**overlay_path_keys(overlay_text), **path_keys}
+    path_keys = merge_paths(profile_keys, overlay_text)
     layout = _layout(workspace, project_paths, tree, path_keys)
     findings.extend(_path_key_findings(workspace, kit_root, path_keys, layout))
 

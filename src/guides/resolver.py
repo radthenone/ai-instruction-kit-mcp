@@ -9,12 +9,11 @@ from typing import Any, Mapping, Sequence
 
 import yaml
 
-from guides.bugbot_md import overlay_paths
 from guides.clients import expand_clients, format_clients_arg, normalize_client_id, parse_clients, parse_codegraph_clients
 from guides.manifest import BundleRule, Manifest, Mappings, load_manifest
 from guides.host_profile import VPS_LIGHTWEIGHT_MODULE, detect_host_profile
 from guides.integrations import parse_integrations
-from guides.project_paths import brief_line, parse_paths
+from guides.project_paths import brief_line, merge_paths
 
 CODEGEN_SLOT = "codegen"
 AUTH_SLOT = "auth"
@@ -584,7 +583,7 @@ class ResolvedProfile:
 def _project_paths_line(raw: object, overlay_content: str) -> str:
     """Linia ścieżek projektu; niepoprawne ``paths:`` daje komunikat, nie wyjątek MCP."""
     try:
-        return brief_line({**overlay_paths(overlay_content), **parse_paths(raw)})
+        return brief_line(merge_paths(raw, overlay_content))
     except ValueError as exc:
         return f"- **Ścieżki:** błąd w Profilu — {exc}"
 

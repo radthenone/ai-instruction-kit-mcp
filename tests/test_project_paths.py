@@ -71,6 +71,15 @@ class TestParsePaths(unittest.TestCase):
 
         self.assertEqual(profile_path_entries(text), [(7, "backend", "api/")])
 
+    def test_entries_merged_by_yaml_anchor_do_not_crash(self) -> None:
+        nested = "base: &b\n  web: w/\npaths:\n  <<: *b\n  backend: a/\n"
+        root = "base: &b\n  paths:\n    web: w/\n<<: *b\n"
+
+        self.assertEqual(
+            sorted(profile_path_entries(nested)), [(3, "web", "w/"), (5, "backend", "a/")]
+        )
+        self.assertEqual(profile_path_entries(root), [(1, "web", "w/")])
+
     def test_profile_wins_over_legacy_overlay(self) -> None:
         paths = effective_paths(PROFILE + "paths:\n  backend: server/\n", OVERLAY)
 
@@ -138,9 +147,39 @@ class TestMigration(unittest.TestCase):
         self.assertNotIn("## Ścieżki", result.overlay)
 
     def test_value_needing_quotes_round_trips(self) -> None:
-        result = migrate_overlay_paths(PROFILE, "## Ścieżki\n\n- web: `my app: web/`\n")
+        result = migrate_overlay_paths(PROFILE, "## Ścieżki\n\n- web: `**/web`\n- ui: `yes`\n")
 
-        self.assertEqual(profile_paths(result.profile), {"web": "my app: web/"})
+        self.assertEqual(profile_paths(result.profile), {"web": "**/web", "ui": "yes"})
+
+    def test_empty_block_with_quoted_key_or_bom_is_filled(self) -> None:
+        for profile in ('name: x\n"paths":\nbackend: none\n', "\ufeffpaths:\nbackend: none\n"):
+            with self.subTest(profile=profile):
+                result = migrate_overlay_paths(profile, OVERLAY)
+
+                self.assertEqual(profile_paths(result.profile)["backend"], "api/")
+                self.assertEqual(result.kept, [])
+
+    def test_entries_that_are_not_clear_paths_stay_in_overlay(self) -> None:
+        overlay = (
+            "## Ścieżki\n\n- backend: `api/`\n- testy: `uv run pytest`\n- Uwaga: x\n\n"
+            "```md\n- web: `przyklad/`\n```\n\n<!--\n- ui: `stare/`\n-->\n"
+        )
+
+        result = migrate_overlay_paths(PROFILE, overlay)
+
+        self.assertEqual(profile_paths(result.profile), {"backend": "api/"})
+        self.assertEqual(result.kept, ["testy", "uwaga", "web", "ui"])
+        self.assertEqual(result.overlay, overlay.replace("- backend: `api/`\n", ""))
+
+    def test_explicit_key_beats_alias_across_migration(self) -> None:
+        overlay = "## Ścieżki\n\n- codegen-output: `gen/`\n- api-generated: web/my api/ — opis\n"
+
+        result = migrate_overlay_paths(PROFILE, overlay)
+
+        self.assertEqual(effective_paths(PROFILE, overlay)["api-generated"], "web/my api/")
+        self.assertEqual(
+            effective_paths(result.profile, result.overlay), effective_paths(PROFILE, overlay)
+        )
 
 
 class TestScripts(unittest.TestCase):
@@ -202,6 +241,25 @@ class TestScripts(unittest.TestCase):
 
             self.assertIn("`paths`", err.getvalue())
             self.assertEqual(overlay.read_text(encoding="utf-8"), OVERLAY)
+
+
+class TestWithoutYaml(unittest.TestCase):
+    def test_profile_paths_stop_migration_before_any_write(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            profile, overlay = Path(tmp) / "p.yaml", Path(tmp) / "o.md"
+            overlay.write_text(OVERLAY, encoding="utf-8")
+            env = {"PROFILE": str(profile), "OVERLAY": str(overlay)}
+            for text, code in (("paths:\n  web: w/\n", 1), (PROFILE, 0)):
+                profile.write_text(text, encoding="utf-8")
+                with (
+                    self.subTest(code=code),
+                    mock.patch.dict(os.environ, env),
+                    mock.patch.dict("sys.modules", {"yaml": None}),
+                    contextlib.redirect_stderr(io.StringIO()),
+                    contextlib.redirect_stdout(io.StringIO()),
+                ):
+                    self.assertEqual(migrate_main(), code)
+                self.assertEqual(overlay.read_text(encoding="utf-8"), OVERLAY)
 
 
 class TestMcp(unittest.TestCase):

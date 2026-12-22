@@ -183,6 +183,23 @@ def _with_brief_rules(text: str, brief_rules: str | None) -> str:
     return _BRIEF_RULES_RE.sub(lambda _: replacement, text, count=1)
 
 
+def with_path_aliases(paths: Mapping[str, str]) -> dict[str, str]:
+    """
+    Dopisz klucze docelowe aliasów z ``PATH_KEY_ALIASES`` (jawny klucz wygrywa).
+
+    Args:
+        paths: Klucz → ścieżka, dokładnie jak w źródłach.
+
+    Returns:
+        dict[str, str]: Kopia z rozwiniętymi aliasami.
+    """
+    expanded = dict(paths)
+    for alias, key in PATH_KEY_ALIASES.items():
+        if alias in expanded:
+            expanded.setdefault(key, expanded[alias])
+    return expanded
+
+
 def overlay_path_entries(text: str) -> list[tuple[int, str, str]]:
     """
     Wpisy starej sekcji ``## Ścieżki`` overlayu jako ``(linia, klucz, wartość)``.
@@ -229,10 +246,7 @@ def overlay_paths(text: str) -> dict[str, str]:
     paths: dict[str, str] = {}
     for _, key, value in overlay_path_entries(text):
         paths.setdefault(key, value)
-    for alias, key in PATH_KEY_ALIASES.items():
-        if alias in paths:
-            paths.setdefault(key, paths[alias])
-    return paths
+    return with_path_aliases(paths)
 
 
 def resolve_path(
