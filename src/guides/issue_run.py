@@ -16,10 +16,11 @@ import os
 import re
 import shutil
 import subprocess
+import sys
 import tempfile
 import unicodedata
 import uuid
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Generator, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -52,6 +53,8 @@ DEFAULT_SIZES: dict[str, dict[str, Any]] = {
 }
 # Tier agenta review spoza `agents:` Profilu (np. skill zewnętrzny `open-code-review-delegate`).
 REVIEW_TIER_DEFAULT = "heavy"
+# Rozmiary, które `--agy` oddaje Antigravity (#840).
+AGY_SIZES = ("S", "M")
 STATE_SKIP = ("ready-for-human", "needs-info", "needs-triage", "wontfix")
 # Ścieżki chronione bez bloku `merge.protected` w Profilu (#776); wpisy jednego repo idą do jego Profilu.
 DEFAULT_PROTECTED = (
@@ -139,6 +142,34 @@ def _iso(dt: datetime) -> str:
 
 def _parse_iso(raw: str) -> datetime:
     return datetime.strptime(raw, "%Y-%m-%dT%H:%M:%SZ").replace(tzinfo=UTC)
+
+
+# Czas trwania z komunikatu Antigravity („… Resets in 4h5m19s.”), sam albo z całym zdaniem.
+_RESET_IN = re.compile(r"(?:^|Resets in )((?:\d+[dhms])+)\.?$")
+_UNITS = {"d": "days", "h": "hours", "m": "minutes", "s": "seconds"}
+
+
+def _parse_reset(raw: str, now: datetime) -> datetime:
+    """Godzina resetu limitu z komunikatu providera.
+
+    Args:
+        raw: ISO UTC (także z ułamkiem sekund, jak ``resetAt`` w T3) albo czas trwania ``4h5m19s``.
+        now: Bieżący czas, od którego liczy się czas trwania.
+
+    Returns:
+        datetime: Godzina resetu w UTC.
+
+    Raises:
+        ValueError: Nieznany format.
+    """
+    match = _RESET_IN.search(raw.strip())
+    try:
+        if match:
+            parts = re.findall(r"(\d+)([dhms])", match.group(1))
+            return now + sum((timedelta(**{_UNITS[unit]: int(num)}) for num, unit in parts), timedelta())
+        return _parse_iso(re.sub(r"\.\d+Z$", "Z", raw.strip()))
+    except (ValueError, OverflowError) as err:
+        raise ValueError(f"--reset {raw!r}: oczekiwano ISO UTC, np. 2026-12-21T03:00:00Z, albo czasu, np. 4h5m19s") from err
 
 
 # --- rozmiar i targety (#751) ---------------------------------------------------------
@@ -303,6 +334,24 @@ def _resolve(
     return {**(_target(chains, value) or {}), "source": source}
 
 
+def _agy_first(chains: dict[str, dict[str, list[dict]]], tier: str, usual: dict[str, Any]) -> dict[str, Any]:
+    """Target implementacji z ``--agy``: łańcuch Antigravity, a za nim łańcuch, który ticket miałby bez flagi (#840).
+
+    Args:
+        chains: Łańcuchy ``targets`` z Profilu.
+        tier: Tier implementacji z rozmiaru ticketu.
+        usual: Wpis implementacji bez flagi.
+
+    Returns:
+        dict: Wpis ``{ref, source, target, fallback}`` albo ``{ref, source, error}`` bez ``targets.antigravity``.
+    """
+    entry: dict[str, Any] = {**(_target(chains, f"antigravity.{tier}") or {}), "source": "--agy"}
+    if "error" not in entry and "target" in usual:
+        own = [entry["target"], *entry["fallback"]]
+        entry["fallback"] = [*own[1:], *(item for item in (usual["target"], *usual["fallback"]) if item not in own)]
+    return entry
+
+
 def branch_name(issue: IssueInfo) -> str:
     """Nazwa brancha ``<typ>/<N>-<slug>`` z konwencji ``git-start``."""
     kind = BRANCH_TYPES.get(issue.issue_type, "feat")
@@ -416,6 +465,7 @@ def build_plan(
     design_spec: Callable[[Path, str, int], str | None] = _design_spec,
     busy: dict[int, str] | None = None,
     local_env: str | None = None,
+    agy: bool = False,
 ) -> dict[str, Any]:
     """Plan nocy: baza, host, tickety w kolejności i pominięcia z powodem.
 
@@ -432,6 +482,8 @@ def build_plan(
         busy: Tickety trwające w innej nocy: ``{numer: katalog}``.
         local_env: ``environmentId`` połączonego środowiska T3 na hoście ``local`` (#727): na ``vps`` bierze
             tickety ``needs-local`` zamiast je pomijać (pole ``env`` ticketu); na ``local`` bez znaczenia.
+        agy: Implementacja S/M najpierw na ``targets.antigravity.<tier>``, a łańcuch bez flagi zostaje
+            zapasem (#840); ``impl`` wygrywa, L i review bez zmian.
 
     Returns:
         dict: Plan gotowy do JSON; ``implement`` i każdy wpis ``reviews`` (``{agent, ref, source, target,
@@ -491,6 +543,8 @@ def build_plan(
             picked[role] = (by.get(issue.number, every), origin)
         value, origin = picked["implement"]
         implement = _resolve(chains, value, tiers["implement"], client, origin, "implement")
+        if agy and value is None and size in AGY_SIZES:
+            implement = _agy_first(chains, tiers["implement"], implement or {})
         value, origin = picked["review"]
         reviews = [
             {
@@ -666,6 +720,96 @@ def _active_nights(root: Path, repo: str) -> list[tuple[Path, dict[str, Any]]]:
         if not state.get("finished"):
             found.append((ctx, state))
     return found
+
+
+# --- pamięć limitów providerów (#840) --------------------------------------------------
+
+
+def limits_path() -> Path:
+    """Wspólny dla wszystkich nocy plik ``{klucz limitu: {"until", "reason"}}``."""
+    return cache_root() / "kit-ai" / "provider-limits.json"
+
+
+def _limit_key(target: dict[str, Any]) -> str:
+    """Konto, którego dotyczy limit: ``providerInstanceId``, a w opencode także dostawca modelu.
+
+    Jedna instancja opencode obsługuje wielu dostawców (``opencode/a``, ``nvidia/b``) z osobnymi limitami.
+    """
+    instance = str(target.get("providerInstanceId") or "")
+    vendor, slash, _ = str(target.get("model") or "").partition("/")
+    return f"{instance}/{vendor}" if slash and instance.startswith("opencode") else instance
+
+
+@contextlib.contextmanager
+def _limits_lock() -> Generator[None]:
+    """Blokada systemowa pliku limitów między nocami; system zwalnia ją także po śmierci procesu."""
+    with limits_path().with_suffix(".lock").open("ab") as handle:
+        if sys.platform == "win32":
+            import msvcrt
+
+            handle.seek(0)
+            msvcrt.locking(handle.fileno(), msvcrt.LK_LOCK, 1)
+            try:
+                yield
+            finally:
+                handle.seek(0)
+                msvcrt.locking(handle.fileno(), msvcrt.LK_UNLCK, 1)
+        else:
+            import fcntl
+
+            fcntl.flock(handle, fcntl.LOCK_EX)
+            yield
+
+
+def _load_limits(now: datetime) -> dict[str, dict[str, str]]:
+    """Aktywne wpisy pliku limitów; brak pliku, uszkodzony plik albo wpis = brak limitu."""
+    try:
+        raw = json.loads(limits_path().read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return {}
+    active = {}
+    for key, item in raw.items() if isinstance(raw, dict) else ():
+        with contextlib.suppress(KeyError, TypeError, ValueError):
+            if _parse_iso(item["until"]) > now:
+                active[key] = item
+    return active
+
+
+def active_limits(now: datetime) -> dict[str, datetime]:
+    """Limity providerów trwające w chwili ``now``.
+
+    Args:
+        now: Bieżący czas; wpis z ``until`` nie późniejszym już nie obowiązuje.
+
+    Returns:
+        dict: ``{klucz limitu: until}``.
+    """
+    try:
+        with _limits_lock():
+            found = _load_limits(now)
+    except OSError:
+        return {}
+    return {key: _parse_iso(item["until"]) for key, item in found.items()}
+
+
+def remember_limit(key: str, until: datetime, reason: str, now: datetime) -> None:
+    """Dopisuje limit providera do wspólnego pliku; wygasłe wpisy znikają, dłuższy limit zostaje.
+
+    Args:
+        key: Klucz z ``_limit_key``.
+        until: Koniec limitu.
+        reason: Powód do odczytu przez człowieka.
+        now: Bieżący czas.
+    """
+    path = limits_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with _limits_lock():
+        limits = _load_limits(now)
+        if key not in limits or _parse_iso(limits[key]["until"]) < until:
+            limits[key] = {"until": _iso(until), "reason": reason}
+        tmp = path.with_suffix(".tmp")
+        tmp.write_text(json.dumps(limits, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        os.replace(tmp, path)
 
 
 # --- chudy zestaw MCP nocy w T3 (#783) ------------------------------------------------
@@ -997,7 +1141,8 @@ def limit(
     niedostępny model) przesuwa target na następny wpis i dopisuje przejście do ``transitions``.
     Po wyczerpaniu łańcucha: limit → pauza ticketu do resetu limitu (+5 min, bez godziny
     +30 min) liczona w ``pauses`` nocy, pauza ponad ``max_pauses`` albo reset po suficie nocy
-    → halt; inny powód → needs-human.
+    → halt; inny powód → needs-human. Limit trafia do wspólnej pamięci (``provider-limits.json``),
+    a wpisy providerów na limicie są pomijane; dalej w łańcuchu same takie wpisy → pauza (#840).
 
     Args:
         ctx: Katalog nocy.
@@ -1005,7 +1150,7 @@ def limit(
         role: ``implement`` albo ``review`` (który target zawiódł).
         agent: Agent review, którego target zawiódł; potrzebny przy kilku agentach review ticketu.
         reason: Klucz z ``FAILURE_REASONS``.
-        reset: Godzina resetu z komunikatu limitu (ISO ``…Z``) albo ``None``.
+        reset: Reset z komunikatu limitu (ISO ``…Z`` albo czas ``4h5m19s``) albo ``None``.
         clock: Zegar (testy).
 
     Returns:
@@ -1019,10 +1164,8 @@ def limit(
         raise ValueError(f"rola {role!r}: oczekiwano implement albo review")
     if reason not in FAILURE_REASONS:
         raise ValueError(f"powód {reason!r}: oczekiwano {', '.join(FAILURE_REASONS)}")
-    try:
-        reset_at = _parse_iso(reset) if reset else None
-    except ValueError as err:
-        raise ValueError(f"--reset {reset!r}: oczekiwano ISO UTC, np. 2026-12-21T03:00:00Z") from err
+    now = clock()
+    reset_at = _parse_reset(reset, now) if reset else None
     state = read_state(ctx)
     ticket = state["tickets"].get(str(number))
     if ticket is None:
@@ -1040,31 +1183,137 @@ def limit(
         ticket.update(status="needs-human", note=note)
         write_state(ctx, state)
         return {"verdict": "needs-human", "reason": note}
-    if used < len(chain):
-        current = entry["target"] if used == 0 else chain[used - 1]
-        ticket[counter] = used + 1
-        ticket.setdefault("transitions", []).append(
-            ("" if role == "implement" else f"{who}: ") + f"{_target_label(current)} → {_target_label(chain[used])} ({label})"
-        )
-        if role == "implement":
-            ticket["model"] = chain[used].get("model")
-        # Nowa sesja zaczyna od zera w liczniku utknięcia, inaczej następny tick od razu ją anuluje.
-        ticket.update(idle_ticks=0, fingerprint=None)
+    limits = active_limits(now)
+    current = [entry["target"], *chain][min(used, len(chain))]
+    until = reset_at or now + PAUSE_NO_RESET
+    key = _limit_key(current)
+    if reason == "limit" and key and until > now:
+        # Pamięć jest pomocnicza: błąd zapisu nie zatrzymuje nocy, a ten ticket i tak zna limit.
+        with contextlib.suppress(OSError):
+            remember_limit(key, until, _target_label(current), now)
+        limits[key] = max(until, limits.get(key, until))
+    following = _next_open(state, entry, used + 1, limits)
+    if following is not None:
+        _switch(ticket, entry, counter, following, label)
         write_state(ctx, state)
-        return {"verdict": "fallback", "index": used + 1, "target": chain[used]}
-    if reason != "limit":
+        return {"verdict": "fallback", "index": following, "target": chain[following - 1]}
+    if reason != "limit" and used >= len(chain):
         note = f"łańcuch wyczerpany ({who}): {label}"
         ticket.update(status="needs-human", note=note)
         write_state(ctx, state)
         return {"verdict": "needs-human", "reason": note}
-    until =reset_at + PAUSE_MARGIN if reset_at else clock() + PAUSE_NO_RESET
+    own = (reset_at + PAUSE_MARGIN if reset_at else until) if reason == "limit" else None
+    return _pause(ctx, state, ticket, entry, counter, limits, own)
+
+
+def _next_open(state: dict[str, Any], entry: dict[str, Any], start: int, limits: dict[str, datetime]) -> int | None:
+    """Pierwszy wpis łańcucha od ``start`` bez aktywnego limitu; pominięci providerzy trafiają do raportu.
+
+    Args:
+        state: Stan nocy (dopisywane ``limit_skips``).
+        entry: Wpis targetu roli.
+        start: Indeks w łańcuchu (0 = ``target``).
+        limits: Wynik ``active_limits``.
+
+    Returns:
+        int | None: Indeks wpisu albo ``None``, gdy żaden nie jest wolny.
+    """
+    chain = [entry["target"], *(entry.get("fallback") or [])]
+    for index in range(start, len(chain)):
+        key = _limit_key(chain[index])
+        if key not in limits:
+            return index
+        state.setdefault("limit_skips", {})[key] = _iso(limits[key])
+    return None
+
+
+def _switch(ticket: dict[str, Any], entry: dict[str, Any], counter: str, index: int, label: str) -> None:
+    """Przestawia rolę ticketu na wpis ``index`` łańcucha i dopisuje przejście do raportu."""
+    chain = [entry["target"], *(entry.get("fallback") or [])]
+    current = chain[min(int(ticket.get(counter) or 0), len(chain) - 1)]
+    implement = counter == "implement_fallback"
+    ticket.setdefault("transitions", []).append(
+        ("" if implement else f"{entry['agent']}: ") + f"{_target_label(current)} → {_target_label(chain[index])} ({label})"
+    )
+    ticket[counter] = index
+    if implement:
+        ticket["model"] = chain[index].get("model")
+    # Nowa sesja zaczyna od zera w liczniku utknięcia, inaczej następny tick od razu ją anuluje.
+    ticket.update(idle_ticks=0, fingerprint=None)
+
+
+def _pause(
+    ctx: Path,
+    state: dict[str, Any],
+    ticket: dict[str, Any],
+    entry: dict[str, Any],
+    counter: str,
+    limits: dict[str, datetime],
+    own: datetime | None = None,
+) -> dict[str, Any]:
+    """Pauza ticketu do najwcześniejszego końca limitu w łańcuchu i przejście na ten wpis.
+
+    Args:
+        ctx: Katalog nocy.
+        state: Stan nocy (zapisywany).
+        ticket: Ticket ze stanu.
+        entry: Wpis targetu roli.
+        counter: Klucz licznika zapasu.
+        limits: Wynik ``active_limits``.
+        own: Koniec pauzy bieżącego wpisu, gdy to on właśnie trafił na limit.
+
+    Returns:
+        dict: ``{"verdict": "paused", "until": …}`` albo ``{"verdict": "halt", "reason": …}``.
+    """
+    chain = [entry["target"], *(entry.get("fallback") or [])]
+    used = min(int(ticket.get(counter) or 0), len(chain) - 1)
+    ends = {i: limits[_limit_key(target)] + PAUSE_MARGIN for i, target in enumerate(chain) if _limit_key(target) in limits}
+    if own:
+        # Ten sam provider ma jeden limit, więc wszystkie jego wpisy kończą pauzę razem.
+        ends |= {i: own for i, target in enumerate(chain) if _limit_key(target) == _limit_key(chain[used])}
+    # Przy równych godzinach zostaje bieżący wpis: jego sesję da się wznowić.
+    index = min(ends, key=lambda i: (ends[i], i != used, i))
+    if index != used:
+        _switch(ticket, entry, counter, index, "limit")
+    if counter == "implement_fallback" and (index != used or own is None):
+        ticket["new_session"] = True
     if ticket.get("status") != "paused":
         ticket["paused_from"] = ticket.get("status")
-    ticket.update(status="paused", until=_iso(until), idle_ticks=0, pauses=int(ticket.get("pauses") or 0) + 1)
+    until = _iso(ends[index])
+    ticket.update(status="paused", until=until, idle_ticks=0, pauses=int(ticket.get("pauses") or 0) + 1)
     state["pauses"] = int(state.get("pauses") or 0) + 1
     write_state(ctx, state)
     halt = _pause_halt(state)
-    return {"verdict": "halt", "reason": halt} if halt else {"verdict": "paused", "until": _iso(until)}
+    return {"verdict": "halt", "reason": halt} if halt else {"verdict": "paused", "until": until}
+
+
+def _skip_limited(
+    ctx: Path, state: dict[str, Any], ticket: dict[str, Any], entry: dict[str, Any], counter: str, now: datetime
+) -> dict[str, Any] | None:
+    """Przed startem sesji omija wpisy providerów na limicie, bez próby i bez błędu (#840).
+
+    Args:
+        ctx: Katalog nocy.
+        state: Stan nocy (zapisywany przy zmianie).
+        ticket: Ticket ze stanu.
+        entry: Wpis targetu roli.
+        counter: Klucz licznika zapasu.
+        now: Bieżący czas.
+
+    Returns:
+        dict | None: Wynik pauzy, gdy cały pozostały łańcuch jest na limicie; ``None`` = można startować.
+    """
+    if "target" not in entry:
+        return None
+    used = min(int(ticket.get(counter) or 0), len(entry.get("fallback") or []))
+    limits = active_limits(now)
+    index = _next_open(state, entry, used, limits)
+    if index is None:
+        return _pause(ctx, state, ticket, entry, counter, limits)
+    if index != used:
+        _switch(ticket, entry, counter, index, "limit")
+        write_state(ctx, state)
+    return None
 
 
 def fingerprint(worktree: str) -> str:
@@ -1125,7 +1374,8 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
     jego worktree leży na innym hoście (#727).
 
     Returns:
-        list[str]: ``["koniec"]``, ``["halt: …"]`` (sufit albo pauzy), linie ``resume #N (<stan>)``,
+        list[str]: ``["koniec"]``, ``["halt: …"]`` (sufit albo pauzy), linie ``resume #N (<stan>)``
+            (z dopiskiem ``nowa sesja``, gdy pauza zmieniła wykonawcę albo sesja jeszcze nie ruszyła),
             ``stuck #N (k=…)`` (szturchnij sesję) i ``cancel #N (k=…)`` (anuluj, needs-human) albo ``["ok"]``.
     """
     state = read_state(ctx)
@@ -1140,7 +1390,7 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
     if reason:
         return [f"halt: {reason}"]
     verdicts = [
-        f"resume #{num} ({ticket.get('paused_from') or 'working'})"
+        f"resume #{num} ({ticket.get('paused_from') or 'working'})" + (" nowa sesja" if ticket.get("new_session") else "")
         for num, ticket in state["tickets"].items()
         if ticket.get("status") == "paused" and now >= _parse_iso(ticket["until"])
     ]
@@ -1300,7 +1550,14 @@ def _inline_handoffs(ctx: Path, numbers: list[int]) -> str:
 
 
 def brief(
-    ctx: Path, number: int | None, role: str, *, workspace: Path, goal: str | None = None, agent: str | None = None
+    ctx: Path,
+    number: int | None,
+    role: str,
+    *,
+    workspace: Path,
+    goal: str | None = None,
+    agent: str | None = None,
+    clock: Clock = _now,
 ) -> dict[str, Any]:
     """Gotowe pola ``delegate_task`` / ``Agent`` / ``schedule_task`` / ``t3_thread_group`` dla kroku nocy (#799).
 
@@ -1312,13 +1569,15 @@ def brief(
         workspace: Repo aplikacji (język z Profilu).
         goal: Polecenia z tekstu celu dla tego ticketu.
         agent: Agent review z ``reviews`` ticketu (rola ``review``; bez niego tylko przy jednym agencie).
+        clock: Zegar (testy).
 
     Returns:
         dict: Sesja ticketu: ``title``, ``clientRequestId``, ``isolation`` (``shared`` dla zapasu i
             wznowienia w znanym worktree ticketu, inaczej ``worktree``), ``target`` (``options`` jako
             obiekt), ``alias`` (model ``Agent`` poza T3) i ``task``; review z ``agent``, bez ``title``,
             ``clientRequestId`` i ``isolation``; ``tick``/``watchdog``: pola ``schedule_task``;
-            ``group``: pola ``t3_thread_group`` bez ``threadId``.
+            ``group``: pola ``t3_thread_group`` bez ``threadId``. Cały łańcuch na limicie: ``verdict``
+            jak w ``limit`` (``paused`` albo ``halt``) zamiast pól sesji.
 
     Raises:
         ValueError: Nieznana rola, brak numeru, brak targetu, agent review, review albo zapas bez worktree,
@@ -1341,10 +1600,13 @@ def brief(
     language = normalize_language(str(profile.get("language", "pl")))
     if role == "review":
         entry, counter = _role_entry(ticket, "review", agent)
-        target = _current_target(ticket, entry, counter)
         worktree = ticket.get("worktree")
         if not worktree:
             raise ValueError(f"ticket #{number} bez worktree — najpierw `kit-ai run set --ctx {ctx} #{number} worktree=<ścieżka>`")
+        paused = _skip_limited(ctx, state, ticket, entry, counter, clock())
+        if paused:
+            return paused
+        target = _current_target(ticket, entry, counter)
         name = entry["agent"]
         skill = f"/{name}" if name in EXTERNAL_REVIEWERS else _cmd(state["plan"]["client"], name)
         task = "\n".join(
@@ -1364,12 +1626,24 @@ def brief(
             ticket["reviewed"] = [*(ticket.get("reviewed") or []), name]
             write_state(ctx, state)
         return {"role": role, "agent": name, "target": target, "alias": _alias(str(target.get("model", ""))), "task": task}
+    worktree = ticket.get("worktree")
+    if role == "fallback":
+        if not ticket.get("implement_fallback"):
+            raise ValueError(f"ticket #{number} bez zapasu — najpierw `kit-ai run limit --ctx {ctx} #{number}`")
+        if not worktree:
+            raise ValueError(
+                f"ticket #{number} bez worktree — zapas kontynuuje pracę poprzedniej sesji: "
+                f"`t3_thread_read` dziecka, potem `kit-ai run set --ctx {ctx} #{number} worktree=<ścieżka>`"
+            )
+    paused = _skip_limited(ctx, state, ticket, *_role_entry(ticket, "implement"), clock())
+    if paused:
+        return paused
+    fresh = ticket.pop("new_session", False)
+    if fresh:
+        write_state(ctx, state)
     request = f"{ctx.name}-{number}"
     if role == "fallback":
-        used = int(ticket.get("implement_fallback") or 0)
-        if not used:
-            raise ValueError(f"ticket #{number} bez zapasu — najpierw `kit-ai run limit --ctx {ctx} #{number}`")
-        request += f"-zapas-{used}"
+        request += f"-zapas-{ticket['implement_fallback']}"
     elif role == "resume":
         request += f"-wznowienie-{int(ticket.get('pauses') or 0)}"
     target = _current_target(ticket, *_role_entry(ticket, "implement"))
@@ -1398,14 +1672,9 @@ def brief(
                 f"Krok 1 bez ufania HEAD: w czystym nowym worktree `git switch -c {ticket['branch']} origin/{base}` "
                 "(worktree już stoi na tej nazwie → `-C`; nazwa zajęta gdzie indziej → needs-human)."
             )
-    if role == "resume":
+    # Pauza przed pierwszą sesją: nie ma brancha, z którego można kontynuować.
+    if role == "resume" and (worktree or not fresh):
         lines.append(f"Limit providera minął: kontynuuj z brancha `{ticket['branch']}`.")
-    worktree = ticket.get("worktree")
-    if role == "fallback" and not worktree:
-        raise ValueError(
-            f"ticket #{number} bez worktree — zapas kontynuuje pracę poprzedniej sesji: "
-            f"`t3_thread_read` dziecka, potem `kit-ai run set --ctx {ctx} #{number} worktree=<ścieżka>`"
-        )
     # Zapas i wznowienie pracują w worktree poprzedniej sesji (#793): nowy worktree z HEAD orkiestratora gubi commity i WIP.
     if role in ("fallback", "resume") and worktree:
         lines.append(
@@ -1421,6 +1690,11 @@ def brief(
         "alias": _alias(str(target.get("model", ""))),
         "task": "\n".join(lines),
     }
+
+
+def _short_time(raw: str, started: str) -> str:
+    """Godzina ``19:33Z``, a w innym dniu niż start nocy z datą."""
+    return f"{raw[11:16]}Z" if raw[:10] == started[:10] else f"{raw[:10]} {raw[11:16]}Z"
 
 
 def _cell(value: Any) -> str:
@@ -1586,6 +1860,7 @@ def render_report(ctx: Path, *, projects_root: Path | None = None) -> str:
     costs, cost_lines = _night_costs(state, projects_root or default_projects_root())
     plan = state["plan"]
     end = state.get("finished") or "w toku"
+    skips = state.get("limit_skips") or {}
     lines = [
         "## ISSUE-RUN REPORT",
         f"Baza: `{plan['base']}` — {plan['base_reason']} · Host: `{plan['host']}` · Klient: `{plan['client']}`",
@@ -1593,6 +1868,7 @@ def render_report(ctx: Path, *, projects_root: Path | None = None) -> str:
         + f" · Pauzy: {state.get('pauses') or 0}/{state.get('max_pauses', DEFAULT_MAX_PAUSES)}"
         + (f" · Halt: {state['halt']}" if state.get("halt") else ""),
         *cost_lines,
+        *(f"{key} pominięty: limit do {_short_time(until, state['started'])}" for key, until in skips.items()),
         f"Katalog: `{ctx}`",
         *([] if state.get("tick") else ["Wznowienie: ręczne (poza T3 brak ticku i watchdoga) — `issue-run` bez numerów"]),
         "",

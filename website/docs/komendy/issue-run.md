@@ -13,6 +13,7 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 /kit-ai:issue-run #150 review: target claude.heavy # mocniejsze review dla wszystkich
 /kit-ai:issue-run #696 #699 #727 #699 implementacja: target claude.heavy #727 review: target codex.heavy
 /kit-ai:issue-run #150 #151 #151 implementacja: target claude:claude-opus-5-6@medium
+/kit-ai:issue-run #150 #151 --agy                  # S/M najpierw na Antigravity, Claude jako zapas
 /kit-ai:issue-run #150 #151 ctx: b                 # druga, równoległa noc w tym samym repo
 /kit-ai:issue-run #150 godzin: 4                   # sufit 4 h zamiast 8 h
 ```
@@ -23,14 +24,17 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 | `implementacja: target <ref>` | model implementacji dla wszystkich ticketów (`--impl <ref>`) |
 | `review: target <ref>` / `review: none` | model każdego agenta review albo brak review, dla wszystkich ticketów (`--review <ref>`) |
 | `#N implementacja: …` / `#N review: …` | nadpisanie tylko dla ticketu N (`--impl N=<ref>`, `--review N=none`); wygrywa z globalnym |
+| `--agy` | implementacja ticketów `S` i `M` najpierw na `targets.antigravity.<tier>`; `L` i review bez zmian |
 | `ctx: <sufiks>` | osobny katalog i stan dla równoległej nocy |
 | `godzin: <H>` / `bez-limitu: on` | sufit nocy (domyślnie 8 h) |
 | `pauzy: <N>` | ile pauz po limicie providera zniesie noc (domyślnie 3, `--pauses`) |
 | `bez merge` | PR-y zostają otwarte |
 
-`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-6@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`) w `implement.source` i `reviews[].source`, a raport pokazuje je obok modelu.
+`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-6@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`, `--agy`) w `implement.source` i `reviews[].source`, a raport pokazuje je obok modelu.
 
 Walidacja na starcie: nieznany ref daje `implement.error` albo `reviews[].error` i `needs-human` tego ticketu, bez cichej zamiany. Jawny model spoza `orchestrator_capabilities` też kończy się `needs-human`, nie przejściem na zapas. Numer `#N` spoza listy nocy to błąd `kit-ai run start`.
+
+Z `--agy` ticket `S` albo `M` startuje na `targets.antigravity.<tier>` (tier z rozmiaru). Zapasem są kolejne wpisy tego tieru, a za nimi cały łańcuch, który ticket miałby bez flagi. Dokłada go kod, więc w Profilu nie powtarzasz wpisów Claude. `implementacja:` wygrywa z `--agy`, a brak `targets.antigravity.<tier>` to `implement.error` w planie. Gdy Antigravity nie ma w `orchestrator_capabilities`, ticket przechodzi na Claude.
 
 Wolny tekst celu ma pierwszeństwo przed procedurą, np. `#155 bez PDF`.
 
@@ -69,7 +73,7 @@ Nieznany rozmiar (np. `m:`, `XL:`) albo nieznane pole to błąd `kit-ai run plan
 
 ## Porażka wykonawcy
 
-Sesja ticketu albo review może paść na kilka sposobów. Orkiestrator woła `kit-ai run limit --ctx <katalog> #N [--role review] --reason <powód> [--reset <ISO>]` z jednym z powodów:
+Sesja ticketu albo review może paść na kilka sposobów. Orkiestrator woła `kit-ai run limit --ctx <katalog> #N [--role review] --reason <powód> [--reset <ISO albo czas, np. 4h5m19s>]` z jednym z powodów:
 
 - `limit`: 429, quota, „session limit” (domyślny powód);
 - `provider`: błąd providera, np. 5xx, odrzucony model albo przerwana sesja;
@@ -81,20 +85,30 @@ Wynik mówi, co dalej:
 
 - `fallback`: następny wpis łańcucha targetu z planu ([modele agentów](../konfiguracja/modele-agentow.md)). Stan zapisuje przejście (`<model-1> → <model-2> (powód)`) i nowy `model`. Zapas pracuje w worktree i na branchu poprzedniej sesji (`isolation: "shared"` z `kit-ai run brief --role fallback`), więc commity i WIP zostają: najpierw testy i commit WIP, potem dalej. Nie zaczyna od nowa w czystym worktree;
 - `needs-human`: łańcuch się skończył przy powodzie innym niż `limit`;
-- `paused` (tylko `limit`): zapasu nie ma albo się skończył, więc ticket czeka do godziny resetu z komunikatu plus 5 min (bez godziny: 30 min). W tym czasie na tym samym kliencie nie startuje żaden kolejny ticket, bo limit jest wspólny dla konta. Tick po `until` zwraca `resume #N (<stan>)` i orkiestrator wznawia sesję ticketu albo, gdy sesja nie żyje, startuje nową, która kontynuuje z brancha;
+- `paused`: w łańcuchu nie ma już wpisu bez aktywnego limitu, więc ticket czeka do najwcześniejszego resetu plus 5 min (limit bez godziny resetu: 30 min). W tym czasie na tym samym kliencie nie startuje żaden kolejny ticket, bo limit jest wspólny dla konta. Tick po `until` zwraca `resume #N (<stan>)` i orkiestrator wznawia sesję ticketu albo, gdy sesja nie żyje, startuje nową, która kontynuuje z brancha;
 - `halt`: czwarta pauza nocy (sufit zmienia `pauzy: <N>`) albo reset po suficie nocy. Noc kończy się raportem z powodem, a tickety nie dostają `needs-human`.
+
+### Pamięć limitów
+
+Limit dotyczy konta, nie sesji. `--reason limit` zapisuje go w `~/.cache/kit-ai/provider-limits.json` (`providerInstanceId`, godzina końca, powód), wspólnym dla wszystkich nocy na tym komputerze. Dopóki limit trwa:
+
+- wpisy tego konta są pomijane bez próby, w tej nocy i w następnych, a raport ma jedną linię, np. `antigravity pominięty: limit do 19:33Z`;
+- łańcuch z samych wpisów jednego konta (np. Opus, potem Haiku na `claudeAgent`) od razu przechodzi w pauzę, bo drugi model ma ten sam limit;
+- w opencode limit dotyczy dostawcy modelu (`opencode/nvidia`), bo jedna instancja obsługuje wielu dostawców.
+
+Po godzinie końca provider wraca sam. Ticket, który przejął Claude, zostaje u Claude. Inne powody (`provider`, `no-handback`, `stuck`, `unavailable`) niczego w tym pliku nie zapisują, a brak pliku albo uszkodzony plik oznacza brak limitów.
 
 Raport pokazuje liczbę pauz nocy w nagłówku, a w kolumnie Uwagi pauzy ticketu i łańcuch przejść (`przejścia: opencode/a → nvidia/b (limit); …`).
 
 ## `kit-ai run` i `kit-ai gates`
 
 ```text
-kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--impl 151=claude:claude-opus-5-6@medium] [--review none]   # plan w JSON, nic nie zapisuje
-kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3]                       # start albo wznowienie (inne numery na trwającej nocy = błąd)
+kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--impl 151=claude:claude-opus-5-6@medium] [--review none] [--agy]   # plan w JSON, nic nie zapisuje
+kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3] [--agy]               # start albo wznowienie (inne numery na trwającej nocy = błąd)
 kit-ai run start #150 --local-env <environmentId>                                    # T3 na VPS: ticket needs-local w połączonym środowisku local (także `plan`)
 kit-ai run show --ctx <katalog>                                                     # state.json
 kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null
-kit-ai run limit --ctx <katalog> #150 [--role review] [--reason <powód>] [--reset <ISO>]  # porażka wykonawcy: fallback / needs-human / paused / halt
+kit-ai run limit --ctx <katalog> #150 [--role review] [--reason <powód>] [--reset <ISO|4h5m19s>]  # porażka wykonawcy: fallback / needs-human / paused / halt
 kit-ai run brief --ctx <katalog> #150 --role implement|review|fallback|resume       # pola delegate_task / Agent: title, clientRequestId, isolation, target, alias, task
 kit-ai run brief --ctx <katalog> --role tick|watchdog                               # T3: pola schedule_task ticku i watchdoga
 kit-ai run brief --ctx <katalog> --role group                                       # T3: pola t3_thread_group (grupa wątków runu)
@@ -145,6 +159,7 @@ Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `inte
 
 - sesja ticketu = `delegate_task` z `isolation: worktree`; `title` (nazwa brancha), `clientRequestId` per ticket (z sufiksem `-zapas-<i>` albo `-wznowienie-<k>`), `target` i treść zlecenia daje `kit-ai run brief`;
 - review = osobny `delegate_task` z `role: review`, `mode: wait` na każdego agenta z `reviews` ticketu, w worktree ticketu; zlecenie (skill agenta, tabela findingów, wiersze Spec) i `target` z `kit-ai run brief --role review --agent <agent>`;
+- przed zapasem orkiestrator zamyka starą sesję: `task_cancel` (także po `failed`, bo T3 może sam wznowić run po resecie limitu), sprawdzenie `task_status` i dopiero nowe `delegate_task`. Spóźniony wynik starej sesji nie zmienia stanu ticketu;
 - wątki runu (orkiestrator, tickety, review, zapas, wznowienia) trafiają do jednej grupy w sidebarze, np. `issue-run #150 #151`; id i nazwa z `kit-ai run brief --role group` są stałe przez cały run. Wątek w innej grupie zostaje, a błąd grupowania nie zatrzymuje runu;
 - PR obserwuje wątek główny (`link_pull_request`, `watch_pull_request`): T3 budzi go przy checkach, komentarzach, konflikcie i merge; dziecko nigdy nie obserwuje PR;
 - noc na hoście `vps` może oddać tickety `needs-local` połączonemu komputerowi (`t3_environment_links`): `--local-env <environmentId>` wpisuje je do planu z polem `env`, a `brief` daje `target.environmentId`. Sesja zaczyna od `kit-ai host` i przy wyniku `vps` wraca z `needs-human`. PR i merge zostają w wątku orkiestratora, a raport pokazuje `host wykonania: local (<environmentId>)`. Połączenie zakłada wcześniej człowiek; bez niego tickety są pomijane;

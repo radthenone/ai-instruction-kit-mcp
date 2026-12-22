@@ -7,6 +7,7 @@
 ```text
 /kit-ai:wave-run #150 #151 #152          # plan fal do potwierdzenia: [t] start / [a] anuluj
 /kit-ai:wave-run #150 #151 --auto        # bez pytania
+/kit-ai:wave-run #150 #151 --agy         # S/M najpierw na Antigravity, zapas: Claude
 /kit-ai:wave-run #150 review: target claude.heavy
 /kit-ai:wave-run #150 #151 #151 implementacja: target claude:claude-opus-5-6@medium   # tylko #151
 ```

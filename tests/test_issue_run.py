@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -90,6 +91,8 @@ class NightTestCase(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop(night.SESSION_ENV, None)
+        # Pamięć limitów (#840) nie może trafić do prawdziwego ~/.cache.
+        os.environ["XDG_CACHE_HOME"] = str(self.root / "xdg")
 
     def plan(self, gh: FakeGh, numbers: list[int] | None, **kwargs) -> dict:
         return night.build_plan(
@@ -531,16 +534,20 @@ class StateTest(NightTestCase):
         night.set_fields(ctx, 2, ["status=working"])
         self.assertEqual(night.limit(ctx, 2, clock=at(1))["until"], "2026-12-20T23:30:00Z")
 
-    def test_limit_takes_next_fallback_entry_first(self) -> None:
+    def test_failure_takes_next_entry_but_limit_covers_whole_provider(self) -> None:
         ctx = Path(self.start(impl="claude.heavy")["ctx"])
         night.set_fields(ctx, 1, ["status=working"])
-        verdict = night.limit(ctx, 1)
+        verdict = night.limit(ctx, 1, reason="provider")
         self.assertEqual((verdict["verdict"], verdict["index"]), ("fallback", 1))
         self.assertEqual(verdict["target"]["options"], [{"id": "effort", "value": "max"}])
         self.assertEqual(night.read_state(ctx)["tickets"]["1"]["status"], "working")
         # Zegar przed sufitem nocy: realny czas po 2026-12-21T06:00Z dawał halt zamiast pauzy.
         clock = lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC)  # noqa: E731
         self.assertEqual(night.limit(ctx, 1, clock=clock)["verdict"], "paused")
+        # Limit dotyczy konta: drugi wpis tego samego providera nie jest próbowany (#840).
+        night.set_fields(ctx, 2, ["status=working"])
+        self.assertEqual(night.limit(ctx, 2, clock=clock)["verdict"], "paused")
+        self.assertNotIn("implement_fallback", night.read_state(ctx)["tickets"]["2"])
 
     def test_tick_resumes_after_until_and_halts_past_pause_ceiling(self) -> None:
         ctx = Path(self.start(max_pauses=1)["ctx"])
@@ -587,6 +594,7 @@ class StateTest(NightTestCase):
 
     def chain_night(self, name: str) -> Path:
         (self.ws / ".ai" / "project.profile.yaml").write_text(CHAIN_PROFILE, encoding="utf-8")
+        os.environ["XDG_CACHE_HOME"] = str(self.root / f"xdg-{name}")
         return Path(self.start(impl="opencode.heavy", root=self.root / name)["ctx"])
 
     def test_any_executor_failure_moves_target_and_records_transition(self) -> None:
@@ -597,7 +605,7 @@ class StateTest(NightTestCase):
                 night.set_fields(ctx, 2, ["status=working", "idle_ticks=2"])
                 verdict = night.limit(ctx, 2, reason=reason, clock=clock)
                 self.assertEqual((verdict["verdict"], verdict["target"]["model"]), ("fallback", "nvidia/b"))
-                self.assertEqual(night.brief(ctx, 2, "implement", workspace=self.ws)["target"]["model"], "nvidia/b")
+                self.assertEqual(night.brief(ctx, 2, "implement", workspace=self.ws, clock=clock)["target"]["model"], "nvidia/b")
                 night.limit(ctx, 2, reason=reason, clock=clock)
                 ticket = night.read_state(ctx)["tickets"]["2"]
                 self.assertEqual((ticket["status"], ticket["model"], ticket["idle_ticks"]), ("working", "tokenrouter/c", 0))
@@ -914,7 +922,7 @@ class BriefTest(NightTestCase):
         with self.assertRaisesRegex(ValueError, "kit-ai run limit"):
             self.brief(2, "fallback")
         night.set_fields(self.ctx, 2, ["status=working"])
-        night.limit(self.ctx, 2)
+        night.limit(self.ctx, 2, reason="provider")
         night.set_fields(self.ctx, 2, ["worktree=/wt/2"])
         out = self.brief(2, "fallback")
         self.assertEqual(out["clientRequestId"], "issue-run-demo-2026-12-20-2-zapas-1")
@@ -1311,6 +1319,194 @@ class ProtectedReviewTest(NightTestCase):
         profile.write_text(PROFILE + "merge:\n  protected_mode: human\n", encoding="utf-8")
         ctx = Path(self.start()["ctx"])
         self.assertIn("Ścieżki chronione (human): brak", night.render_report(ctx))
+
+
+AGY_PROFILE = (
+    PROFILE
+    + """  antigravity:
+    standard:
+      providerInstanceId: antigravity
+      model: gemini-helium
+      options: [{ id: thought_level, value: high }]
+"""
+)
+# Prawdziwe komunikaty Antigravity z T3 (#840).
+AGY_LIMIT: dict[str, Any] = {
+    "class": "usage_limit",
+    "message": "You have reached your Antigravity quota for this period.",
+    "code": "RESOURCE_EXHAUSTED",
+    "retryable": True,
+    "resetAt": "2026-12-16T19:33:28.000Z",
+}
+AGY_LIMIT_TEXT = (
+    "Individual quota reached. Please upgrade your subscription to increase your limits. Resets in 4h5m19s."
+)
+AGY_START = datetime(2026, 12, 16, 15, 28, 9, tzinfo=UTC)
+
+
+class AgyTest(NightTestCase):
+    def setUp(self) -> None:
+        super().setUp()
+        self.profile(AGY_PROFILE)
+
+    def profile(self, text: str) -> None:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(text, encoding="utf-8")
+
+    def agy_night(self, now: datetime = AGY_START, **kwargs) -> Path:
+        return Path(self.start(clock=lambda: now, **{"agy": True, **kwargs})["ctx"])
+
+    def brief(self, ctx: Path, number: int, role: str = "implement", now: datetime = AGY_START) -> dict:
+        return night.brief(ctx, number, role, workspace=self.ws, clock=lambda: now)
+
+    def ticket(self, ctx: Path, number: int) -> dict:
+        return night.read_state(ctx)["tickets"][str(number)]
+
+    def test_agy_puts_antigravity_before_the_usual_chain_for_small_and_medium(self) -> None:
+        gh = FakeGh([_issue(n, labels=[f"size: {size}"]) for n, size in ((1, "S"), (2, "M"), (3, "L"), (4, "S"))])
+        usual = self.plan(gh, [1, 2, 3, 4], impl=["4=claude.heavy"])
+        plan = self.plan(gh, [1, 2, 3, 4], impl=["4=claude.heavy"], agy=True)
+        for before, after in zip(usual["tickets"][:2], plan["tickets"][:2], strict=True):
+            entry, old = after.pop("implement"), before.pop("implement")
+            self.assertEqual((entry["ref"], entry["source"]), ("antigravity.standard", "--agy"))
+            self.assertEqual(entry["target"]["model"], "gemini-helium")
+            self.assertEqual(entry["fallback"], [old["target"], *old["fallback"]])
+            self.assertEqual(after, before)
+        # L i ticket z --impl bez zmian.
+        self.assertEqual(plan["tickets"][2:], usual["tickets"][2:])
+
+    def test_global_impl_wins_over_agy_and_missing_target_is_plan_error(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: S"])])
+        self.assertEqual(self.plan(gh, [1], impl="claude.heavy", agy=True), self.plan(gh, [1], impl="claude.heavy"))
+        self.profile(PROFILE)
+        error = self.plan(gh, [1], agy=True)["tickets"][0]["implement"]["error"]
+        self.assertIn("targets.antigravity.standard", error)
+
+    def test_unavailable_antigravity_falls_back_to_claude(self) -> None:
+        ctx = self.agy_night()
+        verdict = night.limit(ctx, 1, reason="unavailable", clock=lambda: AGY_START)
+        self.assertEqual((verdict["verdict"], verdict["target"]["providerInstanceId"]), ("fallback", "claudeAgent"))
+        self.assertFalse(night.limits_path().exists())
+
+    def test_reset_from_real_messages(self) -> None:
+        expected = datetime(2026, 12, 16, 19, 33, 28, tzinfo=UTC)
+        for raw in (AGY_LIMIT["resetAt"], AGY_LIMIT_TEXT, "4h5m19s"):
+            with self.subTest(raw=raw):
+                self.assertEqual(night._parse_reset(raw, AGY_START), expected)
+        for raw in ("jutro", "4h5", "Resets in", "99999999999999d"):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "--reset"):
+                night._parse_reset(raw, AGY_START)
+
+    def test_limit_skips_provider_in_this_and_next_night_until_reset(self) -> None:
+        ctx = self.agy_night()
+        self.assertEqual(self.brief(ctx, 1)["target"]["model"], "gemini-helium")
+        verdict = night.limit(ctx, 1, reset=AGY_LIMIT["resetAt"], clock=lambda: AGY_START)
+        self.assertEqual((verdict["verdict"], verdict["target"]["providerInstanceId"]), ("fallback", "claudeAgent"))
+        saved = json.loads(night.limits_path().read_text(encoding="utf-8"))
+        self.assertEqual(saved["antigravity"]["until"], "2026-12-16T19:33:28Z")
+        # Ticket 2 startuje od Claude bez próby, jako zwykła pierwsza sesja.
+        out = self.brief(ctx, 2)
+        self.assertEqual((out["target"]["providerInstanceId"], out["isolation"]), ("claudeAgent", "worktree"))
+        report = night.render_report(ctx, projects_root=self.root / "none")
+        self.assertEqual(report.count("antigravity pominięty: limit do 19:33Z"), 1)
+        self.assertIn("--agy", report)
+        night.set_fields(ctx, None, ["finished=now"])
+        # Następna noc przed resetem omija Antigravity, po resecie wraca do niego sama.
+        soon, later = AGY_START + timedelta(hours=1), datetime(2026, 12, 16, 19, 34, tzinfo=UTC)
+        second = self.agy_night(soon)
+        self.assertEqual(self.brief(second, 1, now=soon)["target"]["providerInstanceId"], "claudeAgent")
+        self.assertEqual(self.brief(second, 2, now=later)["target"]["providerInstanceId"], "antigravity")
+        # Ticket przejęty przez Claude zostaje u Claude.
+        self.assertEqual(self.brief(second, 1, "resume", now=later)["target"]["providerInstanceId"], "claudeAgent")
+
+    def test_provider_error_moves_on_without_touching_limit_memory(self) -> None:
+        ctx = self.agy_night()
+        self.assertEqual(night.limit(ctx, 1, reason="provider", clock=lambda: AGY_START)["verdict"], "fallback")
+        self.assertFalse(night.limits_path().exists())
+        self.assertEqual(self.brief(ctx, 2)["target"]["providerInstanceId"], "antigravity")
+
+    def test_limit_without_reset_lasts_thirty_minutes(self) -> None:
+        ctx = self.agy_night()
+        night.limit(ctx, 1, clock=lambda: AGY_START)
+        self.assertEqual(night.active_limits(AGY_START), {"antigravity": AGY_START + timedelta(minutes=30)})
+        self.assertEqual(night.active_limits(AGY_START + timedelta(minutes=30)), {})
+
+    def test_whole_chain_on_limit_pauses_until_earliest_reset(self) -> None:
+        ctx = self.agy_night()
+        night.set_fields(ctx, 1, ["status=working", "worktree=/wt/1"])
+        night.limit(ctx, 1, reset="1h", clock=lambda: AGY_START)
+        verdict = night.limit(ctx, 1, reset="4h", clock=lambda: AGY_START)
+        self.assertEqual(verdict["verdict"], "paused")
+        after = AGY_START + timedelta(hours=1, minutes=6)
+        # Pierwszy wraca Antigravity, więc ticket dostaje nową sesję w tym samym worktree.
+        self.assertEqual(night.tick(ctx, clock=lambda: after), ["resume #1 (working) nowa sesja"])
+        out = self.brief(ctx, 1, "resume", now=after)
+        self.assertEqual((out["target"]["providerInstanceId"], out["isolation"]), ("antigravity", "shared"))
+        self.assertNotIn("new_session", self.ticket(ctx, 1))
+
+    def test_brief_pauses_ticket_that_has_no_free_provider(self) -> None:
+        ctx = self.agy_night()
+        for key, hours in (("antigravity", 3), ("claudeAgent", 2)):
+            night.remember_limit(key, AGY_START + timedelta(hours=hours), "test", AGY_START)
+        night.set_fields(ctx, 1, ["status=working"])
+        self.assertEqual(self.brief(ctx, 1)["verdict"], "paused")
+        after = AGY_START + timedelta(hours=2, minutes=6)
+        self.assertEqual(night.tick(ctx, clock=lambda: after), ["resume #1 (working) nowa sesja"])
+        out = self.brief(ctx, 1, "resume", now=after)
+        self.assertEqual((out["target"]["providerInstanceId"], out["isolation"]), ("claudeAgent", "worktree"))
+        self.assertNotIn("kontynuuj z brancha", out["task"])
+
+    def test_provider_error_with_limited_rest_of_chain_pauses(self) -> None:
+        ctx = self.agy_night()
+        night.remember_limit("claudeAgent", AGY_START + timedelta(hours=1), "test", AGY_START)
+        self.assertEqual(night.limit(ctx, 1, reason="provider", clock=lambda: AGY_START)["verdict"], "paused")
+        self.assertEqual(self.ticket(ctx, 1)["implement_fallback"], 1)
+
+    def test_review_on_limited_provider_pauses(self) -> None:
+        ctx = self.agy_night()
+        night.set_fields(ctx, 1, ["status=review", "worktree=/wt/1"])
+        night.remember_limit("claudeAgent", AGY_START + timedelta(hours=1), "test", AGY_START)
+        self.assertEqual(self.brief(ctx, 1, "review")["verdict"], "paused")
+        self.assertTrue(night.tick(ctx, clock=lambda: AGY_START + timedelta(hours=2))[0].startswith("resume #1 (review)"))
+
+    def test_opencode_vendors_have_separate_limits(self) -> None:
+        self.assertEqual(night._limit_key({"providerInstanceId": "opencode2", "model": "nvidia/b"}), "opencode2/nvidia")
+        self.assertEqual(
+            night._limit_key({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-6"}), "claudeAgent"
+        )
+
+    def test_broken_or_missing_memory_means_no_limits(self) -> None:
+        self.assertEqual(night.active_limits(AGY_START), {})
+        path = night.limits_path()
+        path.parent.mkdir(parents=True)
+        for text in ("{", "[]", '{"antigravity": null}', '{"antigravity": {"until": 5}}', '{"a": {"until": "x"}}'):
+            with self.subTest(text=text):
+                path.write_text(text, encoding="utf-8")
+                self.assertEqual(night.active_limits(AGY_START), {})
+        night.remember_limit("antigravity", AGY_START + timedelta(hours=1), "test", AGY_START)
+        self.assertEqual(list(night.active_limits(AGY_START)), ["antigravity"])
+
+    def test_parallel_nights_do_not_lose_limits(self) -> None:
+        code = (
+            "import sys; from datetime import UTC, datetime, timedelta; from guides import issue_run as n; "
+            "now = datetime(2026, 12, 16, tzinfo=UTC); "
+            "[n.remember_limit(f'{sys.argv[1]}-{i}', now + timedelta(hours=1), 't', now) for i in range(10)]"
+        )
+        procs = [subprocess.Popen([sys.executable, "-c", code, name]) for name in ("a", "b", "c")]
+        self.assertEqual([proc.wait(timeout=60) for proc in procs], [0, 0, 0])
+        self.assertEqual(len(night.active_limits(datetime(2026, 12, 16, tzinfo=UTC))), 30)
+
+    def test_cli_passes_agy(self) -> None:
+        from guides import cli
+
+        for command, target in (("plan", "build_plan"), ("start", "start_night")):
+            for flags, expected in (([], False), (["--agy"], True)):
+                with (
+                    self.subTest(command=command, flags=flags),
+                    mock.patch.object(cli, target, return_value={}) as call,
+                    mock.patch("builtins.print"),
+                ):
+                    cli.main(["run", command, "#1", *flags, "--path", str(self.ws)])
+                self.assertIs(call.call_args.kwargs["agy"], expected)
 
 
 if __name__ == "__main__":

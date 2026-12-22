@@ -95,21 +95,25 @@ targets:
       model: gpt-6-luna
       options: [{ id: reasoningEffort, value: xhigh }]
   antigravity:
+    tiny:
+      providerInstanceId: antigravity
+      model: gemini-helium
+      options: [{ id: thought_level, value: low }]
     light:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
-      options: [{ id: thought_level, value: low }]
+      model: gemini-helium
+      options: [{ id: thought_level, value: medium }]
     standard:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
-      options: [{ id: thought_level, value: medium }]
+      model: gemini-helium
+      options: [{ id: thought_level, value: high }]
     heavy:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
+      model: gemini-helium
       options: [{ id: thought_level, value: high }]
     ultra:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
+      model: gemini-helium
       options: [{ id: thought_level, value: xhigh }]
   opencode:
     light:
