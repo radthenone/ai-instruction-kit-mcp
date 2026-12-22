@@ -1392,6 +1392,12 @@ def brief(
             f"Host wykonania: local ({ticket['env']}). Pierwszy krok: `kit-ai host`; wynik `vps` → hand-back "
             "needs-human bez zmian w repo. Przed hand-backiem `do-review` wypchnij branch: orkiestrator nie widzi Twojego worktree."
         )
+        if role == "implement":
+            # HEAD checkoutu na drugim hoście bywa branchem roboczym człowieka.
+            lines.append(
+                f"Krok 1 bez ufania HEAD: w czystym nowym worktree `git switch -c {ticket['branch']} origin/{base}` "
+                "(worktree już stoi na tej nazwie → `-C`; nazwa zajęta gdzie indziej → needs-human)."
+            )
     if role == "resume":
         lines.append(f"Limit providera minął: kontynuuj z brancha `{ticket['branch']}`.")
     worktree = ticket.get("worktree")

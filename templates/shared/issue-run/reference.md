@@ -72,11 +72,13 @@ PR dotykał `templates/` albo `src/guides/`: po merge przy czystym drzewie `git 
 
 - **Start:** `t3_environment_links`; środowisko `reachable` → `kit-ai run start … --local-env <environmentId>`. Kilka →
   wskazane w celu, inaczej pierwsze; żadne → bez flagi (tickety pominięte). Linku nie zakładasz (robi to człowiek).
+  Flaga działa przy starcie nocy, wznowiona noc ją pomija.
 - **Delegacja** (ticket z `env`): do `target` z `brief` dodaj `projectId` tego repo z `t3_project_list` i sprawdź modele
   w `orchestrator_capabilities`, oba z `environmentId`. Brak projektu albo środowisko nie odpowiada → needs-human.
   Każde `t3_*` na wątku dziecka też z `environmentId`. PR obserwuje i merguje wątek orkiestratora.
-- **Tick:** przed `kit-ai run tick`: `t3_thread_read` dziecka (`view: "activity"`, `limit: 1`) i
-  `kit-ai run set --ctx <CTX> #N progress=<id ostatniego wpisu>`; bez zmiany tick zgłosi `stuck`.
+- **Tick:** przed `kit-ai run tick`: `t3_thread_read` dziecka (`view: "activity"`) i
+  `kit-ai run set --ctx <CTX> #N progress=<id ostatniego wywołania narzędzia>`; wiadomości (też Twoje szturchnięcie)
+  się nie liczą. Bez zmiany tick zgłosi `stuck`.
 - **Bramki:** worktree jest na innym hoście, branch na origin: `git fetch origin`, `git switch --detach origin/<branch>`
   w czystym checkoucie orkiestratora, `kit-ai gates …`, potem powrót na bazę (Start nocy krok 4).
 - **Sprzątanie** (karta §5): kroki 1 i 4; worktree i branch na drugim hoście → wpis w raporcie.

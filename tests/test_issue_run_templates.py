@@ -109,9 +109,10 @@ class IssueRunTemplatesTest(unittest.TestCase):
         for name in ("issue-run.md", "wave-run.md"):
             self.assertIn("`.ai/issue-run-reference.md` §8 (`--local-env`)", _read(AGENTS / name))
         self.assertIn("target.environmentId", _read(CARDS / "t3.md"))
+        self.assertIn("z `env`: `.ai/issue-run-reference.md` §8", _read(CARDS / "t3.md").split("## 4a.")[1])
         self.assertIn("`kit-ai host`; wynik `vps` → hand-back needs-human", _read(AGENTS / "issue-run-ticket.md"))
         section = _read(CARDS / "reference.md").split("## 8.")[1]
-        for needle in ("t3_environment_links", "--local-env", "progress=", "git switch --detach origin/<branch>"):
+        for needle in ("t3_environment_links", "--local-env", "progress=<id ostatniego wywołania narzędzia>", "git switch --detach origin/<branch>"):
             self.assertIn(needle, section)
 
     def test_night_run_is_alias(self) -> None:

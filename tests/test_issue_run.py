@@ -887,6 +887,8 @@ class BriefTest(NightTestCase):
         self.assertIn("Host wykonania: local (env-1). Pierwszy krok: `kit-ai host`", out["task"])
         self.assertIn("#1:\n- model Order\n#7:\nbrak pliku", out["task"])
         self.assertNotIn(str(self.ctx), out["task"])
+        self.assertRegex(out["task"], r"git switch -c \S+ origin/dev")
+        self.assertNotIn("git switch -c", self.brief(2, "resume")["task"])
         self.assertEqual(self.brief(2, "resume")["target"]["environmentId"], "env-1")
         self.assertEqual(self.brief(2, "review", agent="review-edge")["target"]["environmentId"], "env-1")
         self.assertNotIn("environmentId", self.brief(1, "implement")["target"])
