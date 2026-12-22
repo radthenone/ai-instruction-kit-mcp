@@ -78,7 +78,7 @@
   ".claude/hooks/server-guard.json": "f76dd7decf0b8484be473395d86239f6f394f81329d6a87c8f63b78214446cc2",
   ".claude/hooks/server-guard.mjs": "a2d80fd9462bb0bb86521b0ed810b8323a9ffa9f7ee9bec9611491b07ff06c47",
   ".claude/hooks/subagent-remote-guard.mjs": "bcd88e41384d119d7b57bcb1f5c2f73ad5f08df02884891405e3682271913993",
-  ".claude/issue-run-settings.json": "af1206ea08b7af897050010cd5da3c1db85c925179172d1bb967a5f32be490f1",
+  ".claude/issue-run-settings.json": "b13f875f7455d325546d2f7385d5473ec1164169776ba479beaf2b6f0b4b2738",
   ".claude/settings.json": "bbaa6b1f8f0468182c9711065e452f78d9a2ae230a16ded219882d637801f09d",
   ".claude/settings.local.json": "b50236f8302e4e3315fab2f3ae3e4eaf51d6a263280daf385b14662e6310c406",
   ".claude/skills/kit-ai/.claude-plugin/plugin.json": "ac1b54eeca2c5498854d0a14b8a2c1886f70d3aebfeee5d6934416c73cf3be91",

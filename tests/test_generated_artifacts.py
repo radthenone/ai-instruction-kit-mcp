@@ -225,15 +225,21 @@ class TestDogfoodCopies(unittest.TestCase):
             self.assertFalse((self.generated / ".cursor/hooks" / name).exists(), name)
 
     def test_issue_run_lean_settings_copy(self) -> None:
-        """Zestaw MCP nocy (#783): kopia w repo == bootstrap i nie blokuje serwerów, których używa procedura."""
+        """Zestaw nocy (#783, #808): kopia w repo == bootstrap, bez blokady serwerów i pluginów, których używa procedura."""
         import json
 
         rel = ".claude/issue-run-settings.json"
         generated = (self.generated / rel).read_bytes()
         self.assertEqual((KIT_ROOT / rel).read_bytes(), generated, msg="uruchom `kit-ai reload` w repo kita")
-        denied = {entry["serverName"] for entry in json.loads(generated)["deniedMcpServers"]}
+        lean = json.loads(generated)
+        denied = {entry["serverName"] for entry in lean["deniedMcpServers"]}
         self.assertTrue({"mikrus", "wmux", "headroom", "claude-artifacts"} <= denied)
         self.assertFalse({"kit-ai-mcp", "t3-code", "codegraph"} & denied)
+        plugins = lean["enabledPlugins"]
+        self.assertEqual(set(plugins.values()), {False})  # zestaw tylko wyłącza, niczego nie włącza użytkownikowi
+        names = {plugin.split("@")[0] for plugin in plugins}
+        self.assertTrue({"caveman", "ponytail"} <= names)
+        self.assertFalse({"superpowers", "kit-ai", "context7", "github"} & names)
 
     def test_no_legacy_guards_left(self) -> None:
         """Guards v1 (gate-*) nie moga wrocic ani do szablonow, ani do kopii w repo."""

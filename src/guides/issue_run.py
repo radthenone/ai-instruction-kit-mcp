@@ -734,6 +734,9 @@ def apply_lean_settings(workspace: Path) -> dict[str, Any]:
 def revert_lean_settings(applied: dict[str, Any]) -> None:
     """Przywróć klucze sprzed nocy; klucz zmieniony w trakcie nocy (inny niż zapisany) zostaje.
 
+    W słowniku (``enabledPlugins``) liczy się każdy wpis osobno: przełączenie jednego pluginu w nocy
+    nie zostawia pozostałych wyłączonych.
+
     Args:
         applied: Wynik ``apply_lean_settings`` zapisany w stanie nocy (``lean``).
     """
@@ -744,7 +747,16 @@ def revert_lean_settings(applied: dict[str, Any]) -> None:
         except (OSError, ValueError):
             continue
         for key, after in entry["after"].items():
-            if current.get(key) != after:
+            have = current.get(key)
+            if have != after:
+                if isinstance(have, dict) and isinstance(after, dict):
+                    old = entry["before"].get(key)
+                    old = old if isinstance(old, dict) else {}
+                    current[key] = {
+                        name: old.get(name, value) if after.get(name) == value else value
+                        for name, value in have.items()
+                        if name in old or after.get(name) != value
+                    }
                 continue
             if key in entry["before"]:
                 current[key] = entry["before"][key]
