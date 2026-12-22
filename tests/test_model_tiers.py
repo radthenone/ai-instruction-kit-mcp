@@ -476,7 +476,7 @@ class TestParseTargets(unittest.TestCase):
         with self.assertRaises(ProfileError) as ctx:
             parse_profile("targets:\n  claude:\n    fast:\n      providerInstanceId: claudeAgent\n")
         self.assertIn("targets.claude.fast", str(ctx.exception))
-        self.assertIn("Dozwolone: light, standard, heavy.", str(ctx.exception))
+        self.assertIn("Dozwolone: tiny, light, standard, heavy, ultra.", str(ctx.exception))
 
     def test_list_at_tier_key_indent_gets_indent_hint(self) -> None:
         with self.assertRaises(ProfileError) as ctx:
@@ -576,7 +576,7 @@ class TestParseAgents(unittest.TestCase):
             parse_profile("agents:\n  medium: git-start\n")
         message = str(ctx.exception)
         self.assertIn("medium", message)
-        self.assertIn("light, standard, heavy", message)
+        self.assertIn("tiny, light, standard, heavy, ultra", message)
 
     def test_agent_in_two_tiers_is_error_with_hint(self) -> None:
         with self.assertRaises(ProfileError) as ctx:
@@ -774,13 +774,13 @@ class TestKitProfileOpencodeChains(unittest.TestCase):
         self.chains = parse_target_chains(text)["opencode"]
 
     def test_every_tier_has_fallback(self) -> None:
-        for tier in TIERS:
+        for tier in self.chains:
             with self.subTest(tier=tier):
                 self.assertGreater(len(self.chains[tier]), 1)
                 self.assertEqual({e["providerInstanceId"] for e in self.chains[tier]}, {"opencode"})
 
     def test_chain_heads(self) -> None:
-        heads = {tier: self.chains[tier][0]["model"] for tier in TIERS}
+        heads = {tier: self.chains[tier][0]["model"] for tier in self.chains}
         self.assertEqual(
             heads,
             {
@@ -791,7 +791,7 @@ class TestKitProfileOpencodeChains(unittest.TestCase):
         )
 
     def test_variant_only_on_deepseek_flash(self) -> None:
-        for tier in TIERS:
+        for tier in self.chains:
             for entry in self.chains[tier]:
                 with self.subTest(tier=tier, model=entry["model"]):
                     expected = (
@@ -827,6 +827,38 @@ class TestChainTemplatesAndDocs(unittest.TestCase):
             with self.subTest(page=page):
                 text = (self.DOCS / page).read_text(encoding="utf-8")
                 self.assertIn("- providerInstanceId:", text)
+
+
+class TestOptionalTiers(unittest.TestCase):
+    """Tiery `tiny` i `ultra` (#814): własny wpis albo zapas `light` / `heavy`."""
+
+    AGENTS = "agents:\n  tiny: git-start\n  ultra: review-security\n"
+
+    def _applied(self, tiers: list[str]) -> dict[str, str]:
+        targets = "targets:\n  claude:\n" + "".join(
+            f"    {tier}:\n      providerInstanceId: claudeAgent\n      model: m-{tier}\n"
+            f"      options: [{{ id: effort, value: e-{tier} }}]\n"
+            for tier in tiers
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("git-start", "review-security"):
+                (Path(tmp) / f"{name}.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
+            apply_models("claude", self.AGENTS + targets, Path(tmp))
+            chains = parse_target_chains(targets)
+            for ref, tier in (("tiny", "light"), ("ultra", "heavy")):
+                expected = f"m-{ref if ref in tiers else tier}"
+                self.assertEqual(resolve_chain({"target": f"claude.{ref}"}, chains)[0]["model"], expected)
+            return {path.stem: path.read_text(encoding="utf-8") for path in Path(tmp).glob("*.md")}
+
+    def test_three_tier_profile_falls_back_to_neighbours(self) -> None:
+        files = self._applied(["light", "standard", "heavy"])
+        self.assertIn("model: m-light\neffort: e-light\n", files["git-start"])
+        self.assertIn("model: m-heavy\neffort: e-heavy\n", files["review-security"])
+
+    def test_five_tier_profile_uses_own_entries(self) -> None:
+        files = self._applied(list(TIERS))
+        self.assertIn("model: m-tiny\neffort: e-tiny\n", files["git-start"])
+        self.assertIn("model: m-ultra\neffort: e-ultra\n", files["review-security"])
 
 
 class TestApplyModels(unittest.TestCase):

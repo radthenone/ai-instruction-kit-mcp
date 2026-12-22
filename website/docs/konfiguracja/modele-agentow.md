@@ -1,14 +1,18 @@
 # Modele agentów
 
-Każdy agent kita ma w szablonie klasę modelu (`model-tier`): `light`, `standard` albo `heavy`. To osobny klucz od `tier:` stacku. Wybór konkretnego modelu zapisujesz w jednym miejscu, bloku `targets:` w Profilu ([ADR-0018](https://github.com/radthenone/ai-instruction-kit-mcp/blob/master/docs/adr/0018-model-choice-comes-from-one-targets-block.md)).
+Każdy agent kita ma w szablonie klasę modelu (`model-tier`): `tiny`, `light`, `standard`, `heavy` albo `ultra`. To osobny klucz od `tier:` stacku. Wybór konkretnego modelu zapisujesz w jednym miejscu, bloku `targets:` w Profilu ([ADR-0018](https://github.com/radthenone/ai-instruction-kit-mcp/blob/master/docs/adr/0018-model-choice-comes-from-one-targets-block.md)).
 
 ## Klasy modeli
 
 | Klasa | Do czego |
 |---|---|
+| `tiny` | opcjonalna: najtańsze procedury; bez wpisu w `targets:` działa jak `light` |
 | `light` | tanie, mechaniczne procedury: `git-*`, `pr-stats`, `cleanup` |
 | `standard` | większość pracy: `create-task`, `kit-project-*`, `teacher-*`, `subagent-*`; tanie review `review-bugbot`, `review-edge` |
 | `heavy` | mocne review: `review-backend`, `review-frontend`, `review-security`, `open-code-review-delegate` |
+| `ultra` | opcjonalna: najmocniejsze review, np. `review-security`; bez wpisu w `targets:` działa jak `heavy` |
+
+Szablony kita używają trzech środkowych klas. Do `tiny` i `ultra` przypisujesz agentów sam w bloku `agents:`. Profil z trzema klasami działa bez zmian.
 
 ## Blok `targets:`
 
@@ -21,11 +25,11 @@ targets:                  # ręczny; reload tego bloku nie rusza
       options: [{ id: effort, value: low }]
     standard:
       providerInstanceId: claudeAgent
-      model: claude-sonnet-5-5
+      model: claude-sonnet-5-6
       options: [{ id: effort, value: medium }]
     heavy:
       providerInstanceId: claudeAgent
-      model: claude-opus-5-5
+      model: claude-opus-5-6
       options: [{ id: effort, value: high }]
 ```
 
@@ -68,7 +72,7 @@ agents:                   # synchronizowany przez reload
 
 Reload dopisuje brakujących agentów kita do klasy z szablonu i usuwa nazwy spoza kita. Wyjątek to skille zewnętrzne review (`open-code-review-delegate`): zostają w klasie, którą im wpiszesz. Przypisania, które już istnieją, zostają, bo Profil wygrywa.
 
-Klasa agenta review wybiera też jego model w `/issue-run`: plan daje każdemu agentowi z zestawu rozmiaru ticketu `ref` = `<klient>.<klasa>`. Agent review spoza `agents:` jedzie na `heavy`.
+Klasa agenta review wybiera też jego model w `/issue-run`: plan daje każdemu agentowi z zestawu rozmiaru ticketu `ref` = `<klient>.<klasa>`. Agent review spoza `agents:` jedzie na `heavy`. Pole `sizes.<rozmiar>.review` nadpisuje klasę wszystkich agentów review tego rozmiaru ([issue-run](../komendy/issue-run.md)).
 
 ## Gdzie model trafia
 

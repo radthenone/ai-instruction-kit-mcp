@@ -35,7 +35,7 @@ Szablon agenta leży w `templates/shared/agents/<nazwa>.md`. Frontmatter ma trzy
 ---
 name: <nazwa>
 description: Co robi, kiedy odpalić. Use when …. Wywołuj jako @KIT_CMD_PREFIX@<nazwa>.
-model-tier: light          # light | standard | heavy
+model-tier: light          # tiny | light | standard | heavy | ultra
 classification: procedure  # procedure | code
 ---
 ```

@@ -135,10 +135,11 @@ class SizeTest(unittest.TestCase):
             night.size_routing({"sizes": {"S": {"foo": 1}}})
         with self.assertRaisesRegex(ValueError, "sizes.L.reviews"):
             night.size_routing({"sizes": {"L": {"reviews": 3}}})
+        self.assertEqual(night.size_routing({"sizes": {"M": {"review": "ultra"}}})["M"]["review"], "ultra")
         with self.assertRaisesRegex(ValueError, "sizes.M.review"):
-            night.size_routing({"sizes": {"M": {"review": "heavy"}}})
+            night.size_routing({"sizes": {"M": {"review": "mega"}}})
         with self.assertRaises(ValueError):
-            night.size_routing({"sizes": {"L": {"implement": "ultra"}}})
+            night.size_routing({"sizes": {"L": {"implement": "mega"}}})
 
     def test_branch_name_follows_convention(self) -> None:
         issue = IssueInfo(42, "Zażółć: add Size-based routing (v2)!", ["type: feature"])
@@ -169,6 +170,21 @@ class PlanTest(NightTestCase):
         (self.ws / ".ai" / "project.profile.yaml").write_text(profile, encoding="utf-8")
         reviews = self.plan(FakeGh([_issue(1, labels=["size: L"])]), [1])["tickets"][0]["reviews"]
         self.assertEqual([r["ref"] for r in reviews], ["claude.heavy", "claude.standard", "claude.standard"])
+
+    def test_size_review_tier_overrides_agent_tier_and_falls_back_without_ultra(self) -> None:
+        path = self.ws / ".ai" / "project.profile.yaml"
+        sizes = "sizes:\n  L: { implement: heavy, review: ultra }\n"
+        gh = FakeGh([_issue(1, labels=["size: L"])])
+        path.write_text(PROFILE + sizes, encoding="utf-8")
+        ticket = self.plan(gh, [1])["tickets"][0]
+        self.assertEqual({r["ref"] for r in ticket["reviews"]}, {"claude.heavy"})
+        ultra = "    ultra:\n      providerInstanceId: claudeAgent\n      model: claude-opus-5-6\n"
+        path.write_text(PROFILE + ultra + sizes, encoding="utf-8")
+        ticket = self.plan(gh, [1])["tickets"][0]
+        self.assertEqual(ticket["implement"]["ref"], "claude.heavy")
+        self.assertEqual({r["ref"] for r in ticket["reviews"]}, {"claude.ultra"})
+        self.assertEqual(ticket["protected_review"]["ref"], "claude.ultra")
+        self.assertEqual(self.plan(gh, [1], impl="claude.ultra")["tickets"][0]["implement"]["ref"], "claude.ultra")
 
     def test_size_label_outside_s_m_l_warns_in_plan(self) -> None:
         plan = self.plan(FakeGh([_issue(1, labels=["size: XL"]), _issue(2, labels=["size: M"])]), [1, 2])
@@ -209,7 +225,7 @@ class PlanTest(NightTestCase):
 
     def test_unknown_ref_errors_ticket_and_unlisted_number_fails(self) -> None:
         gh = FakeGh([_issue(1, labels=["size: M"]), _issue(2, labels=["size: M"])])
-        first, second = self.plan(gh, [1, 2], impl=["1=claude.ultra"], review=["2=nope"])["tickets"]
+        first, second = self.plan(gh, [1, 2], impl=["1=claude.mega"], review=["2=nope"])["tickets"]
         self.assertIn("error", first["implement"])
         self.assertIn("error", second["reviews"][0])
         self.assertNotIn("error", second["implement"])

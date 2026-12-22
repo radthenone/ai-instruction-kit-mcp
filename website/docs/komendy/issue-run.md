@@ -12,7 +12,7 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 /kit-ai:issue-run #150 #151 bez merge              # same PR-y, merge robisz Ty
 /kit-ai:issue-run #150 review: target claude.heavy # mocniejsze review dla wszystkich
 /kit-ai:issue-run #696 #699 #727 #699 implementacja: target claude.heavy #727 review: target codex.heavy
-/kit-ai:issue-run #150 #151 #151 implementacja: target claude:claude-opus-5-5@medium
+/kit-ai:issue-run #150 #151 #151 implementacja: target claude:claude-opus-5-6@medium
 /kit-ai:issue-run #150 #151 ctx: b                 # druga, równoległa noc w tym samym repo
 /kit-ai:issue-run #150 godzin: 4                   # sufit 4 h zamiast 8 h
 ```
@@ -28,7 +28,7 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 | `pauzy: <N>` | ile pauz po limicie providera zniesie noc (domyślnie 3, `--pauses`) |
 | `bez merge` | PR-y zostają otwarte |
 
-`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-5@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`) w `implement.source` i `reviews[].source`, a raport pokazuje je obok modelu.
+`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-6@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`) w `implement.source` i `reviews[].source`, a raport pokazuje je obok modelu.
 
 Walidacja na starcie: nieznany ref daje `implement.error` albo `reviews[].error` i `needs-human` tego ticketu, bez cichej zamiany. Jawny model spoza `orchestrator_capabilities` też kończy się `needs-human`, nie przejściem na zapas. Numer `#N` spoza listy nocy to błąd `kit-ai run start`.
 
@@ -46,11 +46,11 @@ Etykieta `size:` (nadaje ją `create-task`) wybiera zestaw agentów review. Revi
 
 Model agenta review to jego klasa w bloku `agents:` Profilu ([modele agentów](../konfiguracja/modele-agentow.md)), więc plan daje każdemu agentowi osobny `ref` = `<klient>.<klasa agenta>`. Domyślnie `review-bugbot` i `review-edge` są na `standard`, a `/open-code-review-delegate` i `review-security` na `heavy`. Agent spoza `agents:` (np. skill zewnętrzny) jedzie na `heavy`. Orkiestrator deleguje każdego agenta osobno: `kit-ai run brief … --role review --agent <agent>`, a porażka jednego przesuwa tylko jego łańcuch (`kit-ai run limit … --role review --agent <agent>`).
 
-Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule albo ścieżkach, albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Etykieta `size:` spoza S/M/L trafia do `warnings` planu, a rozmiar liczy heurystyka. Mapowanie zmienia blok `sizes:` w Profilu (pola `implement` i `reviews`):
+Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule albo ścieżkach, albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Etykieta `size:` spoza S/M/L trafia do `warnings` planu, a rozmiar liczy heurystyka. Mapowanie zmienia blok `sizes:` w Profilu (pola `implement`, `review` i `reviews`; `review: <tier>` nadpisuje klasę wszystkich agentów review rozmiaru):
 
 ```yaml
 sizes:
-  L: { reviews: [review-bugbot, review-edge, review-security] }
+  L: { implement: heavy, review: ultra, reviews: [review-bugbot, review-edge, review-security] }
   S: { implement: heavy, reviews: none }
 ```
 
@@ -60,7 +60,7 @@ Nieznany rozmiar (np. `m:`, `XL:`) albo nieznane pole to błąd `kit-ai run plan
 
 1. `kit-ai run start` — plan (baza, host, kolejność po `blocked_by`, pominięcia z powodem, model i zapasowy łańcuch z `targets`) i katalog stanu `~/.cache/issue-run-<repo>-<data>/`.
 2. Sesja ticketu: branch `<typ>/<N>-<slug>`, test-first, commit po każdym zielonym kroku, tabela Spec z kryteriów issue, `kit-ai gates --run`.
-3. Review (każdy agent z `reviews` na swoim modelu): do sesji wracają tylko potwierdzone High/Medium. Low, niepewne i spoza zakresu idą do body PR. **Z uwag review nie powstają nowe issue.** Diff ze ścieżkami chronionymi (`protected` z `kit-ai gates`) przy `merge.protected_mode: review` dostaje dodatkowo `review-security` na tierze `heavy` (`required_reviews`), także przy `review: none`.
+3. Review (każdy agent z `reviews` na swoim modelu): do sesji wracają tylko potwierdzone High/Medium. Low, niepewne i spoza zakresu idą do body PR. **Z uwag review nie powstają nowe issue.** Diff ze ścieżkami chronionymi (`protected` z `kit-ai gates`) przy `merge.protected_mode: review` dostaje dodatkowo `review-security` na tierze `ultra`, a bez wpisu `ultra` na `heavy` (`required_reviews`), także przy `review: none`.
 4. PR i CI: maks. 2 rundy poprawek po review i 2 po czerwonym CI.
 5. Merge po zielonym CI, gdy `kit-ai gates` pozwala na auto-merge i żaden wiersz Spec nie jest `niespełnione`. Ścieżki chronione nie zatrzymują nocy: w trybie `review` (domyślnym) merge idzie po `review-security`, w trybie `human` PR czeka na człowieka (`ready-for-human`). Komentarz `## Final report (issue-run) — #N` na PR, zamknięcie issue.
 6. Na końcu `kit-ai run report` jako ostatnia wiadomość. Raport wymienia PR-y z plikami chronionymi w obu trybach (linia `Ścieżki chronione (<tryb>)`).
@@ -89,7 +89,7 @@ Raport pokazuje liczbę pauz nocy w nagłówku, a w kolumnie Uwagi pauzy ticketu
 ## `kit-ai run` i `kit-ai gates`
 
 ```text
-kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--impl 151=claude:claude-opus-5-5@medium] [--review none]   # plan w JSON, nic nie zapisuje
+kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--impl 151=claude:claude-opus-5-6@medium] [--review none]   # plan w JSON, nic nie zapisuje
 kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3]                       # start albo wznowienie (inne numery na trwającej nocy = błąd)
 kit-ai run show --ctx <katalog>                                                     # state.json
 kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null
@@ -109,7 +109,7 @@ merge:
   protected:                     # zastępuje listę domyślną w całości
     - "backend/src/apps/accounts/**"
     - "**/migrations/**"
-  protected_mode: review         # review (domyślnie): review-security na heavy + Spec, potem auto-merge
+  protected_mode: review         # review (domyślnie): review-security na ultra (bez wpisu: heavy) + Spec, potem auto-merge
                                  # human: PR czeka na człowieka (ready-for-human)
 gates:
   - paths: ["backend/**/*.py"]

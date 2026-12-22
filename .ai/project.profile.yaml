@@ -43,23 +43,44 @@ gates:
     run: "uv run --no-sync ruff check . && uv run --no-sync ty check"
 
 agents:
-  light: cleanup,git-check,git-commit,git-end,git-start,headless,issue-stats,pr-stats
-  standard: create-skill,create-task,kit-project-begin,kit-project-edit,night-run,subagent-backend,subagent-frontend,teacher-agent,teacher-architecture,teacher-backend,teacher-frontend,review-council,design-link,design-audit,design-spec,design-files,wave-run,issue-run,issue-run-ticket,review-bugbot,review-edge
-  heavy: review-architecture,review-backend,review-frontend,review-security,review-tests,review-ui,open-code-review-delegate
+  tiny: cleanup,git-check,git-commit,git-end,git-start,headless,issue-stats,pr-stats
+  light: issue-run,wave-run,night-run
+  standard: create-skill,kit-project-begin,kit-project-edit,teacher-agent,teacher-architecture,teacher-backend,teacher-frontend,design-link,design-files
+  heavy: create-task,issue-run-ticket,subagent-backend,subagent-frontend,design-audit,design-spec,review-council,review-backend,review-bugbot,review-edge,review-frontend,review-tests,review-ui,open-code-review-delegate
+  ultra: review-security,review-architecture
+
+# Rozmiar ticketu → tier implementacji i review (#814); zestaw agentów review zostaje domyślny.
+sizes:
+  S: { implement: standard, review: standard }
+  M: { implement: heavy, review: heavy }
+  L: { implement: heavy, review: ultra }
 
 targets:
   claude:
-    light:
+    tiny:
       providerInstanceId: claudeAgent
       model: claude-haiku-5-5
       options: [{ id: effort, value: low }]
-    standard:
+    light:
       providerInstanceId: claudeAgent
       model: claude-haiku-5-5
-      options: [{ id: effort, value: max }]
+      options: [{ id: effort, value: high }]
+    standard:
+      providerInstanceId: claudeAgent
+      model: claude-sonnet-5-6
+      options: [{ id: effort, value: medium }]
     heavy:
       providerInstanceId: claudeAgent
-      model: claude-opus-5-5
+      model: claude-opus-5-6
+      options: [{ id: effort, value: low }]
+    ultra:
+      providerInstanceId: claudeAgent
+      model: claude-opus-5-6
+      options: [{ id: effort, value: high }]
+    # Wycofany (#778): kit pomija ten wpis.
+    takeover:
+      providerInstanceId: claudeAgent
+      model: claude-sonnet-5-6
       options: [{ id: effort, value: medium }]
   codex:
     light:
@@ -137,7 +158,7 @@ council:
   members:
     claude:
       target: claude.heavy
-      supp-target: { providerInstanceId: claudeAgent, model: claude-opus-5-5, options: [{ id: effort, value: medium }] }
+      supp-target: { providerInstanceId: claudeAgent, model: claude-opus-5-6, options: [{ id: effort, value: medium }] }
     opencode:
       target: opencode.heavy
       supp-target: { providerInstanceId: opencode, model: opencode/deepseek-v4.1-flash-free, options: [{ id: variant, value: high }] }
