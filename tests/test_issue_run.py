@@ -5,6 +5,7 @@ from __future__ import annotations
 import json
 import tempfile
 import unittest
+import uuid
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -824,6 +825,23 @@ class BriefTest(NightTestCase):
         self.assertIn(f"kit-ai run watchdog --ctx {self.ctx}", dog["prompt"])
         with mock.patch.dict("os.environ", {"T3CODE_THREAD_ID": ""}), self.assertRaisesRegex(ValueError, "T3CODE_THREAD_ID"):
             self.brief(None, "watchdog")
+
+    def test_thread_group_is_constant_for_run_and_unique_between_runs(self) -> None:
+        first = self.brief(None, "group")
+        self.assertEqual(first["action"], "group")
+        group = first["group"]
+        self.assertEqual(str(uuid.UUID(group["id"])), group["id"])
+        numbers = night.read_state(self.ctx)["tickets"]
+        self.assertEqual(group["name"], "issue-run " + " ".join(f"#{num}" for num in numbers))
+        self.assertEqual((group["icon"]["kind"], group["icon"]["name"]), ("lucide", "list-checks"))
+        # Postęp runu i wznowienie nie zmieniają grupy.
+        night.set_fields(self.ctx, 1, ["status=merged"])
+        night.set_fields(self.ctx, None, ["tick=sch-1", "pauses+=1"])
+        self.assertEqual(self.brief(None, "group"), first)
+        state = night.read_state(self.ctx)
+        for key, value in (("ctx", f"{self.ctx}-b"), ("started", "2026-12-21T00:00:00Z")):
+            night.write_state(self.ctx, {**state, key: value})
+            self.assertNotEqual(self.brief(None, "group")["group"]["id"], group["id"], key)
 
     def test_ticket_roles_need_number(self) -> None:
         with self.assertRaisesRegex(ValueError, "#N"):

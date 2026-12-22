@@ -96,6 +96,7 @@ kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                      
 kit-ai run limit --ctx <katalog> #150 [--role review] [--reason <powód>] [--reset <ISO>]  # porażka wykonawcy: fallback / needs-human / paused / halt
 kit-ai run brief --ctx <katalog> #150 --role implement|review|fallback|resume       # pola delegate_task / Agent: title, clientRequestId, isolation, target, alias, task
 kit-ai run brief --ctx <katalog> --role tick|watchdog                               # T3: pola schedule_task ticku i watchdoga
+kit-ai run brief --ctx <katalog> --role group                                       # T3: pola t3_thread_group (grupa wątków runu)
 kit-ai run tick --ctx <katalog>                                                     # ok / resume #N / stuck #N / cancel #N / halt / koniec
 kit-ai run watchdog --ctx <katalog> --status <thread.status>                        # T3: ok / resume (n/3) / halt / koniec
 kit-ai run report --ctx <katalog>                                                   # ISSUE-RUN REPORT
@@ -128,6 +129,7 @@ Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `inte
 
 - sesja ticketu = `delegate_task` z `isolation: worktree`; `title` (nazwa brancha), `clientRequestId` per ticket (z sufiksem `-zapas-<i>` albo `-wznowienie-<k>`), `target` i treść zlecenia daje `kit-ai run brief`;
 - review = osobny `delegate_task` z `role: review`, `mode: wait` na każdego agenta z `reviews` ticketu, w worktree ticketu; zlecenie (skill agenta, tabela findingów, wiersze Spec) i `target` z `kit-ai run brief --role review --agent <agent>`;
+- wątki runu (orkiestrator, tickety, review, zapas, wznowienia) trafiają do jednej grupy w sidebarze, np. `issue-run #150 #151`; id i nazwa z `kit-ai run brief --role group` są stałe przez cały run. Wątek w innej grupie zostaje, a błąd grupowania nie zatrzymuje runu;
 - PR obserwuje wątek główny (`link_pull_request`, `watch_pull_request`): T3 budzi go przy checkach, komentarzach, konflikcie i merge; dziecko nigdy nie obserwuje PR;
 - tick nocy = cykliczne `schedule_task` co 60 min związane z wątkiem orkiestratora, uruchamia `kit-ai run tick`. Ticket bez postępu przez jedno okno dostaje szturchnięcie (`stuck #N`), przez dwa: anulowanie i następny wpis łańcucha (`cancel #N`, potem `kit-ai run limit --reason stuck`; po wyczerpaniu `needs-human`). Postęp to zmiana w worktree (commity, diff, także treść nowych plików), a przed pojawieniem się ścieżki worktree zmiana stanu ticketu;
 - watchdog = osobne `schedule_task` co 30 min, bez wiązania z wątkiem i ze świeżą sesją. Czyta stan wątku orkiestratora i po Stop albo błędzie wysyła „wznów noc”, bo tick związany z przerwanym wątkiem go nie budzi. Po 3 kolejnych wznowieniach noc dostaje halt;

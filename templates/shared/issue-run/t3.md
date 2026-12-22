@@ -9,9 +9,13 @@ Stan nocy trzyma `kit-ai run` (`state.json` w `<CTX>`), nie ta karta.
 - T3 w użyciu = zmienna `T3CODE_THREAD_ID` ustawiona i ten plik istnieje (każdy provider).
 - Każde narzędzie T3 (`delegate_task`, `task_status`, `task_cancel`, `t3_thread_send`, `link_pull_request`,
   `watch_pull_request`, `unwatch_pull_request`, `schedule_task`, `delete_scheduled_task`,
-  `t3_pending_request`, `t3_thread_organize`, `orchestrator_capabilities`): najpierw natywnie; brak w sesji
+  `t3_pending_request`, `t3_thread_organize`, `t3_thread_group`, `orchestrator_capabilities`): najpierw natywnie; brak w sesji
   → fallback `acp-mcp-call` przez `T3_ACP_MCP_NODE`; obie ścieżki zawodzą → needs-human. Bez `sleep`,
   `gh pr checks --watch` i pętli odpytywania.
+- Grupa wątków runu: raz po `kit-ai run start` (także po wznowieniu) weź pola z `kit-ai run brief --ctx <CTX> --role group`
+  i wołaj z nimi `t3_thread_group`: na starcie bez `threadId` (wątek orkiestratora), po każdym `delegate_task`
+  (ticket, review, fallback, resume) z `threadId: <childThreadId>`. Wątek w innej grupie zostaje (bez `ungroup`).
+  Błąd albo brak tego narzędzia pomijasz: run idzie dalej, bez needs-human.
 - PR obserwuje **wątek główny** (orkiestrator albo sesja interaktywna, która otworzyła PR): po
   `link_pull_request` woła `watch_pull_request` przed końcem tury. **Dziecko delegowane nigdy nie woła
   `watch_pull_request` i nie merguje.**
@@ -30,7 +34,7 @@ bo `isolation: worktree` bierze jego `HEAD`.
 `title` = branch z planu (T3 wyprowadza z niego branch worktree); ten sam `clientRequestId` przy ponowieniu nie
 tworzy drugiego dziecka.
 
-Z wyniku zapisz `kit-ai run set --ctx <CTX> #N task=<taskId> thread=<childThreadId>`. Wynik nie ma ścieżki
+Dodaj dziecko do grupy (§0). Z wyniku zapisz `kit-ai run set --ctx <CTX> #N task=<taskId> thread=<childThreadId>`. Wynik nie ma ścieżki
 worktree: od razu `t3_thread_read(threadId: <childThreadId>, limit: 1)` → `worktree=<thread.worktreePath>`;
 pusta → zapis przy następnym ticku albo z hand-backu (do tego czasu tick liczy postęp ze stanu ticketu).
 Pole `link` wyniku to link do wątku w komentarzu needs-human.
@@ -38,7 +42,7 @@ Pole `link` wyniku to link do wątku w komentarzu needs-human.
 ## 1a. Review
 
 Na każdego agenta z `reviews` ticketu osobny `delegate_task` z `role: "review"`, `mode: "wait"` (`timeoutMs` ≤ 45000;
-przekroczenie nie anuluje review — kończysz turę i czekasz), `isolation: "shared"` i polami `target`, `task` z
+przekroczenie nie anuluje review — kończysz turę i czekasz; `childThreadId` do grupy, §0), `isolation: "shared"` i polami `target`, `task` z
 `kit-ai run brief --ctx <CTX> #N --role review --agent <agent>`.
 Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>)`.
 
