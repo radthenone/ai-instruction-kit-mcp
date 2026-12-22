@@ -23,7 +23,7 @@ Bez sekcji `worktree:` w Profilu skrypt kopiuje istniejące wpisy:
 ```yaml title=".ai/project.profile.yaml (przykład)"
 worktree:
   copy: [.env]                 # kopiowane z głównego checkoutu, bez nadpisywania istniejących
-  link: [frontend/node_modules] # symlink do głównego checkoutu, tylko do odczytu
+  link: [frontend/node_modules] # symlink do głównego checkoutu, tylko do odczytu i tylko ścieżki ignorowane przez git
   setup: [task install:backend] # komendy po copy/link, sprawdzane przez server-guard
   venv: auto                    # auto | overlay | none
 ```
@@ -48,7 +48,20 @@ Dla Pythona `venv: auto` tworzy lekki overlay na bazie głównego `.venv`. Ma og
 ## Zasady
 
 - **Linkowane zależności są tylko do odczytu.** Postinstall w worktree zmieniłby środowisko głównego checkoutu.
+- **Nie linkuj ścieżek śledzonych przez git**, np. `.agents/skills`. Checkout i tak daje je w worktree, a skrypt pomija taki wpis z ostrzeżeniem.
+- **Na Windows usuwaj worktree przez `node .ai/worktree.mjs remove`.** Link do katalogu jest tam junction, a `git worktree remove` (także automatyczne sprzątanie w T3 Code) kasuje przez niego pliki głównego checkoutu. `remove` i `prune` kita najpierw zdejmują dowiązania. Gdy worktree sprząta inne narzędzie, zostaw `link` puste.
 - **Konfiguracje MCP w worktree wskazują główny checkout.** To zamierzone.
 - **Guard serwerowy działa w worktree**, gdy projekt commituje pliki hooków kita (np. `.claude/hooks/`). Sprawdź: `git ls-files .claude/hooks`.
+
+## Stary worktree z linkiem do śledzonego katalogu
+
+Starsze wersje kita linkowały np. `.agents/skills`. Zdejmij sam link, zanim cokolwiek usunie worktree:
+
+```powershell title="PowerShell, w katalogu worktree"
+cmd /c rmdir .agents\skills        # bez /s: usuwa tylko junction, nie jego zawartość
+git checkout -- .agents/skills     # przywraca pliki z brancha worktree
+```
+
+Pliki już skasowane w głównym checkoucie przywraca tam `git checkout -- .agents/skills`.
 
 Metoda jest opisana w [ADR-0014](https://github.com/radthenone/ai-instruction-kit-mcp/blob/master/docs/adr/0014-the-kit-owns-the-worktree-method-not-the-decision-to-isolate.md). Kit posiada metodę synchronizacji, a nie decyzję o izolacji. Czy użyć worktree, decydujesz ty albo Superpowers.

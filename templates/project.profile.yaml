@@ -88,7 +88,7 @@ integrations: []
 #   # Dodatkowe pliki ignorowane przez git do skopiowania (poza .env i plikami MCP)
 #   copy:
 #     - ".env.local"
-#   # Foldery lub pliki do symlinkowania (tylko do odczytu)
+#   # Foldery lub pliki do symlinkowania (tylko do odczytu, tylko ignorowane przez git)
 #   link:
 #     - "data/"
 #   # Komendy uruchamiane w worktree po copy/link

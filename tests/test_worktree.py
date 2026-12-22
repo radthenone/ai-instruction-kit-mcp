@@ -558,6 +558,55 @@ class TestWorktreeSafety(unittest.TestCase):
             self.assertTrue((wt / "node_modules").is_dir())
             self.assertFalse((wt / "node_modules").is_symlink())
 
+    def test_link_to_tracked_directory_is_skipped_and_removal_keeps_main_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init_git_repo(repo)
+            tracked = repo / ".agents" / "skills" / "a.md"
+            tracked.parent.mkdir(parents=True)
+            tracked.write_text("skill\n", encoding="utf-8")
+            _git(repo, "add", ".agents")
+            _git(repo, "commit", "-m", "skills")
+            _write_config(repo, {"copy": [], "link": [".agents/skills/"], "setup": [], "venv": "none"})
+            wt = repo / ".worktrees" / "tracked-wt"
+            # Commit bez katalogu: cel nie istnieje w worktree, więc decyduje samo śledzenie w głównym checkoucie.
+            res = _run_wt(repo, "add", str(wt), "--detach", "HEAD~1")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("pominięto link do plików śledzonych przez git", res.stdout)
+            self.assertFalse(os.path.lexists(wt / ".agents" / "skills"))
+            _git(repo, "worktree", "remove", "--force", str(wt))
+            self.assertEqual(tracked.read_text(encoding="utf-8"), "skill\n")
+
+    @unittest.skipUnless(sys.platform == "win32", "junction istnieje tylko na Windows")
+    def test_remove_and_prune_keep_main_files_behind_junctions(self) -> None:
+        for command in ("remove", "prune"):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp) / "repo"
+                repo.mkdir()
+                _init_git_repo(repo)
+                (repo / ".gitignore").write_text("node_modules\n.worktrees\n.ai\n", encoding="utf-8")
+                files = [repo / "skills" / "a.md", repo / "node_modules" / "b.js"]
+                for file in files:
+                    file.parent.mkdir()
+                    file.write_text("keep\n", encoding="utf-8")
+                _git(repo, "add", ".")
+                _git(repo, "commit", "-m", "files")
+                _write_config(repo, {"copy": [], "link": ["node_modules"], "setup": [], "venv": "none"})
+                wt = repo / ".worktrees" / "junction-wt"
+                res = _run_wt(repo, "add", str(wt), "feat")
+                self.assertIn("linked: node_modules", res.stdout, res.stderr)
+                _git(wt, "commit", "--allow-empty", "-m", "feat")
+                _git(repo, "merge", "--ff-only", "feat")
+                # Stan po starej wersji kita: śledzony katalog jest junction do głównego checkoutu.
+                shutil.rmtree(wt / "skills")
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(wt / "skills"), str(repo / "skills")], check=True, capture_output=True)
+                res = _run_wt(repo, command, *([str(wt)] if command == "remove" else []))
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertFalse(wt.exists(), res.stdout)
+                for file in files:
+                    self.assertTrue(file.is_file(), file)
+
     def test_paths_outside_repo_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "repo"

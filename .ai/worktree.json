@@ -12,9 +12,7 @@
     ".env",
     ".claude/settings.local.json"
   ],
-  "link": [
-    ".agents/skills"
-  ],
+  "link": [],
   "setup": [],
   "venv": "auto"
 }

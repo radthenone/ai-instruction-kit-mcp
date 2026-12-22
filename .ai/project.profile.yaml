@@ -158,8 +158,5 @@ worktree:
     - .ai/.kit-doctor.json
     - .env
     - .claude/settings.local.json
-  # skille Codexa i Antigravity generowane przez reload: jedna kopia, zawsze aktualna
-  link:
-    - .agents/skills
   # .venv w roocie: kit sam robi nakładkę
   venv: auto
