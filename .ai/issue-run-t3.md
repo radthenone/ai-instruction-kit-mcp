@@ -34,6 +34,9 @@ bo `isolation: worktree` bierze jego `HEAD`.
 `title` = branch z planu (T3 wyprowadza z niego branch worktree); ten sam `clientRequestId` przy ponowieniu nie
 tworzy drugiego dziecka.
 
+Ticket z polem `env` (`needs-local` z VPS): `brief` daje `target.environmentId`, reszta wg
+`.ai/issue-run-reference.md` §8.
+
 Dodaj dziecko do grupy (§0). Z wyniku zapisz `kit-ai run set --ctx <CTX> #N task=<taskId> thread=<childThreadId>`. Wynik nie ma ścieżki
 worktree: od razu `t3_thread_read(threadId: <childThreadId>, limit: 1)` → `worktree=<thread.worktreePath>`;
 pusta → zapis przy następnym ticku albo z hand-backu (do tego czasu tick liczy postęp ze stanu ticketu).

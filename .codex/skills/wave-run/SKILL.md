@@ -24,6 +24,7 @@ Nadpisania jak w `/issue-run` (sekcja Argumenty): z `#N` tylko dla ticketu N (`-
 1. `kit-ai issue waves #N1 #N2 … --format json`: fale (`waves[].numbers`) i `excluded` z powodem.
 2. `kit-ai run start #N1 #N2 … --ctx wave --client <klient sesji> [--impl …] [--review …]`: katalog,
    rozmiary, targety i pominięcia (stan jak w nocy, sufit można wyłączyć `--hours 0`).
+   Host `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
 3. Tabela `Fala | # | Tytuł | Rozmiar | Uwaga`; bez `--auto` pytasz `[t] start / [a] anuluj`.
 
 ## Krok 1 — fala równolegle

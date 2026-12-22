@@ -16,6 +16,8 @@ needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGEN
 
 ## Kroki
 
+Zlecenie z linią `Host wykonania: local` → najpierw `kit-ai host`; wynik `vps` → hand-back needs-human bez zmian w repo.
+
 1. **Branch.** `git fetch origin` (błąd → needs-human). W worktree z T3: pusty `git status --porcelain`
    (inaczej needs-human); gdy `HEAD` jest przodkiem `origin/<BASE>` → `git merge --ff-only origin/<BASE>`;
    `origin/<BASE>` musi być przodkiem `HEAD` (inaczej needs-human); `git branch -m <branch>` gdy nazwa inna
