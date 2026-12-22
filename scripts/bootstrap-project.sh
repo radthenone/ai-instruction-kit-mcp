@@ -662,7 +662,7 @@ p.write_text(filter_client_blocks(p.read_text(encoding="utf-8"), sys.argv[2]), e
   echo "  + .ai/issue-run-reference.md (referencje /kit-ai:issue-run)"
 }
 
-# Watchdog bash nocy (#249) zastąpił `kit-ai night tick` (#753): reload sprząta stary plik.
+# Watchdog bash nocy (#249) zastąpił `kit-ai run tick` (#753): reload sprząta stary plik.
 install_night_run_watchdog() {
   kit_rm .ai/night-run-watchdog.sh
 }

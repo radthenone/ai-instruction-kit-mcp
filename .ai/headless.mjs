@@ -48,8 +48,7 @@ const DEFAULT_HEARTBEAT_MIN = 10
 const TAIL_LINES = 20
 // Pauza limitu dostawcy wykonawcy (nie błąd): kod wyjścia 75 (EX_TEMPFAIL).
 const PAUSE_CODE = 75
-// Komunikaty limitu opencode/Codex/agy i innych (watchdog.sh czyta limit Claude z pól JSON
-// transkryptu, nie z tekstu — tam wzorca nie ma). agy sprawdza też `/quota` (`quota` w EXECUTORS).
+// Komunikaty limitu opencode/Codex/agy i innych. agy sprawdza też `/quota` (`quota` w EXECUTORS).
 const LIMIT_PATTERN = /usage limit|\brate[ _-]limit|session limit|quota exceeded|quota exhausted|resource_exhausted|too many requests|api error: 429/i
 // Błędny model agy (tylko wykonawca antigravity): kod wyjścia 1, komunikat odrzucenia modelu i lista
 // od początku linii — format z logu agy: `error: invalid model selection (...): model X is not
@@ -89,14 +88,14 @@ const LIMIT_TAIL_LINES = 20
 const OUTPUT_TAIL_BYTES = 65_536
 // Raport zabitego w prompcie zastępcy (#408): limit argumentu CLI na Windows to około 32 KB.
 const HANDOFF_REPORT_CHARS = 4_000
-// Okno godziny resetu jak MAX_RESET_AHEAD_SEC w watchdog.sh (dalsza godzina = brak, nie zgadujemy).
+// Okno godziny resetu (dalsza godzina = brak, nie zgadujemy).
 const MAX_RESET_AHEAD_MS = 6 * 3_600_000
 const QUOTA_TIMEOUT_MS = 60_000
 
 // Numer ticketu z brancha `typ/<N>-slug`; inny branch (dev, detached, brak gita) — linia pominięta.
 const ticketNumber = () => /^[a-z]+\/(\d+)-/.exec(git("branch", "--show-current") || "")?.[1]
 
-// Godzina resetu z komunikatu limitu → ISO. Formy jak w watchdog.sh: „resets 3pm”, „resets 3:30pm”,
+// Godzina resetu z komunikatu limitu → ISO. Formy: „resets 3pm”, „resets 3:30pm”,
 // „try again at 15:30” (czas lokalny, najbliższa taka godzina ≤ MAX_RESET_AHEAD_MS) albo ISO
 // po „reset”/„try again”. Brak lub za daleko → null (w raporcie `reset=brak`).
 export function resetIso(text, now = Date.now()) {

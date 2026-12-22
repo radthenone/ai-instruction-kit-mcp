@@ -1,6 +1,6 @@
 ---
 mode: "agent"
-description: "Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (/issue-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Use when /issue-stats, 'przegląd backlogu', 'jakie issue do night-run', 'kolejność zadań'. Wywołuj jako /issue-stats."
+description: "Analiza i priorytetyzacja otwartych issues pod kątem gotowości do pracy autonomicznej (/issue-run). Generuje 4-sekcyjny raport statusu, roadmapy, metodyki i segmentacji. Use when /issue-stats, 'przegląd backlogu', 'jakie issue do issue-run', 'kolejność zadań'. Wywołuj jako /issue-stats."
 ---
 
 Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od języka wejścia.
@@ -79,6 +79,6 @@ kit-ai issue waves --host local               # wszystko (host local wykona też
 - klasyfikuje każde issue jako **VPS-ready** albo **local-only** (`needs-local`, `design:*` bez speca w `docs/design/*.md`, w repo kita zmiany objęte `tests/fixtures/reload_snapshot.json` albo issue bez żadnej ścieżki w `## Zakres` — nieznany zakres);
 - liczy nakład z `## Kryterium ukończenia` i `## Plan skrócony` (nie tylko `## Kryteria akceptacji`) — nie raportuj wszędzie `S (0 kryteriów)`, gdy te sekcje mają treść;
 - dobiera review domenowe do faktycznych Tierów Profilu (`.ai/project.profile.yaml`): przy `backend`/`web`/`mobile = none` nie podpowiadaj `/review-backend` ani `/review-frontend` (zostaje `/review-bugbot`);
-- podaje rekomendowaną kolejność krok po kroku oraz gotowe komendy copy-paste dla trzech trybów: `/issue-run` (szeregowo), `/issue-run --parallel` (fale równoległe) i tryb `wave-run` (fala po fali). Sam planner nie wykonuje fal w T3 Code — to robią osobne tickety na `--parallel` i `wave-run`.
+- podaje rekomendowaną kolejność krok po kroku oraz gotowe komendy copy-paste dla dwóch trybów: `/issue-run` (szeregowo) i `/wave-run` (fale równoległe, fala po fali, T3 Code). Sam planner nie wykonuje fal — robi to `wave-run`.
 
-W raporcie issue-stats ujmij wynik planner’a jako sekcję 5. „Plan fal, VPS vs local i rekomendacja uruchomienia” (tabela fal, podział VPS/local, kolejność, trzy gotowe komendy) albo wskaż komendę `kit-ai issue waves` jako źródło tego planu.
+W raporcie issue-stats ujmij wynik planner’a jako sekcję 5. „Plan fal, VPS vs local i rekomendacja uruchomienia” (tabela fal, podział VPS/local, kolejność, dwie gotowe komendy) albo wskaż komendę `kit-ai issue waves` jako źródło tego planu.

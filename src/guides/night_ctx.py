@@ -14,7 +14,7 @@ from pathlib import Path
 
 import yaml
 
-from guides.host_profile import get_host_profile
+from guides.host_profile import LOCAL_PROFILE, VPS_PROFILE, get_host_profile
 from guides.resolver import (
     PROFILE_REL_PATH,
     normalize_language,
@@ -55,7 +55,10 @@ GATES_FALLBACK = (
     "pusty `gates:` w `.ai/project.profile.yaml` — bramki wyprowadzone z `## Komendy` overlayu i kroków CI "
     "dla każdej zmiany; dopisz bloki `{paths, run}` do `gates:`"
 )
-GATE_FIELDS = ("paths", "run")
+GATE_FIELDS = ("paths", "run", "host")
+GATE_HOSTS = (LOCAL_PROFILE, VPS_PROFILE)
+# Reguła bramki: globy, komenda, host (``None`` = każdy).
+GateRule = tuple[list[str], str, str | None]
 
 
 def marker(host: str) -> str:
@@ -235,31 +238,31 @@ def check_glob(where: str, glob: str) -> None:
         raise ValueError(f"{where}: glob {glob!r} nigdy nie pasuje — ścieżka od korzenia repo, `/`, bez `{{}}` i `./`")
 
 
-def profile_gate_rules(profile: dict) -> list[tuple[list[str], str]] | None:
-    """Reguły bloku ``gates:`` Profilu (lista ``{paths, run}``).
+def profile_gate_rules(profile: dict) -> list[GateRule] | None:
+    """Reguły bloku ``gates:`` Profilu (lista ``{paths, run}``, opcjonalnie ``host``).
 
     Args:
         profile: Wczytany Profil.
 
     Returns:
-        list | None: ``[(globy, komenda), …]``; ``None`` bez bloku.
+        list | None: ``[(globy, komenda, host | None), …]``; ``None`` bez bloku.
 
     Raises:
-        ValueError: Zły typ, pusty glob, brak komendy albo nieznane pole (komunikat z nazwą klucza).
+        ValueError: Zły typ, pusty glob, brak komendy, nieznany host albo pole (komunikat z nazwą klucza).
     """
     block = profile.get("gates")
     if block is None:
         return None
     if not isinstance(block, list):
         raise ValueError("gates: oczekiwano listy wpisów {paths, run}")
-    rules: list[tuple[list[str], str]] = []
+    rules: list[GateRule] = []
     for index, item in enumerate(block):
         where = f"gates[{index}]"
         if not isinstance(item, dict):
             raise ValueError(f"{where}: oczekiwano mapy z polami paths i run")
         for key in item:
             if key not in GATE_FIELDS:
-                raise ValueError(f"{where}.{key}: nieznane pole (paths, run)")
+                raise ValueError(f"{where}.{key}: nieznane pole (paths, run, host)")
         paths = item.get("paths")
         paths = [paths] if isinstance(paths, str) else paths
         if not isinstance(paths, list) or not paths or not all(isinstance(p, str) and p.strip() for p in paths):
@@ -269,7 +272,10 @@ def profile_gate_rules(profile: dict) -> list[tuple[list[str], str]] | None:
         run = item.get("run")
         if not isinstance(run, str) or not run.strip():
             raise ValueError(f"{where}.run: oczekiwano komendy")
-        rules.append(([p.strip() for p in paths], run.strip()))
+        host = item.get("host")
+        if "host" in item and host not in GATE_HOSTS:
+            raise ValueError(f"{where}.host: nieznany host {host!r} (local, vps)")
+        rules.append(([p.strip() for p in paths], run.strip(), host))
     return rules
 
 
@@ -284,7 +290,7 @@ def derived_gates(workspace: Path, overlay_text: str) -> list[str]:
 
 def gate_rules(
     profile: dict, overlay_text: str, fallback: list[str]
-) -> tuple[list[tuple[list[str], str]], str, list[str]]:
+) -> tuple[list[GateRule], str, list[str]]:
     """Jedno źródło bramek po ścieżkach dla ``kit-ai gates`` i nagłówka nocy (#776).
 
     Kolejność: ``gates:`` z Profilu, przestarzała sekcja overlayu (z ostrzeżeniem), bramki
@@ -306,19 +312,19 @@ def gate_rules(
         return rules, "profil", []
     legacy = path_rules(overlay_text)
     if legacy:
-        return legacy, "overlay", [GATES_MIGRATION]
-    return [(["**"], command) for command in fallback], "CI" if fallback else "brak", [GATES_FALLBACK]
+        return [(globs, command, None) for globs, command in legacy], "overlay", [GATES_MIGRATION]
+    return [(["**"], command, None) for command in fallback], "CI" if fallback else "brak", [GATES_FALLBACK]
 
 
-def _header_gates(workspace: Path, overlay_text: str, profile: dict) -> tuple[list[str], str]:
-    """Bramki nagłówka: ten sam wynik co ``kit-ai gates`` (#776), z etykietą źródła."""
+def _header_gates(workspace: Path, overlay_text: str, profile: dict, host: str) -> tuple[list[str], str]:
+    """Bramki nagłówka: ten sam wynik co ``kit-ai gates`` na tym hoście (#776, #726), z etykietą źródła."""
     try:
         rules, source, _ = gate_rules(profile, overlay_text, derived_gates(workspace, overlay_text))
     except ValueError as err:
         return [], f"błąd Profilu ({err})"
     commands: list[str] = []
-    for _, command in rules:
-        if command not in commands:
+    for _, command, only_host in rules:
+        if only_host in (None, host) and command not in commands:
             commands.append(command)
     if source == "profil":
         return commands, "Profil (`gates:`)"
@@ -353,7 +359,7 @@ def render_night_ctx(workspace: Path, *, host: str | None = None) -> str:
     language = normalize_language(str(profile.get("language", "pl")))
     name = str(profile.get("name") or workspace.name)
     base, base_reason = base_branch(workspace, overlay_text)
-    gates, gate_source = _header_gates(workspace, overlay_text, profile)
+    gates, gate_source = _header_gates(workspace, overlay_text, profile, host)
     gate_text = ", ".join(f"`{gate}`" for gate in gates) or "brak"
     return "\n".join(
         [
