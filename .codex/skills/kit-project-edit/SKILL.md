@@ -50,7 +50,7 @@ Cały wywiad od zera: /kit-project-begin
    | Ścieżka (`backend`, `web`, `mobile`, `design-tokens`, `routes-web`, `routes-mobile`, `api-generated`, `ui`) | Profil `paths.<klucz>` | Katalog albo plik od korzenia repo |
    | Inna sekcja overlayu | `.ai/project.md` | Tekst użytkownika |
    | `server:` (server-guard: `guard`, `deny`, `allow`) | Profil, sekcja `server` | `guard: auto` albo `off`; `deny`/`allow`: dosłowne wywołania (allow projektu > deny projektu > lista kita) |
-   | Ścieżki chronione i bramki (`merge:`, `gates:`, #776) | Profil | `merge.protected`: globy (zaproponuj z wykrytych katalogów auth, płatności, migracji; bez UI i kodu generowanego); `merge.protected_mode`: `review` \| `human`; `gates`: lista `{paths, run}` |
+   | Ścieżki chronione i bramki (`merge:`, `gates:`, #776) | Profil | `merge.protected`: globy (zaproponuj z wykrytych katalogów auth, płatności, migracji; bez UI i kodu generowanego); `merge.protected_mode`: `review` \| `human`; `gates`: lista `{paths, run}`, opcjonalnie `host: local` \| `vps` |
 
    Wartość spoza dozwolonych → pokaż listę, nie zgaduj. Brak Stacka w katalogu → `none` +
    podpowiedź `/create-task` w repo kita.
@@ -136,7 +136,7 @@ leży w `.ai/.kit-doctor.json`. Wtedy wchodzisz w ten tryb sam.
    | `INFO` o pakiecie workspace'u | overlay | Dopisz pakiet (albo jego katalog nadrzędny) do sekcji struktury |
    | `missing-path-key` (reguła szablonu `BUGBOT.md` na ścieżce domyślnej, której nie ma; `ui` / `api-generated` domyślnie idą za `web:`) | Profil: `paths:` | Dopisz klucz z `value` (wartość z `suggestion`), potem reload — szablon wyrenderuje regułę z tą ścieżką. Bez `suggestion`, a komunikat ma „kandydaci w drzewie” → pokaż listę do wyboru (w jednym podglądzie partii) i dopisz klucz z wybraną ścieżką |
    | `negated-path-exists` | overlay | Zdanie twierdzi, że ścieżki nie ma, a jest — popraw albo usuń zdanie |
-   | `invalid-gates-config` | Profil: `merge:` / `gates:` | Popraw klucz z komunikatu (typ, pusty glob, tryb `review`/`human`, pole spoza `paths`/`run`) |
+   | `invalid-gates-config` | Profil: `merge:` / `gates:` | Popraw klucz z komunikatu (typ, pusty glob, tryb `review`/`human`, pole spoza `paths`/`run`/`host`, `host` inny niż `local`/`vps`) |
    | `invalid-paths-config` | Profil: `paths:` | Popraw klucz z komunikatu (typ, pusta wartość) |
    | `deprecated-overlay-paths` | overlay → Profil `paths:` | Reload przenosi `## Ścieżki` sam; zostały klucze sprzeczne z Profilem albo nieczytelne: wybierz wartość do `paths:`, usuń linię z overlayu, potem reload |
    | `deprecated-overlay-gates` | overlay → Profil `gates:` | Przenieś każdą linię `- \`glob\`: \`komenda\`` z `## Bramki po ścieżkach` do `gates:` jako `{paths, run}` i usuń sekcję |

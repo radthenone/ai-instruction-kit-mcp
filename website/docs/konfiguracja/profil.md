@@ -50,7 +50,7 @@ integrations:
 | `worktree` | blok | synchronizacja worktree. Zob. [Managed Worktree](../koncepcja/managed-worktree.md) |
 | `server` | blok | konfiguracja server guarda. Zob. [Server guard](../hosty/server-guard.md) |
 | `merge` | blok | ścieżki chronione (`protected`, lista globów) i tryb (`protected_mode`: `review` \| `human`) dla `kit-ai gates` i `issue-run`, zob. niżej |
-| `gates` | lista `{paths, run}` | bramki po ścieżkach przed pushem (`kit-ai gates --run`), zob. niżej |
+| `gates` | lista `{paths, run, host?}` | bramki po ścieżkach przed pushem (`kit-ai gates --run`), zob. niżej |
 
 ## Ścieżki projektu
 
@@ -86,12 +86,16 @@ merge:
 gates:
   - paths: ["backend/**/*.py"]
     run: "task lints:backend:ruff:check && task lints:backend:typecheck"
+  - paths: ["backend/**"]
+    run: "task backend:run && curl -fsS http://127.0.0.1:8020/health/"
+    host: local                  # opcjonalnie: local | vps
 ```
 
 - `merge.protected` zastępuje listę domyślną w całości. Bez bloku obowiązuje: `**/auth/**`, `**/acl/**`, `**/permissions/**`, `**/payments/**`, `**/stripe/**`, `**/migrations/**`, `.github/workflows/**`, `.env*`. Ścieżki jednego repo (np. `templates/shared/guards/**` w repo kita) wpisujesz do jego Profilu. Zmiana samego Profilu jest chroniona zawsze, także przy `protected: []`. Globy liczysz od korzenia repo, z `/`, bez `./`, `\` i `{}` (takie odrzuca walidacja, bo nigdy nie pasują).
 - `merge.protected_mode: review` (domyślnie): PR z plikami chronionymi dostaje dodatkowe `review-security` na tierze `ultra` (bez wpisu: `heavy`) i Spec bez `niespełnione`, potem merge idzie sam. `human`: PR czeka na człowieka z `ready-for-human`. W obu trybach raport nocy wymienia PR-y z plikami chronionymi.
 - `gates`: komenda `run` startuje, gdy zmieniony plik pasuje do któregoś globu z `paths`. Pusty `gates:` daje bramki wyprowadzone z `## Komendy` overlayu i kroków CI, z ostrzeżeniem. Na hoście z `rtk` w PATH `kit-ai gates --run` skraca wyjście: zielona bramka pokazuje ostatnie 5 linii, czerwona wszystko poza testami, które przeszły, i ścieżkę pełnego logu. Komenda i kod wyjścia się nie zmieniają; bez `rtk` wyjście idzie w całości.
-- Błędny typ, pusty glob, nieznany tryb albo pole: ostrzeżenie doctora `invalid-gates-config` po `kit-ai reload` i błąd `kit-ai gates`, oba z nazwą klucza.
+- `gates[].host` (`local` albo `vps`, opcjonalnie): bramka działa tylko na tym hoście (`kit-ai host`), na innym `kit-ai gates` wypisuje ją jako pominiętą z powodem. Zob. [Bramka tylko na jednym hoście](../komendy/issue-run.md#bramka-tylko-na-jednym-hoscie).
+- Błędny typ, pusty glob, nieznany tryb, host albo pole: ostrzeżenie doctora `invalid-gates-config` po `kit-ai reload` i błąd `kit-ai gates`, oba z nazwą klucza.
 
 `targets` może mieć w tierze listę wpisów, czyli łańcuch zapasowy. Pierwszy wpis jest domyślny:
 
