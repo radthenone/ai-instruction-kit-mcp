@@ -415,6 +415,7 @@ def build_plan(
     gh_run: GhRun = _gh_run,
     design_spec: Callable[[Path, str, int], str | None] = _design_spec,
     busy: dict[int, str] | None = None,
+    local_env: str | None = None,
 ) -> dict[str, Any]:
     """Plan nocy: baza, host, tickety w kolejności i pominięcia z powodem.
 
@@ -429,6 +430,8 @@ def build_plan(
         gh_run: Wywołanie ``gh`` (atrapa w testach).
         design_spec: Treść speca ``docs/design/<N>.md`` z bazy albo ``None``.
         busy: Tickety trwające w innej nocy: ``{numer: katalog}``.
+        local_env: ``environmentId`` połączonego środowiska T3 na hoście ``local`` (#727): na ``vps`` bierze
+            tickety ``needs-local`` zamiast je pomijać (pole ``env`` ticketu); na ``local`` bez znaczenia.
 
     Returns:
         dict: Plan gotowy do JSON; ``implement`` i każdy wpis ``reviews`` (``{agent, ref, source, target,
@@ -463,7 +466,14 @@ def build_plan(
     candidates: list[IssueInfo] = []
     for issue in issues:
         reason = _skip_reason(
-            issue, host=host, base=base, workspace=workspace, design_spec=design_spec, gh_run=gh_run, busy=busy
+            issue,
+            host=host,
+            base=base,
+            workspace=workspace,
+            design_spec=design_spec,
+            gh_run=gh_run,
+            busy=busy,
+            local_env=local_env,
         )
         if reason:
             skipped.append({"number": issue.number, "title": issue.title, "reason": reason})
@@ -509,6 +519,8 @@ def build_plan(
             "reviews": reviews,
             "blocked_by": sorted(num for num in blockers[issue.number] if num in listed),
         }
+        if local_env and host == "vps" and issue.needs_local:
+            ticket["env"] = local_env
         if protected_mode == "review":
             # Ścieżki chronione w diffie dokładają review-security zawsze na ultra (bez wpisu: heavy), także przy `--review` (#776).
             ticket["protected_review"] = {
@@ -543,13 +555,14 @@ def _skip_reason(
     design_spec: Callable[[Path, str, int], str | None],
     gh_run: GhRun,
     busy: dict[int, str],
+    local_env: str | None,
 ) -> str | None:
     if issue.state != "open":
         return "zamknięte"
     for label in STATE_SKIP:
         if label in issue.labels:
             return label
-    if host == "vps" and issue.needs_local:
+    if host == "vps" and issue.needs_local and not local_env:
         return "needs-local"
     if "design: tokens" in issue.labels:
         return "design: tokens"
@@ -1108,7 +1121,8 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
     """Wybudzenie nocy: sufit, pauzy, koniec albo ticket bez postępu.
 
     Ticket bez ``worktree`` (T3 podaje ścieżkę dopiero w hand-backu) dostaje odcisk ze stanu
-    ticketu, więc utknięcie w fazie ``working`` też jest widoczne (#780).
+    ticketu, więc utknięcie w fazie ``working`` też jest widoczne (#780). Tak samo ticket z ``env``:
+    jego worktree leży na innym hoście (#727).
 
     Returns:
         list[str]: ``["koniec"]``, ``["halt: …"]`` (sufit albo pauzy), linie ``resume #N (<stan>)``,
@@ -1133,7 +1147,7 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
     for num, ticket in state["tickets"].items():
         if ticket.get("status") not in ACTIVE_STATUSES:
             continue
-        current = fp(ticket["worktree"]) if ticket.get("worktree") else _state_fingerprint(ticket)
+        current = fp(ticket["worktree"]) if ticket.get("worktree") and not ticket.get("env") else _state_fingerprint(ticket)
         if current != "ERR" and current == ticket.get("fingerprint"):
             ticket["idle_ticks"] = int(ticket.get("idle_ticks") or 0) + 1
         else:
@@ -1207,6 +1221,8 @@ def _current_target(ticket: dict[str, Any], entry: dict[str, Any], counter: str)
     target["options"] = {
         str(opt["id"]): opt.get("value") for opt in target.get("options") or [] if isinstance(opt, dict) and "id" in opt
     }
+    if ticket.get("env"):
+        target["environmentId"] = ticket["env"]
     return target
 
 
@@ -1221,13 +1237,16 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
     name = ctx.name
     night = _cmd(state["plan"]["client"], "issue-run")
     if role == "tick":
+        # Postęp na innym hoście widać tylko w wątku dziecka: bez zapisu `progress` tick anulowałby żywą sesję (#727).
+        remote = ", ".join(f"#{num}" for num, ticket in state["tickets"].items() if ticket.get("env"))
+        before = f"Najpierw postęp aktywnych ticketów z `env` ({remote}) wg `.ai/issue-run-reference.md` §8. " if remote else ""
         return {
             "title": f"issue-run tick {name}",
             "clientRequestId": f"{name}-tick",
             "schedule": {"type": "interval", "everyMs": TICK_EVERY_MS},
             "bindToCurrentThread": True,
             "prompt": (
-                f"Tick nocy: uruchom `kit-ai run tick --ctx {ctx}` i postępuj wg `{night}`: `ok` → jedna linia, "
+                f"{before}Tick nocy: uruchom `kit-ai run tick --ctx {ctx}` i postępuj wg `{night}`: `ok` → jedna linia, "
                 "bez narzędzi; `resume #N (<stan>)` → wznów ticket (karta T3 §2); `stuck #N` → szturchnij sesję; "
                 f"`cancel #N` → `task_cancel`, potem `kit-ai run limit --ctx {ctx} #N --reason stuck` (zapas albo needs-human); `halt` → koniec nocy; `koniec` → usuń ten tick."
             ),
@@ -1260,6 +1279,24 @@ def _thread_group(state: dict[str, Any], ctx: Path) -> dict[str, Any]:
             "icon": {"kind": "lucide", "name": "list-checks", "color": "blue"},
         },
     }
+
+
+def _inline_handoffs(ctx: Path, numbers: list[int]) -> str:
+    """Treść handoffów blokujących dla sesji na innym hoście.
+
+    Args:
+        ctx: Katalog nocy.
+        numbers: Numery blokujących z listy nocy.
+
+    Returns:
+        str: ``brak`` albo bloki ``#N`` z treścią pliku.
+    """
+    blocks = []
+    for num in numbers:
+        path = ctx / f"handoff-{num}.md"
+        text = path.read_text(encoding="utf-8").strip() if path.is_file() else "brak pliku"
+        blocks.append(f"\n#{num}:\n{text}")
+    return "".join(blocks) or "brak"
 
 
 def brief(
@@ -1337,14 +1374,30 @@ def brief(
         request += f"-wznowienie-{int(ticket.get('pauses') or 0)}"
     target = _current_target(ticket, *_role_entry(ticket, "implement"))
     handoffs = ", ".join(str(ctx / f"handoff-{num}.md") for num in ticket.get("blocked_by") or []) or "brak"
+    context = str(state.get("ctx") or ctx)
+    if ticket.get("env"):
+        # Katalog nocy leży na hoście orkiestratora: treść handoffów idzie w zleceniu (#727).
+        context = "własny katalog tymczasowy (`mktemp -d`; bez context.md)"
+        handoffs = _inline_handoffs(ctx, ticket.get("blocked_by") or [])
     lines = [
         "Wykonaj procedurę `issue-run-ticket`. Masz zgodę na dalszą delegację.",
-        f"Ticket #{number}, baza {base}, CTX {state.get('ctx') or ctx}, branch {ticket['branch']}, rozmiar {ticket.get('size')}",
+        f"Ticket #{number}, baza {base}, CTX {context}, branch {ticket['branch']}, rozmiar {ticket.get('size')}",
         "Review: " + ("przez orkiestratora" if ticket.get("reviews") else "brak — sam sprawdzasz Spec"),
         f"Handoffy blokujących: {handoffs}",
         f"Polecenia z celu: {goal or 'brak'}",
         f"Język wyjścia: {language}",
     ]
+    if ticket.get("env"):
+        lines.append(
+            f"Host wykonania: local ({ticket['env']}). Pierwszy krok: `kit-ai host`; wynik `vps` → hand-back "
+            "needs-human bez zmian w repo. Przed hand-backiem `do-review` wypchnij branch: orkiestrator nie widzi Twojego worktree."
+        )
+        if role == "implement":
+            # HEAD checkoutu na drugim hoście bywa branchem roboczym człowieka.
+            lines.append(
+                f"Krok 1 bez ufania HEAD: w czystym nowym worktree `git switch -c {ticket['branch']} origin/{base}` "
+                "(worktree już stoi na tej nazwie → `-C`; nazwa zajęta gdzie indziej → needs-human)."
+            )
     if role == "resume":
         lines.append(f"Limit providera minął: kontynuuj z brancha `{ticket['branch']}`.")
     worktree = ticket.get("worktree")
@@ -1566,6 +1619,7 @@ def render_report(ctx: Path, *, projects_root: Path | None = None) -> str:
                         part
                         for part in (
                             ticket.get("note"),
+                            ticket.get("env") and f"host wykonania: local ({ticket['env']})",
                             ticket.get("pauses") and f"pauzy: {ticket['pauses']}",
                             ticket.get("transitions") and "przejścia: " + "; ".join(ticket["transitions"]),
                         )

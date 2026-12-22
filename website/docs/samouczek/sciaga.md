@@ -20,7 +20,7 @@ Wybierz cel z tabeli i wpisuj komendy po kolei w T3 Code. Każda komenda ma link
 
 Ręcznie idziesz przez komendy w jednym wątku T3 Code i zatwierdzasz każdy krok (pełny przebieg bez nocy: [ręczny łańcuch](<../komendy/issue-run.md>)). Fale równoległe za dnia z Twoim nadzorem prowadzi [`/kit-ai:wave-run`](../komendy/wave-run.md) (plan fal z [`issue-stats`](../komendy/nauka-subagenty-narzedzia.md#issue-stats-i-pr-stats) do potwierdzenia, kolejka merge w wątku głównym). Agentowo piszesz kartę, nadajesz jej etykietę gotowości i zostawiasz noc: [`/kit-ai:issue-run`](../komendy/issue-run.md) bierze issue z etykietą `ready-for-agent` szeregowo; cały proces jedną treścią opisuje [Od issue do merge](../komendy/proces-od-issue-do-merge.md). Problem, którego noc nie rozwiąże, zostaje jako [needs-human](../koncepcja/glosariusz.md) z komentarzem, a noc idzie dalej.
 
-Który tryb wybrać, mówią [etykiety stanu i warunku](../koncepcja/glosariusz.md) z tabeli niżej. Na hoście `vps` karta z `needs-local` zostaje przy Tobie, a `design: tokens` zawsze wypycha człowiek. Karta `design: layout` idzie w nocy dopiero ze specem na bazie.
+Który tryb wybrać, mówią [etykiety stanu i warunku](../koncepcja/glosariusz.md) z tabeli niżej. Na hoście `vps` karta z `needs-local` zostaje przy Tobie (chyba że T3 Code ma połączony komputer i noc dostała `--local-env`), a `design: tokens` zawsze wypycha człowiek. Karta `design: layout` idzie w nocy dopiero ze specem na bazie.
 
 **Dlaczego tak:** ręczna praca zostaje tam, gdzie liczy się Twoja decyzja, np. przy auth albo zmianie decyzji. Noc bierze karty, które są już jasne, i zostawia po jednym PR-ze na ticket.
 
@@ -35,7 +35,7 @@ Etykiety [stanu](../koncepcja/glosariusz.md) i warunku wpływają na to, co noc 
 | `ready-for-agent` | Noc bierze issue. Gdy kolejka jest pusta, raport kończy się wpisem „brak ready-for-agent”. |
 | `ready-for-human` | Noc pomija issue (`skipped: ready-for-human`). Zmianę na `ready-for-agent` robi człowiek. |
 | `needs-info` | Noc pomija issue (`skipped: needs-info`). Czeka na odpowiedź zgłaszającego. |
-| [`needs-local`](../koncepcja/glosariusz.md) | Na hoście `vps` noc pomija issue (`skipped: needs-local`). Na hoście `local` bierze je normalnie. |
+| [`needs-local`](../koncepcja/glosariusz.md) | Na hoście `vps` noc pomija issue (`skipped: needs-local`), chyba że w T3 Code dostała `--local-env`. Na hoście `local` bierze je normalnie. |
 | `design: layout` | Noc bierze issue, gdy spec layoutu `docs/design/<N>.md` jest już na bazie. Bez speca wpis `skipped: design spec missing`. |
 | `design: tokens` | Noc pomija issue (`skipped: design: tokens`). Paczkę tokenów wypycha człowiek przez [`/kit-ai:design-files push`](../design/komendy.md#design-files). |
 
@@ -45,7 +45,7 @@ Etykiety [stanu](../koncepcja/glosariusz.md) i warunku wpływają na to, co noc 
 - Komendę kita zaczynaj od pierwszej linii wiadomości. Komenda w środku zdania może nie zadziałać, więc po wysłaniu sprawdź w wątku, czy ruszyła.
 - Osobną pracę zaczynaj w nowym wątku. Jeden długi wątek na kilka issue zjada kontekst i gubi ślad między ticketami.
 - Po utworzeniu PR wątek podpina go przez `link_pull_request`, więc PR jest podpięty do wątku.
-- Ticket z `needs-local` noc na hoście `vps` pomija. Wykonujesz go na swoim komputerze, na hoście `local`.
+- Ticket z `needs-local` noc na hoście `vps` pomija, o ile T3 Code nie ma połączonego komputera (`--local-env`). Wykonujesz go na swoim komputerze, na hoście `local`.
 - Wbudowanego `/design-sync` uruchamia tylko człowiek w swojej sesji Claude Code. Agent go nie woła.
 
 ## Codzienna praca

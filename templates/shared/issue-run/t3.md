@@ -34,6 +34,9 @@ bo `isolation: worktree` bierze jego `HEAD`.
 `title` = branch z planu (T3 wyprowadza z niego branch worktree); ten sam `clientRequestId` przy ponowieniu nie
 tworzy drugiego dziecka.
 
+Ticket z polem `env` (`needs-local` z VPS): `brief` daje `target.environmentId`, reszta wg
+`.ai/issue-run-reference.md` §8.
+
 Dodaj dziecko do grupy (§0). Z wyniku zapisz `kit-ai run set --ctx <CTX> #N task=<taskId> thread=<childThreadId>`. Wynik nie ma ścieżki
 worktree: od razu `t3_thread_read(threadId: <childThreadId>, limit: 1)` → `worktree=<thread.worktreePath>`;
 pusta → zapis przy następnym ticku albo z hand-backu (do tego czasu tick liczy postęp ze stanu ticketu).
@@ -73,7 +76,7 @@ Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>
 
 ## 4a. Merge po zielonym CI (tylko wątek główny)
 
-1. Bramki z procedury (`kit-ai gates --ctx <CTX> --ticket N --format json` w worktree ticketu: `auto_merge`, Spec bez `niespełnione`,
+1. Bramki z procedury (`kit-ai gates --ctx <CTX> --ticket N --format json` w worktree ticketu, z `env`: `.ai/issue-run-reference.md` §8: `auto_merge`, Spec bez `niespełnione`,
    brak „bez merge” w celu). Nie przechodzi → needs-human albo PR otwarty; bez merge.
 2. Odczytaj PR tuż przed merge (`gh pr view <PR> --json headRefOid,mergeable,statusCheckRollup`) i merguj ten head:
    `gh pr merge <PR> --merge --match-head-commit <headRefOid>` (T3 też odrzuca merge, gdy head przesunął się od odczytu).
