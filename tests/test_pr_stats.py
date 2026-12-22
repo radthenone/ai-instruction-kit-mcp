@@ -7,8 +7,10 @@ from __future__ import annotations
 
 import json
 import sys
+import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
@@ -307,6 +309,54 @@ class TestPRStatsCommand(unittest.TestCase):
 
         result = pr_stats_command(Path("."), failing_gh)
         self.assertIn("Błąd GitHub CLI", result)
+
+
+class TestBaseAndFailingChecks(unittest.TestCase):
+    """Baza inna niż gałąź integracyjna i pełna liczba czerwonych checków."""
+
+    def _pr(self, number: int, base: str, head: str) -> PRInfo:
+        return PRInfo(
+            number,
+            f"PR {number}",
+            base,
+            head,
+            "dev",
+            "open",
+            mergeable="MERGEABLE",
+            checks=[CheckRun("ci", "SUCCESS", "pass")],
+            reviews=[Review("alice", "APPROVED")],
+        )
+
+    def test_wrong_base_is_flagged_without_changing_risk(self) -> None:
+        pr = self._pr(7, "master", "dependabot/x")
+        report = render_pr_report([pr], base="dev")
+        self.assertIn("`master` ⚠", report)
+        self.assertIn("**Baza inna niż `dev` (1):**", report)
+        self.assertIn("gh pr edit 7 --base dev", report)
+        self.assertNotIn("gh pr merge 7", report)
+        self.assertEqual(pr.risk_level, "LOW")
+
+    def test_integration_and_release_prs_are_not_flagged(self) -> None:
+        report = render_pr_report([self._pr(1, "dev", "feat/a"), self._pr(2, "master", "dev")], base="dev")
+        self.assertNotIn("Baza inna", report)
+
+    def test_stacked_pr_points_to_parent(self) -> None:
+        report = render_pr_report([self._pr(1, "dev", "feat/a"), self._pr(2, "feat/a", "feat/b")], base="dev")
+        self.assertIn("stos na #1", report)
+        self.assertNotIn("gh pr edit 2", report)
+
+    def test_command_reads_base_from_overlay(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            with mock.patch("guides.pr_stats.base_branch", return_value=("dev", "")):
+                report = pr_stats_command(Path(tmp), gh_run=_make_gh_run([_sample_pr(3, base="master")]))
+        self.assertIn("gh pr edit 3 --base dev", report)
+
+    def test_truncated_failing_checks_show_remaining_count(self) -> None:
+        pr = self._pr(1, "dev", "feat/a")
+        pr.checks = [CheckRun(f"c{i}", "FAILURE", "fail") for i in range(5)]
+        self.assertIn("c0, c1, c2 … +2", render_pr_report([pr]))
+        pr.checks = pr.checks[:3]
+        self.assertNotIn("… +", render_pr_report([pr]))
 
 
 if __name__ == "__main__":

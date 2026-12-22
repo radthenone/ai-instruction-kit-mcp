@@ -35,7 +35,9 @@ Szuka zbędnych plików zostawionych po weryfikacji: skryptów scratch, testów 
 ## `issue-stats` i `pr-stats`
 
 - `issue-stats` analizuje otwarte issues pod kątem gotowości do pracy autonomicznej. Daje raport statusu, roadmapę, metodykę per zadanie i segmentację.
-- `pr-stats` sprawdza otwarte PR-y: stan CI, ryzyka, konflikty i blokery merge.
+- `pr-stats` sprawdza otwarte PR-y: stan CI, ryzyka, konflikty, bazę inną niż gałąź integracyjna i blokery merge.
+
+Nakład w `issue-stats` bierze się z etykiety `size: S|M|L`, a bez niej z liczby kryteriów. W Claude Code obie komendy działają w osobnym kontekście na modelu ze swojej klasy w Profilu ([modele agentów](../konfiguracja/modele-agentow.md)).
 
 Te same raporty z terminala: `kit-ai issue stats` i `kit-ai pr stats`.
 
@@ -50,7 +52,7 @@ kit-ai issue waves --format json --host vps   # plan tylko dla VPS-ready (+ wave
 kit-ai issue waves --host local               # wszystko (host local wykona też local-only)
 ```
 
-`kit-ai issue waves` pobiera otwarte issues (`gh`), relacje `blocked_by`, parent/epiki, etykiety (`ready-for-agent`, `needs-local`, `design:*`) oraz ścieżki z sekcji `## Zakres`, a potem grupuje tickety w fale równoległe (brak `blocked_by` i brak przecięć ścieżek) oraz fale szeregowe (kolizja plikowa albo zależność wymusza osobną falę). Issue bez żadnej ścieżki ma nieznany zakres, więc dostaje własną falę z powodem `brak ścieżek w ## Zakres — szeregowo`; issue bez sekcji `## Zakres` trafia do ostrzeżeń planu (`warnings` w JSON) z sugestią uzupełnienia jej przez `/kit-ai:create-task`. Nakład liczy z `## Kryterium ukończenia` i `## Plan skrócony`, nie tylko z „Kryteriów akceptacji”; review domenowe dobiera do faktycznych Tierów Profilu (przy samych `none` zostaje tylko `review-bugbot`).
+`kit-ai issue waves` pobiera otwarte issues (`gh`), relacje `blocked_by`, parent/epiki, etykiety (`ready-for-agent`, `needs-local`, `design:*`) oraz ścieżki z sekcji `## Zakres`, a potem grupuje tickety w fale równoległe (brak `blocked_by` i brak przecięć ścieżek) oraz fale szeregowe (kolizja plikowa albo zależność wymusza osobną falę). Issue bez żadnej ścieżki ma nieznany zakres (gołe nazwy plików planner rozwija według `git ls-files`, a te spoza repo pomija), więc dostaje własną falę z powodem `brak ścieżek w ## Zakres — szeregowo`; issue bez sekcji `## Zakres` trafia do ostrzeżeń planu (`warnings` w JSON) z sugestią uzupełnienia jej przez `/kit-ai:create-task`. Nakład liczy z `## Kryterium ukończenia` i `## Plan skrócony`, nie tylko z „Kryteriów akceptacji”; review domenowe dobiera do faktycznych Tierów Profilu (przy samych `none` zostaje tylko `review-bugbot`).
 
 Wynik ma cztery części — w raporcie `issue-stats` ujmij go jako sekcję 5 „Plan fal, VPS vs local i rekomendacja uruchomienia” (albo wskaż `kit-ai issue waves` jako źródło planu):
 

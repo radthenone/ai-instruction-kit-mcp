@@ -15,6 +15,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from guides.night_ctx import base_branch
+
 GhRun = Callable[[list[str], Path], str]
 
 PR_SECTION_HEADERS = [
@@ -276,9 +278,21 @@ def fetch_pr_reviews(pr: PRInfo, workspace: Path, gh_run: GhRun = _gh_run) -> No
     ]
 
 
-def render_pr_report(prs: list[PRInfo], is_partial: bool = False) -> str:
-    """Złóż raport PR z 3 sekcjami."""
+def render_pr_report(prs: list[PRInfo], is_partial: bool = False, base: str | None = None) -> str:
+    """Złóż raport PR z 3 sekcjami.
+
+    Args:
+        prs: Otwarte PR-y.
+        is_partial: Czy lista ucięta limitem 100.
+        base: Gałąź integracyjna; ``None`` = nie sprawdzaj bazy PR-ów.
+
+    Returns:
+        str: Raport Markdown.
+    """
     lines: list[str] = []
+    # PR z samej gałęzi integracyjnej (release ``dev`` → ``master``) ma inną bazę celowo.
+    wrong_base = [pr for pr in prs if base and pr.base_ref != base and pr.head_ref != base]
+    pr_by_head = {pr.head_ref: pr.number for pr in prs}
 
     # Sekcja 1: Tabela PR
     lines.append(PR_SECTION_HEADERS[0])
@@ -294,8 +308,9 @@ def render_pr_report(prs: list[PRInfo], is_partial: bool = False) -> str:
         lines.append("|---|-------|------|-------|-------|--------|--------|-----------|--------|")
         for pr in prs:
             draft = "tak" if pr.is_draft else "—"
+            mark = " ⚠" if pr in wrong_base else ""
             lines.append(
-                f"| #{pr.number} | {pr.clean_title} | `{pr.base_ref}` | {pr.author} | {draft} "
+                f"| #{pr.number} | {pr.clean_title} | `{pr.base_ref}`{mark} | {pr.author} | {draft} "
                 f"| {pr.checks_summary} | {pr.review_summary} | {pr.mergeable} | {pr.risk_level} |"
             )
         lines.append("")
@@ -314,6 +329,8 @@ def render_pr_report(prs: list[PRInfo], is_partial: bool = False) -> str:
         lines.append(f"- **HIGH ({len(high)}):** {_pr_list(high)}")
         lines.append(f"- **MEDIUM ({len(medium)}):** {_pr_list(medium)}")
         lines.append(f"- **LOW ({len(low)}):** {_pr_list(low)}")
+        if wrong_base:
+            lines.append(f"- **Baza inna niż `{base}` ({len(wrong_base)}):** {_pr_list(wrong_base)}")
         lines.append("")
 
         if high:
@@ -353,7 +370,7 @@ def render_pr_report(prs: list[PRInfo], is_partial: bool = False) -> str:
     else:
         merge_ready = [
             pr for pr in prs
-            if pr.risk_level == "LOW" and not pr.is_draft and pr.mergeable == "MERGEABLE"
+            if pr.risk_level == "LOW" and not pr.is_draft and pr.mergeable == "MERGEABLE" and pr not in wrong_base
         ]
         needs_fix = [pr for pr in prs if pr.has_failing_checks]
         needs_review = [pr for pr in prs if not pr.has_human_approval and not pr.is_draft]
@@ -364,6 +381,15 @@ def render_pr_report(prs: list[PRInfo], is_partial: bool = False) -> str:
             lines.append("")
             for pr in merge_ready:
                 lines.append(f"- `gh pr merge {pr.number} --merge`  # #{pr.number} {pr.clean_title}")
+            lines.append("")
+
+        if wrong_base:
+            lines.append(f"### Baza inna niż `{base}`")
+            lines.append("")
+            for pr in wrong_base:
+                parent = pr_by_head.get(pr.base_ref)
+                action = f"stos na #{parent}, najpierw #{parent}" if parent else f"`gh pr edit {pr.number} --base {base}`"
+                lines.append(f"- **#{pr.number}** {pr.clean_title} (baza `{pr.base_ref}`): {action}")
             lines.append("")
 
         if conflicts:
@@ -381,9 +407,10 @@ def render_pr_report(prs: list[PRInfo], is_partial: bool = False) -> str:
             lines.append("")
             for pr in needs_fix:
                 failing = [c.name for c in pr.checks if c.bucket == "fail" or c.state in ("FAILURE", "ACTION_REQUIRED")]
+                more = f" … +{len(failing) - 3}" if len(failing) > 3 else ""
                 lines.append(
                     f"- **#{pr.number}** {pr.clean_title}: `gh pr checks {pr.number}` "
-                    f"(failing: {', '.join(failing[:3])})"
+                    f"(failing: {', '.join(failing[:3])}{more})"
                 )
             lines.append("")
 
@@ -430,7 +457,9 @@ def pr_stats_command(workspace: Path, gh_run: GhRun = _gh_run) -> str:
     for pr in prs:
         fetch_pr_checks(pr, workspace, gh_run)
         fetch_pr_reviews(pr, workspace, gh_run)
-    return render_pr_report(prs, is_partial=is_partial)
+    overlay = workspace / ".ai" / "project.md"
+    overlay_text = overlay.read_text(encoding="utf-8") if overlay.is_file() else ""
+    return render_pr_report(prs, is_partial=is_partial, base=base_branch(workspace, overlay_text)[0])
 
 
 def _parse_pr_dict(item: dict) -> PRInfo:

@@ -1012,6 +1012,7 @@ print(json.dumps(t))' "$KIT_ROOT/templates/claude/settings.json" "$KIT_ROOT/temp
     # Stare płaskie `.claude/commands/*.md` z poprzednich wersji kita znikają przy reloadzie.
     prune_legacy_claude_commands
     render_agent_commands claude "$TARGET/.claude/skills/kit-ai"
+    apply_model_tiers claude "$TARGET/.claude/skills/kit-ai"
   fi
   copy_shared_skills claude "$TARGET/.claude/skills"
 }

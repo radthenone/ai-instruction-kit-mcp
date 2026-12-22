@@ -26,6 +26,9 @@ SECTION_HEADERS = [
     "## 4. Przegląd gotowości issues pod issue-run",
 ]
 
+SIZES = ("S", "M", "L")
+SIZE_PREFIX = "size: "
+
 _LABEL_READY = "ready-for-agent"
 _LABEL_HUMAN = "ready-for-human"
 _LABEL_NEEDS_INFO = "needs-info"
@@ -44,6 +47,10 @@ _PATH_RE = re.compile(
     r"|[A-Za-z0-9_.\-]+\.(?:py|md|toml|yaml|yml|json|mjs|js|ts|tsx|sh))"
 )
 _BACKTICK_RE = re.compile(r"`([^`]+)`")
+# Cały span backtickowy jako katalog: bez spacji, placeholderów (``<N>``, ``…``) i wiodącego ``/``,
+# więc ``git grep … templates/shared`` czy ``/kit-ai:git-start`` to nie ścieżki.
+_BARE_DIR_RE = re.compile(r"[^\s/<>…:]+(?:/[^\s/<>…:]+)+")
+_ROOT_GLOB_RE = re.compile(r"\*+[A-Za-z0-9_.\-]*\.[A-Za-z0-9]+")
 _DIR_PATH_RE = re.compile(r"^(?:[A-Za-z0-9_.\-]+/)+$")
 _SCOPE_HEADER_RE = re.compile(r"^#{1,6}\s+Zakres\b", re.IGNORECASE)
 _PARENT_RE = re.compile(
@@ -202,6 +209,65 @@ def _has_design_spec(
     return False
 
 
+class RepoFiles:
+    """Indeks plików z ``git ls-files``: rozwija gołe nazwy ze ``## Zakres`` i odsiewa nie-ścieżki."""
+
+    def __init__(self, files: list[str]) -> None:
+        """Zbuduj indeks.
+
+        Args:
+            files: Ścieżki plików względem korzenia repo, z separatorem ``/``.
+        """
+        self._root = {f for f in files if "/" not in f}
+        self._top_dirs = {f.split("/", 1)[0] for f in files if "/" in f}
+        self._by_name: dict[str, list[str]] = {}
+        for path in files:
+            self._by_name.setdefault(path.rsplit("/", 1)[-1], []).append(path)
+
+    def resolve(self, path: str) -> list[str]:
+        """Rozwiń ścieżkę ze zakresu do ścieżek repo.
+
+        Args:
+            path: Ścieżka wyciągnięta z body issue.
+
+        Returns:
+            list[str]: Goła nazwa pliku → plik w korzeniu albo wszystkie pliki o tej nazwie (brak = pusta
+            lista). Katalog bez końcowego ``/`` spoza katalogów głównych repo (``n/d``) → pusta lista.
+            Reszta bez zmian, bo ``## Zakres`` może wskazywać plik, którego jeszcze nie ma.
+        """
+        if path == "." or path.endswith("/") or path in self._top_dirs or path in _KNOWN_ROOT_DIRS:
+            return [path]
+        if "/" not in path:
+            return [path] if path in self._root else self._by_name.get(path, [])
+        if _is_dir_path(path) and path.split("/", 1)[0] not in self._top_dirs:
+            return []
+        return [path]
+
+
+def load_repo_files(workspace: Path) -> RepoFiles | None:
+    """Indeks plików repo.
+
+    Args:
+        workspace: Katalog repo.
+
+    Returns:
+        RepoFiles | None: ``None``, gdy to nie repo gita albo brak śledzonych plików (ścieżki zostają surowe).
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-c", "core.quotepath=off", "ls-files"],
+            cwd=workspace,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError:
+        return None
+    files = proc.stdout.splitlines() if proc.returncode == 0 else []
+    return RepoFiles(files) if files else None
+
+
 @dataclass
 class IssueInfo:
     """Dane jednego issue z listy."""
@@ -212,6 +278,8 @@ class IssueInfo:
     body: str = ""
     state: str = "open"
     merged_pr: bool = False  # Czy powiązane PR zmergowane na dev?
+    closed_deps: set[int] = field(default_factory=set)  # Zależności zamknięte na GitHubie, już nie blokują.
+    repo_files: RepoFiles | None = field(default=None, repr=False, compare=False)
 
     @property
     def clean_title(self) -> str:
@@ -261,26 +329,41 @@ class IssueInfo:
         return max(count, 0)
 
     @property
-    def effort_label(self) -> str:
+    def size_label(self) -> str | None:
+        """Rozmiar z etykiety ``size: S|M|L`` albo ``None``."""
+        for lbl in self.labels:
+            if lbl.startswith(SIZE_PREFIX) and lbl.removeprefix(SIZE_PREFIX) in SIZES:
+                return lbl.removeprefix(SIZE_PREFIX)
+        return None
+
+    @property
+    def effort(self) -> str:
+        """Nakład ``S``/``M``/``L``: etykieta ``size:`` wygrywa, bez niej liczba kryteriów."""
+        if self.size_label:
+            return self.size_label
         cnt = self.acceptance_criteria_count
-        if cnt <= 2:
-            return "S (≤2 kryteria)"
-        if cnt <= 4:
-            return "M (3–4 kryteria)"
-        return "L (>4 kryteria)"
+        return "S" if cnt <= 2 else "M" if cnt <= 4 else "L"
+
+    @property
+    def effort_label(self) -> str:
+        """Nakład z podanym źródłem: etykieta albo liczba kryteriów."""
+        if self.size_label:
+            return f"{self.size_label} (etykieta)"
+        return {"S": "S (≤2 kryteria)", "M": "M (3–4 kryteria)", "L": "L (>4 kryteria)"}[self.effort]
+
+    @property
+    def effort_key(self) -> tuple[int, int]:
+        """Klucz sortowania: rozmiar, potem liczba kryteriów."""
+        return SIZES.index(self.effort), self.acceptance_criteria_count
 
     @property
     def estimated_minutes(self) -> str:
-        cnt = self.acceptance_criteria_count
-        if cnt <= 2:
-            return "5–15 min"
-        if cnt <= 4:
-            return "15–30 min"
-        return "30–60 min"
+        """Szacunek czasu dla nakładu."""
+        return {"S": "5–15 min", "M": "15–30 min", "L": "30–60 min"}[self.effort]
 
     @property
     def dependencies(self) -> list[int]:
-        """Numery innych issues, od których to issue zależy."""
+        """Numery innych issues, od których to issue zależy (bez zamkniętych, ``closed_deps``)."""
         if not self.body:
             return []
         deps: list[int] = []
@@ -288,7 +371,7 @@ class IssueInfo:
             for match in _DEP_RE.finditer(line):
                 try:
                     num = int(match.group(1))
-                    if num != self.number and num not in deps:
+                    if num != self.number and num not in deps and num not in self.closed_deps:
                         deps.append(num)
                 except ValueError:
                     continue
@@ -317,6 +400,13 @@ class IssueInfo:
 
     @property
     def scope_paths(self) -> list[str]:
+        """Ścieżki zakresu; przy znanym ``repo_files`` rozwinięte do ścieżek repo."""
+        if self.repo_files is None:
+            return self._raw_scope_paths
+        return list(dict.fromkeys(p for raw in self._raw_scope_paths for p in self.repo_files.resolve(raw)))
+
+    @property
+    def _raw_scope_paths(self) -> list[str]:
         """Ścieżki/katalogi z sekcji ``## Zakres`` (fallback: całe body, gdy sekcji brak)."""
         if not self.body:
             return []
@@ -345,6 +435,9 @@ class IssueInfo:
         def add_glob(token: str) -> None:
             """Dodaj katalog wynikający z globa (``.`` dla globów od korzenia repo)."""
             token = token.strip().rstrip(".,;")
+            # Glob ma ``/`` albo postać ``*.ext``; reszta to kursywa, lista lub rodzina nazw (``review-*``).
+            if token.startswith("/") or ("/" not in token and not _ROOT_GLOB_RE.fullmatch(token)):
+                return
             # Usuń wiodące segmenty ``**/`` — nie zawężają katalogu.
             while token.startswith("**/"):
                 token = token[3:]
@@ -359,11 +452,13 @@ class IssueInfo:
         for span in _BACKTICK_RE.finditer(source):
             inner = span.group(1).strip()
             if "*" in inner:
-                add_glob(inner)
+                # Komenda ze spacjami: tylko same globy, bez reszty argumentów.
+                for token in _PLAIN_GLOB_RE.findall(inner) if re.search(r"\s", inner) else [inner]:
+                    add_glob(token)
                 continue
             if _DIR_PATH_RE.match(inner):
                 add(inner)
-            elif "/" in inner and "." not in inner.rstrip("/").rsplit("/", 1)[-1]:
+            elif _BARE_DIR_RE.fullmatch(inner) and "." not in inner.rsplit("/", 1)[-1]:
                 # Katalog bez końcowego ``/`` (``src/guides``).
                 add(inner)
             elif "/" not in inner and "." not in inner and inner in _KNOWN_ROOT_DIRS:
@@ -377,11 +472,7 @@ class IssueInfo:
             add(match.group(1).rstrip("."))
         # Globy także poza backtickami (``src/**/*.py``, ``**/*.py``, ``*.py``).
         for match in _PLAIN_GLOB_RE.finditer(plain):
-            token = match.group(1)
-            # W prozie odrzuć markdownowe ``*`` (kursywa/listy): glob ma ``/`` albo ``*.ext``.
-            if "/" not in token and not re.fullmatch(r"\*+[A-Za-z0-9_.\-]*\.[A-Za-z0-9]+", token):
-                continue
-            add_glob(token)
+            add_glob(match.group(1))
         # Katalogi także poza backtickami (ostatni segment bez rozszerzenia).
         for match in re.finditer(
             r"(?<![\w./-])((?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+(?:/\*[\w.*-]*)?|\*{1,2}/[\w.*/-]+)",
@@ -599,6 +690,28 @@ def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun
                     break
 
 
+def drop_closed_dependencies(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
+    """Zdejmij z issues zależności, które na GitHubie są już zamknięte albo zmergowane.
+
+    Args:
+        issues: Otwarte issues; dostają ``closed_deps``.
+        workspace: Katalog repo.
+        gh_run: Wywołanie ``gh``. Błąd zostawia zależność jako blokadę.
+    """
+    open_numbers = {i.number for i in issues}
+    closed: set[int] = set()
+    for num in sorted({d for i in issues for d in i.dependencies} - open_numbers):
+        try:
+            # Działa też dla numeru PR (stan ``MERGED``).
+            data = json.loads(gh_run(["gh", "issue", "view", str(num), "--json", "state"], workspace))
+        except (RuntimeError, ValueError):
+            continue
+        if isinstance(data, dict) and str(data.get("state", "")).upper() in ("CLOSED", "MERGED"):
+            closed.add(num)
+    for issue in issues:
+        issue.closed_deps = closed
+
+
 def _issue_run_command(issue: IssueInfo) -> str:
     """Gotowa komenda ``/kit-ai:issue-run`` dla issue."""
     return f"/kit-ai:issue-run #{issue.number}"
@@ -691,8 +804,8 @@ def _sort_with_dependencies(ready: list[IssueInfo]) -> list[IssueInfo]:
                 visit(ready_by_num[dep_num])
         order.append(issue)
 
-    # Sortuj wstępnie wg liczby kryteriów akceptacji (S -> M -> L)
-    effort_sorted = sorted(ready, key=lambda i: i.acceptance_criteria_count)
+    # Sortuj wstępnie wg nakładu (S -> M -> L)
+    effort_sorted = sorted(ready, key=lambda i: i.effort_key)
     for i in effort_sorted:
         visit(i)
 
@@ -835,7 +948,7 @@ def build_wave_plan(
         host: ``auto`` | ``vps`` | ``local``.
         tiers: Tiery Profilu (backend/web/mobile) — tylko do metadanych planu.
         snapshot_paths: Klucze snapshotu reloadu; bez niego — z ``workspace``.
-        workspace: Repo (snapshot + Profil tierów), gdy podano.
+        workspace: Repo (snapshot, Profil tierów, pliki do rozwinięcia ścieżek), gdy podano.
         numbers: Gdy podano, planuj tylko te numery (pomija filtr ready).
 
     Returns:
@@ -846,6 +959,10 @@ def build_wave_plan(
     resolved_tiers = tiers
     if resolved_tiers is None and workspace is not None:
         resolved_tiers = read_profile_tiers(Path(workspace))
+    if workspace is not None:
+        repo_files = load_repo_files(Path(workspace))
+        for issue in issues:
+            issue.repo_files = repo_files
     host_key = (host or "auto").strip().lower()
     if host_key not in ("auto", "vps", "local"):
         raise ValueError(f"Nieznany host: {host!r} (auto|vps|local)")
@@ -968,7 +1085,7 @@ def build_wave_plan(
     waves = [w for w in waves if w.issues]
     for pos, wave in enumerate(waves, 1):
         wave.index = pos
-        wave.issues.sort(key=lambda i: (i.acceptance_criteria_count, i.number))
+        wave.issues.sort(key=lambda i: (i.effort_key, i.number))
 
     return WavePlan(
         waves=waves,
@@ -1362,7 +1479,7 @@ def render_report(
         ready_ordered = _sort_with_dependencies(ready) if ready else []
         if ready_ordered:
             # Segmentacja: zadania solo (S lub infrastruktura), duety/zależne
-            solo: list[IssueInfo] = [i for i in ready_ordered if i.acceptance_criteria_count <= 2 and not i.dependencies]
+            solo: list[IssueInfo] = [i for i in ready_ordered if i.effort == "S" and not i.dependencies]
             dependent_or_heavy: list[IssueInfo] = [i for i in ready_ordered if i not in solo]
 
             segment_idx = 1
@@ -1412,6 +1529,7 @@ def issue_stats_command(workspace: Path, gh_run: GhRun = _gh_run) -> str:
         return "\n".join(empty_lines)
 
     detect_merged_issues(issues, workspace, gh_run)
+    drop_closed_dependencies(issues, workspace, gh_run)
     return render_report(issues, is_partial=is_partial, workspace=workspace)
 
 
@@ -1483,6 +1601,7 @@ def issue_waves_command(
         issues, _is_partial = fetch_issues(workspace, gh_run)
     except RuntimeError as err:
         return f"Błąd GitHub CLI podczas pobierania issues: {err}\n"
+    drop_closed_dependencies(issues, workspace, gh_run)
     plan = build_wave_plan(
         issues, host=host, workspace=workspace, numbers=numbers
     )
