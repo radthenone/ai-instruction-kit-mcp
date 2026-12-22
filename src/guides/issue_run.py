@@ -118,6 +118,8 @@ _TICK_FIELDS = ("idle_ticks", "fingerprint")
 DEFAULT_MAX_PAUSES = 3
 PAUSE_MARGIN = timedelta(minutes=5)
 PAUSE_NO_RESET = timedelta(minutes=30)
+# Dalszy reset to błąd odczytu: w trwałej pamięci limitów wyłączyłby providera na wiele nocy (#840).
+MAX_LIMIT = timedelta(days=31)
 _RISKY_TITLE = re.compile(
     r"\b(auth\w*|acl|permission\w*|payment\w*|stripe|billing|migration\w*|migracj\w*|security|bezpiecze\w*)\b",
     re.IGNORECASE,
@@ -160,16 +162,20 @@ def _parse_reset(raw: str, now: datetime) -> datetime:
         datetime: Godzina resetu w UTC.
 
     Raises:
-        ValueError: Nieznany format.
+        ValueError: Nieznany format albo reset dalej niż ``MAX_LIMIT``.
     """
     match = _RESET_IN.search(raw.strip())
     try:
         if match:
             parts = re.findall(r"(\d+)([dhms])", match.group(1))
-            return now + sum((timedelta(**{_UNITS[unit]: int(num)}) for num, unit in parts), timedelta())
-        return _parse_iso(re.sub(r"\.\d+Z$", "Z", raw.strip()))
+            reset = now + sum((timedelta(**{_UNITS[unit]: int(num)}) for num, unit in parts), timedelta())
+        else:
+            reset = _parse_iso(re.sub(r"\.\d+Z$", "Z", raw.strip()))
     except (ValueError, OverflowError) as err:
         raise ValueError(f"--reset {raw!r}: oczekiwano ISO UTC, np. 2026-12-21T03:00:00Z, albo czasu, np. 4h5m19s") from err
+    if reset > now + MAX_LIMIT:
+        raise ValueError(f"--reset {raw!r}: reset dalej niż {MAX_LIMIT.days} dni; sprawdź komunikat albo pomiń --reset")
+    return reset
 
 
 # --- rozmiar i targety (#751) ---------------------------------------------------------
@@ -765,12 +771,12 @@ def _load_limits(now: datetime) -> dict[str, dict[str, str]]:
     """Aktywne wpisy pliku limitów; brak pliku, uszkodzony plik albo wpis = brak limitu."""
     try:
         raw = json.loads(limits_path().read_text(encoding="utf-8"))
-    except (OSError, ValueError):
+    except (OSError, ValueError, RecursionError):
         return {}
     active = {}
     for key, item in raw.items() if isinstance(raw, dict) else ():
         with contextlib.suppress(KeyError, TypeError, ValueError):
-            if _parse_iso(item["until"]) > now:
+            if now < _parse_iso(item["until"]) <= now + MAX_LIMIT:
                 active[key] = item
     return active
 
@@ -808,7 +814,7 @@ def remember_limit(key: str, until: datetime, reason: str, now: datetime) -> Non
         if key not in limits or _parse_iso(limits[key]["until"]) < until:
             limits[key] = {"until": _iso(until), "reason": reason}
         tmp = path.with_suffix(".tmp")
-        tmp.write_text(json.dumps(limits, ensure_ascii=False, indent=2) + "\n", encoding="utf-8", newline="\n")
+        tmp.write_text(json.dumps(limits, indent=2) + "\n", encoding="utf-8", newline="\n")
         os.replace(tmp, path)
 
 
@@ -1192,7 +1198,10 @@ def limit(
         with contextlib.suppress(OSError):
             remember_limit(key, until, _target_label(current), now)
         limits[key] = max(until, limits.get(key, until))
-    following = _next_open(state, entry, used + 1, limits)
+    # Wpisy opuszczone przez limit: gdy ich limit minie, pauza może do nich wrócić.
+    left = set(ticket.get("limited") or []) - {key}
+    ticket["limited"] = sorted(left | {key} if reason == "limit" and key else left)
+    following = _next_open(state, ticket, entry, used + 1, limits)
     if following is not None:
         _switch(ticket, entry, counter, following, label)
         write_state(ctx, state)
@@ -1202,15 +1211,23 @@ def limit(
         ticket.update(status="needs-human", note=note)
         write_state(ctx, state)
         return {"verdict": "needs-human", "reason": note}
-    own = (reset_at + PAUSE_MARGIN if reset_at else until) if reason == "limit" else None
-    return _pause(ctx, state, ticket, entry, counter, limits, own)
+    own = None
+    if reason == "limit":
+        own = reset_at + PAUSE_MARGIN if reset_at else until
+        if limits.get(key, until) > until:
+            # Pamięć zna dłuższy limit tego konta, np. z innej nocy.
+            own = limits[key] + PAUSE_MARGIN
+    return _pause(ctx, state, ticket, entry, counter, limits, now, own)
 
 
-def _next_open(state: dict[str, Any], entry: dict[str, Any], start: int, limits: dict[str, datetime]) -> int | None:
+def _next_open(
+    state: dict[str, Any], ticket: dict[str, Any], entry: dict[str, Any], start: int, limits: dict[str, datetime]
+) -> int | None:
     """Pierwszy wpis łańcucha od ``start`` bez aktywnego limitu; pominięci providerzy trafiają do raportu.
 
     Args:
         state: Stan nocy (dopisywane ``limit_skips``).
+        ticket: Ticket ze stanu (dopisywane ``limited``).
         entry: Wpis targetu roli.
         start: Indeks w łańcuchu (0 = ``target``).
         limits: Wynik ``active_limits``.
@@ -1224,6 +1241,7 @@ def _next_open(state: dict[str, Any], entry: dict[str, Any], start: int, limits:
         if key not in limits:
             return index
         state.setdefault("limit_skips", {})[key] = _iso(limits[key])
+        ticket["limited"] = sorted({*(ticket.get("limited") or []), key})
     return None
 
 
@@ -1249,6 +1267,7 @@ def _pause(
     entry: dict[str, Any],
     counter: str,
     limits: dict[str, datetime],
+    now: datetime,
     own: datetime | None = None,
 ) -> dict[str, Any]:
     """Pauza ticketu do najwcześniejszego końca limitu w łańcuchu i przejście na ten wpis.
@@ -1260,6 +1279,7 @@ def _pause(
         entry: Wpis targetu roli.
         counter: Klucz licznika zapasu.
         limits: Wynik ``active_limits``.
+        now: Bieżący czas; wpis opuszczony przez limit, który już minął, rusza przy najbliższym ticku.
         own: Koniec pauzy bieżącego wpisu, gdy to on właśnie trafił na limit.
 
     Returns:
@@ -1268,6 +1288,8 @@ def _pause(
     chain = [entry["target"], *(entry.get("fallback") or [])]
     used = min(int(ticket.get(counter) or 0), len(chain) - 1)
     ends = {i: limits[_limit_key(target)] + PAUSE_MARGIN for i, target in enumerate(chain) if _limit_key(target) in limits}
+    freed = set(ticket.get("limited") or []) - set(limits)
+    ends |= {i: now for i, target in enumerate(chain) if _limit_key(target) in freed}
     if own:
         # Ten sam provider ma jeden limit, więc wszystkie jego wpisy kończą pauzę razem.
         ends |= {i: own for i, target in enumerate(chain) if _limit_key(target) == _limit_key(chain[used])}
@@ -1307,9 +1329,9 @@ def _skip_limited(
         return None
     used = min(int(ticket.get(counter) or 0), len(entry.get("fallback") or []))
     limits = active_limits(now)
-    index = _next_open(state, entry, used, limits)
+    index = _next_open(state, ticket, entry, used, limits)
     if index is None:
-        return _pause(ctx, state, ticket, entry, counter, limits)
+        return _pause(ctx, state, ticket, entry, counter, limits, now)
     if index != used:
         _switch(ticket, entry, counter, index, "limit")
         write_state(ctx, state)
@@ -1644,6 +1666,9 @@ def brief(
     request = f"{ctx.name}-{number}"
     if role == "fallback":
         request += f"-zapas-{ticket['implement_fallback']}"
+        if ticket.get("pauses"):
+            # Pauza cofa łańcuch, a powtórzone id zwróciłoby w T3 starą sesję zamiast nowej.
+            request += f"-{ticket['pauses']}"
     elif role == "resume":
         request += f"-wznowienie-{int(ticket.get('pauses') or 0)}"
     target = _current_target(ticket, *_role_entry(ticket, "implement"))

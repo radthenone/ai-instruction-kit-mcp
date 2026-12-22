@@ -1392,7 +1392,7 @@ class AgyTest(NightTestCase):
         for raw in (AGY_LIMIT["resetAt"], AGY_LIMIT_TEXT, "4h5m19s"):
             with self.subTest(raw=raw):
                 self.assertEqual(night._parse_reset(raw, AGY_START), expected)
-        for raw in ("jutro", "4h5", "Resets in", "99999999999999d"):
+        for raw in ("jutro", "4h5", "Resets in", "99999999999999d", "36500d", "9999-12-31T23:59:59Z"):
             with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "--reset"):
                 night._parse_reset(raw, AGY_START)
 
@@ -1443,6 +1443,41 @@ class AgyTest(NightTestCase):
         self.assertEqual((out["target"]["providerInstanceId"], out["isolation"]), ("antigravity", "shared"))
         self.assertNotIn("new_session", self.ticket(ctx, 1))
 
+    def test_fallback_after_pause_gets_new_request_id(self) -> None:
+        ctx = self.agy_night()
+        night.set_fields(ctx, 1, ["status=working", "worktree=/wt/1"])
+        night.limit(ctx, 1, reset="1h", clock=lambda: AGY_START)
+        first = self.brief(ctx, 1, "fallback")["clientRequestId"]
+        night.limit(ctx, 1, reset="2h", clock=lambda: AGY_START)
+        back = AGY_START + timedelta(hours=1, minutes=6)
+        night.tick(ctx, clock=lambda: back)
+        self.assertEqual(self.brief(ctx, 1, "resume", now=back)["target"]["providerInstanceId"], "antigravity")
+        later = AGY_START + timedelta(hours=3)
+        night.limit(ctx, 1, reset="4h", clock=lambda: later)
+        again = self.brief(ctx, 1, "fallback", now=later)
+        self.assertEqual(again["target"]["providerInstanceId"], "claudeAgent")
+        self.assertNotEqual(again["clientRequestId"], first)
+
+    def test_pause_honours_longer_limit_known_from_other_night(self) -> None:
+        ctx = self.agy_night(agy=False)
+        night.remember_limit("claudeAgent", AGY_START + timedelta(hours=4), "test", AGY_START)
+        verdict = night.limit(ctx, 1, clock=lambda: AGY_START)
+        self.assertEqual((verdict["verdict"], verdict["until"]), ("paused", "2026-12-16T19:33:09Z"))
+
+    def test_limit_returns_to_earlier_provider_only_when_its_limit_has_passed(self) -> None:
+        later = AGY_START + timedelta(hours=2)
+        for reason, target in (("limit", "antigravity"), ("provider", "claudeAgent")):
+            with self.subTest(reason=reason):
+                os.environ["XDG_CACHE_HOME"] = str(self.root / f"xdg-back-{reason}")
+                ctx = self.agy_night(root=self.root / f"back-{reason}")
+                night.set_fields(ctx, 1, ["status=working", "worktree=/wt/1"])
+                night.limit(ctx, 1, reason=reason, reset="1h", clock=lambda: AGY_START)
+                self.assertEqual(night.limit(ctx, 1, reset="5h", clock=lambda: later)["verdict"], "paused")
+                ends = later if reason == "limit" else later + timedelta(hours=5, minutes=5)
+                self.assertEqual(self.ticket(ctx, 1)["until"], night._iso(ends))
+                night.tick(ctx, clock=lambda now=ends: now)
+                self.assertEqual(self.brief(ctx, 1, "resume", now=ends)["target"]["providerInstanceId"], target)
+
     def test_brief_pauses_ticket_that_has_no_free_provider(self) -> None:
         ctx = self.agy_night()
         for key, hours in (("antigravity", 3), ("claudeAgent", 2)):
@@ -1478,8 +1513,8 @@ class AgyTest(NightTestCase):
         self.assertEqual(night.active_limits(AGY_START), {})
         path = night.limits_path()
         path.parent.mkdir(parents=True)
-        for text in ("{", "[]", '{"antigravity": null}', '{"antigravity": {"until": 5}}', '{"a": {"until": "x"}}'):
-            with self.subTest(text=text):
+        for text in ("{", "[]", '{"antigravity": null}', '{"antigravity": {"until": 5}}', '{"a": {"until": "x"}}', '{"a": {"until": "9999-12-31T23:59:59Z"}}', "[" * 200_000):
+            with self.subTest(text=text[:50]):
                 path.write_text(text, encoding="utf-8")
                 self.assertEqual(night.active_limits(AGY_START), {})
         night.remember_limit("antigravity", AGY_START + timedelta(hours=1), "test", AGY_START)

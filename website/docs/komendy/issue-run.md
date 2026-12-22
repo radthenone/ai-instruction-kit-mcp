@@ -96,7 +96,7 @@ Limit dotyczy konta, nie sesji. `--reason limit` zapisuje go w `~/.cache/kit-ai/
 - łańcuch z samych wpisów jednego konta (np. Opus, potem Haiku na `claudeAgent`) od razu przechodzi w pauzę, bo drugi model ma ten sam limit;
 - w opencode limit dotyczy dostawcy modelu (`opencode/nvidia`), bo jedna instancja obsługuje wielu dostawców.
 
-Po godzinie końca provider wraca sam. Ticket, który przejął Claude, zostaje u Claude. Inne powody (`provider`, `no-handback`, `stuck`, `unavailable`) niczego w tym pliku nie zapisują, a brak pliku albo uszkodzony plik oznacza brak limitów.
+Po godzinie końca provider wraca sam. Ticket, który przejął Claude, zostaje u Claude; wraca do wcześniejszego wpisu tylko wtedy, gdy Claude też trafi na limit, a tamten limit już minął. Reset dalszy niż 31 dni jest odrzucany jako błąd odczytu. Inne powody (`provider`, `no-handback`, `stuck`, `unavailable`) niczego w tym pliku nie zapisują, a brak pliku albo uszkodzony plik oznacza brak limitów.
 
 Raport pokazuje liczbę pauz nocy w nagłówku, a w kolumnie Uwagi pauzy ticketu i łańcuch przejść (`przejścia: opencode/a → nvidia/b (limit); …`).
 
@@ -157,7 +157,7 @@ Komenda musi się sama zakończyć: usługę uruchom w tle i poczekaj, aż wstan
 
 Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `integrations:` Profilu):
 
-- sesja ticketu = `delegate_task` z `isolation: worktree`; `title` (nazwa brancha), `clientRequestId` per ticket (z sufiksem `-zapas-<i>` albo `-wznowienie-<k>`), `target` i treść zlecenia daje `kit-ai run brief`;
+- sesja ticketu = `delegate_task` z `isolation: worktree`; `title` (nazwa brancha), `clientRequestId` per ticket (z sufiksem `-zapas-<i>`, po pauzie `-zapas-<i>-<k>`, albo `-wznowienie-<k>`), `target` i treść zlecenia daje `kit-ai run brief`;
 - review = osobny `delegate_task` z `role: review`, `mode: wait` na każdego agenta z `reviews` ticketu, w worktree ticketu; zlecenie (skill agenta, tabela findingów, wiersze Spec) i `target` z `kit-ai run brief --role review --agent <agent>`;
 - przed zapasem orkiestrator zamyka starą sesję: `task_cancel` (także po `failed`, bo T3 może sam wznowić run po resecie limitu), sprawdzenie `task_status` i dopiero nowe `delegate_task`. Spóźniony wynik starej sesji nie zmienia stanu ticketu;
 - wątki runu (orkiestrator, tickety, review, zapas, wznowienia) trafiają do jednej grupy w sidebarze, np. `issue-run #150 #151`; id i nazwa z `kit-ai run brief --role group` są stałe przez cały run. Wątek w innej grupie zostaje, a błąd grupowania nie zatrzymuje runu;
