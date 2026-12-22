@@ -12,6 +12,7 @@ from __future__ import annotations
 import argparse
 import concurrent.futures
 import datetime
+import io
 import os
 import re
 import shutil
@@ -558,6 +559,10 @@ def run_module(
 
 
 def main(argv: list[str] | None = None) -> int:
+    # Konsola Windows (cp1250) nie ma znaków typu „→” z nazw powodów wyboru modułów.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper):
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(description="Szybki runner testów dla zmienionych plików")
     parser.add_argument("files", nargs="*", help="Jawna lista plików do przetestowania")
     parser.add_argument("--dry-run", action="store_true", help="Tylko wypisz wybrane moduły bez uruchamiania")

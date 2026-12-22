@@ -447,6 +447,11 @@ class TestWorktreeCLI(unittest.TestCase):
 
             # Add editable .pth pointing to repo/src
             (sp / "mypkg.pth").write_text(str(repo / "src") + "\n", encoding="utf-8")
+            # Układ jak w pywin32: .pth ze ścieżką względną i importem bootstrapu (#817).
+            (sp / "extra").mkdir()
+            (sp / "extra" / "nestedmod.py").write_text("", encoding="utf-8")
+            (sp / "boot_mod.py").write_text("import builtins\nbuiltins.BOOTED = True\n", encoding="utf-8")
+            (sp / "nested.pth").write_text("extra\nimport boot_mod\n", encoding="utf-8")
 
             (repo / ".ai").mkdir()
             (repo / ".ai" / "worktree.json").write_text(
@@ -479,7 +484,7 @@ class TestWorktreeCLI(unittest.TestCase):
 
             # Test import mypkg
             check_res = subprocess.run(
-                [str(wt_py), "-c", "import mypkg; print(mypkg.__file__)"],
+                [str(wt_py), "-c", "import builtins, mypkg, nestedmod; assert builtins.BOOTED; print(mypkg.__file__)"],
                 cwd=wt_dir,
                 capture_output=True,
                 text=True,
