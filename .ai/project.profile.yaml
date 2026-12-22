@@ -93,8 +93,12 @@ targets:
       options: [{ id: reasoningEffort, value: medium }]
     heavy:
       providerInstanceId: codex
-      model: gpt-5.6-terra
+      model: gpt-6-luna
       options: [{ id: reasoningEffort, value: high }]
+    ultra:
+      providerInstanceId: codex
+      model: gpt-6-luna
+      options: [{ id: reasoningEffort, value: xhigh }]
   antigravity:
     light:
       providerInstanceId: antigravity
@@ -108,6 +112,10 @@ targets:
       providerInstanceId: antigravity
       model: gemini-4-hydrogen
       options: [{ id: thought_level, value: high }]
+    ultra:
+      providerInstanceId: antigravity
+      model: gemini-4-hydrogen
+      options: [{ id: thought_level, value: xhigh }]
   opencode:
     light:
       - providerInstanceId: opencode
@@ -118,10 +126,6 @@ targets:
         model: xkiro/z-ai/glm-5.3-flash-free
       - providerInstanceId: opencode
         model: opencode/muse-ember-1.1-free
-      - providerInstanceId: opencode
-        model: openrouter/baidu/ernie-5.5-flash-preview:free
-      - providerInstanceId: opencode
-        model: kilo/baidu/ernie-5.5-flash-preview:free
     standard:
       - providerInstanceId: opencode
         model: opencode/deepseek-v4.1-flash-free
