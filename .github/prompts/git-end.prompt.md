@@ -237,7 +237,7 @@ Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone ch
 ```markdown
 ## /git-end OK
 - Branch: … (branch feature, z którego poszedł push/PR)
-- Bramki: zielone / `Brak bramek dla zmienionych ścieżek`
+- Bramki: zielone / `Brak bramek dla zmienionych ścieżek` / `pominięte: …`
 - PR: <url>
 - Base: … (target PR-a — merge base, nie branch powrotu)
 - Closes: #N
