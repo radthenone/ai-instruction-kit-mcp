@@ -393,6 +393,16 @@ class StateTest(NightTestCase):
         self.assertIs(after["disableClaudeAiConnectors"], False)
         self.assertEqual(after["deniedMcpServers"], [{"serverName": "wmux"}])
 
+    def test_lean_revert_restores_other_plugins_when_one_changed_during_night(self) -> None:
+        local = self._lean_files()
+        ctx = Path(self.start(lean=True)["ctx"])
+        data = json.loads(local.read_text(encoding="utf-8"))
+        data["enabledPlugins"]["nowy@market"] = True  # użytkownik dodał w nocy: zostaje
+        local.write_text(json.dumps(data), encoding="utf-8")
+        night.set_fields(ctx, None, ["finished=now"])
+        after = json.loads(local.read_text(encoding="utf-8"))
+        self.assertEqual(after["enabledPlugins"], {"moj@market": True, "nowy@market": True})
+
     def test_lean_set_skipped_outside_t3_and_on_broken_local_settings(self) -> None:
         local = self._lean_files()
         before = local.read_text(encoding="utf-8")
