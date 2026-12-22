@@ -792,7 +792,7 @@ def main(argv: list[str] | None = None) -> int:
             night_parser.add_argument("--reason", choices=tuple(FAILURE_REASONS), default="limit", help="Powód porażki wykonawcy (domyślnie: limit)")
             night_parser.add_argument("--reset", help="Godzina resetu z komunikatu limitu (ISO, np. 2026-12-21T03:00:00Z)")
         if name == "brief":
-            night_parser.add_argument("number", nargs="?", help="Ticket (#N albo N); bez numeru dla tick i watchdog")
+            night_parser.add_argument("number", nargs="?", help="Ticket (#N albo N); bez numeru dla tick, watchdog i group")
             night_parser.add_argument("--role", choices=BRIEF_ROLES, required=True, help="Rola delegacji albo zadania T3")
             night_parser.add_argument("--goal", help="Polecenia z tekstu celu dla tego ticketu")
             night_parser.add_argument("--agent", help="Agent review z reviews ticketu (rola review)")

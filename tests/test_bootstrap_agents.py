@@ -180,6 +180,10 @@ class TestModelTiers(_BootstrapTestCase, unittest.TestCase):
             )
             self.assertNotIn("model:", read(".claude/skills/kit-ai/skills/git-start/SKILL.md").split("---")[1])
             self.assertNotIn("model:", read(".claude/agents/issue-run.md").split("---")[1])
+            for name in ("issue-stats", "pr-stats"):
+                skill = read(f".claude/skills/kit-ai/skills/{name}/SKILL.md").split("---")[1]
+                self.assertIn("\ncontext: fork\n", skill)
+                self.assertIn("\nmodel: claude-haiku-5-5\neffort: low\n", skill)
 
     def test_models_key_stops_bootstrap_with_migration_hint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

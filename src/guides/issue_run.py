@@ -8,12 +8,17 @@ policzyć (implementacja, ocena findingów, needs-human).
 
 from __future__ import annotations
 
+import contextlib
 import hashlib
 import json
+import locale
 import os
 import re
+import shutil
 import subprocess
+import tempfile
 import unicodedata
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -23,7 +28,7 @@ import yaml
 
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
 from guides.host_profile import get_host_profile
-from guides.issue_stats import GhRun, IssueInfo, _gh_run
+from guides.issue_stats import SIZE_PREFIX, SIZES, GhRun, IssueInfo, _gh_run
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import (
     base_branch,
@@ -36,8 +41,6 @@ from guides.night_ctx import (
 from guides.resolver import PROFILE_REL_PATH, normalize_language
 from model_tiers import EXTERNAL_REVIEWERS, TIERS, effective_tier, parse_profile, parse_target_chains, resolve_chain
 
-SIZES = ("S", "M", "L")
-SIZE_PREFIX = "size: "
 # Rozmiar → tier implementacji i agenci review (#751, #775). Review dostaje każdy rozmiar, a model
 # agenta review to jego tier w `agents:` Profilu. Implementacja zostaje na tierze standard, bo słabszy
 # model robi więcej tur i więcej błędów.
@@ -65,6 +68,12 @@ PROTECTED_MODES = ("review", "human")
 MERGE_FIELDS = ("protected", "protected_mode")
 PROTECTED_REVIEW = "review-security"
 PROTECTED_REVIEW_TIER = "ultra"
+# Skrót wyjścia bramek (#786): ogon zielonej i linie bez treści w czerwonej (kropki postępu pytest
+# i unittest, testy zaliczone w trybie `-v`).
+GREEN_TAIL = 5
+PASS_NOISE = re.compile(
+    r"^(\S+\.py )?[.sx]+(\s*\[\s*\d+%\])?$|^\w+ \(.* \.\.\. ok$|^\S+::.*\sPASSED(\s+\[\s*\d+%\])?$|^\[gw\d+\] \[\s*\d+%\] PASSED "
+)
 BRANCH_TYPES = {
     "feature": "feat",
     "enhancement": "feat",
@@ -139,9 +148,8 @@ def size_of(issue: IssueInfo) -> tuple[str, str]:
         bez niej L przy ryzykownym tytule, ścieżce albo >4 kryteriach, S dla docs/chore/test/style
         z ≤2 kryteriami, reszta M.
     """
-    for label in issue.labels:
-        if label.startswith(SIZE_PREFIX) and label[len(SIZE_PREFIX) :] in SIZES:
-            return label[len(SIZE_PREFIX) :], "etykieta"
+    if issue.size_label:
+        return issue.size_label, "etykieta"
     kind = issue.issue_type
     criteria = issue.acceptance_criteria_count
     if kind == "security" or _RISKY_TITLE.search(issue.title) or _RISKY_PATH.search(issue.body) or criteria > 4:
@@ -1090,7 +1098,7 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
 
 # --- zlecenia delegacji (#799) --------------------------------------------------------
 
-BRIEF_ROLES = ("implement", "review", "resume", "fallback", "tick", "watchdog")
+BRIEF_ROLES = ("implement", "review", "resume", "fallback", "tick", "watchdog", "group")
 TICK_EVERY_MS = 3_600_000
 WATCHDOG_EVERY_MS = 1_800_000
 _CLAUDE_ALIAS = re.compile(r"^claude-(haiku|opus|sonnet|fable)\b")
@@ -1190,16 +1198,29 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
     }
 
 
+def _thread_group(state: dict[str, Any], ctx: Path) -> dict[str, Any]:
+    """Pola ``t3_thread_group`` runu (#826): id i nazwa wynikają ze stanu startu, więc są stałe po wznowieniu."""
+    seed = f"{state.get('ctx') or ctx}|{state['started']}"
+    return {
+        "action": "group",
+        "group": {
+            "id": str(uuid.uuid5(uuid.NAMESPACE_URL, seed)),
+            "name": " ".join(["issue-run", *(f"#{num}" for num in state["tickets"])]),
+            "icon": {"kind": "lucide", "name": "list-checks", "color": "blue"},
+        },
+    }
+
+
 def brief(
     ctx: Path, number: int | None, role: str, *, workspace: Path, goal: str | None = None, agent: str | None = None
 ) -> dict[str, Any]:
-    """Gotowe pola ``delegate_task`` / ``Agent`` / ``schedule_task`` dla kroku nocy (#799).
+    """Gotowe pola ``delegate_task`` / ``Agent`` / ``schedule_task`` / ``t3_thread_group`` dla kroku nocy (#799).
 
     Args:
         ctx: Katalog nocy.
-        number: Numer ticketu (``None`` dla ``tick`` i ``watchdog``).
+        number: Numer ticketu (``None`` dla ``tick``, ``watchdog`` i ``group``).
         role: ``implement``, ``review``, ``resume`` (nowa sesja po pauzie), ``fallback`` (sesja na
-            zapasie po ``kit-ai run limit``), ``tick`` albo ``watchdog``.
+            zapasie po ``kit-ai run limit``), ``tick``, ``watchdog`` albo ``group`` (grupa wątków runu).
         workspace: Repo aplikacji (język z Profilu).
         goal: Polecenia z tekstu celu dla tego ticketu.
         agent: Agent review z ``reviews`` ticketu (rola ``review``; bez niego tylko przy jednym agencie).
@@ -1208,7 +1229,8 @@ def brief(
         dict: Sesja ticketu: ``title``, ``clientRequestId``, ``isolation`` (``shared`` dla zapasu i
             wznowienia w znanym worktree ticketu, inaczej ``worktree``), ``target`` (``options`` jako
             obiekt), ``alias`` (model ``Agent`` poza T3) i ``task``; review z ``agent``, bez ``title``,
-            ``clientRequestId`` i ``isolation``; ``tick``/``watchdog``: pola ``schedule_task``.
+            ``clientRequestId`` i ``isolation``; ``tick``/``watchdog``: pola ``schedule_task``;
+            ``group``: pola ``t3_thread_group`` bez ``threadId``.
 
     Raises:
         ValueError: Nieznana rola, brak numeru, brak targetu, agent review, review albo zapas bez worktree,
@@ -1219,6 +1241,8 @@ def brief(
     state = read_state(ctx)
     if role in ("tick", "watchdog"):
         return _schedule(state, role, ctx)
+    if role == "group":
+        return _thread_group(state, ctx)
     if number is None:
         raise ValueError(f"rola {role}: podaj ticket #N")
     ticket = state["tickets"].get(str(number))
@@ -1607,13 +1631,66 @@ def gates_for(
     return result
 
 
+def condense_gate_output(text: str, *, ok: bool) -> str:
+    """Skróć wyjście bramki dla agenta; przy błędzie nie ucina żadnego komunikatu.
+
+    Args:
+        text: Połączone stdout i stderr komendy.
+        ok: Czy komenda zwróciła 0.
+
+    Returns:
+        str: Zielona: ostatnie ``GREEN_TAIL`` niepustych linii. Czerwona: całość bez linii postępu
+            i testów, które przeszły.
+    """
+    lines = [line.rstrip() for line in text.splitlines() if line.strip()]
+    if ok:
+        return "\n".join(lines[-GREEN_TAIL:])
+    return "\n".join(line for line in lines if not PASS_NOISE.search(line))
+
+
+def _run_condensed(command: str, workspace: Path, out: Callable[[str], None]) -> int:
+    """Uruchom komendę bez zmian, z wyjściem do pliku; wypisz skrót, a przy błędzie ścieżkę całości."""
+    # Plik zamiast potoku: proces w tle z odziedziczonym stdout nie zawiesza bramki.
+    fd, name = tempfile.mkstemp(prefix="kit-ai-gate-", suffix=".log")
+    log = Path(name)
+    with os.fdopen(fd, "wb") as stream:
+        proc = subprocess.run(
+            command, cwd=workspace, shell=True, check=False, stdout=stream, stderr=subprocess.STDOUT
+        )
+    raw = log.read_bytes()
+    try:
+        text = raw.decode("utf-8")
+    except UnicodeDecodeError:
+        # Windows: Python pisze do pliku w stronie kodowej systemu, nie w UTF-8.
+        text = raw.decode(locale.getpreferredencoding(False), errors="replace")
+    ok = proc.returncode == 0
+    if summary := condense_gate_output(text, ok=ok):
+        out(summary)
+    if ok:
+        with contextlib.suppress(OSError):
+            log.unlink()
+    else:
+        out(f"Pełne wyjście: {log}")
+    return proc.returncode
+
+
 def run_gates(workspace: Path, result: dict[str, Any], *, out: Callable[[str], None] = print) -> int:
-    """Uruchom dopasowane komendy po kolei; kod 1 przy pierwszym błędzie."""
+    """Uruchom dopasowane komendy po kolei; kod 1 przy pierwszym błędzie.
+
+    Z ``rtk`` w PATH (host, który skraca wyjście komend) wyjście bramki jest skrócone (#786).
+    Komenda nie idzie przez ``rtk test`` ani ``rtk pytest``: gubią nazwy testów, a na Windows
+    psują cudzysłowy, więc skrót robi kit.
+    """
+    condense = shutil.which("rtk") is not None
     for check in result["checks"]:
-        out(f"$ {check['command']}")
-        proc = subprocess.run(check["command"], cwd=workspace, shell=True, check=False)
-        if proc.returncode != 0:
-            out(f"BRAMKA CZERWONA (kod {proc.returncode}): {check['command']}")
+        command = check["command"]
+        out(f"$ {command}")
+        if condense:
+            code = _run_condensed(command, workspace, out)
+        else:
+            code = subprocess.run(command, cwd=workspace, shell=True, check=False).returncode
+        if code != 0:
+            out(f"BRAMKA CZERWONA (kod {code}): {command}")
             return 1
     out("Bramki zielone." if result["checks"] else "Brak bramek dla zmienionych ścieżek.")
     return 0

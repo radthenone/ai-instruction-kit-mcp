@@ -885,6 +885,24 @@ class TestApplyModels(unittest.TestCase):
             )
             self.assertEqual(night.read_text(encoding="utf-8"), before)
 
+    def test_claude_plugin_apply_touches_only_forked_skills(self) -> None:
+        profile = (
+            "targets:\n  claude:\n    light:\n      providerInstanceId: claudeAgent\n"
+            "      model: claude-haiku-5-5\n      options: [{ id: effort, value: low }]\n"
+            "    standard:\n      providerInstanceId: claudeAgent\n      model: claude-haiku-5-5\n"
+            "agents:\n  light: git-start,pr-stats\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            skills = {name: Path(tmp) / "skills" / name / "SKILL.md" for name in ("git-start", "pr-stats")}
+            for name, path in skills.items():
+                path.parent.mkdir(parents=True)
+                fork = "context: fork\n" if name == "pr-stats" else ""
+                path.write_text(f"---\nname: {name}\n{fork}---\n\ncontext: fork\n", encoding="utf-8")
+            apply_models("claude", profile, Path(tmp))
+            frontmatter = skills["pr-stats"].read_text(encoding="utf-8").split("---")[1]
+            self.assertIn("\nmodel: claude-haiku-5-5\neffort: low\n", frontmatter)
+            self.assertNotIn("model:", skills["git-start"].read_text(encoding="utf-8"))
+
     def test_claude_apply_without_effort_option_writes_only_model(self) -> None:
         profile = (
             "targets:\n  claude:\n    light:\n      providerInstanceId: claudeAgent\n"
