@@ -35,6 +35,7 @@ from guides.night_ctx import (
     render_night_ctx,
 )
 from guides.resolver import PROFILE_REL_PATH, normalize_language
+from guides.retro import default_projects_root, find_session_files, parse_session
 from model_tiers import EXTERNAL_REVIEWERS, TIERS, effective_tier, parse_profile, parse_target_chains, resolve_chain
 
 # Rozmiar → tier implementacji i agenci review (#751, #775). Review dostaje każdy rozmiar, a model
@@ -88,6 +89,8 @@ FAILURE_REASONS = {
     "unavailable": "niedostępny",
 }
 STATE_FILE = "state.json"
+# Claude Code ustawia id sesji w każdej komendzie Bash; inni klienci nie, wtedy koszt = n/d.
+SESSION_ENV = "CLAUDE_CODE_SESSION_ID"
 DEFAULT_HOURS = 8.0
 # Tick co 60 min: szturchnięcie po 1. oknie bez postępu, anulowanie po 2. (jak stary watchdog, #780).
 STUCK_TICKS = 1
@@ -784,6 +787,8 @@ def start_night(
                     f"równoległa noc → `ctx: <sufiks>`; zakończenie tamtej → "
                     f"`kit-ai run set --ctx {ctx} finished=now`; wznowienie → bez numerów"
                 )
+            if _add_session(state, os.environ.get(SESSION_ENV)):
+                write_state(ctx, state)
             return {"ctx": str(ctx), "resumed": True, "state": state}
     busy = {
         int(num): ctx.name
@@ -823,11 +828,27 @@ def start_night(
         "skipped": plan["skipped"],
         "tickets": tickets,
     }
+    _add_session(state, os.environ.get(SESSION_ENV))
     if bool(os.environ.get("T3CODE_THREAD_ID")) if lean is None else lean:
         state["lean"] = apply_lean_settings(workspace)
     (ctx / "context.md").write_text(header_fn(workspace) + "\n", encoding="utf-8", newline="\n")
     write_state(ctx, state)
     return {"ctx": str(ctx), "resumed": False, "state": state}
+
+
+def _sessions(record: dict[str, Any]) -> list[str]:
+    """Id sesji ticketu albo orkiestratora: lista z ``session+=`` albo tekst po przecinku z ``session=``."""
+    raw = record.get("session") or []
+    return [part.strip() for part in (raw.split(",") if isinstance(raw, str) else raw) if part.strip()]
+
+
+def _add_session(record: dict[str, Any], session: str | None) -> bool:
+    """Dopisz id sesji bez powtórek; ``True``, gdy lista się zmieniła."""
+    known = _sessions(record)
+    if not session or session in known:
+        return False
+    record["session"] = [*known, session]
+    return True
 
 
 def _coerce(key: str, raw: str, clock: Clock) -> Any:
@@ -841,7 +862,7 @@ def _coerce(key: str, raw: str, clock: Clock) -> Any:
 
 
 def set_fields(ctx: Path, number: int | None, pairs: list[str], *, clock: Clock = _now) -> dict[str, Any]:
-    """Ustaw pola ticketu (``#N``) albo nocy (bez numeru); ``rounds+=1`` zwiększa licznik.
+    """Ustaw pola ticketu (``#N``) albo nocy (bez numeru); ``rounds+=1`` zwiększa licznik, ``session+=<id>`` dopisuje sesję.
 
     Args:
         ctx: Katalog nocy.
@@ -871,6 +892,9 @@ def set_fields(ctx: Path, number: int | None, pairs: list[str], *, clock: Clock 
             raise ValueError(f"oczekiwano klucz=wartość, jest {pair!r}")
         if key.endswith("+"):
             key = key[:-1]
+            if key == "session":
+                _add_session(target, raw.strip())
+                continue
             target[key] = int(target.get(key) or 0) + int(raw or 1)
         else:
             target[key] = _coerce(key, raw.strip(), clock)
@@ -1347,9 +1371,119 @@ def _impl_model(ticket: dict[str, Any]) -> str:
     return str(model)
 
 
-def render_report(ctx: Path) -> str:
-    """ISSUE-RUN REPORT ze ``state.json`` i ``handoff-*.md``."""
+def _short(value: int) -> str:
+    if value >= 999_500:
+        return f"{value / 1_000_000:.1f}M"
+    return f"{value / 1000:.0f}k" if value >= 1000 else str(value)
+
+
+def _cost(files: list[Path]) -> str:
+    """Koszt z ``retro`` (ADR-0016): tury / cache_read / output / maks. kontekst / czas od pierwszego do ostatniego wpisu."""
+    parsed = parse_session(files, session_id=files[0].stem)
+    m = parsed.metrics
+    hours, minutes = divmod(round(parsed.duration_s / 60), 60)
+    span = f"{hours}h {minutes:02d}m" if hours else f"{minutes}m"
+    return f"{m.api_calls} / {_short(m.cache_read_sum)} / {_short(m.output_tokens)} / {_short(m.max_context)} / {span}"
+
+
+def _session_files(sessions: list[str], projects_root: Path) -> tuple[list[Path], list[str]]:
+    """Transkrypty sesji i id bez transkryptu (inny klient, inny host, id spoza formatu)."""
+    files: list[Path] = []
+    missing: list[str] = []
+    for session in sessions:
+        try:
+            found = find_session_files(projects_root, session)
+        except ValueError:
+            found = []
+        files += [path for path in found if path not in files]
+        if not found:
+            missing.append(session)
+    return files, missing
+
+
+def _cost_cell(files: list[Path], missing: list[str]) -> str:
+    gap = f"brak transkryptu {', '.join(missing)}" if missing else "brak `session`"
+    if not files:
+        return f"n/d — {gap}"
+    return _cost(files) + (f" ({gap})" if missing else "")
+
+
+def _night_costs(state: dict[str, Any], projects_root: Path) -> tuple[dict[str, str], list[str]]:
+    """Koszt per ticket i linie nagłówka: orkiestrator oraz suma nocy.
+
+    Poza T3 sesje ticketów to subagenci orkiestratora, więc ich pliki odejmujemy od jego kosztu,
+    a suma liczy każdy plik raz.
+
+    Args:
+        state: Stan nocy.
+        projects_root: Katalog transkryptów Claude Code.
+
+    Returns:
+        tuple: ``{numer: komórka}`` i linie nagłówka raportu.
+    """
+    own = _sessions(state)
+    cells: dict[str, str] = {}
+    ticket_files: list[Path] = []
+    gaps: list[str] = []
+    for num, ticket in state["tickets"].items():
+        # Subagent widzi w środowisku id rodzica: to nie jest koszt ticketu.
+        files, missing = _session_files([item for item in _sessions(ticket) if item not in own], projects_root)
+        cells[num] = _cost_cell(files, missing)
+        ticket_files += [path for path in files if path not in ticket_files]
+        if (missing or not files) and ticket.get("status") not in ("pending", "skipped"):
+            gaps.append(f"#{num}")
+    files, missing = _session_files(own, projects_root)
+    rest = [path for path in files if path not in ticket_files]
+    if missing or not rest:
+        gaps.insert(0, "orkiestrator")
+    everything = rest + ticket_files
+    total = _cost(everything) if everything else "n/d"
+    return cells, [
+        f"Koszt orkiestratora (tury / cache_read / output / kontekst / czas): {_cost_cell(rest, missing)}",
+        f"Suma nocy (orkiestrator + tickety): {total}" + (f" · niepełna, brak: {', '.join(gaps)}" if gaps else ""),
+    ]
+
+
+_DEFERRED_HEADING = re.compile(r"(#+)\s*Odroczone\b", re.IGNORECASE)
+
+
+def _split_deferred(text: str) -> tuple[str, str]:
+    """Rozdziel handoff na fakty dla następców i treść sekcji ``Odroczone`` (do nagłówka tego samego poziomu).
+
+    Args:
+        text: Treść ``handoff-<N>.md``.
+
+    Returns:
+        tuple: ``(fakty, odroczone)``; ``odroczone`` puste, gdy brak sekcji albo jej treść to „brak”.
+    """
+    facts: list[str] = []
+    deferred: list[str] = []
+    level = 0
+    for line in text.splitlines():
+        start = _DEFERRED_HEADING.match(line)
+        heading = re.match(r"(#+)\s", line)
+        if start:
+            level = len(start.group(1))
+            continue
+        if level and heading and len(heading.group(1)) <= level:
+            level = 0
+        (deferred if level else facts).append(line)
+    body = "\n".join(deferred).strip()
+    return "\n".join(facts).strip(), "" if body.strip("-* .").lower() == "brak" else body
+
+
+def render_report(ctx: Path, *, projects_root: Path | None = None) -> str:
+    """ISSUE-RUN REPORT ze ``state.json``, ``handoff-*.md`` i kosztu sesji z ``retro``.
+
+    Args:
+        ctx: Katalog nocy.
+        projects_root: Katalog transkryptów Claude Code (testy).
+
+    Returns:
+        str: Markdown raportu.
+    """
     state = read_state(ctx)
+    costs, cost_lines = _night_costs(state, projects_root or default_projects_root())
     plan = state["plan"]
     end = state.get("finished") or "w toku"
     lines = [
@@ -1358,15 +1492,16 @@ def render_report(ctx: Path) -> str:
         f"Start: {state['started']} · Koniec: {end} · Sufit: {state.get('deadline') or 'brak'}"
         + f" · Pauzy: {state.get('pauses') or 0}/{state.get('max_pauses', DEFAULT_MAX_PAUSES)}"
         + (f" · Halt: {state['halt']}" if state.get("halt") else ""),
+        *cost_lines,
         f"Katalog: `{ctx}`",
         *([] if state.get("tick") else ["Wznowienie: ręczne (poza T3 brak ticku i watchdoga) — `issue-run` bez numerów"]),
         "",
-        "| # | Rozmiar | Stan | PR | Implementacja | Review | Rundy | Uwagi |",
-        "| --- | --- | --- | --- | --- | --- | --- | --- |",
+        "| # | Rozmiar | Stan | PR | Implementacja | Review | Rundy | Koszt (tury / cache_read / output / kontekst / czas) | Uwagi |",
+        "| --- | --- | --- | --- | --- | --- | --- | --- | --- |",
     ]
     for num, ticket in state["tickets"].items():
         lines.append(
-            "| #{num} | {size} ({src}) | {status} | {pr} | {impl} | {rev} | {rounds} | {note} |".format(
+            "| #{num} | {size} ({src}) | {status} | {pr} | {impl} | {rev} | {rounds} | {cost} | {note} |".format(
                 num=num,
                 size=ticket.get("size"),
                 src=ticket.get("size_source"),
@@ -1378,6 +1513,7 @@ def render_report(ctx: Path) -> str:
                     or "bez review"
                 ),
                 rounds=_cell(ticket.get("rounds")),
+                cost=_cell(costs[num]),
                 note=_cell(
                     "; ".join(
                         part
@@ -1404,12 +1540,21 @@ def render_report(ctx: Path) -> str:
     if state.get("skipped"):
         lines += ["", "### Pominięte", ""]
         lines += [f"- #{item['number']} {item['title']} — {item['reason']}" for item in state["skipped"]]
-    handoffs = sorted(ctx.glob("handoff-*.md"))
+    handoffs = [
+        (path.stem.removeprefix("handoff-"), *_split_deferred(path.read_text(encoding="utf-8")))
+        for path in sorted(ctx.glob("handoff-*.md"))
+    ]
+    lines += ["", "## Odroczone", ""]
+    for num, _, deferred in handoffs:
+        if deferred:
+            lines += [f"### #{num}", deferred, ""]
+    if not any(deferred for _, _, deferred in handoffs):
+        lines.append("brak")
     lines += ["", "## Przekazania", ""]
     if not handoffs:
         lines.append("brak")
-    for path in handoffs:
-        lines += [f"### #{path.stem.removeprefix('handoff-')}", path.read_text(encoding="utf-8").strip(), ""]
+    for num, facts, _ in handoffs:
+        lines += [f"### #{num}", facts, ""]
     return "\n".join(lines).rstrip() + "\n"
 
 

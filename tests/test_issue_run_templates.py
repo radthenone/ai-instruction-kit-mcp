@@ -60,6 +60,14 @@ class IssueRunTemplatesTest(unittest.TestCase):
         self.assertIn("Nie zakładasz issue z findingów review", text)
         self.assertIn("issue-run-ticket", _read(AGENTS / "issue-run-ticket.md"))
 
+    def test_cards_pass_session_and_deferred_to_report(self) -> None:
+        orchestrator = _read(AGENTS / "issue-run.md")
+        self.assertIn("`session+=<id>`", orchestrator)
+        self.assertIn("`## Odroczone`", orchestrator)
+        handback = _read(AGENTS / "issue-run-ticket.md").split("## Hand-back")[1]
+        self.assertIn("$CLAUDE_CODE_SESSION_ID", handback)
+        self.assertIn("needs-local", handback)
+
     def test_ticket_session_runs_gates_before_push(self) -> None:
         text = _read(AGENTS / "issue-run-ticket.md")
         self.assertLess(text.index("kit-ai gates --run"), text.index("git push -u origin"))

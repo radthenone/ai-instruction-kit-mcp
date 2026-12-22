@@ -120,6 +120,7 @@ class ParsedSession:
     signals: list[Signal] = field(default_factory=list)
     metrics: SessionMetrics = field(default_factory=SessionMetrics)
     attempts: int | None = None
+    duration_s: float = 0.0
 
 
 @dataclass
@@ -131,6 +132,8 @@ class _Scan:
     seen_message_ids: set[str] = field(default_factory=set)
     signals: list[Signal] = field(default_factory=list)
     metrics: SessionMetrics = field(default_factory=SessionMetrics)
+    first: datetime | None = None
+    last: datetime | None = None
 
 
 @dataclass
@@ -156,6 +159,7 @@ def parse_session(paths: list[Path], session_id: str) -> ParsedSession:
         branch=scan.branch,
         signals=scan.signals,
         metrics=scan.metrics,
+        duration_s=(scan.last - scan.first).total_seconds() if scan.first and scan.last else 0.0,
     )
 
 
@@ -181,6 +185,7 @@ def _scan_file(path: Path, scan: _Scan, *, session_id: str = "") -> None:
     agent_id = path.stem if path.stem != session_id else "main"
     state = _FileState()
     for record in _read_records(path):
+        _count_time(record, scan)
         if not scan.branch and isinstance(record.get("gitBranch"), str) and record["gitBranch"]:
             scan.branch = record["gitBranch"]
         if record.get("isApiErrorMessage") is True:
@@ -222,6 +227,17 @@ def _scan_file(path: Path, scan: _Scan, *, session_id: str = "") -> None:
 def _content(record: dict) -> Any:
     message = record.get("message")
     return message.get("content") if isinstance(message, dict) else None
+
+
+def _count_time(record: dict, scan: _Scan) -> None:
+    try:
+        stamp = datetime.fromisoformat(str(record.get("timestamp")))
+    except ValueError:
+        return
+    if stamp.tzinfo is None:
+        stamp = stamp.replace(tzinfo=timezone.utc)
+    scan.first = min(scan.first or stamp, stamp)
+    scan.last = max(scan.last or stamp, stamp)
 
 
 def _count_usage(message: dict, scan: _Scan) -> None:
@@ -640,12 +656,12 @@ def kit_sha(workspace: Path) -> str:
 
 
 def find_session_files(projects_root: Path, session_id: str) -> list[Path]:
-    """Plik JSONL sesji i pliki jej subagentów; pusta lista, gdy sesji nie ma."""
+    """Plik JSONL sesji i pliki jej subagentów albo sam plik subagenta (id z ``Agent``); pusta lista, gdy brak."""
     if not SESSION_ID.fullmatch(session_id):
         raise ValueError(f"nieprawidłowy identyfikator sesji: {session_id!r}")
     matches = sorted(projects_root.glob(f"*/{session_id}.jsonl"), key=_mtime, reverse=True)
     if not matches:
-        return []
+        return sorted(projects_root.glob(f"*/*/subagents/agent-{session_id.removeprefix('agent-')}.jsonl"))[:1]
     return [matches[0], *_subagent_files(matches[0].parent, session_id)]
 
 
