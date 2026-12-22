@@ -21,6 +21,7 @@ codegen: orval
 #   web: frontend/web/
 #   mobile: frontend/mobile/
 #   design-tokens: frontend/packages/tokens/       # paczka tokenów, bez wartości domyślnej
+#   design-guide: docs/design/style.md             # przewodnik stylu w `AGENTS.md` (gdy jest .ai/design.json)
 #   routes-web: frontend/web/app/                  # pliki route'ów, bez wartości domyślnej
 #   routes-mobile: frontend/mobile/app/            # pliki route'ów, bez wartości domyślnej
 #   api-generated: frontend/web/src/api/generated/ # domyślnie src/api/generated/ pod `web`

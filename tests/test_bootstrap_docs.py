@@ -266,6 +266,48 @@ class TestAgentsBriefBlock(_BootstrapTestCase, unittest.TestCase):
             self.assertNotIn("po polsku", rules)
 
 
+class TestAgentsDesignSection(_BootstrapTestCase, unittest.TestCase):
+    """Sekcja „Wygląd (UI)” w ``AGENTS.md`` tylko przy ``.ai/design.json`` (#749)."""
+
+    HEADING = "## Wygląd (UI)"
+
+    def test_section_follows_design_json_and_design_guide_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            agents = workspace / "AGENTS.md"
+            template = (KIT_ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+
+            def reload() -> str:
+                run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+                text = agents.read_text(encoding="utf-8")
+                self.assertNotIn("tier:design", text)
+                self.assertNotIn("{{path:", text)
+                self.assertTrue(is_pristine(text, template, "agents"))
+                return text
+
+            self.assertNotIn(self.HEADING, reload())
+
+            design = workspace / ".ai" / "design.json"
+            design.write_text("{}\n", encoding="utf-8")
+            text = reload()
+            self.assertIn(self.HEADING, text)
+            self.assertIn("`docs/design/style.md`", text)
+            self.assertIn("`docs/design/<N>.md`", text)
+            self.assertIn("`needs-human`", text)
+
+            profile = workspace / ".ai" / "project.profile.yaml"
+            profile.write_text(
+                profile.read_text(encoding="utf-8") + "\npaths:\n  design-guide: docs/ui/guide.md\n",
+                encoding="utf-8",
+            )
+            text = reload()
+            self.assertIn("`docs/ui/guide.md`", text)
+            self.assertNotIn("docs/design/style.md", text)
+
+            design.unlink()
+            self.assertNotIn(self.HEADING, reload())
+
+
 class TestBugbotTestPolicy(_BootstrapTestCase, unittest.TestCase):
     """Reguła BugBota blokująca nieangielskie nazwy testów w zbootstrapowanym repo (#163)."""
 

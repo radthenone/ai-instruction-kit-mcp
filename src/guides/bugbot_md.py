@@ -36,12 +36,14 @@ HISTORY_LIMIT = 50
 _GIT_TIMEOUT_SECONDS = 20
 
 # Zestawy Tierów, dla których renderujemy szablon przy porównaniach. Szablon kita
-# ma dziś dokładnie `backend` i `client`; nadmiarowy zestaw nic nie psuje.
+# ma dziś dokładnie `backend` i `client`; nadmiarowy zestaw nic nie psuje. `design` to
+# sekcja `AGENTS.md` dla projektów z `.ai/design.json` (#749), a nie Tier Profilu.
 TIER_SETS: tuple[frozenset[str], ...] = (
     frozenset(),
     frozenset({"backend"}),
     frozenset({"client"}),
     frozenset({"backend", "client"}),
+    frozenset({"design"}),
 )
 
 # Sekcje kita spoza szablonu, które sync odkłada na bok (blok → nagłówek sekcji).

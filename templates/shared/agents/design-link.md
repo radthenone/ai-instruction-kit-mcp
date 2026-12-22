@@ -62,4 +62,4 @@ Jeden przebieg: artefakty → karta → `.ai/design.json` → linki zwrotne (oso
 
 ## Hand-back
 
-Stan (zapisane / pominięte / zatrzymane); branch; zmienione pliki; liczba ekranów; pary assetów (liczba); podpięte specy (liczba); karta zaakceptowana (tak / nie); linki zwrotne (zapisane / pominięte; README pominięte przy `editing: code`).
+Stan (zapisane / pominięte / zatrzymane); branch; zmienione pliki; liczba ekranów; pary assetów (liczba); podpięte specy (liczba); karta zaakceptowana (tak / nie); linki zwrotne (zapisane / pominięte; README pominięte przy `editing: code`). Po pierwszym zapisie `.ai/design.json` podaj następny krok: `kit-ai reload` dopisze do `AGENTS.md` sekcję „Wygląd (UI)”.
