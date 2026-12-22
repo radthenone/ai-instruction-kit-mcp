@@ -76,6 +76,11 @@ class IssueRunTemplatesTest(unittest.TestCase):
             self.assertIn(needle, card)
         self.assertNotIn("Wiadomość ticku wznawia", card)
 
+    def test_t3_card_groups_run_threads(self) -> None:
+        card = _read(CARDS / "t3.md")
+        for needle in ("--role group", "`t3_thread_group`", "threadId: <childThreadId>", "bez `ungroup`", "bez needs-human"):
+            self.assertIn(needle, card)
+
     def test_night_run_is_alias(self) -> None:
         text = _read(AGENTS / "night-run.md")
         self.assertIn("@KIT_CMD_PREFIX@issue-run", text)
