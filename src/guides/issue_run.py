@@ -14,6 +14,7 @@ import os
 import re
 import subprocess
 import unicodedata
+import uuid
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -1087,7 +1088,7 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
 
 # --- zlecenia delegacji (#799) --------------------------------------------------------
 
-BRIEF_ROLES = ("implement", "review", "resume", "fallback", "tick", "watchdog")
+BRIEF_ROLES = ("implement", "review", "resume", "fallback", "tick", "watchdog", "group")
 TICK_EVERY_MS = 3_600_000
 WATCHDOG_EVERY_MS = 1_800_000
 _CLAUDE_ALIAS = re.compile(r"^claude-(haiku|opus|sonnet|fable)\b")
@@ -1187,16 +1188,29 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
     }
 
 
+def _thread_group(state: dict[str, Any], ctx: Path) -> dict[str, Any]:
+    """Pola ``t3_thread_group`` runu (#826): id i nazwa wynikają ze stanu startu, więc są stałe po wznowieniu."""
+    seed = f"{state.get('ctx') or ctx}|{state['started']}"
+    return {
+        "action": "group",
+        "group": {
+            "id": str(uuid.uuid5(uuid.NAMESPACE_URL, seed)),
+            "name": " ".join(["issue-run", *(f"#{num}" for num in state["tickets"])]),
+            "icon": {"kind": "lucide", "name": "list-checks", "color": "blue"},
+        },
+    }
+
+
 def brief(
     ctx: Path, number: int | None, role: str, *, workspace: Path, goal: str | None = None, agent: str | None = None
 ) -> dict[str, Any]:
-    """Gotowe pola ``delegate_task`` / ``Agent`` / ``schedule_task`` dla kroku nocy (#799).
+    """Gotowe pola ``delegate_task`` / ``Agent`` / ``schedule_task`` / ``t3_thread_group`` dla kroku nocy (#799).
 
     Args:
         ctx: Katalog nocy.
-        number: Numer ticketu (``None`` dla ``tick`` i ``watchdog``).
+        number: Numer ticketu (``None`` dla ``tick``, ``watchdog`` i ``group``).
         role: ``implement``, ``review``, ``resume`` (nowa sesja po pauzie), ``fallback`` (sesja na
-            zapasie po ``kit-ai run limit``), ``tick`` albo ``watchdog``.
+            zapasie po ``kit-ai run limit``), ``tick``, ``watchdog`` albo ``group`` (grupa wątków runu).
         workspace: Repo aplikacji (język z Profilu).
         goal: Polecenia z tekstu celu dla tego ticketu.
         agent: Agent review z ``reviews`` ticketu (rola ``review``; bez niego tylko przy jednym agencie).
@@ -1205,7 +1219,8 @@ def brief(
         dict: Sesja ticketu: ``title``, ``clientRequestId``, ``isolation`` (``shared`` dla zapasu i
             wznowienia w znanym worktree ticketu, inaczej ``worktree``), ``target`` (``options`` jako
             obiekt), ``alias`` (model ``Agent`` poza T3) i ``task``; review z ``agent``, bez ``title``,
-            ``clientRequestId`` i ``isolation``; ``tick``/``watchdog``: pola ``schedule_task``.
+            ``clientRequestId`` i ``isolation``; ``tick``/``watchdog``: pola ``schedule_task``;
+            ``group``: pola ``t3_thread_group`` bez ``threadId``.
 
     Raises:
         ValueError: Nieznana rola, brak numeru, brak targetu, agent review, review albo zapas bez worktree,
@@ -1216,6 +1231,8 @@ def brief(
     state = read_state(ctx)
     if role in ("tick", "watchdog"):
         return _schedule(state, role, ctx)
+    if role == "group":
+        return _thread_group(state, ctx)
     if number is None:
         raise ValueError(f"rola {role}: podaj ticket #N")
     ticket = state["tickets"].get(str(number))
