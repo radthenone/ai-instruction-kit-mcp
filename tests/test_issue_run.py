@@ -120,6 +120,22 @@ class SizeTest(unittest.TestCase):
         body = "## Kryterium ukończenia\n" + "\n".join(f"- k{i}" for i in range(5))
         self.assertEqual(night.size_of(IssueInfo(2, "Add list", ["type: feature"], body)), ("L", "heurystyka"))
 
+    def test_heuristic_large_for_protected_path_from_profile(self) -> None:
+        protected = ["backend/src/apps/accounts/**"]
+        cases = {
+            "Zmiana w `backend/src/apps/accounts/x.py`.": "L",
+            "Katalog backend/src/apps/accounts/, reszta bez zmian.": "L",
+            "Patrz [plik](./backend/src/apps/accounts/x.py:12).": "L",
+            "Zmiana w `frontend/web/src/components/auth/Login.tsx`.": "M",
+        }
+        for body, size in cases.items():
+            issue = IssueInfo(1, "Add field", ["type: feature"], body)
+            self.assertEqual(night.size_of(issue, protected), (size, "heurystyka"), body)
+
+    def test_heuristic_uses_default_protected_without_merge_block(self) -> None:
+        issue = IssueInfo(1, "Add field", ["type: feature"], "Plik app/migrations/0001.py.")
+        self.assertEqual(night.size_of(issue, night.merge_policy({})[0]), ("L", "heurystyka"))
+
     def test_heuristic_small_for_docs_and_medium_default(self) -> None:
         self.assertEqual(night.size_of(IssueInfo(1, "Fix typo", ["type: docs"])), ("S", "heurystyka"))
         self.assertEqual(night.size_of(IssueInfo(2, "Add filter", ["type: feature"])), ("M", "heurystyka"))
@@ -399,6 +415,16 @@ class StateTest(NightTestCase):
         after = json.loads(local.read_text(encoding="utf-8"))
         self.assertIs(after["disableClaudeAiConnectors"], False)
         self.assertEqual(after["deniedMcpServers"], [{"serverName": "wmux"}])
+
+    def test_lean_revert_restores_other_plugins_when_one_changed_during_night(self) -> None:
+        local = self._lean_files()
+        ctx = Path(self.start(lean=True)["ctx"])
+        data = json.loads(local.read_text(encoding="utf-8"))
+        data["enabledPlugins"]["nowy@market"] = True  # użytkownik dodał w nocy: zostaje
+        local.write_text(json.dumps(data), encoding="utf-8")
+        night.set_fields(ctx, None, ["finished=now"])
+        after = json.loads(local.read_text(encoding="utf-8"))
+        self.assertEqual(after["enabledPlugins"], {"moj@market": True, "nowy@market": True})
 
     def test_lean_set_skipped_outside_t3_and_on_broken_local_settings(self) -> None:
         local = self._lean_files()

@@ -46,7 +46,7 @@ Etykieta `size:` (nadaje ją `create-task`) wybiera zestaw agentów review. Revi
 
 Model agenta review to jego klasa w bloku `agents:` Profilu ([modele agentów](../konfiguracja/modele-agentow.md)), więc plan daje każdemu agentowi osobny `ref` = `<klient>.<klasa agenta>`. Domyślnie `review-bugbot` i `review-edge` są na `standard`, a `/open-code-review-delegate` i `review-security` na `heavy`. Agent spoza `agents:` (np. skill zewnętrzny) jedzie na `heavy`. Orkiestrator deleguje każdego agenta osobno: `kit-ai run brief … --role review --agent <agent>`, a porażka jednego przesuwa tylko jego łańcuch (`kit-ai run limit … --role review --agent <agent>`).
 
-Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule albo ścieżkach, albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Etykieta `size:` spoza S/M/L trafia do `warnings` planu, a rozmiar liczy heurystyka. Mapowanie zmienia blok `sizes:` w Profilu (pola `implement`, `review` i `reviews`; `review: <tier>` nadpisuje klasę wszystkich agentów review rozmiaru):
+Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule, ścieżka chroniona w body (`merge.protected`, bez bloku `merge:` lista domyślna — niżej) albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Etykieta `size:` spoza S/M/L trafia do `warnings` planu, a rozmiar liczy heurystyka. Mapowanie zmienia blok `sizes:` w Profilu (pola `implement`, `review` i `reviews`; `review: <tier>` nadpisuje klasę wszystkich agentów review rozmiaru):
 
 ```yaml
 sizes:
@@ -135,16 +135,19 @@ Transport opisuje karta `.ai/issue-run-t3.md` (instalowana przy `t3code` w `inte
 - watchdog = osobne `schedule_task` co 30 min, bez wiązania z wątkiem i ze świeżą sesją. Czyta stan wątku orkiestratora i po Stop albo błędzie wysyła „wznów noc”, bo tick związany z przerwanym wątkiem go nie budzi. Po 3 kolejnych wznowieniach noc dostaje halt;
 - przed merge świeży odczyt head (`--match-head-commit`), bo T3 odrzuca merge po przesunięciu head.
 
-### Chudy zestaw MCP nocy
+### Chudy zestaw MCP i pluginów nocy
 
 Każda sesja nocy startowała z pełnym zestawem serwerów MCP i pluginów użytkownika (około 80K tokenów kontekstu od drugiego wywołania modelu, #737). Kit instaluje plik `.claude/issue-run-settings.json` z zestawem nocy:
 
 - `deniedMcpServers`: `mikrus`, `wmux`, `headroom` i `claude-artifacts`, których noc nie używa, oraz `context7` i `github` na poziomie użytkownika. Te dwa noc ma też jako pluginy (`context7@claude-plugins-official`, `github@claude-plugins-official`), a na VPS wyłącznie jako pluginy, więc zostaje wariant pluginu i każdy serwer ładuje się raz;
-- `disableClaudeAiConnectors: true`: bez konektorów claude.ai (np. Claude Docs).
+- `disableClaudeAiConnectors: true`: bez konektorów claude.ai (np. Claude Docs);
+- `enabledPlugins` z wartością `false`: pluginy, których procedura nie woła. `caveman` i `ponytail` wstrzykują przy starcie każdej sesji własny styl odpowiedzi i kodu, a `frontend-design`, `skill-creator`, `code-simplifier`, `claude-md-management`, `code-review` i `playwright` dokładają skille, agentów albo serwer MCP. Review robią agenci `review-*` kita, a e2e uruchamia runner z repo albo CI.
+
+`superpowers` zostaje, bo procedura korzysta z jego skilli (TDD, debugowanie). Jego hooka `SessionStart` nie da się pominąć osobno: `disableAllHooks` wyłącza też guardy kita. Wyłączenie dotyczy tylko sesji nocy, pluginy zostają zainstalowane, a ustawienia użytkownika w `~/.claude/settings.json` się nie zmieniają. Jeśli Twój projekt potrzebuje któregoś z tych pluginów w nocy, włącz go po `kit-ai run start` w `.claude/settings.local.json` głównego checkoutu (stamtąd trafia do nowych worktree).
 
 Lista zakazanych, a nie dozwolonych: `allowedMcpServers` blokuje też serwery pluginów, a ich nazw (`plugin:…`) nie da się wpisać na listę. Serwery, których używa procedura (`kit-ai-mcp`, `t3-code`, `codegraph`), ładują się bez zmian. Plik jest kopią kita: `kit-ai reload` nadpisuje ręczne zmiany.
 
-`kit-ai run start` uruchomiony w T3 (zmienna `T3CODE_THREAD_ID`) dopisuje ten zestaw do `.claude/settings.local.json` w checkoucie orkiestratora i w głównym checkoucie repo. Z głównego checkoutu T3 kopiuje ten plik do każdego nowego worktree, a każda tura i delegacja w T3 to nowy proces Claude Code. Dlatego zestaw obejmuje sesje ticketu, review i kolejne tury orkiestratora, choć ścieżki worktree są za każdym razem inne. `kit-ai run set --ctx <CTX> finished=now` przywraca klucze sprzed nocy. Klucz, który zmieniłeś w trakcie nocy, zostaje bez zmian.
+`kit-ai run start` uruchomiony w T3 (zmienna `T3CODE_THREAD_ID`) dopisuje ten zestaw do `.claude/settings.local.json` w checkoucie orkiestratora i w głównym checkoucie repo. Z głównego checkoutu T3 kopiuje ten plik do każdego nowego worktree, a każda tura i delegacja w T3 to nowy proces Claude Code. Dlatego zestaw obejmuje sesje ticketu, review i kolejne tury orkiestratora, choć ścieżki worktree są za każdym razem inne. `kit-ai run set --ctx <CTX> finished=now` przywraca klucze sprzed nocy. Klucz, który zmieniłeś w trakcie nocy, zostaje bez zmian. W `enabledPlugins` dotyczy to każdego pluginu osobno.
 
 Skutki uboczne:
 
