@@ -23,7 +23,7 @@ lumen/
 └── .github/workflows/        # CI
 ```
 
-Decyzje architektoniczne zapisujesz jako [ADR](../koncepcja/decyzje-adr.md) w `docs/adr/`. Kit zakłada, że ścieżki z sekcji `## Ścieżki` w [overlayu](../konfiguracja/overlay.md) istnieją w repo. Krok 4 to sprawdza.
+Decyzje architektoniczne zapisujesz jako [ADR](../koncepcja/decyzje-adr.md) w `docs/adr/`. Kit zakłada, że ścieżki z `paths:` w [Profilu](../konfiguracja/profil.md#sciezki-projektu) istnieją w repo. `kit-ai doctor` to sprawdza.
 
 ## 1. Instalacja kita w repo
 
@@ -82,43 +82,42 @@ backend: django
 web: react
 mobile: expo
 codegen: orval
+paths:
+  backend: backend/
+  web: frontend/web/
+  mobile: frontend/mobile/
+  design-tokens: frontend/packages/tokens/
 ```
 
-**Co się dzieje:** serwer MCP czyta Profil z repo i na jego podstawie wybiera moduły instrukcji, które dostaje agent. Każdy [Tier](../konfiguracja/tiery-i-stacki.md) (`backend`, `web`, `mobile`) ma jeden stack albo nic. `language: pl` ustawia język odpowiedzi agenta.
+**Co się dzieje:** serwer MCP czyta Profil z repo i na jego podstawie wybiera moduły instrukcji, które dostaje agent. Każdy [Tier](../konfiguracja/tiery-i-stacki.md) (`backend`, `web`, `mobile`) ma jeden stack albo nic. `language: pl` ustawia język odpowiedzi agenta. `paths:` mówi, gdzie leży kod każdego Tieru. Klucz `design-tokens` wskazuje paczkę tokenów, która w kodzie jest jedynym źródłem tokenów (zob. [Claude Design](../design/przeglad.md)). Po wywiadzie mogą pojawić się też klucze `routes-web` i `routes-mobile`. `kit-ai doctor` ostrzega, jeśli ścieżka nie istnieje w repo.
 
-**Co to jest i czemu tak:** Profil to pełny zestaw wyborów projektu: język, klienci i stacki w Tierach. Jest jedyną konfiguracją projektu, bo tak zdecydowano w [decyzjach ADR](../koncepcja/decyzje-adr.md) (ADR 0007). Agent i człowiek czytają wtedy to samo.
+**Co to jest i czemu tak:** Profil to pełny zestaw wyborów projektu: język, klienci, stacki w Tierach i ścieżki. Jest jedyną konfiguracją projektu, bo tak zdecydowano w [decyzjach ADR](../koncepcja/decyzje-adr.md) (ADR 0007). Agent i człowiek czytają wtedy to samo.
 
 **Dlaczego tak:** jeden plik opisuje wybory, więc agent i zespół pracują na tych samych założeniach, a stacku nie trzeba zgadywać.
 
-**Czemu nie inaczej:** ścieżki i komendy wpisane do Profilu wymieszałyby wybory z faktami tego repo. Trafiają do [overlayu](../konfiguracja/overlay.md) w kroku 4.
+**Czemu nie inaczej:** porty i komendy testów wpisane do Profilu wymieszałyby dane, które czyta kit, z faktami pisanymi prozą. Trafiają do [overlayu](../konfiguracja/overlay.md) w kroku 4.
 
 **Więcej:** [Profil projektu](../konfiguracja/profil.md), [Tiery i stacki](../konfiguracja/tiery-i-stacki.md).
 
 ## 4. Overlay: `.ai/project.md`
 
-**Co robisz:** poprawiasz sekcje `## Ścieżki` i `## Komendy` na prawdziwe ścieżki i komendy Lumen:
+**Co robisz:** poprawiasz sekcję `## Komendy` na prawdziwe komendy Lumen:
 
 ```markdown title=".ai/project.md"
 # Overlay projektu
 
 base: dev
 
-## Ścieżki
-- backend: backend/
-- web: frontend/web/
-- mobile: frontend/mobile/
-- design-tokens: frontend/packages/tokens/
-
 ## Komendy
 - test-fast backend: `uv run pytest <ścieżki>`
 - test-fast web: `pnpm --dir frontend/web test -- <ścieżki>`
 ```
 
-**Co się dzieje:** agent czyta overlay przez `get_overlay` przed pierwszą edycją. Po pierwszym zapisie kit go nie nadpisuje. `kit-ai doctor` ostrzega, jeśli ścieżka z `## Ścieżki` nie istnieje w repo. Po wywiadzie mogą pojawić się też klucze `routes-web` i `routes-mobile`. Tego przykładu nie rozpisujemy.
+**Co się dzieje:** agent czyta overlay przez `get_overlay` przed pierwszą edycją. Po pierwszym zapisie kit go nie nadpisuje.
 
-**Co to jest i czemu tak:** overlay zawiera fakty tylko tego repo: ścieżki, porty, nazwy zadań i komendy testów. Ścieżka `design-tokens` wskazuje paczkę tokenów, która w kodzie jest jedynym źródłem tokenów (zob. [Claude Design](../design/przeglad.md)).
+**Co to jest i czemu tak:** overlay zawiera fakty tylko tego repo: porty, nazwy zadań i komendy testów.
 
-**Dlaczego tak:** agent nie zgaduje, gdzie leży kod ani jak uruchomić testy. Czyta to z pliku, który leży w repo obok kodu.
+**Dlaczego tak:** agent nie zgaduje, jak uruchomić testy. Czyta to z pliku, który leży w repo obok kodu.
 
 **Czemu nie inaczej:** ścieżki wpisane w ogólnym przewodniku albo w pamięci agenta nie zmieniają się razem z repo. Overlay zmienia się razem z kodem, bo leży w tym samym repo.
 
