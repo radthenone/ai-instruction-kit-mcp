@@ -353,9 +353,10 @@ class DoctorReport:
 
         Od #269 także przestarzała treść ``AGENTS.md``: reload odświeża część kitową,
         a tryb C przenosi własne linie do bloku ``project:agents``. Ręczna zmiana Kit Copy
-        (#613) tryb C nie naprawia, więc nie liczy się do autostartu.
+        (#613) i nieaktualnego Stampu (#822) tryb C nie naprawia, więc nie liczą się do autostartu.
         """
-        return tuple(finding for finding in self.warnings if finding.kind != "kit-copy-drift")
+        skipped = {"kit-copy-drift", "kit-stamp-stale"}
+        return tuple(finding for finding in self.warnings if finding.kind not in skipped)
 
     @property
     def infos(self) -> tuple[Finding, ...]:
@@ -1235,8 +1236,10 @@ def _check_ponytail(
 
 
 def _kit_copy_findings(workspace: Path) -> list[Finding]:
-    """Ręczna zmiana Kit Copy: bieżący hash różni się od Bootstrap Stamp (#613).
+    """Ręczna zmiana Kit Copy: bieżący hash różni się od Bootstrap Stamp i od ``HEAD`` (#613).
 
+    Pliki zgodne z ``HEAD``, a niezgodne ze Stampem, przyszły z commitem (np. reload zrobiony
+    w innym worktree), więc dają razem jedno ostrzeżenie o nieaktualnym Stampie (#822).
     Bez stampu, bez pola ``copies`` albo z nieczytelnym JSON-em nie ma zgłoszeń — stan
     nieznany nie blokuje (ADR-0020). Plik nieobecny albo objęty ``.gitignore`` pomijamy.
 
@@ -1244,7 +1247,8 @@ def _kit_copy_findings(workspace: Path) -> list[Finding]:
         workspace: Root repo aplikacji.
 
     Returns:
-        list[Finding]: Jedno ostrzeżenie na zmienioną Kit Copy, posortowane po ścieżce.
+        list[Finding]: Najwyżej jedno ostrzeżenie o Stampie, potem po jednym na zmienioną
+            Kit Copy, posortowane po ścieżce.
     """
     try:
         stamp = json.loads((workspace / STAMP_REL_PATH).read_text(encoding="utf-8"))
@@ -1254,10 +1258,22 @@ def _kit_copy_findings(workspace: Path) -> list[Finding]:
     if not isinstance(copies, dict) or not copies:
         return []
     current = kit_copies.current_hashes(workspace, sorted(copies))
+    changed = [rel for rel in sorted(copies) if rel in current and current[rel] != copies[rel]]
+    committed = kit_copies.head_hashes(workspace, changed)
+    edited = [rel for rel in changed if committed.get(rel) != current[rel]]
     findings = []
-    for rel, recorded in sorted(copies.items()):
-        if rel not in current or current[rel] == recorded:
-            continue
+    if stale := len(changed) - len(edited):
+        findings.append(
+            Finding(
+                "warning",
+                STAMP_REL_PATH,
+                None,
+                f"Bootstrap Stamp nieaktualny — Kit Copy zgodne z HEAD, ale nie ze stampem: {stale}; "
+                "uruchom `kit-ai reload`",
+                "kit-stamp-stale",
+            )
+        )
+    for rel in edited:
         if rel in PROJECT_BLOCKS:
             hint = f"własne reguły trzymaj w bloku project:{PROJECT_BLOCKS[rel]}"
         else:
