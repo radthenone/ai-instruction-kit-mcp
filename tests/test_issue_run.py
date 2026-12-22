@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import sys
 import tempfile
 import unittest
 import uuid
@@ -1052,10 +1053,68 @@ class GatesTest(unittest.TestCase):
     def test_run_gates_stops_at_first_failure(self) -> None:
         result = {"checks": [{"command": "exit 3", "files": []}, {"command": "exit 0", "files": []}]}
         lines: list[str] = []
-        with mock.patch("guides.issue_run.subprocess.run", return_value=mock.Mock(returncode=3)) as run:
+        with (
+            mock.patch("guides.issue_run.shutil.which", return_value=None),
+            mock.patch("guides.issue_run.subprocess.run", return_value=mock.Mock(returncode=3)) as run,
+        ):
             self.assertEqual(night.run_gates(Path("."), result, out=lines.append), 1)
+        # Bez rtk w PATH komenda idzie jak dotąd: wyjście wprost na terminal (#786).
+        run.assert_called_once_with("exit 3", cwd=Path("."), shell=True, check=False)
         self.assertEqual(run.call_count, 1)
         self.assertIn("BRAMKA CZERWONA", lines[-1])
+
+    def _run_real_gate(self, body: str) -> tuple[int, str]:
+        """Bramka z prawdziwym `unittest` i cudzysłowami w komendzie, na hoście z rtk."""
+        lines: list[str] = []
+        with tempfile.TemporaryDirectory() as tmp:
+            Path(tmp, "test_gate_case.py").write_text(body, encoding="utf-8")
+            # Wiodące `cd .`: cmd.exe zdejmuje skrajne cudzysłowy, gdy linia się nimi zaczyna.
+            command = f'cd . && "{sys.executable}" -m unittest discover -v -s . -p "test_gate_case.py"'
+            with mock.patch("guides.issue_run.shutil.which", return_value="rtk"):
+                code = night.run_gates(Path(tmp), {"checks": [{"command": command, "files": []}]}, out=lines.append)
+        return code, "\n".join(lines)
+
+    def test_red_gate_keeps_failures_and_code_with_rtk(self) -> None:
+        code, output = self._run_real_gate(
+            "import unittest\n\n\nclass Case(unittest.TestCase):\n"
+            "    def test_fine(self): pass\n"
+            "    def test_first_red(self): self.fail('żółty komunikat')\n"
+            "    def test_second_red(self): raise RuntimeError('boom')\n"
+        )
+        log = Path(output.split("Pełne wyjście: ")[1].splitlines()[0])
+        self.addCleanup(log.unlink)
+        self.assertEqual(code, 1)
+        for expected in ("FAIL: test_first_red", "ERROR: test_second_red", "żółty komunikat", "boom", "(kod 1)"):
+            self.assertIn(expected, output)
+        self.assertNotIn("test_fine", output)
+        self.assertIn(b"test_fine", log.read_bytes())
+
+    def test_green_gate_prints_only_tail_with_rtk(self) -> None:
+        tests = "".join(f"    def test_n{i}(self): pass\n" for i in range(30))
+        code, output = self._run_real_gate(f"import unittest\n\n\nclass Case(unittest.TestCase):\n{tests}")
+        self.assertEqual(code, 0)
+        self.assertIn("Ran 30 tests", output)
+        self.assertIn("Bramki zielone.", output)
+        self.assertLessEqual(len(output.splitlines()), night.GREEN_TAIL + 2)
+        self.assertNotIn("Pełne wyjście", output)
+
+    def test_condensed_red_drops_only_passing_noise(self) -> None:
+        kept = [
+            "....F..s [ 50%]",
+            "u.py .F. [ 90%]",
+            "t.py::test_c FAILED [ 30%]",
+            "E   assert 'x PASSED y'",
+            "E   waiting ... ok",
+            "ERROR t.py::test_d - fixture",
+        ]
+        noise = [
+            "........ [100%]",
+            "t.py ..s [ 66%]",
+            "test_a (t.C.test_a) ... ok",
+            "t.py::test_a PASSED [ 10%]",
+            "[gw0] [ 20%] PASSED t.py::test_b",
+        ]
+        self.assertEqual(night.condense_gate_output("\n".join([*noise, *kept]), ok=False).splitlines(), kept)
 
 
 class ProtectedReviewTest(NightTestCase):
