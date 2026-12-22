@@ -46,7 +46,7 @@ Etykieta `size:` (nadaje ją `create-task`) wybiera zestaw agentów review. Revi
 
 Model agenta review to jego klasa w bloku `agents:` Profilu ([modele agentów](../konfiguracja/modele-agentow.md)), więc plan daje każdemu agentowi osobny `ref` = `<klient>.<klasa agenta>`. Domyślnie `review-bugbot` i `review-edge` są na `standard`, a `/open-code-review-delegate` i `review-security` na `heavy`. Agent spoza `agents:` (np. skill zewnętrzny) jedzie na `heavy`. Orkiestrator deleguje każdego agenta osobno: `kit-ai run brief … --role review --agent <agent>`, a porażka jednego przesuwa tylko jego łańcuch (`kit-ai run limit … --role review --agent <agent>`).
 
-Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule albo ścieżkach, albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Etykieta `size:` spoza S/M/L trafia do `warnings` planu, a rozmiar liczy heurystyka. Mapowanie zmienia blok `sizes:` w Profilu (pola `implement`, `review` i `reviews`; `review: <tier>` nadpisuje klasę wszystkich agentów review rozmiaru):
+Bez etykiety: auth/ACL/płatności/migracje/bezpieczeństwo w tytule, ścieżka chroniona w body (`merge.protected`, bez bloku `merge:` lista domyślna — niżej) albo >4 kryteria → `L`; docs/chore/test/style z ≤2 kryteriami → `S`; reszta `M`. Etykieta `size:` spoza S/M/L trafia do `warnings` planu, a rozmiar liczy heurystyka. Mapowanie zmienia blok `sizes:` w Profilu (pola `implement`, `review` i `reviews`; `review: <tier>` nadpisuje klasę wszystkich agentów review rozmiaru):
 
 ```yaml
 sizes:
