@@ -159,10 +159,11 @@ Poza T3 (Claude Code CLI, Codex) nie ma ticku ani watchdoga. Przerwaną noc wzna
 
 1. **Branch.** `/kit-ai:git-start #150`
 2. **Kod.** `/implement` albo `/tdd` — test-first, commit po każdym zielonym kroku.
-3. **Bramki.** `kit-ai gates --run`
-4. **Commit.** `/kit-ai:git-commit`
-5. **Review.** `/kit-ai:review-bugbot` (dla `size: S` możesz pominąć)
-6. **PR.** `/kit-ai:git-end`
-7. **Merge.** po zielonym CI: `gh pr merge <PR> --merge`
+3. **Commit.** `/kit-ai:git-commit`
+4. **Review.** `/kit-ai:review-bugbot` (dla `size: S` możesz pominąć)
+5. **PR.** `/kit-ai:git-end`: przed pushem sam uruchamia bramki (`kit-ai gates --run`); czerwona zatrzymuje push.
+6. **Merge.** po zielonym CI: `gh pr merge <PR> --merge`
+
+Samo `kit-ai gates` (bez `--run`) warto uruchomić w terminalu, gdy chcesz wcześniej zobaczyć, które bramki obejmą zmianę i czy przejdzie auto-merge.
 
 Cały proces od pomysłu, w jednej wiadomości do wątku T3: [Proces od issue do merge](proces-od-issue-do-merge.md). Równolegle za dnia: [`wave-run`](wave-run.md).
