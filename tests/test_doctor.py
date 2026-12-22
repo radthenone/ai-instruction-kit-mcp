@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from guides import cli, server
+from guides import cli, kit_copies, server
 from guides.bugbot_md import MAX_MIGRATED_LINES, read_template_history
 from guides.bugbot_md import render as render_bugbot
 from guides.doctor import run_doctor
@@ -1449,6 +1449,123 @@ class TestMcpStatus(unittest.TestCase):
 
             self.assertIn("Kit status", out)
             self.assertIn("doctor: OSTRZEŻENIE BUGBOT.md:1", out)
+
+
+class TestStaleBootstrapStamp(unittest.TestCase):
+    """Stary Stamp to jedno ostrzeżenie; ręczna zmiana Kit Copy zostaje przy pliku (#822)."""
+
+    FIRST = ".claude/hooks/first.mjs"
+    SECOND = ".claude/hooks/zażółć plik.mjs"
+    AGENTS = "AGENTS.md"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        self.workspace = _workspace(tmp.name)
+        for rel in (self.FIRST, self.SECOND):
+            _write(self.workspace / rel, "// nowa wersja\n")
+        _write(self.workspace / self.AGENTS, _rules_block("stara reguła", "agents"))
+        old = kit_copies.copy_hash("// stara wersja\n".encode())
+        _write(
+            self.workspace / kit_copies.STAMP_REL,
+            json.dumps({"copies": dict.fromkeys((self.FIRST, self.SECOND, self.AGENTS), old)}),
+        )
+
+    def _commit(self) -> None:
+        # Repo o poziom wyżej niż workspace: ścieżki HEAD muszą być względem workspace.
+        for args in (
+            ("init", "-q"),
+            ("add", "."),
+            ("-c", "user.email=t@test.local", "-c", "user.name=t", "commit", "-q", "-m", "init"),
+        ):
+            self._git(*args)
+
+    def _git(self, *args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            check=True,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+        )
+
+    def _found(self, kind: str) -> list:
+        return [finding for finding in _report(self.workspace).findings if finding.kind == kind]
+
+    def test_copies_matching_head_give_single_stamp_warning(self) -> None:
+        self._commit()
+
+        stale = self._found("kit-stamp-stale")
+
+        self.assertEqual([finding.file for finding in stale], [kit_copies.STAMP_REL])
+        self.assertEqual(stale[0].severity, "warning")
+        self.assertIn("kit-ai reload", stale[0].message)
+        self.assertEqual(self._found("kit-copy-drift"), [])
+        self.assertNotIn(stale[0], _report(self.workspace).fixable)
+
+    def test_committed_edit_names_file_and_warns_about_overwrite(self) -> None:
+        """Aktualny Stamp i ręczna zmiana w commicie: nazwa pliku i ryzyko reloadu (ADR-0020)."""
+        rels = (self.FIRST, self.SECOND, self.AGENTS)
+        fresh = kit_copies.current_hashes(self.workspace, rels)
+        _write(self.workspace / kit_copies.STAMP_REL, json.dumps({"copies": fresh}))
+        self._commit()
+        self.assertEqual(self._found("kit-stamp-stale"), [])
+        _write(self.workspace / self.FIRST, "// ręczna zmiana\n")
+        self._commit()
+
+        [stale] = self._found("kit-stamp-stale")
+
+        self.assertIn(self.FIRST, stale.message)
+        self.assertNotIn(self.SECOND, stale.message)
+        self.assertIn("reload ją nadpisze", stale.message)
+        self.assertIn("git diff", stale.message)
+
+    def test_long_list_of_stale_copies_is_shortened(self) -> None:
+        rels = [f".claude/hooks/h{number}.mjs" for number in range(7)]
+        for rel in rels:
+            _write(self.workspace / rel, "// nowa wersja\n")
+        _write(
+            self.workspace / kit_copies.STAMP_REL, json.dumps({"copies": dict.fromkeys(rels, "x")})
+        )
+        self._commit()
+
+        [stale] = self._found("kit-stamp-stale")
+
+        self.assertIn(f"{rels[4]} i 2 więcej", stale.message)
+        self.assertNotIn(rels[5], stale.message)
+
+    def test_uncommitted_edit_is_reported_next_to_stale_stamp(self) -> None:
+        self._commit()
+        _write(self.workspace / self.SECOND, "// ręczna zmiana\n")
+
+        self.assertEqual([f.file for f in self._found("kit-copy-drift")], [self.SECOND])
+        self.assertEqual(len(self._found("kit-stamp-stale")), 1)
+
+    def test_staged_edit_is_reported(self) -> None:
+        self._commit()
+        _write(self.workspace / self.FIRST, "// ręczna zmiana\n")
+        self._git("add", ".")
+
+        self.assertEqual([f.file for f in self._found("kit-copy-drift")], [self.FIRST])
+
+    def test_project_block_and_crlf_edits_are_not_manual_changes(self) -> None:
+        self._commit()
+        text = _rules_block("nowa reguła", "agents").replace("\n", "\r\n")
+        (self.workspace / self.AGENTS).write_bytes(text.encode())
+
+        self.assertEqual(self._found("kit-copy-drift"), [])
+
+    def test_file_absent_from_head_is_reported(self) -> None:
+        self._commit()
+        self._git("rm", "-q", "--cached", "--", f"workspace/{self.FIRST}")
+        self._git("-c", "user.email=t@test.local", "-c", "user.name=t", "commit", "-q", "-m", "rm")
+
+        self.assertEqual([f.file for f in self._found("kit-copy-drift")], [self.FIRST])
+
+    def test_without_git_every_changed_copy_is_reported(self) -> None:
+        with mock.patch.object(kit_copies.subprocess, "run", side_effect=OSError):
+            self.assertEqual(len(self._found("kit-copy-drift")), 3)
+            self.assertEqual(self._found("kit-stamp-stale"), [])
 
 
 if __name__ == "__main__":
