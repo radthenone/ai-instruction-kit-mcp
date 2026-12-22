@@ -43,6 +43,8 @@ doctor: INFO .ai/project.md — katalog `packages/ui/` z workspace'u nie jest op
 | `missing-command` | ostrzeżenie | komenda `/nazwa` bez agenta, komendy ani skilla |
 | `invalid-gates-config` | ostrzeżenie | błędny blok `merge:` albo `gates:` w Profilu (komunikat z nazwą klucza) |
 | `deprecated-overlay-gates` | ostrzeżenie | overlay ma przestarzałą sekcję `## Bramki po ścieżkach`. Przenieś reguły do `gates:` w Profilu |
+| `kit-copy-drift` | ostrzeżenie | plik kita różni się od stampu `.ai/.kit-bootstrap.json` i od `HEAD`, czyli ma ręczną zmianę. Następny reload ją nadpisze |
+| `kit-stamp-stale` | ostrzeżenie | pliki kita są zgodne z `HEAD`, ale nie ze stampem, np. po reloadzie w innym worktree. Uruchom `kit-ai reload` i sprawdź `git diff`: reload nadpisze też ręczną zmianę, która trafiła do commita |
 | `undescribed-package` | info | pakiet workspace'u bez opisu w `.ai/project.md` |
 | `invalid-clients` | info | nieprawidłowe `clients:` w Profilu |
 | `path-candidates` | info | tylko z `--verbose`: ścieżka pasuje do kilku miejsc |
