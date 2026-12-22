@@ -446,7 +446,6 @@ NIGHT_RUN_NEEDLES = (
 NIGHT_RUN_MANUAL_CHAIN = (
     "/kit-ai:git-start",
     "/implement",
-    "kit-ai gates --run",
     "/kit-ai:git-commit",
     "/kit-ai:review-bugbot",
     "/kit-ai:git-end",

@@ -64,6 +64,13 @@ class IssueRunTemplatesTest(unittest.TestCase):
         text = _read(AGENTS / "issue-run-ticket.md")
         self.assertLess(text.index("kit-ai gates --run"), text.index("git push -u origin"))
 
+    def test_git_end_runs_gates_before_push(self) -> None:
+        text = _read(AGENTS / "git-end.md")
+        algorithm = text[text.index("## Algorytm"):]
+        self.assertLess(algorithm.index("kit-ai gates --run"), algorithm.index("git push -u origin"))
+        self.assertIn("Czerwona bramka → STOP przed pushem", algorithm)
+        self.assertIn("Brak bramek dla zmienionych ścieżek", algorithm)
+
     def test_ticket_session_lists_all_labels_and_flags_deps_drift(self) -> None:
         text = _read(AGENTS / "issue-run-ticket.md")
         self.assertIn("gh label list --limit 200", text)
