@@ -51,12 +51,13 @@ z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch ti
    karta T3 zastępuje transport (delegacja, PR, merge, tick); kroki procedury zostają. Bez T3 — sekcja
    „Poza T3”.
 2. `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] [--pauses <N>] --client <klient sesji> [--impl …] [--review …]`.
-   Wynik JSON: `ctx` (katalog nocy), `resumed`, `state` (baza, host, tickety w kolejności, `skipped`).
+   T3, `kit-ai host` = `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
+   Wynik JSON: `ctx`, `resumed`, `state`.
    - `resumed: true` → wznawiasz: tickety o stanie innym niż `merged`/`needs-human`/`skipped` kończysz
      od ich stanu (`working`, `review`, `fixing`, `pr`); `paused` czeka na `resume #N` z ticku.
    - Ticket z `implement.error` albo `reviews[].error` (brak targetu w Profilu, nieznany ref) → needs-human
      tego ticketu z tym powodem, noc idzie dalej. Numer `#N` z nadpisania spoza listy → błąd startu.
-   - `state.plan.warnings` (np. etykieta `size:` spoza S/M/L) → do raportu.
+   - `state.plan.warnings` (np. zły `size:`) → do raportu.
    - Brak ticketów → raport (sekcja Koniec) i stop.
 3. **Baza zielona:** `gh run list --branch <BASE> --limit 1 --json conclusion,headSha`. Run na
    `origin/<BASE>` czerwony → halt (koniec nocy z powodem). Run z innego commita albo brak CI → idziesz dalej.
@@ -86,7 +87,7 @@ Jeden ticket naraz: następna sesja dopiero, gdy poprzedni jest `merged` albo `n
    Obserwacja CI: T3 karta §4; poza T3 sesja ticketu. Czerwone CI → log do sesji ticketu (`rounds+=1`),
    maks. 2 rundy CI; potem needs-human.
 5. **Merge** po zielonym CI (T3 karta §4a), bramki:
-   - `kit-ai gates --base <BASE> --ctx <CTX> --ticket N --format json` w worktree ticketu: `auto_merge: false` →
+   - `kit-ai gates --base <BASE> --ctx <CTX> --ticket N --format json` w worktree (T3 §4a): `auto_merge: false` →
      „brak review” → krok 3, inaczej needs-human (`protected_mode: human`), bez merge.
    - Wiersz Spec `niespełnione` → needs-human, bez merge.
    - Karty `.ai/integration-*.md` z sekcją „Bramka merge” → stosujesz ją przed merge.
@@ -145,4 +146,4 @@ Wszystkie tickety zakończone, sufit albo pauzy (`kit-ai run tick` / `kit-ai run
 1. W T3 usuń tick i watchdog nocy (karta §4b).
 2. `kit-ai run set --ctx <CTX> finished=now` (przy halt także `halt="<powód>"`).
 3. Opcjonalnie `kit-ai retro scan --since <data>` → linia raportu, bez issue.
-4. Ostatnia wiadomość: wynik `kit-ai run report --ctx <CTX>` bez zmian (pod `/goal` raport musi paść w rozmowie).
+4. Ostatnia wiadomość: wynik `kit-ai run report --ctx <CTX>` bez zmian (`/goal` wymaga go w rozmowie).

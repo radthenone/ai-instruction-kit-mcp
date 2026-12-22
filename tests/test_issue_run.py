@@ -210,6 +210,16 @@ class PlanTest(NightTestCase):
         self.assertEqual(ticket["protected_review"]["ref"], "claude.ultra")
         self.assertEqual(self.plan(gh, [1], impl="claude.ultra")["tickets"][0]["implement"]["ref"], "claude.ultra")
 
+    def test_local_env_takes_needs_local_on_vps(self) -> None:
+        gh = FakeGh([_issue(1, labels=["needs-local"]), _issue(2)])
+        without = self.plan(gh, [1, 2], host="vps")
+        self.assertEqual([(s["number"], s["reason"]) for s in without["skipped"]], [(1, "needs-local")])
+        plan = self.plan(gh, [1, 2], host="vps", local_env="env-1")
+        self.assertEqual(plan["skipped"], [])
+        self.assertEqual([t.get("env") for t in plan["tickets"]], ["env-1", None])
+        local = self.plan(gh, [1, 2], host="local", local_env="env-1")
+        self.assertTrue(all("env" not in t for t in local["tickets"]))
+
     def test_size_label_outside_s_m_l_warns_in_plan(self) -> None:
         plan = self.plan(FakeGh([_issue(1, labels=["size: XL"]), _issue(2, labels=["size: M"])]), [1, 2])
         self.assertEqual(plan["tickets"][0]["size_source"], "heurystyka")
@@ -642,6 +652,21 @@ class StateTest(NightTestCase):
             report,
         )
 
+    def test_cli_plan_and_start_pass_local_env(self) -> None:
+        from contextlib import redirect_stdout
+        from io import StringIO
+
+        from guides import cli
+
+        for command, target in (("plan", "build_plan"), ("start", "start_night")):
+            with (
+                self.subTest(command),
+                mock.patch.object(cli, target, return_value={}) as called,
+                redirect_stdout(StringIO()),
+            ):
+                cli.main(["run", command, "#1", "--path", str(self.ws), "--host", "vps", "--local-env", "env-1"])
+                self.assertEqual(called.call_args.kwargs["local_env"], "env-1")
+
     def test_cli_impl_and_review_repeat_per_ticket(self) -> None:
         from contextlib import redirect_stdout
         from io import StringIO
@@ -851,6 +876,39 @@ class BriefTest(NightTestCase):
         self.assertIn("Review: brak — sam sprawdzasz Spec", task)
         self.assertIn(f"Handoffy blokujących: {self.ctx / 'handoff-7.md'}, {self.ctx / 'handoff-9.md'}", task)
         self.assertIn("Polecenia z celu: #1 pomiń PDF", task)
+
+    def test_remote_ticket_goes_to_local_environment(self) -> None:
+        state = night.read_state(self.ctx)
+        state["tickets"]["2"] |= {"env": "env-1", "blocked_by": [1, 7], "status": "working", "worktree": "/remote/2"}
+        night.write_state(self.ctx, state)
+        (self.ctx / "handoff-1.md").write_text("- model Order\n", encoding="utf-8")
+        out = self.brief(2, "implement")
+        self.assertEqual(out["target"]["environmentId"], "env-1")
+        self.assertIn("Host wykonania: local (env-1). Pierwszy krok: `kit-ai host`", out["task"])
+        self.assertIn("#1:\n- model Order\n#7:\nbrak pliku", out["task"])
+        self.assertNotIn(str(self.ctx), out["task"])
+        self.assertRegex(out["task"], r"git switch -c \S+ origin/dev")
+        self.assertNotIn("git switch -c", self.brief(2, "resume")["task"])
+        self.assertEqual(self.brief(2, "resume")["target"]["environmentId"], "env-1")
+        self.assertEqual(self.brief(2, "review", agent="review-edge")["target"]["environmentId"], "env-1")
+        self.assertNotIn("environmentId", self.brief(1, "implement")["target"])
+        self.assertIn("`env` (#2)", self.brief(None, "tick")["prompt"])
+        self.assertIn("host wykonania: local (env-1)", night.render_report(self.ctx))
+
+    def test_tick_reads_remote_progress_from_state(self) -> None:
+        state = night.read_state(self.ctx)
+        state["tickets"]["2"] |= {"env": "env-1", "status": "working", "worktree": "/remote/2"}
+        night.write_state(self.ctx, state)
+
+        def tick() -> list[str]:
+            return night.tick(
+                self.ctx, clock=lambda: datetime(2026, 12, 20, 23, 0, tzinfo=UTC), fp=lambda _: self.fail("odcisk zdalnej ścieżki")
+            )
+
+        self.assertEqual(tick(), ["ok"])
+        self.assertEqual(tick(), ["stuck #2 (k=1)"])
+        night.set_fields(self.ctx, 2, ["progress=item-9"])
+        self.assertEqual(tick(), ["ok"])
 
     def test_fallback_and_resume_suffixes_follow_limit_state(self) -> None:
         with self.assertRaisesRegex(ValueError, "kit-ai run limit"):

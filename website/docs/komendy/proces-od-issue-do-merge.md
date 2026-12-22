@@ -47,7 +47,7 @@ Przed oddaniem listy agentowi sprawdzasz, co faktycznie wykona:
 kit-ai run plan #150 #151 #152
 ```
 
-Wynik pokazuje bazę, kolejność po `blocked_by`, rozmiar każdego issue (z etykiety albo z heurystyki), model implementacji i review. Pokazuje też pominięcia z powodem: `needs-local` na VPS, brak speca designu, tokeny czekające na otwarte issue, ticket z innej nocy. Plan niczego nie zapisuje. Zły rozmiar poprawiasz etykietą `size:`, a brakujące kryteria uzupełniasz w issue.
+Wynik pokazuje bazę, kolejność po `blocked_by`, rozmiar każdego issue (z etykiety albo z heurystyki), model implementacji i review. Pokazuje też pominięcia z powodem: `needs-local` na VPS (bez `--local-env`), brak speca designu, tokeny czekające na otwarte issue, ticket z innej nocy. Plan niczego nie zapisuje. Zły rozmiar poprawiasz etykietą `size:`, a brakujące kryteria uzupełniasz w issue.
 
 ## 2. Tworzenie issue
 
