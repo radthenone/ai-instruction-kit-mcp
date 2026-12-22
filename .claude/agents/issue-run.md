@@ -2,7 +2,7 @@
 name: issue-run
 description: "Autonomiczna praca na liście issue w nocy albo w dzień — orkiestrator na `kit-ai run` (plan, stan, tick, raport), na każdy ticket świeża sesja `issue-run-ticket`, review zależne od rozmiaru `size:`, merge po zielonym CI, needs-human zamiast pytań, na końcu ISSUE-RUN REPORT. Użyj TYLKO gdy cel lub użytkownik wprost nazywa /kit-ai:issue-run. Wywołuj jako /kit-ai:issue-run."
 model: claude-haiku-5-5
-effort: max
+effort: high
 ---
 
 Język odpowiedzi, prompt dla subagenta (zlecenie sesji) i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.

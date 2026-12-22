@@ -34,7 +34,7 @@ from guides.night_ctx import (
     render_night_ctx,
 )
 from guides.resolver import PROFILE_REL_PATH, normalize_language
-from model_tiers import EXTERNAL_REVIEWERS, TIERS, parse_profile, parse_target_chains, resolve_chain
+from model_tiers import EXTERNAL_REVIEWERS, TIERS, effective_tier, parse_profile, parse_target_chains, resolve_chain
 
 SIZES = ("S", "M", "L")
 SIZE_PREFIX = "size: "
@@ -64,7 +64,7 @@ DEFAULT_PROTECTED = (
 PROTECTED_MODES = ("review", "human")
 MERGE_FIELDS = ("protected", "protected_mode")
 PROTECTED_REVIEW = "review-security"
-PROTECTED_REVIEW_TIER = "heavy"
+PROTECTED_REVIEW_TIER = "ultra"
 BRANCH_TYPES = {
     "feature": "feat",
     "enhancement": "feat",
@@ -159,6 +159,7 @@ def size_routing(profile: dict[str, Any]) -> dict[str, dict[str, Any]]:
 
     Returns:
         dict: ``{rozmiar: {"implement": tier, "reviews": [agent, …]}}``; ``reviews: none`` albo ``[]`` = bez review.
+            Klucz ``review`` (tier wszystkich agentów review rozmiaru) tylko, gdy ustawia go Profil.
 
     Raises:
         ValueError: Nieznany rozmiar, pole albo tier w bloku ``sizes:`` (komunikat z nazwą klucza).
@@ -171,12 +172,12 @@ def size_routing(profile: dict[str, Any]) -> dict[str, dict[str, Any]]:
         if str(size) not in SIZES:
             raise ValueError(f"sizes.{size}: nieznany rozmiar (S, M, L)")
         if not isinstance(fields, dict):
-            raise ValueError(f"sizes.{size}: oczekiwano mapy z polami implement i reviews")
+            raise ValueError(f"sizes.{size}: oczekiwano mapy z polami implement, review i reviews")
         for key, raw in fields.items():
-            if key == "implement":
+            if key in ("implement", "review"):
                 if str(raw).strip() not in TIERS:
-                    raise ValueError(f"sizes.{size}.implement: nieznany tier {raw!r} (light, standard, heavy)")
-                routing[str(size)]["implement"] = str(raw).strip()
+                    raise ValueError(f"sizes.{size}.{key}: nieznany tier {raw!r} ({', '.join(TIERS)})")
+                routing[str(size)][key] = str(raw).strip()
             elif key == "reviews":
                 names = [] if raw in (None, False) or str(raw).strip().lower() == "none" else raw
                 names = names.split(",") if isinstance(names, str) else names
@@ -184,7 +185,7 @@ def size_routing(profile: dict[str, Any]) -> dict[str, dict[str, Any]]:
                     raise ValueError(f"sizes.{size}.reviews: oczekiwano listy agentów albo none, jest {raw!r}")
                 routing[str(size)]["reviews"] = [str(name).strip() for name in names if str(name).strip()]
             else:
-                raise ValueError(f"sizes.{size}.{key}: nieznane pole (implement, reviews)")
+                raise ValueError(f"sizes.{size}.{key}: nieznane pole (implement, review, reviews)")
     return routing
 
 
@@ -193,13 +194,16 @@ def _target(chains: dict[str, dict[str, list[dict]]], ref: str | None) -> dict[s
     if ref is None:
         return None
     client, _, tier = ref.partition(".")
-    entries = chains.get(client, {}).get(tier) or []
+    tiers = chains.get(client, {})
+    tier = effective_tier(tiers, tier)
+    ref = f"{client}.{tier}"
+    entries = tiers.get(tier) or []
     if not entries:
         return {"ref": ref, "error": f"brak targets.{client}.{tier} w Profilu"}
     return {"ref": ref, "target": entries[0], "fallback": entries[1:]}
 
 
-_REF = re.compile(r"[a-z]+\.(?:light|standard|heavy)")
+_REF = re.compile(rf"[a-z]+\.(?:{'|'.join(TIERS)})")
 _EXPLICIT = re.compile(r"([a-z]+):([^@\s]+)(?:@(\S+))?")
 
 
@@ -256,8 +260,10 @@ def _resolve(
     explicit = _EXPLICIT.fullmatch(value)
     if explicit:
         name, model, effort = explicit.groups()
-        ref = f"{name}.{tier or 'standard'}"
-        tail = chains.get(name, {}).get(tier or "standard") or []
+        tiers = chains.get(name, {})
+        tier = effective_tier(tiers, tier or "standard")
+        ref = f"{name}.{tier}"
+        tail = tiers.get(tier) or []
         if not tail:
             return {"ref": value, "source": source, "error": f"brak targets.{ref} w Profilu (zapas jawnego modelu)"}
         entry: dict[str, Any] = {"target": ref, "model": model}
@@ -400,7 +406,7 @@ def build_plan(
 
     Returns:
         dict: Plan gotowy do JSON; ``implement`` i każdy wpis ``reviews`` (``{agent, ref, source, target,
-            fallback}``, ref z tieru agenta w ``agents:``, spoza bloku ``heavy``) mają ``source``;
+            fallback}``, ref z ``sizes.X.review`` albo tieru agenta w ``agents:``, spoza bloku ``heavy``) mają ``source``;
             ``warnings`` z etykietami ``size:`` spoza S/M/L.
 
     Raises:
@@ -451,7 +457,20 @@ def build_plan(
         implement = _resolve(chains, value, tiers["implement"], client, origin, "implement")
         value, origin = picked["review"]
         reviews = [
-            {"agent": agent, **(_resolve(chains, value, agent_tier.get(agent, REVIEW_TIER_DEFAULT), client, origin, "review") or {})}
+            {
+                "agent": agent,
+                **(
+                    _resolve(
+                        chains,
+                        value,
+                        tiers.get("review") or agent_tier.get(agent, REVIEW_TIER_DEFAULT),
+                        client,
+                        origin,
+                        "review",
+                    )
+                    or {}
+                ),
+            }
             for agent in ([] if value == "none" else tiers["reviews"])
         ]
         ticket = {
@@ -465,7 +484,7 @@ def build_plan(
             "blocked_by": sorted(num for num in blockers[issue.number] if num in listed),
         }
         if protected_mode == "review":
-            # Ścieżki chronione w diffie dokładają review-security zawsze na heavy, także przy `--review` (#776).
+            # Ścieżki chronione w diffie dokładają review-security zawsze na ultra (bez wpisu: heavy), także przy `--review` (#776).
             ticket["protected_review"] = {
                 "agent": PROTECTED_REVIEW,
                 **(_resolve(chains, None, PROTECTED_REVIEW_TIER, client, "profil", "review") or {}),
@@ -1133,7 +1152,7 @@ def _current_target(ticket: dict[str, Any], entry: dict[str, Any], counter: str)
 
 
 def _alias(model: str) -> str | None:
-    """Alias modelu dla ``Agent`` w Claude Code poza T3 (``claude-opus-5-5`` → ``opus``)."""
+    """Alias modelu dla ``Agent`` w Claude Code poza T3 (``claude-opus-5-6`` → ``opus``)."""
     match = _CLAUDE_ALIAS.match(model)
     return match.group(1) if match else None
 
@@ -1615,7 +1634,7 @@ def render_gates(result: dict[str, Any]) -> str:
         lines.append(f"Auto-merge: NIE — {result['auto_merge_reason']}{human}")
     elif result.get("required_reviews"):
         reviews = ", ".join(result["required_reviews"])
-        lines.append(f"Auto-merge: tak, po {reviews} ({PROTECTED_REVIEW_TIER}) i Spec bez `niespełnione`")
+        lines.append(f"Auto-merge: tak, po {reviews} ({PROTECTED_REVIEW_TIER}, bez wpisu heavy) i Spec bez `niespełnione`")
     else:
         lines.append("Auto-merge: tak")
     return "\n".join(lines)

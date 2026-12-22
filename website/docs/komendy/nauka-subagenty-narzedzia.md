@@ -91,7 +91,7 @@ Z `#N` przed nadpisaniem dotyczy ono tylko ticketu N. Składnia jest wspólna dl
 
 ```text
 /kit-ai:issue-run #150 #151 implementacja: target antigravity.light #151 review: target claude.heavy
-/kit-ai:wave-run #150 #151 #150 implementacja: target claude:claude-opus-5-5@medium
+/kit-ai:wave-run #150 #151 #150 implementacja: target claude:claude-opus-5-6@medium
 ```
 
 Szczegóły trybów: [`issue-run`](issue-run.md) i [`wave-run`](wave-run.md).

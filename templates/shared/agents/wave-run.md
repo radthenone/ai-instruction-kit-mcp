@@ -19,7 +19,7 @@ Transport: karta `.ai/issue-run-t3.md`. Poza T3 Code zatrzymujesz się z komunik
 ```
 
 Nadpisania jak w `@KIT_CMD_PREFIX@issue-run` (sekcja Argumenty): z `#N` tylko dla ticketu N (`--impl N=<ref>`),
-`<ref>` = `<klient>.<tier>` albo `<klient>:<model>[@<effort>]`, np. `#699 implementacja: target claude:claude-opus-5-5@medium`.
+`<ref>` = `<klient>.<tier>` albo `<klient>:<model>[@<effort>]`, np. `#699 implementacja: target claude:claude-opus-5-6@medium`.
 
 ## Krok 0 — plan
 

@@ -306,6 +306,16 @@ function performLink(mainRoot, wtPath, linkList, warnings) {
       continue;
     }
     if (!fs.existsSync(src)) continue;
+    // Śledzone pliki daje checkout; link do nich kasowałby je w głównym checkoucie przy `git worktree remove` na Windows (#813).
+    // Błąd gita (null) też pomija link: lepiej bez linku niż z utratą plików.
+    const spec = `:(literal,icase)${path.relative(mainRoot, src).split(path.sep).join("/")}`;
+    if (gitTry(["ls-files", "--", spec], mainRoot) !== "") {
+      warnings.push(`pominięto link do plików śledzonych przez git (usuń wpis z worktree.link): ${item}`);
+      if (lexists(dest) && fs.lstatSync(dest).isSymbolicLink()) {
+        warnings.push(`UWAGA: ${item} to dowiązanie do głównego checkoutu; usuwaj ten worktree przez node .ai/worktree.mjs remove`);
+      }
+      continue;
+    }
     if (lexists(dest)) {
       if (!fs.existsSync(dest)) warnings.push(`zerwany symlink w worktree, pomijam: ${item}`);
       continue;
@@ -338,6 +348,24 @@ function performLink(mainRoot, wtPath, linkList, warnings) {
     );
   }
   return linked;
+}
+
+// Git na Windows kasuje pliki przez junction, więc dowiązania poza worktree zdejmujemy przed usunięciem (#813).
+function unlinkOutside(wtPath, dir = wtPath) {
+  if (process.platform !== "win32") return false;
+  let removed = false;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) {
+      if (!isInside(real(wtPath), real(p))) {
+        fs.unlinkSync(p);
+        removed = true;
+      }
+    } else if (entry.isDirectory()) {
+      removed = unlinkOutside(wtPath, p) || removed;
+    }
+  }
+  return removed;
 }
 
 function performSetup(wtPath, mainRoot, setupCommands) {
@@ -672,7 +700,9 @@ function cmdRemove(args) {
   }
 
   // Dopiero po sprawdzeniu, że to worktree; git worktree remove usuwa też overlay .venv.
-  git(["worktree", "remove", ...(force ? ["--force"] : []), targetPath], mainRoot);
+  // Zdjęcie dowiązania na śledzonej ścieżce brudzi drzewo sprawdzone wyżej jako czyste, stąd --force.
+  const unlinked = unlinkOutside(targetPath);
+  git(["worktree", "remove", ...(force || (unlinked && status === "") ? ["--force"] : []), targetPath], mainRoot);
   gitTry(["worktree", "prune"], mainRoot);
   console.log(`[worktree] removed: ${targetPath}`);
   process.exit(0);
@@ -723,7 +753,8 @@ function cmdPrune(args) {
       console.log(`[worktree] skipped: ${wt.path} — branch bez własnych commitów`);
       continue;
     }
-    if (gitTry(["worktree", "remove", wt.path], mainRoot) !== null) {
+    const unlinked = unlinkOutside(wt.path);
+    if (gitTry(["worktree", "remove", ...(unlinked && dirty === "" ? ["--force"] : []), wt.path], mainRoot) !== null) {
       console.log(`[worktree] removed: ${wt.path}`);
     } else {
       console.log(`[worktree] skipped: ${wt.path} — git worktree remove odmówił`);

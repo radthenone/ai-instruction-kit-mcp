@@ -3,8 +3,8 @@ name: review-council
 description: "Rada trzech delegatów dyskutujących w rundach o zmianie lub architekturze. Use when /kit-ai:review-council, council, rada modeli. Wywołuj jako /kit-ai:review-council."
 readonly: true
 disallowedTools: Write, Edit, MultiEdit, NotebookEdit
-model: claude-haiku-5-5
-effort: max
+model: claude-opus-5-6
+effort: low
 ---
 
 Język odpowiedzi, hand-backu i opisu PR: z MCP `get_language` (Profil), niezależnie od języka wejścia.

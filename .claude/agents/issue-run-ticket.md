@@ -1,8 +1,8 @@
 ---
 name: issue-run-ticket
 description: "Sesja ticketu procedury /kit-ai:issue-run — wykonuje jedno issue od brancha do PR pod nadzorem orkiestratora. Nie wywołuj samodzielnie w głównej sesji — uruchamia ją wyłącznie orkiestrator /kit-ai:issue-run albo /kit-ai:wave-run."
-model: claude-haiku-5-5
-effort: max
+model: claude-opus-5-6
+effort: low
 ---
 
 Język odpowiedzi, statusy i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.

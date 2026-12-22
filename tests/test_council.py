@@ -144,7 +144,7 @@ class TestParseCouncil(unittest.TestCase):
         """Nieznany ref w target generuje uwagę; brak supp-target oznacza odpadnięcie członka."""
         section = {
             "members": {
-                "claude": {"target": "claude.ultra"},
+                "claude": {"target": "claude.mega"},
                 "opencode": {"target": "opencode.heavy"},
             }
         }
@@ -158,7 +158,7 @@ class TestParseCouncil(unittest.TestCase):
         section = {
             "members": {
                 "claude": {
-                    "target": "claude.ultra",
+                    "target": "claude.mega",
                     "supp-target": "claude.heavy",
                 },
                 "opencode": {"target": "opencode.heavy"},

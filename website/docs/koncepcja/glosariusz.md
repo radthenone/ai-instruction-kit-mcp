@@ -28,7 +28,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Pattern**: powtarzalne podejście projektowe, np. capability-provider albo webhooki.
 - **Language**: język prozy w instrukcjach i komunikacji agenta. Tytuły issue, PR, branchy i identyfikatory zawsze po angielsku.
 - **Alias**: wycofana pisownia Module ID albo nazwy Capability, nadal akceptowana.
-- **Model tier**: klasa modelu dla agenta lub zadania: `light`, `standard`, `heavy`.
+- **Model tier**: klasa modelu dla agenta lub zadania: `tiny`, `light`, `standard`, `heavy`, `ultra` (`tiny` i `ultra` opcjonalne).
 - **Target**: wpis `targets.<klient>.<model tier>` w Profilu, z `providerInstanceId`, `model` i `options`.
 - **Provider option**: ustawienie przyjmowane przez dostawcę modelu, np. `effort` (Claude), `reasoningEffort` (Codex).
 - **Codegen**: sposób generowania klienta API z kontraktu backendu: `orval`, `graphql` albo `none`. Bez pary backend i klient efektywny codegen to zawsze `none`. Zob. [Język i codegen](../konfiguracja/jezyk-i-codegen.md).

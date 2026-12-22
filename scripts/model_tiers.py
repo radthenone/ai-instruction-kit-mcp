@@ -23,7 +23,9 @@ from pathlib import Path
 
 from frontmatter import find_frontmatter_end, parse_frontmatter
 
-TIERS = ("light", "standard", "heavy")
+TIERS = ("tiny", "light", "standard", "heavy", "ultra")
+# Tiery opcjonalne (#814): klient bez wpisu bierze sąsiedni, więc Profile z trzema tierami działają bez zmian.
+FALLBACK_TIERS = {"tiny": "light", "ultra": "heavy"}
 _ALLOWED = ", ".join(TIERS)
 # Blok `targets:` (ADR-0018): klienci i tiery.
 TARGET_CLIENTS = ("claude", "codex", "antigravity", "opencode")
@@ -45,6 +47,11 @@ _OPTIONS_BODY = re.compile(rf"(?:{_OPTION_NC}(?:\s*,\s*{_OPTION_NC})*\s*,?)?")
 
 class ProfileError(ValueError):
     """Profil ma niepoprawne `targets:`, `agents:` albo stare klucze modeli."""
+
+
+def effective_tier(tiers: dict, tier: str) -> str:
+    """Tier z wpisem w ``targets.<klient>``; brak ``tiny`` daje ``light``, brak ``ultra`` daje ``heavy``."""
+    return tier if tier in tiers else FALLBACK_TIERS.get(tier, tier)
 
 
 def template_tiers(agents_dir: Path) -> dict[str, str]:
@@ -520,7 +527,8 @@ def resolve_target(entry: dict, targets: dict[str, dict[str, dict]]) -> dict:
     if "target" in entry:
         ref = entry["target"]
         client, _, tier = ref.partition(".")
-        base = targets.get(client, {}).get(tier)
+        tiers = targets.get(client, {})
+        base = tiers.get(effective_tier(tiers, tier))
         if base is None:
             raise ProfileError(f"Profil: nieznany ref `target: {ref}` — brak `targets.{client}.{tier}`.")
         resolved = copy.deepcopy(base)
@@ -556,7 +564,7 @@ def resolve_chain(entry: dict, chains: dict[str, dict[str, list[dict]]]) -> list
     if "target" not in entry:
         return [head]
     client, _, tier = entry["target"].partition(".")
-    tail = copy.deepcopy(chains[client][tier])
+    tail = copy.deepcopy(chains[client][effective_tier(chains[client], tier)])
     if "model" not in entry and "options" not in entry:
         return tail
     pair = (head["providerInstanceId"], head["model"])
@@ -570,7 +578,7 @@ def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:
     targets, agents = parse_profile(profile_text)
     mapping = targets.get(client, {})
     for tier, names in (agents or {}).items():
-        entry = mapping.get(tier)
+        entry = mapping.get(effective_tier(mapping, tier))
         if not entry:
             continue
         option = {opt["id"]: opt["value"] for opt in entry["options"]}
