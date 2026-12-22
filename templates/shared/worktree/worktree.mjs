@@ -327,21 +327,21 @@ function performLink(mainRoot, wtPath, linkList, warnings) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const stat = fs.statSync(src);
     if (isWin) {
+      // Git na Windows kasuje pliki przez junction, a worktree usuwa też obce narzędzie, np. T3 Code (#817).
       if (stat.isDirectory()) {
-        fs.symlinkSync(src, dest, "junction");
-        linked.push(item);
-      } else {
-        fs.copyFileSync(src, dest);
-        warnings.push(`link pliku na Windows skopiowany zamiast symlinka: ${item}`);
-        linked.push(item);
+        warnings.push(`pominięto link do katalogu na Windows (instalację zależności dodaj do worktree.setup): ${item}`);
+        continue;
       }
+      fs.copyFileSync(src, dest);
+      warnings.push(`link pliku na Windows skopiowany zamiast symlinka: ${item}`);
+      linked.push(item);
     } else {
       fs.symlinkSync(src, dest);
       linked.push(item);
     }
   }
 
-  if (linkList && linkList.some((it) => it.includes("node_modules"))) {
+  if (linked.some((it) => it.includes("node_modules"))) {
     warnings.push("link do node_modules: pakiety workspace (bun/pnpm/yarn) wskazują główne drzewo");
     warnings.push(
       "Zależności z link i overlay są wspólne z głównym checkoutem, więc traktuj je jako tylko do odczytu (postinstall, ensurepip i cache zmieniają środowisko główne)"

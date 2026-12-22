@@ -23,7 +23,7 @@ Bez sekcji `worktree:` w Profilu skrypt kopiuje istniejące wpisy:
 ```yaml title=".ai/project.profile.yaml (przykład)"
 worktree:
   copy: [.env]                 # kopiowane z głównego checkoutu, bez nadpisywania istniejących
-  link: [frontend/node_modules] # symlink do głównego checkoutu, tylko do odczytu i tylko ścieżki ignorowane przez git
+  link: [frontend/node_modules] # symlink (na Windows: kopia pliku, katalog pomijany); tylko ścieżki ignorowane przez git
   setup: [task install:backend] # komendy po copy/link, sprawdzane przez server-guard
   venv: auto                    # auto | overlay | none
 ```
@@ -49,7 +49,8 @@ Dla Pythona `venv: auto` tworzy lekki overlay na bazie głównego `.venv`. Ma og
 
 - **Linkowane zależności są tylko do odczytu.** Postinstall w worktree zmieniłby środowisko głównego checkoutu.
 - **Nie linkuj ścieżek śledzonych przez git**, np. `.agents/skills`. Checkout i tak daje je w worktree, a skrypt pomija taki wpis z ostrzeżeniem.
-- **Na Windows usuwaj worktree przez `node .ai/worktree.mjs remove`.** Link do katalogu jest tam junction, a `git worktree remove` (także automatyczne sprzątanie w T3 Code) kasuje przez niego pliki głównego checkoutu. `remove` i `prune` kita najpierw zdejmują dowiązania. Gdy worktree sprząta inne narzędzie, zostaw `link` puste.
+- **Na Windows `link` nie działa dla katalogów.** Byłby to junction, a `git worktree remove` (także automatyczne sprzątanie w T3 Code) kasuje przez niego pliki głównego checkoutu. Skrypt pomija taki wpis z ostrzeżeniem; instalację zależności dodaj do `setup:`. Pliki z `link` są na Windows kopiowane.
+- **Worktree założone starszą wersją kita mogą mieć junction.** Usuń je przez `node .ai/worktree.mjs remove` albo `prune`, które najpierw zdejmują dowiązania.
 - **Konfiguracje MCP w worktree wskazują główny checkout.** To zamierzone.
 - **Guard serwerowy działa w worktree**, gdy projekt commituje pliki hooków kita (np. `.claude/hooks/`). Sprawdź: `git ls-files .claude/hooks`.
 
