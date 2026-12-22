@@ -8,7 +8,7 @@ reloadzie — boli tygodnie później, gdy reguła review po cichu przestaje cok
 - ``BUGBOT.md``, ``.ai/project.md``, ``AGENTS.md``, ``CODING_STANDARDS.md`` —
   ścieżki w backtickach i komendy ``/nazwa``;
 - ``templates/shared/agents/*.md`` kita — komendy, które agenci polecają;
-- sekcję ``## Ścieżki`` overlayu — klucze Tierów i pozostałe wpisy;
+- mapę ``paths:`` Profilu (oraz starą sekcję overlayu) — klucze Tierów i pozostałe wpisy;
 - workspace'y Bun/npm, pnpm i uv — pakiety, których overlay nie opisuje;
 - Kit Copy — ręczne zmiany plików kita względem hashy z Bootstrap Stamp (#613).
 
@@ -36,6 +36,7 @@ from guides.bugbot_md import (
     extract_brief,
     needs_migration,
     overlay_path_entries,
+    overlay_paths as overlay_path_keys,
     path_defaults,
     propose_migration,
     read_template_history,
@@ -43,12 +44,12 @@ from guides.bugbot_md import (
     resolve_path,
 )
 from guides.agent_classes import MATCHER_KEY, procedure_agents
-from guides.bugbot_md import overlay_paths as overlay_path_keys
 from guides import kit_copies
 from guides.clients import expand_clients, parse_clients
 from guides.issue_run import validate_gate_config
 from guides.kit_status import STAMP_REL_PATH
 from guides.night_ctx import GATES_MIGRATION, path_rules
+from guides.project_paths import profile_path_entries, profile_paths
 from guides.worktree import (
     check_worktree_drift,
     check_worktree_hook,
@@ -62,6 +63,12 @@ RULE_FILES: tuple[str, ...] = (
     "CODING_STANDARDS.md",
 )
 OVERLAY_FILE = ".ai/project.md"
+PROFILE_FILE = ".ai/project.profile.yaml"
+PATHS_MIGRATION = (
+    "sekcja `## Ścieżki` w `.ai/project.md` jest przestarzała — ścieżki żyją w `paths:` "
+    "w `.ai/project.profile.yaml`; przenosi je `kit-ai reload`, a klucze sporne przenieś ręcznie "
+    "(w kolejnym wydaniu kit przestanie czytać tę sekcję)"
+)
 
 # Szablony kita, z których powstają pliki reguł. W repo aplikacji linie
 # skopiowane z szablonu bez zmian pomijamy: to treść kita (np. komendy Tierów
@@ -230,10 +237,10 @@ NODE_BUILTINS = frozenset(
     }
 )
 
-# Podkatalogi źródeł sprawdzane pod każdym rootem z `## Ścieżki` (F1, #266).
+# Podkatalogi źródeł sprawdzane pod każdym rootem z `paths:` (F1, #266).
 SOURCE_SUBDIRS = ("src", "app")
 
-# Tiery, których klucz w `## Ścieżki` zawęża rozwiązywanie ścieżek (#268).
+# Tiery, których klucz w `paths:` zawęża rozwiązywanie ścieżek (#268).
 TIERS = ("backend", "web", "mobile")
 
 _INLINE_CODE = re.compile(r"`([^`\n]+)`")
@@ -321,12 +328,12 @@ class _Layout:
     """Struktura repo liczona raz na przebieg doctora (#266).
 
     Attributes:
-        roots: Katalogi, względem których rozwiązujemy ścieżki (``## Ścieżki``,
+        roots: Katalogi, względem których rozwiązujemy ścieżki (``paths:``,
             ich ``src/``/``app/`` i pakiety workspace'u).
         dependencies: Pierwsze segmenty specyfikatorów modułów (zależności JS + moduły Node).
         tree: Ścieżki względne repo bez katalogów narzędzi; katalogi z ``/`` na końcu.
         names: Ostatni segment ``tree`` → pełne ścieżki (bez ``/``) — szukanie gołej nazwy.
-        tiers: Tier → katalog z klucza ``## Ścieżki`` (``{"backend": "backend"}``, #268).
+        tiers: Tier → katalog z klucza ``paths:`` (``{"backend": "backend"}``, #268).
     """
 
     roots: tuple[str, ...] = ()
@@ -857,7 +864,7 @@ def _path_key_findings(
     workspace: Path, kit_root: Path | None, paths: dict[str, str], layout: _Layout
 ) -> list[Finding]:
     """
-    Klucze ``## Ścieżki``, bez których reguła szablonu ``BUGBOT.md`` celuje w pustkę.
+    Klucze ``paths:``, bez których reguła szablonu ``BUGBOT.md`` celuje w pustkę.
 
     Brak klucza → reload renderuje wartość domyślną; zgłaszamy to tylko, gdy
     domyślnej ścieżki nie ma w repo (reguła po cichu nigdy nie odpala, #266).
@@ -880,7 +887,7 @@ def _path_key_findings(
                 continue
             candidates = _tail_candidates(value, layout)
             message = (
-                f"brak klucza `{key}:` w `## Ścieżki` — reguła `BUGBOT.md` używa "
+                f"brak klucza `paths.{key}` w Profilu — reguła `BUGBOT.md` używa "
                 f"domyślnej `{value}`, której nie ma w repo"
             )
             if len(candidates) > 1:
@@ -889,7 +896,7 @@ def _path_key_findings(
             findings.append(
                 Finding(
                     "warning",
-                    OVERLAY_FILE,
+                    PROFILE_FILE,
                     None,
                     message,
                     "missing-path-key",
@@ -936,34 +943,29 @@ def _command_findings(
     return findings
 
 
-def _overlay_paths(text: str) -> list[tuple[int, str, str]]:
-    """Wpisy ``## Ścieżki`` (wspólny parser z ``bugbot_md``) bez globów i placeholderów."""
-    entries: list[tuple[int, str, str]] = []
-    for number, key, raw in overlay_path_entries(text):
-        value = _normalise_path(raw)
-        if value is not None:
-            entries.append((number, key, value))
-    return entries
-
-
-def _overlay_findings(
+def _project_path_findings(
     workspace: Path,
-    text: str,
+    rel: str,
+    entries: list[tuple[int, str, str]],
     reported: set[tuple[str, int, str]],
     tree: tuple[str, ...],
 ) -> tuple[list[Finding], list[str]]:
-    """Walidacja kluczy ``## Ścieżki`` (katalog albo plik, F7) + lista ścieżek."""
+    """Walidacja ścieżek projektu z pliku ``rel`` (katalog albo plik, F7) + lista ścieżek."""
     findings: list[Finding] = []
     paths: list[str] = []
-    for line, key, value in _overlay_paths(text):
+    for line, key, raw in entries:
+        # Globy i placeholdery nie są ścieżkami do sprawdzenia.
+        value = _normalise_path(raw)
+        if value is None:
+            continue
         paths.append(value)
-        reported.add((OVERLAY_FILE, line, value))
+        reported.add((rel, line, value))
         if (workspace / value).exists():
             continue
         findings.append(
             Finding(
                 "warning",
-                OVERLAY_FILE,
+                rel,
                 line,
                 f"klucz `{key}:` wskazuje nieistniejącą ścieżkę `{value}`",
                 "stale-path",
@@ -1056,14 +1058,14 @@ def _dependency_names(workspace: Path, dirs: list[str]) -> set[str]:
 
 def _layout(
     workspace: Path,
-    overlay_paths: list[str],
+    project_paths: list[str],
     tree: tuple[str, ...],
     path_keys: dict[str, str] | None = None,
 ) -> _Layout:
     """Rooty Tierów, zależności i drzewo repo dla jednego przebiegu (#266, #268)."""
     packages = _package_dirs(workspace, _workspace_patterns(workspace))
     roots: list[str] = []
-    for value in [*overlay_paths, *packages]:
+    for value in [*project_paths, *packages]:
         base = value.rstrip("/")
         for rel in (base, *(f"{base}/{sub}" for sub in SOURCE_SUBDIRS)):
             if rel not in roots and (workspace / rel).is_dir():
@@ -1084,12 +1086,12 @@ def _layout(
     return _Layout(tuple(roots), frozenset(dependencies), tree, names, tiers)
 
 
-def _described(rel: str, overlay_text: str, overlay_paths: list[str]) -> bool:
-    """Czy overlay opisuje katalog pakietu (ścieżką, przodkiem albo globem)."""
+def _described(rel: str, overlay_text: str, project_paths: list[str]) -> bool:
+    """Czy overlay albo `paths:` Profilu opisuje katalog pakietu (ścieżką, przodkiem albo globem)."""
     normalized = overlay_text.replace("\\", "/")
     if re.search(rf"(?<![\w-]){re.escape(rel)}/?(?![\w-])", normalized):
         return True
-    for value in overlay_paths:
+    for value in project_paths:
         value = value.rstrip("/")
         if rel == value or rel.startswith(f"{value}/"):
             return True
@@ -1103,19 +1105,19 @@ def _described(rel: str, overlay_text: str, overlay_paths: list[str]) -> bool:
 def _package_infos(
     workspace: Path,
     overlay_text: str,
-    overlay_paths: list[str],
+    project_paths: list[str],
 ) -> list[Finding]:
-    """Pakiety workspace'u, których overlay nie wymienia — informacja, nie ostrzeżenie."""
+    """Pakiety workspace'u, których overlay ani Profil nie wymienia — informacja, nie ostrzeżenie."""
     findings: list[Finding] = []
     for rel in _package_dirs(workspace, _workspace_patterns(workspace)):
-        if _described(rel, overlay_text, overlay_paths):
+        if _described(rel, overlay_text, project_paths):
             continue
         findings.append(
             Finding(
                 "info",
                 OVERLAY_FILE,
                 None,
-                f"katalog `{rel}/` z workspace'u nie jest opisany w `.ai/project.md`",
+                f"katalog `{rel}/` z workspace'u nie jest opisany w `.ai/project.md` ani w `paths:` Profilu",
                 "undescribed-package",
             )
         )
@@ -1342,17 +1344,44 @@ def run_doctor(
     clients_label = ", ".join(sorted(configured))
 
     overlay_text = ""
-    overlay_paths: list[str] = []
+    project_paths: list[str] = []
+    path_keys: dict[str, str] = {}
     tree = _tree(workspace)
+    profile_file = workspace / PROFILE_FILE
+    if profile_file.is_file():
+        profile_text = _read(profile_file)
+        try:
+            path_keys = profile_paths(profile_text)
+            entries = profile_path_entries(profile_text)
+        except ValueError as err:
+            findings.append(
+                Finding("warning", PROFILE_FILE, None, f"Profil: {err}", "invalid-paths-config")
+            )
+        else:
+            path_findings, project_paths = _project_path_findings(
+                workspace, PROFILE_FILE, entries, reported, tree
+            )
+            findings.extend(path_findings)
     overlay = workspace / OVERLAY_FILE
     if overlay.is_file():
         overlay_text = _read(overlay)
-        overlay_findings, overlay_paths = _overlay_findings(
-            workspace, overlay_text, reported, tree
+        if entries := overlay_path_entries(overlay_text):
+            findings.append(
+                Finding(
+                    "warning",
+                    OVERLAY_FILE,
+                    entries[0][0],
+                    PATHS_MIGRATION,
+                    "deprecated-overlay-paths",
+                )
+            )
+        path_findings, legacy_paths = _project_path_findings(
+            workspace, OVERLAY_FILE, entries, reported, tree
         )
-        findings.extend(overlay_findings)
-    path_keys = overlay_path_keys(overlay_text)
-    layout = _layout(workspace, overlay_paths, tree, path_keys)
+        findings.extend(path_findings)
+        project_paths.extend(legacy_paths)
+        path_keys = {**overlay_path_keys(overlay_text), **path_keys}
+    layout = _layout(workspace, project_paths, tree, path_keys)
     findings.extend(_path_key_findings(workspace, kit_root, path_keys, layout))
 
     available = _command_names(workspace, configured, is_kit=is_kit)
@@ -1426,7 +1455,7 @@ def run_doctor(
                     _command_findings(rel, template_text, available, clients_label)
                 )
 
-    findings.extend(_package_infos(workspace, overlay_text, overlay_paths))
+    findings.extend(_package_infos(workspace, overlay_text, project_paths))
     if path_rules(overlay_text):
         findings.append(Finding("warning", ".ai/project.md", None, GATES_MIGRATION, "deprecated-overlay-gates"))
 

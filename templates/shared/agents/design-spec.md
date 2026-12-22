@@ -35,7 +35,7 @@ Jeden przebieg: issue → ekran → odczyt planszy → `docs/design/<N>.md` → 
 3. **Odczyt.** Przez MCP artefaktów:
    - plansza: `list_files` canvasu (`artifacts.canvas.<canvas>`), potem `read_file` pliku `board`;
    - widok: tylko fragment planszy dla `view` (np. gałąź `isLogin` albo `view === "login"`); `view: null` → widok domyślny; `view: "*"` → wspólny shell;
-   - tokeny design systemu (`artifacts.system`) oraz paczka tokenów w repo (klucz `design-tokens` w `.ai/project.md ## Ścieżki` albo konwencja `stack:frontend:ui-structure`).
+   - tokeny design systemu (`artifacts.system`) oraz paczka tokenów w repo (klucz `paths.design-tokens` w `.ai/project.profile.yaml` albo konwencja `stack:frontend:ui-structure`).
    Plansza albo widok się nie otwiera → napisz, czego brakuje, i zatrzymaj się.
 
 4. **Branch.** `@KIT_CMD_PREFIX@git-start #<N>` przed zapisem plików, żeby spec powstał na branchu issue, nie na gałęzi bazowej.

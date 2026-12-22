@@ -46,14 +46,14 @@ Etykiety: `gh issue edit <N> --remove-label ready-for-agent --add-label ready-fo
 
 ## 4. Nowe ekrany (raport)
 
-Zmergowany PR dodał plik w `routes-web` / `routes-mobile` (`.ai/project.md ## Ścieżki`) bez etykiety
+Zmergowany PR dodał plik w `routes-web` / `routes-mobile` (`paths:` w Profilu) bez etykiety
 `design: *` (`gh api repos/<owner>/<repo>/pulls/<PR>/files --jq '.[] | select(.status=="added") | .filename'`) → linia w notatce ticketu (`kit-ai run set … note="nowy ekran <route>"`). Issue
 „zaprojektuj layout” zakłada człowiek po raporcie.
 
 ## 5. Design-files push (merge)
 
-`.ai/design.json` istnieje, a PR zmienił pliki ścieżki `design-tokens` (`.ai/project.md ## Ścieżki`; brak
-klucza → n/d — brak `design-tokens` w ## Ścieżki) albo katalogów ścieżek z `assets` (`.ai/design.json`) →
+`.ai/design.json` istnieje, a PR zmienił pliki ścieżki `design-tokens` (`paths:` w Profilu; brak
+klucza → n/d — brak `design-tokens` w `paths:`) albo katalogów ścieżek z `assets` (`.ai/design.json`) →
 `kit-ai run set --ctx <CTX> #N design_push="<pliki>"`. Nowego issue nie zakładasz; `design-files push`
 uruchamia człowiek.
 

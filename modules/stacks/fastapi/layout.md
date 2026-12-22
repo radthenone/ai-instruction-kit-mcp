@@ -1,7 +1,7 @@
 # Backend — FastAPI (podpowiedź ścieżek)
 
-Tier backend: `fastapi`. Domyślny katalog `backend/` — zapisz faktyczny w `## Ścieżki`
-w `.ai/project.md` (klucz `backend:`).
+Tier backend: `fastapi`. Domyślny katalog `backend/` — zapisz faktyczny w Profilu
+(klucz `paths.backend`).
 
 ```text
 backend/

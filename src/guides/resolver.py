@@ -9,10 +9,12 @@ from typing import Any, Mapping, Sequence
 
 import yaml
 
+from guides.bugbot_md import overlay_paths
 from guides.clients import expand_clients, format_clients_arg, normalize_client_id, parse_clients, parse_codegraph_clients
 from guides.manifest import BundleRule, Manifest, Mappings, load_manifest
 from guides.host_profile import VPS_LIGHTWEIGHT_MODULE, detect_host_profile
 from guides.integrations import parse_integrations
+from guides.project_paths import brief_line, parse_paths
 
 CODEGEN_SLOT = "codegen"
 AUTH_SLOT = "auth"
@@ -450,6 +452,7 @@ def render_project_brief(
     client: str | None = None,
     codegraph_clients: object = None,
     integrations: Sequence[str] = (),
+    paths_line: str = "",
 ) -> str:
     """
     Zrenderuj brief projektu z Profilu i overlayu — jedno źródło dla pliku i MCP.
@@ -476,6 +479,7 @@ def render_project_brief(
             (Cursor ma własną regułę ``.cursor/rules/codegraph.mdc``).
         integrations: Znane integracje z Profilu; ``coderabbit`` dodaje regułę
             wyzwalacza review bota dla PR-ów spoza ``git-end`` (#578).
+        paths_line: Gotowa linia ścieżek projektu (#777); pusta = brak linii w briefie.
 
     Returns:
         str: Treść bloku briefu (bez znaczników ``kit:brief``).
@@ -538,6 +542,7 @@ def render_project_brief(
             f"- **Profil:** `{name}` — `{profile_rel}`",
             f"- **Tiery:** backend=`{tiers.get('backend', TIER_NONE)}` "
             f"web=`{tiers.get('web', TIER_NONE)}` mobile=`{tiers.get('mobile', TIER_NONE)}`",
+            *([paths_line] if paths_line else []),
             f"- **Codegen:** `{codegen}` (efektywny; para backend + klient: {pair})",
             f"- **Klienci:** {clients_line}",
             f"- **Overlay:** `{overlay_rel}` przez `get_overlay` — pierwszeństwo przed bundlami.",
@@ -573,6 +578,15 @@ class ResolvedProfile:
     deprecated_aliases: tuple[tuple[str, str], ...]
     integrations: tuple[str, ...] = ()
     integration_warnings: tuple[str, ...] = ()
+    paths_line: str = ""
+
+
+def _project_paths_line(raw: object, overlay_content: str) -> str:
+    """Linia ścieżek projektu; niepoprawne ``paths:`` daje komunikat, nie wyjątek MCP."""
+    try:
+        return brief_line({**overlay_paths(overlay_content), **parse_paths(raw)})
+    except ValueError as exc:
+        return f"- **Ścieżki:** błąd w Profilu — {exc}"
 
 
 def _read_yaml(path: Path) -> dict[str, Any]:
@@ -1254,6 +1268,7 @@ def resolve_profile(
     if profile_data.get("core", True) and codegraph_info and codegraph_info.path.is_file():
         codegraph_content = codegraph_info.path.read_text(encoding="utf-8").strip()
 
+    paths_line = _project_paths_line(profile_data.get("paths"), overlay_content)
     project_brief = render_project_brief(
         name=project_name,
         language=language,
@@ -1269,6 +1284,7 @@ def resolve_profile(
         client=client,
         codegraph_clients=profile_data.get("codegraph_clients"),
         integrations=parsed_integrations.integrations,
+        paths_line=paths_line,
     )
 
     index_lines = []
@@ -1344,4 +1360,5 @@ def resolve_profile(
         deprecated_aliases=deprecated_aliases,
         integrations=tuple(parsed_integrations.integrations),
         integration_warnings=tuple(parsed_integrations.warnings),
+        paths_line=paths_line,
     )

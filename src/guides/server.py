@@ -160,7 +160,8 @@ def get_bundle(name: str) -> str:
         name: Nazwa bundle'a, np. backend, frontend, architecture, full.
 
     Returns:
-        str: Połączona treść Markdown wszystkich modułów w bundle'u + overlay (jeśli dotyczy).
+        str: Połączona treść Markdown wszystkich modułów w bundle'u + ścieżki
+            projektu i overlay (jeśli dotyczy).
     """
     resolved = _get_resolved()
     bundle = resolved.bundles.get(name)
@@ -169,9 +170,13 @@ def get_bundle(name: str) -> str:
         return f"Nieznany bundle `{name}`. Dostępne: {available}"
 
     content = bundle.content
-    if resolved.overlay_content and name in (
+    if name not in (
         "backend", "frontend", "architecture", "payments", "infra", "devops", "full"
     ):
+        return content
+    if resolved.paths_line:
+        content += f"\n\n---\n\n{resolved.paths_line}"
+    if resolved.overlay_content:
         content += f"\n\n---\n\n{resolved.overlay_content}"
     return content
 

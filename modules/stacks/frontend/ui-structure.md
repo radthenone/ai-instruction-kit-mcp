@@ -2,7 +2,7 @@
 
 Wspólny dla każdego Stacka web i mobile. Cel: działający ekran (dane, stany, formularze,
 nawigacja) w neutralnym wyglądzie, a późniejsza zmiana layoutu nie rusza logiki. Ścieżki
-z `.ai/project.md ## Ścieżki`: `design-tokens` (źródło tokenów), `routes-web` /
+z `paths:` w Profilu: `design-tokens` (źródło tokenów), `routes-web` /
 `routes-mobile` (katalog plików route'ów) — ścieżki od roota repo (w monorepo np.
 `frontend/web/app/`). Brak klucza — reguły działają, bez wskazania ścieżki.
 

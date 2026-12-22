@@ -1,7 +1,7 @@
 # FastAPI — przegląd Stacku
 
 Tier `backend: fastapi`. API HTTP na FastAPI + Pydantic v2, ORM SQLAlchemy 2 z migracjami
-Alembic. Katalog kodu: klucz `backend:` w sekcji `## Ścieżki` w `.ai/project.md`
+Alembic. Katalog kodu: klucz `paths.backend` w Profilu
 (dalej: `<backend>`).
 
 ## Biblioteki (typowy zestaw)

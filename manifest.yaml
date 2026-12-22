@@ -662,7 +662,7 @@ mappings:
 # Agent /kit-project-begin (i /kit-project-edit) czyta katalog, sprawdza `detect:` w plikach repo,
 # pyta tylko o to, czego nie wykrył, i zapisuje odpowiedź tam, gdzie wskazuje `sets:`:
 #   - klucz Profilu (`backend`, `web`, `mobile`, `codegen`),
-#   - `paths.<tier>` → sekcja `## Ścieżki` w `.ai/project.md`,
+#   - `paths.<klucz>` → mapa `paths:` w Profilu,
 #   - pytania tak/nie: `on_yes:` dopisuje do Profilu `include:` (Module ID) albo `patterns:`.
 # `when:` — warunek na bieżącym Profilu: `all:` (każdy klucz pasuje) i `any:` (choć jeden).
 # Wartość `"!none"` = Tier wybrany. `defaults:` — pierwsza pasująca nadpisuje `default`.
