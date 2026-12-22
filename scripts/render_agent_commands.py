@@ -47,11 +47,17 @@ def render_opencode(meta: dict[str, str], body: str) -> str:
     return front + body
 
 
+# Komendy bez rozmowy i delegowania: osobny kontekst, żeby szły na swoim tierze i nie przepisywały
+# cache wątku. Fork odbiera AskUserQuestion, więc interaktywnych i orkiestratorów tu nie dopisuj.
+FORK_SKILLS = ("issue-stats", "pr-stats")
+
+
 def render_claude(meta: dict[str, str], body: str) -> str:
     # Skill pluginu skills-dir: .claude/skills/kit-ai/skills/<name>/SKILL.md,
     # wywołanie /kit-ai:<name>. `readonly:` to pole subagentów, nie skilli.
     # Skille pluginu działają w głównej sesji, więc celowo nie dostają `model:`, `effort:`
     # ani `disallowedTools:` — w przeciwieństwie do subagentów `.claude/agents/*.md` (ADR-0018).
+    # Wyjątek: FORK_SKILLS; ich `model:`/`effort:` dopisuje potem `model_tiers.py apply`.
     lines = []
     for key, value in meta.items():
         if key == "readonly":
@@ -59,6 +65,8 @@ def render_claude(meta: dict[str, str], body: str) -> str:
         # description bywa złożony (`: `, ` #`); JSON to poprawny skalar YAML.
         shown = json.dumps(value, ensure_ascii=False) if key == "description" else value
         lines.append(f"{key}: {shown}\n")
+    if meta.get("name") in FORK_SKILLS:
+        lines.append("context: fork\nbackground: false\n")
     kept = "".join(lines)
     return f"---\n{kept}---\n\n" + ARGUMENTS_LINE + body
 

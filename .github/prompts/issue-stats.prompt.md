@@ -48,7 +48,7 @@ Jeśli tak — oznacz issue jako zmergowane (czeka na weryfikację lub zamknięc
 - **Oczekujące:** otwarte issues bez etykiety `ready-for-agent`.
 - **Gotowe do realizacji:** oznaczone `ready-for-agent`.
 - **Zależności:** wykrywaj zależności z treści (np. `zależy od #X`, `wymaga #X`, `po #X`). Zadanie nadrzędne/zależne musi w roadmapie następować po warunku wstępnym.
-- **Nakład (effort):** na podstawie liczby kryteriów akceptacji w treści issue:
+- **Nakład (effort):** etykieta `size: S|M|L` wygrywa; bez niej na podstawie liczby kryteriów akceptacji w treści issue:
   - `S`: $\le$ 2 kryteria (szacunek: 5–15 min)
   - `M`: 3–4 kryteria (szacunek: 15–30 min)
   - `L`: > 4 kryteria (szacunek: 30–60 min)

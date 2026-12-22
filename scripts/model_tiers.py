@@ -10,6 +10,7 @@ Użycie:
 ten blok, raport na stdout). `apply` dopisuje do frontmattera plików `DEST_DIR/<agent>.md`
 `model:` (Claude także `effort:`) z `targets.<klient>.<tier>`; OpenCode dostaje wariant jako
 sufiks nazwy modelu (`provider/model#variant`). Codex i Antigravity nie mają plików.
+W katalogu pluginu Claude (`DEST_DIR/skills/<agent>/SKILL.md`) dostają je tylko skille z `context: fork`.
 
 Bez PyYAML — bootstrap leci na systemowym Pythonie, a bloki mają wcięcia i proste wartości.
 """
@@ -592,10 +593,15 @@ def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:
             continue
         for name in names:
             path = dest_dir / f"{name}.md"
+            skill = dest_dir / "skills" / name / "SKILL.md"
+            if not path.is_file():
+                path = skill
             if not path.is_file():
                 continue
             lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
             end = find_frontmatter_end(lines)
+            if path == skill and "context: fork\n" not in lines[:end]:
+                continue  # Skill bez forka działa w sesji głównej: `model:` przepisałby cache wątku.
             lines[end:end] = extra
             path.write_text("".join(lines), encoding="utf-8", newline="\n")
 

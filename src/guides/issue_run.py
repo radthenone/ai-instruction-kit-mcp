@@ -23,7 +23,7 @@ import yaml
 
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
 from guides.host_profile import get_host_profile
-from guides.issue_stats import GhRun, IssueInfo, _gh_run
+from guides.issue_stats import SIZE_PREFIX, SIZES, GhRun, IssueInfo, _gh_run
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import (
     base_branch,
@@ -36,8 +36,6 @@ from guides.night_ctx import (
 from guides.resolver import PROFILE_REL_PATH, normalize_language
 from model_tiers import EXTERNAL_REVIEWERS, TIERS, effective_tier, parse_profile, parse_target_chains, resolve_chain
 
-SIZES = ("S", "M", "L")
-SIZE_PREFIX = "size: "
 # Rozmiar → tier implementacji i agenci review (#751, #775). Review dostaje każdy rozmiar, a model
 # agenta review to jego tier w `agents:` Profilu. Implementacja zostaje na tierze standard, bo słabszy
 # model robi więcej tur i więcej błędów.
@@ -139,9 +137,8 @@ def size_of(issue: IssueInfo) -> tuple[str, str]:
         bez niej L przy ryzykownym tytule, ścieżce albo >4 kryteriach, S dla docs/chore/test/style
         z ≤2 kryteriami, reszta M.
     """
-    for label in issue.labels:
-        if label.startswith(SIZE_PREFIX) and label[len(SIZE_PREFIX) :] in SIZES:
-            return label[len(SIZE_PREFIX) :], "etykieta"
+    if issue.size_label:
+        return issue.size_label, "etykieta"
     kind = issue.issue_type
     criteria = issue.acceptance_criteria_count
     if kind == "security" or _RISKY_TITLE.search(issue.title) or _RISKY_PATH.search(issue.body) or criteria > 4:

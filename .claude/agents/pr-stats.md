@@ -46,6 +46,7 @@ gh pr view <numer> --json latestReviews
 - **HIGH:** failing checks (`bucket: fail` lub `state: FAILURE`), stan `CHANGES_REQUESTED` w aktualnych recenzjach lub status `CONFLICTING`.
 - **MEDIUM:** pending checks, brak danych o checkach (niezweryfikowane CI) lub brak review człowieka.
 - **LOW:** potwierdzone zielone checks (`bucket: pass` / `state: SUCCESS`) oraz akceptacja człowieka (`APPROVED`).
+- **Baza:** PR z bazą inną niż gałąź integracyjna oznacz osobno (poza PR-em z samej gałęzi integracyjnej, czyli release). Poziomu ryzyka to nie zmienia, ale nie polecaj merge.
 
 ### 4. Wygeneruj 3 sekcje raportu
 
