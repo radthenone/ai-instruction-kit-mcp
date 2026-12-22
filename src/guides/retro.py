@@ -656,12 +656,12 @@ def kit_sha(workspace: Path) -> str:
 
 
 def find_session_files(projects_root: Path, session_id: str) -> list[Path]:
-    """Plik JSONL sesji i pliki jej subagentów albo sam plik subagenta (id z ``Agent``); pusta lista, gdy brak."""
+    """Plik JSONL sesji i pliki jej subagentów; pusta lista, gdy sesji nie ma."""
     if not SESSION_ID.fullmatch(session_id):
         raise ValueError(f"nieprawidłowy identyfikator sesji: {session_id!r}")
     matches = sorted(projects_root.glob(f"*/{session_id}.jsonl"), key=_mtime, reverse=True)
     if not matches:
-        return sorted(projects_root.glob(f"*/*/subagents/agent-{session_id.removeprefix('agent-')}.jsonl"))[:1]
+        return []
     return [matches[0], *_subagent_files(matches[0].parent, session_id)]
 
 

@@ -853,12 +853,12 @@ def _sessions(record: dict[str, Any]) -> list[str]:
 
 
 def _add_session(record: dict[str, Any], session: str | None) -> bool:
-    """Dopisz id sesji bez powtórek; ``True``, gdy lista się zmieniła."""
+    """Dopisz id sesji (także kilka po przecinku) bez powtórek i ``n/d``; ``True``, gdy lista się zmieniła."""
     known = _sessions(record)
-    if not session or session in known:
-        return False
-    record["session"] = [*known, session]
-    return True
+    new = [item for item in _sessions({"session": session}) if item not in known and item.lower() != "n/d"]
+    if new:
+        record["session"] = [*known, *new]
+    return bool(new)
 
 
 def _coerce(key: str, raw: str, clock: Clock) -> Any:
@@ -1402,7 +1402,10 @@ def _session_files(sessions: list[str], projects_root: Path) -> tuple[list[Path]
     missing: list[str] = []
     for session in sessions:
         try:
-            found = find_session_files(projects_root, session)
+            # Poza T3 sesja ticketu to subagent: jego transkrypt leży w katalogu rodzica.
+            found = find_session_files(projects_root, session) or sorted(
+                projects_root.glob(f"*/*/subagents/agent-{session.removeprefix('agent-')}.jsonl")
+            )[:1]
         except ValueError:
             found = []
         files += [path for path in found if path not in files]
@@ -1437,10 +1440,13 @@ def _night_costs(state: dict[str, Any], projects_root: Path) -> tuple[dict[str, 
     gaps: list[str] = []
     for num, ticket in state["tickets"].items():
         # Subagent widzi w środowisku id rodzica: to nie jest koszt ticketu.
-        files, missing = _session_files([item for item in _sessions(ticket) if item not in own], projects_root)
+        sessions = [item for item in _sessions(ticket) if item not in own]
+        files, missing = _session_files(sessions, projects_root)
         cells[num] = _cost_cell(files, missing)
         ticket_files += [path for path in files if path not in ticket_files]
-        if (missing or not files) and ticket.get("status") not in ("pending", "skipped"):
+        # Każdy fallback to dodatkowa sesja; padła bez hand-backu, więc jej id mogło nie trafić do stanu.
+        lost = len(sessions) <= int(ticket.get("implement_fallback") or 0)
+        if (missing or lost) and ticket.get("status") not in ("pending", "skipped"):
             gaps.append(f"#{num}")
     files, missing = _session_files(own, projects_root)
     rest = [path for path in files if path not in ticket_files]
@@ -1450,11 +1456,11 @@ def _night_costs(state: dict[str, Any], projects_root: Path) -> tuple[dict[str, 
     total = _cost(everything) if everything else "n/d"
     return cells, [
         f"Koszt orkiestratora (tury / cache_read / output / kontekst / czas): {_cost_cell(rest, missing)}",
-        f"Suma nocy (orkiestrator + tickety): {total}" + (f" · niepełna, brak: {', '.join(gaps)}" if gaps else ""),
+        f"Suma nocy (orkiestrator + tickety, bez osobnych sesji review): {total}" + (f" · niepełna, brak: {', '.join(gaps)}" if gaps else ""),
     ]
 
 
-_DEFERRED_HEADING = re.compile(r"(#+)\s*Odroczone\b", re.IGNORECASE)
+_DEFERRED_HEADING = re.compile(r"(#+)\s*Odroczone\b[\s:]*(.*)", re.IGNORECASE)
 
 
 def _split_deferred(text: str) -> tuple[str, str]:
@@ -1469,11 +1475,15 @@ def _split_deferred(text: str) -> tuple[str, str]:
     facts: list[str] = []
     deferred: list[str] = []
     level = 0
+    fenced = False
     for line in text.splitlines():
-        start = _DEFERRED_HEADING.match(line)
-        heading = re.match(r"(#+)\s", line)
+        if line.lstrip().startswith("```"):
+            fenced = not fenced
+        start = None if fenced else _DEFERRED_HEADING.match(line)
+        heading = None if fenced else re.match(r"(#+)\s", line)
         if start:
             level = len(start.group(1))
+            deferred.append(start.group(2))
             continue
         if level and heading and len(heading.group(1)) <= level:
             level = 0
@@ -1561,10 +1571,11 @@ def render_report(ctx: Path, *, projects_root: Path | None = None) -> str:
     if not any(deferred for _, _, deferred in handoffs):
         lines.append("brak")
     lines += ["", "## Przekazania", ""]
-    if not handoffs:
-        lines.append("brak")
     for num, facts, _ in handoffs:
-        lines += [f"### #{num}", facts, ""]
+        if facts:
+            lines += [f"### #{num}", facts, ""]
+    if not any(facts for _, facts, _ in handoffs):
+        lines.append("brak")
     return "\n".join(lines).rstrip() + "\n"
 
 

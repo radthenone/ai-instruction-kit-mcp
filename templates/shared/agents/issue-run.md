@@ -72,8 +72,8 @@ Jeden ticket naraz: następna sesja dopiero, gdy poprzedni jest `merged` albo `n
 
 1. **Sesja ticketu.** `kit-ai run set --ctx <CTX> #N status=working`, potem świeża sesja `issue-run-ticket`
    na polach z `kit-ai run brief --ctx <CTX> #N --role implement [--goal "<polecenia z celu>"]`
-   (w T3 karta §1). Zapisz `task`/`thread`/`worktree` z wyniku delegacji przez `kit-ai run set`, a po hand-backu
-   (też needs-human) `model=` i `session+=<id>` (poza T3 id subagenta) do raportu.
+   (w T3 karta §1). Zapisz `task`/`thread`/`worktree` z delegacji, a po hand-backu (też needs-human)
+   `model=` (model, który faktycznie pracował) i `session+=<id>` (poza T3 id subagenta).
 2. **Hand-back.** `needs-human` → sekcja needs-human. Puste `reviews` (`review: none`) → sesja sama otwiera PR
    (krok 4); inaczej hand-back `do-review` z branchem i worktree.
 3. **Review.** `status=review`; bramki (krok 5, zapisują `protected`): `required_reviews` dochodzą do `reviews`.
