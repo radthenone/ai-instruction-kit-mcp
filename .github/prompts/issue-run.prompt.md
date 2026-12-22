@@ -66,6 +66,8 @@ z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch ti
 
 ## Łańcuch na ticket (po kolei, w kolejności z planu)
 
+Jeden ticket naraz: następna sesja dopiero, gdy poprzedni jest `merged` albo `needs-human` (`paused` → niżej).
+
 1. **Sesja ticketu.** `kit-ai run set --ctx <CTX> #N status=working`, potem świeża sesja `issue-run-ticket`
    na polach z `kit-ai run brief --ctx <CTX> #N --role implement [--goal "<polecenia z celu>"]`
    (w T3 karta §1). Zapisz `task`/`thread`/`worktree` z wyniku delegacji przez `kit-ai run set`, a z hand-backu `model`
