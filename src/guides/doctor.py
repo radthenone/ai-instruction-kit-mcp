@@ -1262,14 +1262,18 @@ def _kit_copy_findings(workspace: Path) -> list[Finding]:
     committed = kit_copies.head_hashes(workspace, changed)
     edited = [rel for rel in changed if committed.get(rel) != current[rel]]
     findings = []
-    if stale := len(changed) - len(edited):
+    if stale := [rel for rel in changed if rel not in edited]:
+        sample = ", ".join(stale[:5])
+        if len(stale) > 5:
+            sample += f" i {len(stale) - 5} więcej"
         findings.append(
             Finding(
                 "warning",
                 STAMP_REL_PATH,
                 None,
-                f"Bootstrap Stamp nieaktualny — Kit Copy zgodne z HEAD, ale nie ze stampem: {stale}; "
-                "uruchom `kit-ai reload`",
+                f"Bootstrap Stamp nieaktualny — Kit Copy zgodne z HEAD, ale nie ze stampem: {sample}; "
+                "uruchom `kit-ai reload`. Jeśli zmiana w commicie była ręczna, reload ją nadpisze: "
+                "sprawdź `git diff` po reloadzie",
                 "kit-stamp-stale",
             )
         )

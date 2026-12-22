@@ -1503,6 +1503,37 @@ class TestStaleBootstrapStamp(unittest.TestCase):
         self.assertEqual(self._found("kit-copy-drift"), [])
         self.assertNotIn(stale[0], _report(self.workspace).fixable)
 
+    def test_committed_edit_names_file_and_warns_about_overwrite(self) -> None:
+        """Aktualny Stamp i ręczna zmiana w commicie: nazwa pliku i ryzyko reloadu (ADR-0020)."""
+        rels = (self.FIRST, self.SECOND, self.AGENTS)
+        fresh = kit_copies.current_hashes(self.workspace, rels)
+        _write(self.workspace / kit_copies.STAMP_REL, json.dumps({"copies": fresh}))
+        self._commit()
+        self.assertEqual(self._found("kit-stamp-stale"), [])
+        _write(self.workspace / self.FIRST, "// ręczna zmiana\n")
+        self._commit()
+
+        [stale] = self._found("kit-stamp-stale")
+
+        self.assertIn(self.FIRST, stale.message)
+        self.assertNotIn(self.SECOND, stale.message)
+        self.assertIn("reload ją nadpisze", stale.message)
+        self.assertIn("git diff", stale.message)
+
+    def test_long_list_of_stale_copies_is_shortened(self) -> None:
+        rels = [f".claude/hooks/h{number}.mjs" for number in range(7)]
+        for rel in rels:
+            _write(self.workspace / rel, "// nowa wersja\n")
+        _write(
+            self.workspace / kit_copies.STAMP_REL, json.dumps({"copies": dict.fromkeys(rels, "x")})
+        )
+        self._commit()
+
+        [stale] = self._found("kit-stamp-stale")
+
+        self.assertIn(f"{rels[4]} i 2 więcej", stale.message)
+        self.assertNotIn(rels[5], stale.message)
+
     def test_uncommitted_edit_is_reported_next_to_stale_stamp(self) -> None:
         self._commit()
         _write(self.workspace / self.SECOND, "// ręczna zmiana\n")
