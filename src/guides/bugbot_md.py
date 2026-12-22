@@ -36,12 +36,14 @@ HISTORY_LIMIT = 50
 _GIT_TIMEOUT_SECONDS = 20
 
 # Zestawy Tierów, dla których renderujemy szablon przy porównaniach. Szablon kita
-# ma dziś dokładnie `backend` i `client`; nadmiarowy zestaw nic nie psuje.
+# ma dziś dokładnie `backend` i `client`; nadmiarowy zestaw nic nie psuje. `design` to
+# sekcja `AGENTS.md` dla projektów z `.ai/design.json` (#749), a nie Tier Profilu.
 TIER_SETS: tuple[frozenset[str], ...] = (
     frozenset(),
     frozenset({"backend"}),
     frozenset({"client"}),
     frozenset({"backend", "client"}),
+    frozenset({"design"}),
 )
 
 # Sekcje kita spoza szablonu, które sync odkłada na bok (blok → nagłówek sekcji).
@@ -343,9 +345,9 @@ def render(
 
 
 def _render_pattern(template: str, tiers: frozenset[str], block: str) -> re.Pattern[str]:
-    """Render szablonu jako regex: każde ``{{path:…}}`` to dowolna ścieżka bez spacji."""
+    """Render szablonu jako regex: każde ``{{path:…}}`` to dowolna niepusta ścieżka w jednej linii."""
     rendered = render(PATH_PLACEHOLDER.sub(_ANY_PATH, template), tiers, block=block)
-    return re.compile(r"[^\s`]+".join(map(re.escape, rendered.split(_ANY_PATH))))
+    return re.compile(r"[^`\n]+".join(map(re.escape, rendered.split(_ANY_PATH))))
 
 
 def is_pristine(text: str, template: str, block: str = "rules") -> bool:

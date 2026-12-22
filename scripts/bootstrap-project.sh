@@ -849,14 +849,20 @@ prune_shared_skills() {
 # reloadzie, treść projektu w bloku `<!-- project:agents -->`; plik sprzed bloku migrowany
 # po historii `templates/AGENTS.md`, a niepewna migracja to jedna linia z trybem C.
 # Blok `kit:brief` (#307) dostaje brief wyrenderowany z Profilu i overlayu — ten sam,
-# który serwer MCP wkłada w swoje instructions.
+# który serwer MCP wkłada w swoje instructions. Sekcja `tier:design` (#749) wchodzi tylko
+# przy `.ai/design.json`; ścieżkę przewodnika daje `paths.design-guide` Profilu.
 install_agenty_md_once() {
   local existed=0 src="$KIT_ROOT/templates/AGENTS.md" script="$KIT_ROOT/scripts/bugbot_md.py"
+  local sections=""
+  [[ -f "$TARGET/.ai/design.json" ]] && sections="design"
   [[ -f "$TARGET/AGENTS.md" ]] && existed=1
   SRC="$src" \
     DEST="$TARGET/AGENTS.md" \
     LABEL="AGENTS.md" \
     BLOCK="agents" \
+    TIERS="$sections" \
+    PROFILE="$TARGET/.ai/project.profile.yaml" \
+    OVERLAY="$TARGET/.ai/project.md" \
     KIT_ROOT="$KIT_ROOT" \
     BRIEF="${BRIEF_FILE:-}" \
     BRIEF_RULES="${BRIEF_RULES_FILE:-}" \

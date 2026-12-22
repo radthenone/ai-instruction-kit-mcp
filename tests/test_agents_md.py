@@ -116,6 +116,10 @@ class TestAgentsSync(unittest.TestCase):
 
         self.assertIsNotNone(extract_rules(template, "agents"))
         self.assertTrue(is_pristine(render(template, "", block="agents"), template, "agents"))
+        paths = {"design-guide": "docs/Mój styl/guide.md"}
+        design = render(template, "design", paths=paths, block="agents")
+        self.assertIn("`docs/Mój styl/guide.md`", design)
+        self.assertTrue(is_pristine(design, template, "agents"))
 
 
 WITH_BRIEF = """# AGENTS.md

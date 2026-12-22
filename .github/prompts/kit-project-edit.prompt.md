@@ -47,7 +47,7 @@ Cały wywiad od zera: /kit-project-begin
    | `language` | Profil | `pl` \| `en` |
    | Model zapasowy przy porażce (#257, #515, #793) | Profil: łańcuch pod tierem w `targets.<klient>.<tier>` (lista wpisów, np. kilku dostawców opencode: `opencode/<model>`, `nvidia/<model>`, `tokenrouter/<model>`; `issue-run` bierze następny przy limicie, błędzie providera, braku hand-backu albo niedostępnym modelu; po wyczerpaniu: limit → pauza do resetu, inaczej needs-human) | id modelu z listy providera |
    | Pytanie tak/nie (docker, taskfile, ci-cd, …) | Profil `include:` / `patterns:` | Wpisy z linii `Zapis` pytania |
-   | Ścieżka (`backend`, `web`, `mobile`, `design-tokens`, `routes-web`, `routes-mobile`, `api-generated`, `ui`) | Profil `paths.<klucz>` | Katalog albo plik od korzenia repo |
+   | Ścieżka (`backend`, `web`, `mobile`, `design-tokens`, `design-guide`, `routes-web`, `routes-mobile`, `api-generated`, `ui`) | Profil `paths.<klucz>` | Katalog albo plik od korzenia repo |
    | Inna sekcja overlayu | `.ai/project.md` | Tekst użytkownika |
    | `server:` (server-guard: `guard`, `deny`, `allow`) | Profil, sekcja `server` | `guard: auto` albo `off`; `deny`/`allow`: dosłowne wywołania (allow projektu > deny projektu > lista kita) |
    | Ścieżki chronione i bramki (`merge:`, `gates:`, #776) | Profil | `merge.protected`: globy (zaproponuj z wykrytych katalogów auth, płatności, migracji; bez UI i kodu generowanego); `merge.protected_mode`: `review` \| `human`; `gates`: lista `{paths, run}`, opcjonalnie `host: local` \| `vps` |

@@ -65,13 +65,14 @@ paths:
 |---|---|---|
 | `backend`, `web`, `mobile` | katalog kodu Tieru | `backend/`, `frontend/web/`, `frontend/mobile/` |
 | `design-tokens` | paczka tokenów, źródło design systemu | brak |
+| `design-guide` | przewodnik stylu wskazany w sekcji „Wygląd (UI)” `AGENTS.md`; sekcja jest tylko przy `.ai/design.json` | `docs/design/style.md` |
 | `routes-web`, `routes-mobile` | katalog plików route'ów | brak |
 | `api-generated` | wygenerowany klient API | `src/api/generated/` pod `web` |
 | `ui` | komponenty biblioteki UI | `src/components/ui/` pod `web` |
 
-- Ścieżki liczysz od korzenia repo. Czytają je reguły `BUGBOT.md`, doctor, brief i `get_bundle`. Po zmianie uruchom `kit-ai reload`.
+- Ścieżki liczysz od korzenia repo. Czytają je reguły `BUGBOT.md`, sekcja „Wygląd (UI)” `AGENTS.md`, doctor, brief i `get_bundle`. Po zmianie uruchom `kit-ai reload`.
 - Możesz dodać własne klucze. Doctor sprawdza każdą ścieżkę i ostrzega, gdy nie istnieje.
-- Błędny typ albo pusta wartość zatrzymuje renderowanie `BUGBOT.md`, a doctor zgłasza `invalid-paths-config`.
+- Błędny typ albo pusta wartość zatrzymuje renderowanie `BUGBOT.md` i `AGENTS.md`, a doctor zgłasza `invalid-paths-config`.
 - Starsze projekty trzymały ścieżki w sekcji `## Ścieżki` overlayu. `kit-ai reload` przenosi je raz do `paths:` i wypisuje przeniesione klucze. Klucz z inną wartością w Profilu zostaje w overlayu do ręcznej decyzji, a doctor zgłasza `deprecated-overlay-paths`.
 
 ## Ścieżki chronione i bramki

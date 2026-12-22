@@ -39,7 +39,8 @@ Narzędzie MCP `check_kit_status` porównuje commit kita zapisany przy bootstrap
 | agenci, komendy, skille, hooki klientów | **zawsze nadpisane** świeżą kopią. Traktuj jak wygenerowany kod |
 | konfiguracje MCP (`.mcp.json`, `.codex/config.toml`, …) | scalane: podmieniany jest tylko wpis kita, Twoje serwery zostają. Wyjątek: pliku, którego nie da się sparsować (np. JSON z komentarzami w `.vscode/mcp.json`), kit nie scala. Oryginał trafia do `<plik>.bak`, a aktywny plik dostaje szablon kita, więc Twoje serwery przenieś z `.bak` ręcznie |
 | `BUGBOT.md` | renderowany z szablonu. Blok `<!-- project:rules -->` przechodzi bez zmian |
-| `AGENTS.md`, `.ai/project.md` | kopiowane **tylko gdy ich brak**. Zmiany kita w tych plikach przenosisz ręcznie |
+| `AGENTS.md` | renderowany z szablonu. Blok `<!-- project:agents -->` przechodzi bez zmian |
+| `.ai/project.md` | kopiowany **tylko gdy go brak**. Zmiany kita w tym pliku przenosisz ręcznie |
 | `modules/*.md` (treść instrukcji) | **nie są kopiowane**. MCP czyta je z klona kita przy każdym `get_bundle` |
 
 ## Gdy masz pracę w toku

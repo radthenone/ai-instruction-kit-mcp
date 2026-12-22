@@ -109,6 +109,17 @@ Bez pary backend + klient (web/mobile) efektywny codegen to zawsze `none`. Revie
 
 Wyjście (odpowiedzi, statusy, prompty dla subagentów, hand-backi) idzie w języku `language` z Profilu niezależnie od języka wejścia (wejście: prompty, skille, wyniki narzędzi, powiadomienia, hand-backi od subagentów).
 
+<!-- tier:design -->
+## Wygląd (UI)
+
+Projekt ma połączenie z Claude Design (`.ai/design.json`). Przed zmianą UI:
+
+- Przeczytaj przewodnik stylu: `{{path:design-guide|docs/design/style.md}}`.
+- Dla ekranu ze specem przeczytaj `docs/design/<N>.md` (`N` = `screens.<ekran>.spec` w `.ai/design.json`) i trzymaj się go.
+- Styluj wyłącznie rolami tokenów, bez literałów kolorów, odstępów i typografii.
+- Brak przewodnika albo wzorca w przewodniku i specu → nie wymyślaj wyglądu: zatrzymaj się i zgłoś `needs-human` (etykieta `ready-for-human`).
+<!-- /tier:design -->
+
 ## Slash commands
 
 | Prefiks | Przykłady | Źródło |
