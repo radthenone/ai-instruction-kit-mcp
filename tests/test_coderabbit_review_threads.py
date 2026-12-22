@@ -77,7 +77,7 @@ class TestCodeRabbitReviewThreads(unittest.TestCase):
         self.assertIn("Rundy CodeRabbit:", self.git_end)
 
     def test_git_end_no_checks_reported_branch(self) -> None:
-        """git-end krok 4 obsługuje gałąź no checks reported z odczekaniem 60 s przed ponowieniem."""
+        """git-end krok 5 obsługuje gałąź no checks reported z odczekaniem 60 s przed ponowieniem."""
         normalized = " ".join(self.git_end.split())
         self.assertIn("no checks reported", self.git_end)
         self.assertRegex(normalized, r"no checks reported.*(?:odczekaj 60 s|po minucie).*(?:powtórz|ponów).*Host:\s*local")

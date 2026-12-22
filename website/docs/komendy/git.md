@@ -42,6 +42,8 @@ Komenda odpala pre-commit, jeśli repo go ma. Treść commitu idzie w języku z 
 
 Robi push brancha i otwiera PR z `Closes #N` w body. PR idzie na gałąź bazową.
 
+Przed pushem uruchamia w checkoucie brancha `kit-ai gates --run` (bramki po zmienionych ścieżkach, blok `gates:` w [Profilu](../konfiguracja/profil.md)). Czerwona bramka zatrzymuje push. Gdy żadna nie pasuje, raport ma linię `Brak bramek dla zmienionych ścieżek`. Samo `kit-ai gates` (bez `--run`) pokazuje w terminalu, które bramki obejmą zmianę i czy przejdzie auto-merge.
+
 ```text
 /kit-ai:git-end --help
 /kit-ai:git-end
@@ -50,6 +52,7 @@ Robi push brancha i otwiera PR z `Closes #N` w body. PR idzie na gałąź bazow�
 Ręczny odpowiednik:
 
 ```bash title="Git Bash · bash"
+kit-ai gates --run
 git push -u origin HEAD
 gh pr create --base dev --title "feat: add cart coupon" --body "Closes #42"
 ```
