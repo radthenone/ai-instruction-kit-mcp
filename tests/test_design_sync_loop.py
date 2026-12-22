@@ -109,7 +109,7 @@ class TestIssueRunDesignFilesPushLine(unittest.TestCase):
         self.assertIn("ścieżek z `assets`", self.text)
         self.assertIn("`.ai/design.json`", self.text)
         self.assertIn("design_push=", self.text)
-        self.assertIn("n/d — brak `design-tokens` w ## Ścieżki", self.text)
+        self.assertIn("n/d — brak `design-tokens` w `paths:`", self.text)
 
     def test_push_line_opens_no_issue(self) -> None:
         self.assertIn("Nowego issue nie zakładasz", self.text)

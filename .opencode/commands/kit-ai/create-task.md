@@ -291,7 +291,7 @@ osi nie zgadujesz — pomijasz ją i dajesz jedną linijkę „brak etykiety X �
   | `type: refactor`, `type: docs`, `type: test`, `type: style`, `type: chore` | brak |
 
 - **scope** — jedna lub kilka, z Tierów, których dotyczy karta: prefiksy ścieżek z
-  `.ai/project.md ## Ścieżki` (`backend:` → `scope: backend`, `web:` → `scope: frontend:web`,
+  `paths:` w Profilu (`backend:` → `scope: backend`, `web:` → `scope: frontend:web`,
   `mobile:` → `scope: frontend:mobile`). Pliki infra (`Dockerfile*`, `docker-compose*`,
   `.github/workflows/`, `Taskfile*`, `taskfiles/`, `terraform/`) → `scope: devops`.
 - **stan** — dokładnie jeden, z bloku Gotowość w FAZIE 3 (uzupełnia `/triage`, nie zastępuje).

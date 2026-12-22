@@ -772,6 +772,7 @@ copy_bugbot_md() {
     LABEL="${2:-BUGBOT.md}" \
     TIERS="$PROFILE_TIERS" \
     KIT_ROOT="$KIT_ROOT" \
+    PROFILE="$TARGET/.ai/project.profile.yaml" \
     OVERLAY="$TARGET/.ai/project.md" \
     CHECK_ONLY="${CHECK_ONLY:-}" \
     "$PYTHON_BIN" "$script"
@@ -1322,6 +1323,11 @@ if [[ ! -f "$TARGET/.ai/project.profile.yaml" ]]; then
   trap - EXIT
   echo "  + .ai/project.profile.yaml (Tiery: backend/web/mobile = none — wybierz Stacki)"
 fi
+
+# Ścieżki projektu żyją w `paths:` Profilu (#777): stara sekcja `## Ścieżki` overlayu
+# przechodzi tam raz, przed renderem `BUGBOT.md`. Niepoprawne `paths:` zatrzymuje reload.
+PROFILE="$TARGET/.ai/project.profile.yaml" OVERLAY="$TARGET/.ai/project.md" \
+  "$PYTHON_BIN" "$KIT_ROOT/scripts/migrate_paths.py"
 
 if [[ "$SKIP_AGENTS" -eq 0 ]]; then
   # Blok `agents:` (model tiers, #168) — walidacja i dopisanie agentów kita przed renderem.

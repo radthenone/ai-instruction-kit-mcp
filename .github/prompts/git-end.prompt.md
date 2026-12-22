@@ -134,8 +134,8 @@ gdy jest dopasowanie:
     `type: refactor`, `type: docs`, `type: test`, `type: style`, `type: chore` → brak.
     Rozjazd na issue (np. `bug` + `type: feature`) — nie poprawiasz sam, dopisz jedną linię
     do body PR.
-  - `scope: *` — gdy issue go nie ma: z prefiksów plików w diffie PR (`.ai/project.md
-    ## Ścieżki`: `backend:` → `scope: backend`, `web:` → `scope: frontend:web`, `mobile:` →
+  - `scope: *` — gdy issue go nie ma: z prefiksów plików w diffie PR (`paths:`
+    w Profilu: `backend:` → `scope: backend`, `web:` → `scope: frontend:web`, `mobile:` →
     `scope: frontend:mobile`; infra — `Dockerfile*`, `docker-compose*`, `.github/workflows/`,
     `Taskfile*`, `taskfiles/`, `terraform/` → `scope: devops`).
 

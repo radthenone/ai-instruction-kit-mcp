@@ -21,7 +21,7 @@ Trzy tryby. Rozpoznaj go z polecenia; niejasne → zapytaj jednym zdaniem.
 | --- | --- | --- |
 | **A — jedna odpowiedź** | „zmień web na angular", „codegen none", „dodaj klienta codex", „ścieżka backendu to api/" | Jedna zmiana w Profilu albo `.ai/project.md` + reload |
 | **B — odstępstwo** | „nie zgadzam się z X w module Y", „u nas robimy to inaczej" | Wpis w `## Odstępstwa od modułów` w `.ai/project.md` |
-| **C — naprawa doctora** | „napraw zgłoszenia doctora", „doctor", „posprzątaj ścieżki w regułach" | Poprawki w `.ai/project.md` i blokach `project:rules` (`BUGBOT.md`) / `project:agents` (`AGENTS.md`) + podgląd |
+| **C — naprawa doctora** | „napraw zgłoszenia doctora", „doctor", „posprzątaj ścieżki w regułach" | Poprawki w `.ai/project.md`, `paths:` w Profilu i blokach `project:rules` (`BUGBOT.md`) / `project:agents` (`AGENTS.md`) + podgląd |
 
 ## `--help` / `help` / `-h`
 
@@ -49,7 +49,8 @@ Cały wywiad od zera: /kit-ai:kit-project-begin
    | `language` | Profil | `pl` \| `en` |
    | Model zapasowy przy porażce (#257, #515, #793) | Profil: łańcuch pod tierem w `targets.<klient>.<tier>` (lista wpisów, np. kilku dostawców opencode: `opencode/<model>`, `nvidia/<model>`, `tokenrouter/<model>`; `issue-run` bierze następny przy limicie, błędzie providera, braku hand-backu albo niedostępnym modelu; po wyczerpaniu: limit → pauza do resetu, inaczej needs-human) | id modelu z listy providera |
    | Pytanie tak/nie (docker, taskfile, ci-cd, …) | Profil `include:` / `patterns:` | Wpisy z linii `Zapis` pytania |
-   | Ścieżka Tieru, inna sekcja | `.ai/project.md` | Tekst użytkownika |
+   | Ścieżka (`backend`, `web`, `mobile`, `design-tokens`, `routes-web`, `routes-mobile`, `api-generated`, `ui`) | Profil `paths.<klucz>` | Katalog albo plik od korzenia repo |
+   | Inna sekcja overlayu | `.ai/project.md` | Tekst użytkownika |
    | `server:` (server-guard: `guard`, `deny`, `allow`) | Profil, sekcja `server` | `guard: auto` albo `off`; `deny`/`allow`: dosłowne wywołania (allow projektu > deny projektu > lista kita) |
    | Ścieżki chronione i bramki (`merge:`, `gates:`, #776) | Profil | `merge.protected`: globy (zaproponuj z wykrytych katalogów auth, płatności, migracji; bez UI i kodu generowanego); `merge.protected_mode`: `review` \| `human`; `gates`: lista `{paths, run}`, opcjonalnie `host: local` \| `vps` |
 
@@ -69,7 +70,7 @@ Cały wywiad od zera: /kit-ai:kit-project-begin
    zmiana `clients` **usuwa** pliki kita klientów spoza listy (własne pliki zostają);
    zmiana Tieru może włączyć pytania zależne (np. `codegen`, warianty) — wymień je i podaj
    gotowe kolejne `/kit-ai:kit-project-edit` (jedna zmiana na wywołanie); Tier → `none` usuwa
-   w tym samym podglądzie jego linię `- <tier>:` z `## Ścieżki` w `.ai/project.md` oraz linie
+   w tym samym podglądzie jego klucz `paths.<tier>` z Profilu oraz klucze
    pytań, które przestają być aktywne (`routes-web` / `routes-mobile`, `design-tokens` gdy
    web i mobile są `none` — `list_questions` po zmianie). Tier `none` → Stack web/mobile:
    zaproponuj kolejne `/kit-ai:kit-project-edit` na `design-tokens` i `routes-*` z wykryciem
@@ -127,16 +128,19 @@ leży w `.ai/.kit-doctor.json`. Wtedy wchodzisz w ten tryb sam.
 
    | Zgłoszenie | Gdzie poprawka | Jak |
    | --- | --- | --- |
-   | Ścieżka w `.ai/project.md` | overlay: właściwa sekcja albo `## Ścieżki` | Podmień na ścieżkę, która istnieje w drzewie; klucz Tieru bez katalogu → usuń linię albo popraw |
+   | Ścieżka w `.ai/project.md` | overlay: ta sama sekcja | Podmień na ścieżkę, która istnieje w drzewie |
+   | Ścieżka klucza `paths:` w Profilu | Profil: `paths.<klucz>` | Podmień na ścieżkę, która istnieje w drzewie, albo usuń klucz |
    | Ścieżka w bloku `project:rules` w `BUGBOT.md` | tylko ten blok | Podmień/usuń linię; blok przechodzi przez reload bez zmian |
    | Ścieżka w szablonowej części `BUGBOT.md` | **nie edytuj** — reload nadpisze | Jeśli reguła ma zostać, dopisz jej wersję z właściwą ścieżką do `project:rules` |
    | Ścieżka w bloku `project:agents` w `AGENTS.md` | tylko ten blok | Podmień/usuń linię; blok przechodzi przez reload bez zmian |
    | Ścieżka w szablonowej części `AGENTS.md` / w `CODING_STANDARDS.md` | poza zakresem trybu | Pokaż propozycję i poproś o ręczną decyzję — tych części ten tryb nie zapisuje |
    | Komenda bez agenta/komendy/skilla | overlay albo `project:rules` | Usuń odwołanie **albo** — gdy komenda ma istnieć w kicie — daj szkic `/kit-ai:create-task` (nie edytuj `templates/`) |
-   | `INFO` o pakiecie workspace'u | overlay | Dopisz pakiet (albo jego katalog nadrzędny) do `## Ścieżki` / sekcji struktury |
-   | `missing-path-key` (reguła szablonu `BUGBOT.md` na ścieżce domyślnej, której nie ma; `ui` / `api-generated` domyślnie idą za `web:`) | overlay: `## Ścieżki` | Dopisz klucz z `value` (wartość z `suggestion`), potem reload — szablon wyrenderuje regułę z tą ścieżką. Bez `suggestion`, a komunikat ma „kandydaci w drzewie” → pokaż listę do wyboru (w jednym podglądzie partii) i dopisz klucz z wybraną ścieżką |
+   | `INFO` o pakiecie workspace'u | overlay | Dopisz pakiet (albo jego katalog nadrzędny) do sekcji struktury |
+   | `missing-path-key` (reguła szablonu `BUGBOT.md` na ścieżce domyślnej, której nie ma; `ui` / `api-generated` domyślnie idą za `web:`) | Profil: `paths:` | Dopisz klucz z `value` (wartość z `suggestion`), potem reload — szablon wyrenderuje regułę z tą ścieżką. Bez `suggestion`, a komunikat ma „kandydaci w drzewie” → pokaż listę do wyboru (w jednym podglądzie partii) i dopisz klucz z wybraną ścieżką |
    | `negated-path-exists` | overlay | Zdanie twierdzi, że ścieżki nie ma, a jest — popraw albo usuń zdanie |
    | `invalid-gates-config` | Profil: `merge:` / `gates:` | Popraw klucz z komunikatu (typ, pusty glob, tryb `review`/`human`, pole spoza `paths`/`run`/`host`, `host` inny niż `local`/`vps`) |
+   | `invalid-paths-config` | Profil: `paths:` | Popraw klucz z komunikatu (typ, pusta wartość) |
+   | `deprecated-overlay-paths` | overlay → Profil `paths:` | Reload przenosi `## Ścieżki` sam; zostały klucze sprzeczne z Profilem albo nieczytelne: wybierz wartość do `paths:`, usuń linię z overlayu, potem reload |
    | `deprecated-overlay-gates` | overlay → Profil `gates:` | Przenieś każdą linię `- \`glob\`: \`komenda\`` z `## Bramki po ścieżkach` do `gates:` jako `{paths, run}` i usuń sekcję |
    | `stale-kit-content` w `BUGBOT.md` | blok `project:rules` + reload | Własne linie przenieś do bloku; resztę odświeży reload |
    | `stale-kit-content` w `AGENTS.md` | blok `project:agents` + reload | Własne linie przenieś do bloku; resztę odświeży reload |
@@ -151,19 +155,19 @@ leży w `.ai/.kit-doctor.json`. Wtedy wchodzisz w ten tryb sam.
    akceptacja:
 
    ```text
-   .ai/project.md
-   - - backend: `backend/`
-   + - backend: `api/`
+   .ai/project.profile.yaml (paths:)
+   -   backend: backend/
+   +   backend: api/
    BUGBOT.md (blok project:rules)
    - Jeśli zmiana dotyka `backend/apps/auth/` …
    + Jeśli zmiana dotyka `api/apps/auth/` …
    Akceptujesz? [tak / anuluj]
    ```
 
-4. **Zapis** po akceptacji — tylko wskazane linie w overlayu i/lub bloku
+4. **Zapis** po akceptacji — tylko wskazane linie w overlayu, w `paths:` / `merge:` / `gates:` Profilu i/lub bloku
    `project:rules` / `project:agents`. Overlay, `BUGBOT.md` i `AGENTS.md` czyta się na
-   żywo, więc reload nie jest potrzebny (wyjątek: `missing-path-key`, `stale-kit-content`
-   i `uncertain-migration` — wtedy reload); nie ruszaj Profilu. Po zapisie uruchom ponownie `kit-ai doctor` i raportuj,
+   żywo, więc reload nie jest potrzebny (wyjątek: zmiana `paths:`, `stale-kit-content`
+   i `uncertain-migration` — wtedy reload); reszty Profilu nie ruszaj. Po zapisie uruchom ponownie `kit-ai doctor` i raportuj,
    ile zostało i dlaczego (np. zgłoszenie w `AGENTS.md` odrzucone świadomie). Zero
    ostrzeżeń → usuń `.ai/.kit-doctor.json`.
 5. **Zakazy.** Nie edytuj szablonowych sekcji `BUGBOT.md` i `AGENTS.md` (poza blokami),
@@ -185,5 +189,5 @@ leży w `.ai/.kit-doctor.json`. Wtedy wchodzisz w ten tryb sam.
 
 - Zapis do `modules/`, `manifest.yaml`, plików kita albo poza repo projektu — nigdy.
 - Więcej niż jedna zmiana na wywołanie (kolejna → kolejne `/kit-ai:kit-project-edit`); wyjątek:
-  linia `## Ścieżki` usuwana razem z Tierem → `none`.
+  klucz `paths:` usuwany razem z Tierem → `none`.
 - Zapis bez podglądu i akceptacji.

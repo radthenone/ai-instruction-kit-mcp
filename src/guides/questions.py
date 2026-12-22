@@ -23,7 +23,7 @@ def layout_hints(manifest: Manifest, values: dict[str, str]) -> list[LayoutHint]
 
 def _target(question: Question) -> str:
     if question.sets.startswith("paths."):
-        return f"`{question.sets.removeprefix('paths.')}:` w sekcji `## Ścieżki` w `.ai/project.md`"
+        return f"`{question.sets}` (mapa `paths:`) w `.ai/project.profile.yaml`"
     if question.sets:
         return f"`{question.sets}:` w `.ai/project.profile.yaml`"
     actions = ", ".join(
@@ -113,7 +113,7 @@ def render_catalog(manifest: Manifest, values: dict[str, str]) -> str:
         elif hint.module and hint.module in manifest.modules:
             info = manifest.modules[hint.module]
             lines.extend(
-                [f"Podpowiedź z `{hint.module}` — dopasuj do repo i zapisz w `## Ścieżki`:", ""]
+                [f"Podpowiedź z `{hint.module}` — dopasuj do repo i zapisz w `paths:` Profilu:", ""]
             )
             if info.path.is_file():
                 lines.extend([info.path.read_text(encoding="utf-8").strip(), ""])

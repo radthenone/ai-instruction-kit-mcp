@@ -1,6 +1,6 @@
 # Struktura katalogów — React Native
 
-`<mobile>` = klucz `mobile:` w sekcji `## Ścieżki` w `.ai/project.md`. Poniżej układ
+`<mobile>` = klucz `paths.mobile` w Profilu. Poniżej układ
 względem tego katalogu — gdy repo ma inny, trzymaj się repo i opisz rozjazd w overlayu.
 Wspólny pakiet typów / UI z web (gdy Tier web też jest wybrany): ścieżka w overlayu.
 

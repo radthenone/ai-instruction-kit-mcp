@@ -18,15 +18,11 @@ Baza PR-ów — opcjonalnie. Bez tej linii agenci biorą `dev`, gdy nie jest w t
 branchem, inaczej default branch. Wymuszenie: dopisz w osobnej linii np. `base: dev`
 (sama linia, od początku wiersza).
 
-## Ścieżki
+## Układ katalogów
 
-Katalog kodu każdego Tieru — moduły Stacków odwołują się do tych kluczy zamiast zakładać
-`backend/` czy `frontend/`. Stack każdego Tieru: `.ai/project.profile.yaml`. Uzupełnia
-`@KIT_CMD_PREFIX@kit-project-begin` (MCP `list_questions`); Tier `none` — usuń linię.
+Stack i katalog kodu każdego Tieru: mapa `paths:` w `.ai/project.profile.yaml` (nie ten plik).
+Tu tylko fakty prozą, których nie da się zapisać jako klucz i ścieżka.
 
-- backend: `backend/`
-- web: `frontend/web/`
-- mobile: `frontend/mobile/`
 - Taskfile: `Taskfile.yml` — główny punkt wejścia komend
 
 ## Komendy
@@ -58,7 +54,7 @@ Lista: `task --list`.
 
 Uzupełnij porty, nazwy kontenerów i zmienne env specyficzne dla projektu.
 
-## Ścieżki paczek lokalnych (opcjonalnie)
+## Paczki lokalne (opcjonalnie)
 
 Jeśli projekt używa lokalnych forków — wpisz ścieżki tutaj. Domyślnie: brak.
 

@@ -4,7 +4,7 @@ Ta strona prowadzi krok po kroku od instalacji kita do zamrożenia marki. Przy k
 
 | Krok | Co wpisujesz | Efekt |
 |---|---|---|
-| A | `kit-ai install`, potem `/kit-ai:kit-project-begin` | Profil i ścieżka `design-tokens` w `.ai/project.md` |
+| A | `kit-ai install`, potem `/kit-ai:kit-project-begin` | Profil ze ścieżką `paths.design-tokens` |
 | B | [`/kit-ai:design-link`](komendy.md#design-link) | `.ai/design.json` z artefaktami i ekranami (PR) |
 | C | [`/kit-ai:design-files pull`](komendy.md#design-files) | Tokeny, fonty i assety w repo, pary w `assets` (PR) |
 | D | [`/kit-ai:design-files push`](komendy.md#design-files) | Paczka tokenów w DS, `meta.ref` ustawione |
@@ -20,7 +20,7 @@ Komendy opisuje [Komendy](komendy.md), a kierunki wymiany [Synchronizacja](synch
 Projekt `atelier-app` ma Tiery `web` (Next.js) i `mobile` (Expo). Nazwy w przykładach są wymyślone.
 
 - W Claude są już design system `atelier-design` (artefakt typu Design System: kolory, kroje pisma, logo, zdjęcia hero) i canvas `atelier-pages` (artefakt typu Design) z planszami `Main.dc.html` (web) i `Mobile.dc.html` (mobile).
-- Design powstał przed kodem. Repo ma tylko katalog `frontend/packages/tokens/` z plikiem `index.js`. Kit wymaga, żeby każda ścieżka z sekcji `## Ścieżki` istniała ([Overlay](../konfiguracja/overlay.md)).
+- Design powstał przed kodem. Repo ma tylko katalog `frontend/packages/tokens/` z plikiem `index.js`. Kit wymaga, żeby każda ścieżka z `paths:` w Profilu istniała ([Profil](../konfiguracja/profil.md#sciezki-projektu)).
 
 ## Kroki
 
@@ -32,11 +32,11 @@ Instalujesz kit w repo, potem konfigurujesz projekt w kliencie Claude:
 kit-ai install
 ```
 
-W Claude Code uruchamiasz `/kit-ai:kit-project-begin`. Karta Profilu ustawia Tiery i pyta o ścieżki. Ścieżkę paczki tokenów zapisuje w `.ai/project.md`, w sekcji `## Ścieżki`:
+W Claude Code uruchamiasz `/kit-ai:kit-project-begin`. Karta Profilu ustawia Tiery i pyta o ścieżki. Ścieżkę paczki tokenów zapisuje w Profilu, w mapie `paths:`:
 
-```markdown
-## Ścieżki
-- design-tokens: `frontend/packages/tokens/`
+```yaml title=".ai/project.profile.yaml"
+paths:
+  design-tokens: frontend/packages/tokens/
 ```
 
 ### B. Połączenie: `/kit-ai:design-link`

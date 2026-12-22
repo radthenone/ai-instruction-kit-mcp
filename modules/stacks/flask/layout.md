@@ -1,7 +1,7 @@
 # Backend — Flask (podpowiedź ścieżek)
 
-Tier backend: `flask`. Domyślny katalog `backend/` — zapisz faktyczny w `## Ścieżki`
-w `.ai/project.md` (klucz `backend:`).
+Tier backend: `flask`. Domyślny katalog `backend/` — zapisz faktyczny w Profilu
+(klucz `paths.backend`).
 
 ```text
 backend/

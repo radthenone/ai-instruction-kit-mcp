@@ -2,7 +2,7 @@
 
 Tier `backend: flask`. JSON API na Flask 3 z walidacją Pydantic v2, ORM SQLAlchemy 2
 (przez Flask-SQLAlchemy) i migracjami Alembic (przez Flask-Migrate). Katalog kodu: klucz
-`backend:` w sekcji `## Ścieżki` w `.ai/project.md` (dalej: `<backend>`).
+`paths.backend` w Profilu (dalej: `<backend>`).
 
 ## Biblioteki (typowy zestaw)
 

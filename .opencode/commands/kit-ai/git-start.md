@@ -183,7 +183,7 @@ Kategoria (słownik `/triage` mattpocock) idzie **obok** `type: *`, nigdy wybier
 | `type: feature`, `type: performance` | `enhancement` |
 | `type: refactor`, `type: docs`, `type: test`, `type: style`, `type: chore` | brak |
 
-Scope (tryb auto-diff) — z prefiksów zmienionych plików: prefiksy ścieżek z `.ai/project.md ## Ścieżki` (`backend:` → `scope: backend`, `web:` →
+Scope (tryb auto-diff) — z prefiksów zmienionych plików: prefiksy ścieżek z `paths:` w Profilu (`backend:` → `scope: backend`, `web:` →
 `scope: frontend:web`, `mobile:` → `scope: frontend:mobile`); pliki infra (`Dockerfile*`,
 `docker-compose*`, `.github/workflows/`, `Taskfile*`, `taskfiles/`, `terraform/`) →
 `scope: devops`. Kilka dozwolonych; bez dopasowania → bez

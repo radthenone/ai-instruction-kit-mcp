@@ -53,6 +53,7 @@ IGNORED_PATHS: set[str] = {
 EXCEPTIONS: dict[str, list[str]] = {
     "agent_classes": ["test_agent_classification"],
     "manifest": ["test_manifest_mappings"],
+    "migrate_paths": ["test_project_paths", "test_bootstrap_core"],
     "server": ["test_server_instructions", "test_mcp_compat"],
     "server_guard": ["test_guards"],
     "worktree": ["test_worktree"],

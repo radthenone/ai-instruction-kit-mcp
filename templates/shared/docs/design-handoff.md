@@ -49,7 +49,7 @@ implementuje ekran wyłącznie według speca. Rozjazd kodu i planszy po implemen
 ## `design: tokens` — wygląd całej aplikacji
 
 Stan wejściowy: `design: tokens` + `ready-for-human`. Tokeny mają jedno źródło: paczkę tokenów
-w kodzie (klucz `design-tokens` w `.ai/project.md ## Ścieżki`). Zmiana zrobiona tylko w panelu
+w kodzie (klucz `paths.design-tokens` w `.ai/project.profile.yaml`). Zmiana zrobiona tylko w panelu
 design systemu nie trafia do repo — trzeba ją przenieść do paczki tokenów.
 
 1. Claude Code aktualizuje źródło tokenów według decyzji z issue.

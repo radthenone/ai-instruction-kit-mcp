@@ -7,8 +7,8 @@ Kit to **centralne repo instrukcji** i **serwer MCP**. Projekt zapisuje swoje wy
 | Poziom | Co to jest | Gdzie leży |
 |---|---|---|
 | **Kit** | moduły instrukcji (`modules/`), manifest (`manifest.yaml`), serwer MCP (`src/guides/`) | repo kita, cache `uv` |
-| **Profil** | wybory projektu: język, klienci, Tiery, Decyzje | `.ai/project.profile.yaml` w repo aplikacji |
-| **Overlay** | fakty tylko tego repo: ścieżki, porty, komendy | `.ai/project.md` w repo aplikacji |
+| **Profil** | wybory projektu: język, klienci, Tiery, ścieżki, Decyzje | `.ai/project.profile.yaml` w repo aplikacji |
+| **Overlay** | fakty tylko tego repo: porty, komendy, odstępstwa | `.ai/project.md` w repo aplikacji |
 
 ## Co dostaje agent
 

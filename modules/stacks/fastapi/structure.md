@@ -1,6 +1,6 @@
 # Struktura katalogów — FastAPI
 
-`<backend>` = klucz `backend:` w sekcji `## Ścieżki` w `.ai/project.md`. Poniżej układ
+`<backend>` = klucz `paths.backend` w Profilu. Poniżej układ
 względem tego katalogu — gdy repo ma inny, trzymaj się repo i opisz rozjazd w overlayu.
 
 ## Layout

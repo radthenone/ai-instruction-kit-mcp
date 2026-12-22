@@ -29,7 +29,7 @@ Tryb podajesz argumentem: `push` (repo → DS) albo `pull` (DS → repo). Bez ar
 
 ## Wejście i stan DS
 
-1. **Wejście.** Potrzebujesz `.ai/design.json` z `artifacts.system` (slug DS z linku `claude.ai/…/artifact/<slug>`). Brak pliku → zatrzymaj się i wskaż `@KIT_CMD_PREFIX@design-link`. Katalog paczki tokenów bierzesz z klucza `design-tokens` w sekcji „## Ścieżki” w `.ai/project.md` (MCP `get_overlay`). Brak klucza → zapytaj o katalog jednym zdaniem i czekaj.
+1. **Wejście.** Potrzebujesz `.ai/design.json` z `artifacts.system` (slug DS z linku `claude.ai/…/artifact/<slug>`). Brak pliku → zatrzymaj się i wskaż `@KIT_CMD_PREFIX@design-link`. Katalog paczki tokenów bierzesz z klucza `paths.design-tokens` w `.ai/project.profile.yaml`. Brak klucza → zapytaj o katalog jednym zdaniem i czekaj.
 
 2. **Stan DS.** Czytasz `project/design-system.json` (indeks) i `project/tokens.json` przez `read_file`.
 
@@ -44,7 +44,7 @@ Gdy `meta.source` w `project/tokens.json` istnieje, DS jest zsynchronizowany z r
 W tym trybie repo jest tylko do odczytu.
 
 1. **Zakres bez promptu.** Trzy części:
-   - **Tokeny:** paczka z klucza `design-tokens` (sekcja „## Ścieżki” w `.ai/project.md`), czytana z `origin/<BASE>` po `git fetch origin`; `BASE` bierzesz z pola `base:` w `.ai/project.md`, a plik czytasz przez `git show origin/<BASE>:<ścieżka>`. Zamieniasz ją na tokeny wg `from-code.md` z typu Design System, sekcja Re-sync (kroki 3–4): motywy, nazwy, wartości jak w źródle po normalizacji z kroku 2 („Normalizacja”), aliasy kolorów, typografia i odstępy. Wartości, których nie umiesz zapisać, zostają na karcie jako pominięte.
+   - **Tokeny:** paczka z klucza `paths.design-tokens` w `.ai/project.profile.yaml`, czytana z `origin/<BASE>` po `git fetch origin`; `BASE` bierzesz z pola `base:` w `.ai/project.md`, a plik czytasz przez `git show origin/<BASE>:<ścieżka>`. Zamieniasz ją na tokeny wg `from-code.md` z typu Design System, sekcja Re-sync (kroki 3–4): motywy, nazwy, wartości jak w źródle po normalizacji z kroku 2 („Normalizacja”), aliasy kolorów, typografia i odstępy. Wartości, których nie umiesz zapisać, zostają na karcie jako pominięte.
    - **Fonty:** pliki, które paczka deklaruje (`@font-face` albo `type.fonts` w źródle). Kopiujesz je do `fonts/<plik>` i dopisujesz wpis w `type.fonts`. Plik powyżej 1 MB idzie na kartę. Font hostowany zewnętrznie nie ma pliku, tylko nazwę w `type.families`.
    - **Assety:** katalogi z wartościami pola `assets` w `.ai/design.json` (także listy ścieżek) oraz nowe pliki graficzne w tych katalogach. Pliki kopiujesz bajt w bajt, bez konwersji. Bez pola `assets` proponujesz na karcie katalogi z plikami graficznymi do korekty, tak jak w `design-link`.
 

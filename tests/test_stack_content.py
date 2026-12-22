@@ -62,7 +62,7 @@ class TestStackModules(unittest.TestCase):
                     self.assertIsNone(re.search(r"\b(Django|DRF|Expo)\b", text))
 
     def test_stack_paths_point_at_overlay(self) -> None:
-        """Ścieżki w treści z `## Ścieżki` overlayu, nie wpisane na sztywno.
+        """Ścieżki w treści z `paths:` Profilu, nie wpisane na sztywno.
 
         Moduły `*:layout` to podpowiedzi domyślnych ścieżek — z definicji je nazywają.
         """

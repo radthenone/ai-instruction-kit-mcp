@@ -12,7 +12,8 @@ zostaje bez zmian, a reload wypisuje jedną linię z trybem naprawy (#266).
 #269); jego sekcja ``## Agent skills`` (kontrakt Matta) to treść kita spoza szablonu —
 na czas porównania odkładamy ją na bok i dokładamy z powrotem na końcu.
 
-Moduł jest stdlib-only: bootstrap woła go przez ``scripts/bugbot_md.py``.
+Moduł jest stdlib-only: bootstrap woła go przez ``scripts/bugbot_md.py``. Wyjątek to
+``paths:`` z Profilu (#777) — ``main`` czyta je przez ``project_paths`` (PyYAML).
 """
 
 from __future__ import annotations
@@ -21,6 +22,7 @@ import difflib
 import os
 import re
 import subprocess
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
@@ -70,19 +72,19 @@ def _block_re(block: str) -> re.Pattern[str]:
     return re.compile(re.escape(opener) + r"(.*?)" + re.escape(closer), re.DOTALL)
 
 _TIER_RE = re.compile(r"<!-- tier:(\w+) -->\n(.*?)<!-- /tier:\1 -->\n?", re.DOTALL)
-# Ścieżka reguły z overlayu (#266): `{{path:klucz|domyślna}}` → wartość klucza
-# z `## Ścieżki` w `.ai/project.md`, a bez klucza — domyślna. Domyślna `@inny/reszta`
+# Ścieżka reguły z Profilu (#266, #777): `{{path:klucz|domyślna}}` → `paths.<klucz>`
+# z `.ai/project.profile.yaml`, a bez klucza — domyślna. Domyślna `@inny/reszta`
 # jest pochodna od klucza `inny` (#280).
 PATH_PLACEHOLDER = re.compile(r"\{\{path:([\w-]+)\|([^}]*)\}\}")
-_PATHS_HEADING = re.compile(r"^##\s+Ścieżki\s*$")
+PATHS_HEADING = re.compile(r"^##\s+Ścieżki\s*$")
 _PATH_BULLET = re.compile(r"^\s*[-*]\s+([A-Za-z0-9_.-]+)\s*:\s*(.+?)\s*$")
 _PATH_CODE = re.compile(r"`([^`\n]+)`")
 # Blok podmieniamy po redukcji pustych linii, żeby nie zjadać pustych linii
 # wewnątrz reguł użytkownika (migracja ma zachować treść dosłownie).
 _SENTINEL = "\x00project:rules\x00"
-# Dowolna ścieżka z overlayu w miejscu `{{path:…}}` przy rozpoznawaniu renderu (#270).
+# Dowolna ścieżka projektu w miejscu `{{path:…}}` przy rozpoznawaniu renderu (#270).
 _ANY_PATH = "\x00path\x00"
-# Alias klucza `## Ścieżki` → klucz placeholdera (#270); jawny klucz wygrywa z aliasem.
+# Alias klucza ścieżki → klucz placeholdera (#270); jawny klucz wygrywa z aliasem.
 PATH_KEY_ALIASES = {"codegen-output": "api-generated"}
 
 
@@ -181,11 +183,29 @@ def _with_brief_rules(text: str, brief_rules: str | None) -> str:
     return _BRIEF_RULES_RE.sub(lambda _: replacement, text, count=1)
 
 
+def with_path_aliases(paths: Mapping[str, str]) -> dict[str, str]:
+    """
+    Dopisz klucze docelowe aliasów z ``PATH_KEY_ALIASES`` (jawny klucz wygrywa).
+
+    Args:
+        paths: Klucz → ścieżka, dokładnie jak w źródłach.
+
+    Returns:
+        dict[str, str]: Kopia z rozwiniętymi aliasami.
+    """
+    expanded = dict(paths)
+    for alias, key in PATH_KEY_ALIASES.items():
+        if alias in expanded:
+            expanded.setdefault(key, expanded[alias])
+    return expanded
+
+
 def overlay_path_entries(text: str) -> list[tuple[int, str, str]]:
     """
-    Wpisy sekcji ``## Ścieżki`` overlayu jako ``(linia, klucz, wartość)``.
+    Wpisy starej sekcji ``## Ścieżki`` overlayu jako ``(linia, klucz, wartość)``.
 
-    Jedyny parser tej sekcji — używają go render ``BUGBOT.md`` i doctor. Wartość
+    Jedyny parser tej sekcji (ścieżki projektu żyją w ``paths:`` Profilu, #777) — czyta
+    ją migracja i doctor, a do czasu przeniesienia działa jako źródło zapasowe. Wartość
     to pierwszy inline-code w linii (``- backend: `backend/` ``), a bez backticków
     — tekst do myślnika/pauzy (``- backend: backend/ — opis``).
 
@@ -200,7 +220,7 @@ def overlay_path_entries(text: str) -> list[tuple[int, str, str]]:
     in_section = False
     for number, line in enumerate(text.replace("\r\n", "\n").splitlines(), start=1):
         if line.startswith("## "):
-            in_section = bool(_PATHS_HEADING.match(line))
+            in_section = bool(PATHS_HEADING.match(line))
             continue
         match = _PATH_BULLET.match(line) if in_section else None
         if match is None:
@@ -226,20 +246,17 @@ def overlay_paths(text: str) -> dict[str, str]:
     paths: dict[str, str] = {}
     for _, key, value in overlay_path_entries(text):
         paths.setdefault(key, value)
-    for alias, key in PATH_KEY_ALIASES.items():
-        if alias in paths:
-            paths.setdefault(key, paths[alias])
-    return paths
+    return with_path_aliases(paths)
 
 
 def resolve_path(
     key: str, default: str, paths: Mapping[str, str], defaults: Mapping[str, str]
 ) -> str:
     """
-    Wartość ``{{path:klucz|domyślna}}``: klucz z overlayu, a bez niego domyślna.
+    Wartość ``{{path:klucz|domyślna}}``: klucz projektu, a bez niego domyślna.
 
     Domyślna ``@web/src/components/ui/`` jest pochodna (#280): ``@web`` to wartość
-    klucza ``web`` (z overlayu albo jego domyślna z ``defaults``), reszta doklejana.
+    klucza ``web`` (z Profilu albo jego domyślna z ``defaults``), reszta doklejana.
     """
     if value := paths.get(key):
         return value
@@ -264,7 +281,7 @@ def render_paths(
     defaults: Mapping[str, str] | None = None,
 ) -> str:
     """
-    Podstaw ``{{path:klucz|domyślna}}`` wartością z overlayu albo domyślną.
+    Podstaw ``{{path:klucz|domyślna}}`` ścieżką projektu albo domyślną.
 
     ``defaults`` (domyślne całego szablonu) rozwiązuje pochodne ``@klucz/…`` przy
     renderze fragmentu; bez nich bierzemy domyślne z samego ``text``.
@@ -292,7 +309,7 @@ def render(
         template: Treść szablonu ``templates/cursor/BUGBOT.md``.
         tiers: Tiery projektu, np. ``"backend"`` albo ``{"backend", "client"}``.
         rules: Treść bloku ``project:rules``; ``None`` zostawia instrukcję z szablonu.
-        paths: Klucze ``## Ścieżki`` overlayu dla ``{{path:…}}`` (#266).
+        paths: Ścieżki projektu (``paths:`` Profilu) dla ``{{path:…}}`` (#266).
         block: Nazwa bloku projektu.
         brief: Treść generowanego bloku ``kit:brief`` (``AGENTS.md``, #307);
             ``None`` zostawia domyślną treść szablonu.
@@ -338,7 +355,7 @@ def is_pristine(text: str, template: str, block: str = "rules") -> bool:
     Blok ``project:rules`` bez własnych reguł — pusty albo z samą instrukcją
     z szablonu — liczy się jak nietknięty, więc ``--remove`` może taki plik usunąć.
     Ścieżki ``{{path:…}}`` mogą mieć dowolną wartość: render sprzed zmiany klucza
-    w overlayu to nadal plik kita, nie edycja (#270).
+    w Profilu to nadal plik kita, nie edycja (#270).
 
     Args:
         text: Treść pliku w repo aplikacji.
@@ -404,7 +421,7 @@ def migrate(
         template: Aktualny szablon kita.
         tiers: Tiery projektu.
         history: Treści historycznych wersji szablonu, od najnowszej.
-        paths: Klucze ``## Ścieżki`` overlayu dla nowej treści.
+        paths: Ścieżki projektu dla nowej treści.
         block: Nazwa bloku projektu.
 
     Returns:
@@ -480,7 +497,7 @@ def propose_migration(
         text: Treść pliku w repo aplikacji.
         template: Aktualny szablon kita.
         history: Historyczne wersje szablonu, od najnowszej.
-        paths: Klucze ``## Ścieżki`` overlayu.
+        paths: Ścieżki projektu.
         block: Nazwa bloku projektu.
 
     Returns:
@@ -558,7 +575,7 @@ def sync_file(
         tiers: Tiery z Profilu.
         history: Historyczne wersje szablonu (od najnowszej) do migracji.
         label: Ścieżka pliku w komunikatach reloadu (np. ``.cursor/BUGBOT.md``).
-        paths: Klucze ``## Ścieżki`` overlayu dla ``{{path:…}}`` (#266).
+        paths: Ścieżki projektu (``paths:`` Profilu) dla ``{{path:…}}`` (#266).
         block: Nazwa bloku projektu (``rules`` / ``agents``).
         brief: Treść bloku ``kit:brief`` (#307); ``None`` zostawia domyślną szablonu.
 
@@ -665,8 +682,8 @@ def read_template_history(kit_root: Path, rel_path: str = TEMPLATE_REL_PATH) -> 
 def main() -> int:
     """
     Wejście z bootstrapu: ``SRC``, ``DEST``, ``LABEL``, ``TIERS``, ``KIT_ROOT``, ``CHECK_ONLY``,
-    ``OVERLAY`` (``.ai/project.md`` — ścieżki reguł, #266), ``BLOCK`` (``rules`` /
-    ``agents``, #269).
+    ``PROFILE`` i ``OVERLAY`` (ścieżki reguł: ``paths:`` Profilu, zapasowo stara sekcja
+    overlayu, #266, #777), ``BLOCK`` (``rules`` / ``agents``, #269).
 
     Returns:
         int: Kod wyjścia (``CHECK_ONLY=1``: 0 = plik nietknięty, 1 = dostosowany).
@@ -675,12 +692,6 @@ def main() -> int:
     dest = Path(os.environ["DEST"])
     tiers = os.environ.get("TIERS", "")
     block = os.environ.get("BLOCK") or "rules"
-    overlay = Path(os.environ["OVERLAY"]) if os.environ.get("OVERLAY") else None
-    paths = (
-        overlay_paths(overlay.read_text(encoding="utf-8"))
-        if overlay is not None and overlay.is_file()
-        else {}
-    )
     brief_path = Path(os.environ["BRIEF"]) if os.environ.get("BRIEF") else None
     brief = (
         brief_path.read_text(encoding="utf-8")
@@ -704,6 +715,19 @@ def main() -> int:
         text, _ = _split_aside(dest.read_text(encoding="utf-8"), block)
         pristine = is_pristine(text, source.read_text(encoding="utf-8"), block)
         return 0 if pristine else 1
+
+    # Import tutaj: `project_paths` korzysta z tego modułu.
+    from guides.project_paths import effective_paths
+
+    def env_text(name: str) -> str:
+        path = Path(os.environ.get(name) or os.devnull)
+        return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    try:
+        paths = effective_paths(env_text("PROFILE"), env_text("OVERLAY"))
+    except ValueError as exc:
+        print(f"{exc} (plik: .ai/project.profile.yaml)", file=sys.stderr)
+        return 1
 
     kit_root = Path(os.environ.get("KIT_ROOT") or source.parents[2])
     try:

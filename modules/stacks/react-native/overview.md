@@ -2,8 +2,8 @@
 
 Tier `mobile: react-native`. Aplikacja React Native z CLI (`@react-native-community/cli`),
 z własnymi projektami natywnymi `ios/` i `android/` w repo, nawigacją React Navigation
-i budowaniem przez Xcode / Gradle. Katalog kodu: klucz `mobile:` w sekcji `## Ścieżki`
-w `.ai/project.md` (dalej: `<mobile>`).
+i budowaniem przez Xcode / Gradle. Katalog kodu: klucz `paths.mobile`
+w Profilu (dalej: `<mobile>`).
 
 ## Typowy zestaw
 

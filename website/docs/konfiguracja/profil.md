@@ -15,6 +15,10 @@ mobile: none             # none | expo | react-native
 
 codegen: orval           # orval | none | graphql (bez pary backend + klient: zawsze none)
 
+paths:
+  backend: backend/
+  web: frontend/web/
+
 capabilities:
   - auth
   - payments
@@ -36,6 +40,7 @@ integrations:
 | `clients` | lista albo `all` | klienci, dla których bootstrap zapisuje pliki |
 | `backend`, `web`, `mobile` | stack albo `none` | stack per Tier. Zob. [Tiery i stacki](tiery-i-stacki.md) |
 | `codegen` | `orval` \| `none` \| `graphql` | generowanie klienta API. Zob. [Język i codegen](jezyk-i-codegen.md) |
+| `paths` | mapa klucz → ścieżka | katalogi projektu, zob. niżej |
 | `capabilities` | lista | funkcje produktu: `auth`, `files`, `payments` |
 | `decisions` | mapa | technologie w slotach, np. `database: postgres`. Zob. [Sloty i decyzje](sloty-i-decyzje.md) |
 | `patterns` | lista | wzorce, np. `capability-provider`, `webhooks` |
@@ -46,6 +51,28 @@ integrations:
 | `server` | blok | konfiguracja server guarda. Zob. [Server guard](../hosty/server-guard.md) |
 | `merge` | blok | ścieżki chronione (`protected`, lista globów) i tryb (`protected_mode`: `review` \| `human`) dla `kit-ai gates` i `issue-run`, zob. niżej |
 | `gates` | lista `{paths, run, host?}` | bramki po ścieżkach przed pushem (`kit-ai gates --run`), zob. niżej |
+
+## Ścieżki projektu
+
+```yaml title=".ai/project.profile.yaml"
+paths:
+  backend: backend/
+  web: frontend/web/
+  design-tokens: frontend/packages/tokens/
+```
+
+| Klucz | Co wskazuje | Bez wpisu |
+|---|---|---|
+| `backend`, `web`, `mobile` | katalog kodu Tieru | `backend/`, `frontend/web/`, `frontend/mobile/` |
+| `design-tokens` | paczka tokenów, źródło design systemu | brak |
+| `routes-web`, `routes-mobile` | katalog plików route'ów | brak |
+| `api-generated` | wygenerowany klient API | `src/api/generated/` pod `web` |
+| `ui` | komponenty biblioteki UI | `src/components/ui/` pod `web` |
+
+- Ścieżki liczysz od korzenia repo. Czytają je reguły `BUGBOT.md`, doctor, brief i `get_bundle`. Po zmianie uruchom `kit-ai reload`.
+- Możesz dodać własne klucze. Doctor sprawdza każdą ścieżkę i ostrzega, gdy nie istnieje.
+- Błędny typ albo pusta wartość zatrzymuje renderowanie `BUGBOT.md`, a doctor zgłasza `invalid-paths-config`.
+- Starsze projekty trzymały ścieżki w sekcji `## Ścieżki` overlayu. `kit-ai reload` przenosi je raz do `paths:` i wypisuje przeniesione klucze. Klucz z inną wartością w Profilu zostaje w overlayu do ręcznej decyzji, a doctor zgłasza `deprecated-overlay-paths`.
 
 ## Ścieżki chronione i bramki
 

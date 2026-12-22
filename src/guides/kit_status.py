@@ -34,6 +34,7 @@ _OVERWRITTEN_GLOBS: tuple[str, ...] = (
     "templates/cursor/BUGBOT.md",
     "scripts/bootstrap-project.sh",
     "scripts/bugbot_md.py",
+    "scripts/migrate_paths.py",
     "scripts/render_agent_commands.py",
     "scripts/command_prefix.py",
     "scripts/frontmatter.py",
