@@ -70,6 +70,7 @@ integrations: []
 # Brak `merge.protected` = lista domyślna (auth, acl, permissions, payments, stripe, migrations,
 # .github/workflows, .env*); wpis zastępuje ją w całości. protected_mode: review (domyślnie) —
 # review-security na ultra (bez wpisu: heavy) i Spec, potem auto-merge; human — PR czeka na człowieka (ready-for-human).
+# `host: local|vps` (opcjonalnie) = bramka tylko na tym hoście (`kit-ai host`), na innym pominięta w wyniku.
 # Pusty `gates:` = bramki wyprowadzone z `## Komendy` overlayu i CI, z ostrzeżeniem.
 # merge:
 #   protected:
@@ -79,6 +80,9 @@ integrations: []
 # gates:
 #   - paths: ["backend/**/*.py"]
 #     run: "task lints:backend:ruff:check && task lints:backend:typecheck"
+#   - paths: ["backend/**"]
+#     run: "task backend:run && curl -fsS http://127.0.0.1:8020/health/"
+#     host: local
 
 # Git worktree (.ai/worktree.mjs) — konfiguracja Managed Worktree kita (ADR-0014).
 # Worktree jest opcjonalny. Brak sekcji = domyślne kopiowanie plików maszynowych

@@ -86,7 +86,7 @@ kit-ai gates --run
 
 - Czerwona bramka → STOP przed pushem z wynikiem bramki; po poprawce i `@KIT_CMD_PREFIX@git-commit` ponów `@KIT_CMD_PREFIX@git-end`. Błąd samej komendy (kod ≠ 0) → tak samo.
 - Bramka zmieniła pliki (`git status` niepusty) → STOP → `@KIT_CMD_PREFIX@git-commit`.
-- `Brak bramek dla zmienionych ścieżek` → przepisz tę linię do raportu i idź dalej.
+- `Brak bramek dla zmienionych ścieżek` albo `pominięte: …` (bramka innego hosta) → przepisz tę linię do raportu i idź dalej.
 
 ### 3. Push
 
