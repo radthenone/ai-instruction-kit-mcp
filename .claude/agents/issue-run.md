@@ -87,7 +87,7 @@ Jeden ticket naraz: następna sesja dopiero, gdy poprzedni jest `merged` albo `n
    Obserwacja CI: T3 karta §4; poza T3 sesja ticketu. Czerwone CI → log do sesji ticketu (`rounds+=1`),
    maks. 2 rundy CI; potem needs-human.
 5. **Merge** po zielonym CI (T3 karta §4a), bramki:
-   - `kit-ai gates --base <BASE> --ctx <CTX> --ticket N --format json` w worktree ticketu: `auto_merge: false` →
+   - `kit-ai gates --base <BASE> --ctx <CTX> --ticket N --format json` w worktree (T3 §4a): `auto_merge: false` →
      „brak review” → krok 3, inaczej needs-human (`protected_mode: human`), bez merge.
    - Wiersz Spec `niespełnione` → needs-human, bez merge.
    - Karty `.ai/integration-*.md` z sekcją „Bramka merge” → stosujesz ją przed merge.
