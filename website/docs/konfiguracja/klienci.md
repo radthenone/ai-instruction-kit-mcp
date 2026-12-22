@@ -13,7 +13,7 @@
 | Kiro | `kiro` | `.kiro/settings/mcp.json` | `mcpServers` | `templates/kiro/settings/mcp.json` |
 | Kilo Code | `kilo` | `.kilocode/mcp.json` | `mcpServers` | `templates/kilo/mcp.json` |
 | Antigravity | `antigravity` | `.agents/mcp_config.json` | `mcpServers` | `templates/antigravity/mcp_config.json` |
-| opencode | `opencode` | `opencode.json` (root) | `mcp` (`type: "local"`) | `templates/opencode/opencode.json` |
+| opencode | `opencode` | `opencode.json` (root) | `mcp.servers` (`type: "local"`, opencode 2) | `templates/opencode/opencode.json` |
 
 Wiele klientów naraz: `--clients cursor,claude` albo `--clients all`.
 

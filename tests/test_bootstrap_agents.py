@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -312,6 +313,49 @@ class TestHeadlessAgent(_BootstrapTestCase, unittest.TestCase):
             self._install(workspace, "claude,opencode")
             run_bootstrap(target=workspace, kit_root=KIT_ROOT, remove=True)
             self.assertFalse((workspace / ".ai/headless.mjs").exists())
+
+
+class TestRenderedFrontmatter(_BootstrapTestCase, unittest.TestCase):
+    """Frontmatter wygenerowanych agentów i skilli parsuje się u każdego klienta (#696)."""
+
+    ROOTS = (".claude", ".codex/skills", ".agents/skills", ".opencode")
+
+    def test_every_client_gets_valid_yaml_without_readonly_in_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            (workspace / ".ai").mkdir(parents=True)
+            (workspace / ".ai" / "project.profile.yaml").write_text(
+                "name: t\nbackend: fastapi\nweb: react\nmobile: none\n", encoding="utf-8"
+            )
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex,antigravity,opencode")
+            for root in self.ROOTS:
+                files = [
+                    path
+                    for path in (workspace / root).rglob("*.md")
+                    if path.read_text(encoding="utf-8").startswith("---\n")
+                ]
+                self.assertTrue(files, root)
+                for path in files:
+                    with self.subTest(file=path.relative_to(workspace).as_posix()):
+                        block = path.read_text(encoding="utf-8").split("---\n", 2)[1]
+                        data = yaml.safe_load(block)
+                        if root in (".codex/skills", ".agents/skills"):
+                            self.assertNotIn("readonly", data)
+
+    def test_skill_installer_reads_client_subdirectory(self) -> None:
+        for target in ("codex", "antigravity"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                src, dest = Path(tmp) / "src", Path(tmp) / "skills"
+                (src / target).mkdir(parents=True)
+                (src / target / "only-here.md").write_text(
+                    "---\nname: only-here\ndescription: a: b # c\nreadonly: true\n---\nbody\n", encoding="utf-8"
+                )
+                subprocess.run(
+                    [sys.executable, str(KIT_ROOT / "scripts" / "install_agent_skills.py"), str(src), str(dest), target],
+                    check=True,
+                )
+                block = (dest / "only-here" / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[1]
+                self.assertEqual(yaml.safe_load(block), {"name": "only-here", "description": "a: b # c"})
 
 
 if __name__ == "__main__":

@@ -1,6 +1,6 @@
 ---
 name: kit-ai:wave-run
-description: Dzienny, nadzorowany tryb równoległej realizacji fal issue w T3 Code — plan fal z `kit-ai issue waves` do potwierdzenia, równoległe sesje `issue-run-ticket` (isolation worktree) per fala, review wg rozmiaru i szeregowa kolejka merge w wątku głównym. Use when /wave-run albo użytkownik chce falę issue wykonać równolegle za dnia w T3 Code (z `--auto` bez pytania). Wywołuj jako /wave-run.
+description: "Dzienny, nadzorowany tryb równoległej realizacji fal issue w T3 Code — plan fal z `kit-ai issue waves` do potwierdzenia, równoległe sesje `issue-run-ticket` (isolation worktree) per fala, review wg rozmiaru i szeregowa kolejka merge w wątku głównym. Use when /wave-run albo użytkownik chce falę issue wykonać równolegle za dnia w T3 Code (z `--auto` bez pytania). Wywołuj jako /wave-run."
 ---
 
 Język odpowiedzi, zleceń i hand-backów: z MCP `get_language` (Profil), niezależnie od języka wejścia.

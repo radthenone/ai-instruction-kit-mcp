@@ -1,6 +1,6 @@
 ---
 name: kit-ai:issue-run-ticket
-description: Sesja ticketu procedury /issue-run — wykonuje jedno issue od brancha do PR pod nadzorem orkiestratora. Nie wywołuj samodzielnie w głównej sesji — uruchamia ją wyłącznie orkiestrator /issue-run albo /wave-run.
+description: "Sesja ticketu procedury /issue-run — wykonuje jedno issue od brancha do PR pod nadzorem orkiestratora. Nie wywołuj samodzielnie w głównej sesji — uruchamia ją wyłącznie orkiestrator /issue-run albo /wave-run."
 disable-model-invocation: true
 ---
 

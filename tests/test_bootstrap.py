@@ -155,7 +155,6 @@ class TestJsonConfigMergeUnit(unittest.TestCase):
         cases = {
             "templates/claude/mcp.json": ("mcpServers", {}),
             "templates/vscode/mcp.json": ("servers", {"inputs": []}),
-            "templates/opencode/opencode.json": ("mcp", {"model": "anthropic/claude-x"}),
         }
         for template_rel, (key, extra) in cases.items():
             with self.subTest(template=template_rel):
@@ -172,6 +171,38 @@ class TestJsonConfigMergeUnit(unittest.TestCase):
                 self.assertNotIn("project-guides", merged[key])
                 for k, v in extra.items():
                     self.assertEqual(merged[k], v)
+
+    def test_opencode_v1_entries_move_to_servers(self) -> None:
+        """Config opencode 1: wpisy użytkownika trafiają do ``mcp.servers``, wpis kita jest świeży."""
+        new_text = self._render("templates/opencode/opencode.json", "opencode")
+        old = {
+            "model": "anthropic/claude-x",
+            "mcp": {
+                "mine": {"type": "local", "command": ["my-server"], "enabled": False, "timeout": 5000},
+                "kit-ai-mcp": {"type": "local", "command": ["stale"], "enabled": True},
+                "project-guides": {"type": "local", "command": ["legacy"]},
+            },
+        }
+
+        merged_text = merge_json_config(json.dumps(old), new_text)
+        merged = json.loads(merged_text)
+
+        self.assertEqual(list(merged["mcp"]), ["servers"])
+        self.assertEqual(
+            merged["mcp"]["servers"]["mine"],
+            {
+                "type": "local",
+                "command": ["my-server"],
+                "disabled": True,
+                "timeout": {"catalog": 5000, "execution": 5000},
+            },
+        )
+        self.assertEqual(
+            merged["mcp"]["servers"]["kit-ai-mcp"], json.loads(new_text)["mcp"]["servers"]["kit-ai-mcp"]
+        )
+        self.assertEqual(sorted(merged["mcp"]["servers"]), ["kit-ai-mcp", "mine"])
+        self.assertEqual(merged["model"], "anthropic/claude-x")
+        self.assertEqual(merge_json_config(merged_text, new_text), merged_text)
 
     def test_unchanged_config_is_not_rewritten(self) -> None:
         """Niezmieniony plik JSON nie jest nadpisywany (zachowane formatowanie i mtime)."""
@@ -225,7 +256,7 @@ class TestJsonConfigMergeUnit(unittest.TestCase):
             assert warning is not None
             self.assertIn("opencode.json.bak", warning)
             self.assertEqual((workspace / "opencode.json.bak").read_text(encoding="utf-8"), original)
-            self.assertIn("kit-ai-mcp", json.loads(dest.read_text(encoding="utf-8"))["mcp"])
+            self.assertIn("kit-ai-mcp", json.loads(dest.read_text(encoding="utf-8"))["mcp"]["servers"])
 
 
 class TestCodexTomlMergeUnit(unittest.TestCase):

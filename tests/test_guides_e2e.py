@@ -187,7 +187,7 @@ def _client_argv(workspace: Path, client: str) -> list[str]:
         return [_expand(str(entry["command"]), workspace), *(_expand(str(a), workspace) for a in entry["args"])]
     if client == "opencode":
         config = json.loads((workspace / "opencode.json").read_text(encoding="utf-8"))
-        command = config["mcp"][SERVER_NAME]["command"]
+        command = config["mcp"]["servers"][SERVER_NAME]["command"]
         if isinstance(command, str):
             return [_expand(command, workspace)]
         return [_expand(str(part), workspace) for part in command]
