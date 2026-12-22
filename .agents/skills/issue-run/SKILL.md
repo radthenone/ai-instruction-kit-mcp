@@ -70,8 +70,8 @@ Jeden ticket naraz: następna sesja dopiero, gdy poprzedni jest `merged` albo `n
 
 1. **Sesja ticketu.** `kit-ai run set --ctx <CTX> #N status=working`, potem świeża sesja `issue-run-ticket`
    na polach z `kit-ai run brief --ctx <CTX> #N --role implement [--goal "<polecenia z celu>"]`
-   (w T3 karta §1). Zapisz `task`/`thread`/`worktree` z wyniku delegacji przez `kit-ai run set`, a z hand-backu `model`
-   (model, który faktycznie pracował; trafia do raportu).
+   (w T3 karta §1). Zapisz `task`/`thread`/`worktree` z delegacji, a po hand-backu (też needs-human)
+   `model=` (model, który faktycznie pracował) i `session+=<id>` (poza T3 id subagenta).
 2. **Hand-back.** `needs-human` → sekcja needs-human. Puste `reviews` (`review: none`) → sesja sama otwiera PR
    (krok 4); inaczej hand-back `do-review` z branchem i worktree.
 3. **Review.** `status=review`; bramki (krok 5, zapisują `protected`): `required_reviews` dochodzą do `reviews`.
@@ -94,7 +94,8 @@ Jeden ticket naraz: następna sesja dopiero, gdy poprzedni jest `merged` albo `n
    nie zamyka issue sama); `status=merged`.
    Nowe ekrany i `design_push`: `.ai/issue-run-reference.md` §4–5.
 6. **Przekazanie:** `<CTX>/handoff-<N>.md` ≤ 15 linii faktów dla następców (modele, endpointy, migracje,
-   zmienione kontrakty), bez streszczenia pracy. Powrót na bazę jak w Start nocy krok 4.
+   zmienione kontrakty) i, też przy needs-human,
+   `## Odroczone`: odroczone findingi i propozycje `needs-local` z hand-backu. Powrót na bazę: Start nocy krok 4.
 7. **Repo kita** (`manifest.yaml` w root): `.ai/issue-run-reference.md` §7.
 
 **Porażka wykonawcy** sesji ticketu albo review, bez pytania:
@@ -136,6 +137,5 @@ migracji usuwającej dane → najbezpieczniejsze założenie jako Q/A w opisie P
 Wszystkie tickety zakończone, sufit albo pauzy (`kit-ai run tick` / `kit-ai run limit` → `halt`) albo halt:
 1. W T3 usuń tick i watchdog nocy (karta §4b).
 2. `kit-ai run set --ctx <CTX> finished=now` (przy halt także `halt="<powód>"`).
-3. Opcjonalnie retro: `kit-ai retro scan --since <data nocy>` → jedna linia z liczbami do raportu.
-   Bez zakładania issue.
+3. Opcjonalnie `kit-ai retro scan --since <data>` → linia raportu, bez issue.
 4. Ostatnia wiadomość: wynik `kit-ai run report --ctx <CTX>` bez zmian (pod `/goal` raport musi paść w rozmowie).

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import os
 import sys
 import tempfile
 import unittest
@@ -84,6 +85,11 @@ class NightTestCase(unittest.TestCase):
         (self.ws / ".ai").mkdir(parents=True)
         (self.ws / ".ai" / "project.profile.yaml").write_text(PROFILE, encoding="utf-8")
         (self.ws / ".ai" / "project.md").write_text("base: dev\n", encoding="utf-8")
+        # Testy odpalane z Claude Code mają własne id sesji w środowisku.
+        env = mock.patch.dict("os.environ")
+        env.start()
+        self.addCleanup(env.stop)
+        os.environ.pop(night.SESSION_ENV, None)
 
     def plan(self, gh: FakeGh, numbers: list[int] | None, **kwargs) -> dict:
         return night.build_plan(
@@ -695,6 +701,96 @@ class StateTest(NightTestCase):
             report,
         )
         self.assertIn("### #1\n- nowy endpoint /api/x", report)
+        self.assertIn("## Odroczone\n\nbrak\n", report)
+
+    def test_report_collects_deferred_from_handoffs(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        (ctx / "handoff-1.md").write_text(
+            "- endpoint /api/x\n\n## Odroczone\n- Low: `profileModel` bez testu\n\n## Migracje\n- 0007\n", encoding="utf-8"
+        )
+        (ctx / "handoff-2.md").write_text("- fakt\n## Odroczone\n- brak\n", encoding="utf-8")
+        deferred, handoffs = night.render_report(ctx).split("## Odroczone")[1].split("## Przekazania")
+        self.assertEqual(deferred.strip(), "### #1\n- Low: `profileModel` bez testu")
+        self.assertIn("- endpoint /api/x", handoffs)
+        self.assertIn("## Migracje\n- 0007", handoffs)
+        self.assertNotIn("profileModel", handoffs)
+
+    def transcript(self, rel: str, msg_id: str, cache_read: int, minutes: int) -> None:
+        """Transkrypt z jednym wywołaniem API i wpisem ``minutes`` minut później."""
+        path = self.root / "projects" / rel
+        path.parent.mkdir(parents=True, exist_ok=True)
+        start = datetime(2026, 12, 20, 22, 0, tzinfo=UTC)
+        usage = {"input_tokens": 10, "output_tokens": 500, "cache_read_input_tokens": cache_read}
+        records = [
+            {"timestamp": start.isoformat().replace("+00:00", "Z"), "message": {"id": msg_id, "usage": usage}},
+            {"timestamp": (start + timedelta(minutes=minutes)).isoformat(), "type": "system"},
+        ]
+        path.write_text("".join(json.dumps(r) + "\n" for r in records), encoding="utf-8")
+
+    def test_report_shows_cost_from_retro(self) -> None:
+        with mock.patch.dict("os.environ", {night.SESSION_ENV: "orch"}):
+            ctx = Path(self.start()["ctx"])
+        self.transcript("main/orch.jsonl", "m0", 1_000, 90)
+        self.transcript("wt/ticket-a.jsonl", "m1", 2_000_000, 5)
+        self.transcript("wt/ticket-b.jsonl", "m2", 1_000_000, 10)
+        night.set_fields(ctx, 1, ["status=merged", "session+=ticket-a"])
+        night.set_fields(ctx, 1, ["session+=ticket-b"])
+        night.set_fields(ctx, 1, ["session+=ticket-b"])
+        night.set_fields(ctx, 2, ["status=needs-human"])
+        report = night.render_report(ctx, projects_root=self.root / "projects")
+        self.assertIn("| Koszt (tury / cache_read / output / kontekst / czas) |", report)
+        self.assertIn("| 2 / 3.0M / 1k / 2.0M / 10m |", report)
+        self.assertIn("| n/d — brak `session` |", report)
+        self.assertIn("Koszt orkiestratora (tury / cache_read / output / kontekst / czas): 1 / 1k / 500 / 1k / 1h 30m", report)
+        self.assertIn("Suma nocy (orkiestrator + tickety, bez osobnych sesji review): 3 / 3.0M / 2k / 2.0M / 1h 30m · niepełna, brak: #2", report)
+
+    def test_report_cost_of_subagent_ticket_is_not_counted_twice(self) -> None:
+        with mock.patch.dict("os.environ", {night.SESSION_ENV: "orch"}):
+            ctx = Path(self.start()["ctx"])
+        self.transcript("main/orch.jsonl", "m0", 1_000, 1)
+        self.transcript("main/orch/subagents/agent-a1.jsonl", "m1", 5_000, 1)
+        night.set_fields(ctx, 1, ["status=merged", "session=a1"])
+        # Id rodzica odczytane w subagencie nie jest sesją ticketu.
+        night.set_fields(ctx, 2, ["status=merged", "session=orch"])
+        report = night.render_report(ctx, projects_root=self.root / "projects")
+        self.assertIn("| 1 / 5k / 500 / 5k / 1m |", report)
+        self.assertIn("kontekst / czas): 1 / 1k / 500 / 1k / 1m", report)
+        self.assertIn("sesji review): 2 / 6k / 1k / 5k / 1m · niepełna, brak: #2", report)
+
+    def test_report_cost_without_transcript(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 1, ["status=merged", "session=thread:x%3A1"])
+        report = night.render_report(ctx, projects_root=self.root / "projects")
+        self.assertIn("| n/d — brak transkryptu thread:x%3A1 |", report)
+        self.assertIn("Suma nocy (orkiestrator + tickety, bez osobnych sesji review): n/d · niepełna, brak: orkiestrator, #1", report)
+
+    def test_report_marks_cost_incomplete_after_fallback(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        self.transcript("wt/second.jsonl", "m1", 5_000, 1)
+        night.set_fields(ctx, 1, ["status=merged", "implement_fallback=1", "session+=second"])
+        self.assertIn("brak: orkiestrator, #1", night.render_report(ctx, projects_root=self.root / "projects"))
+
+    def test_session_append_splits_ids_and_skips_placeholder(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        night.set_fields(ctx, 1, ["session+=n/d"])
+        night.set_fields(ctx, 1, ["session+=a, b"])
+        self.assertEqual(night.read_state(ctx)["tickets"]["1"]["session"], ["a", "b"])
+
+    def test_split_deferred_keeps_heading_text_and_code_blocks(self) -> None:
+        self.assertEqual(night._split_deferred("## Odroczone: Low: brak testu"), ("", "Low: brak testu"))
+        block = "```sh\n# komentarz\n```\n- Low: x"
+        self.assertEqual(night._split_deferred(f"## Odroczone\n{block}\n## Dalej\n- fakt"), ("## Dalej\n- fakt", block))
+
+    def test_report_skips_handoff_without_facts(self) -> None:
+        ctx = Path(self.start()["ctx"])
+        (ctx / "handoff-1.md").write_text("## Odroczone\n- Low: x\n", encoding="utf-8")
+        self.assertTrue(night.render_report(ctx).endswith("## Przekazania\n\nbrak\n"))
+
+    def test_resumed_night_adds_orchestrator_session(self) -> None:
+        for session in ("orch-1", "orch-2", "orch-2"):
+            with mock.patch.dict("os.environ", {night.SESSION_ENV: session}):
+                ctx = Path(self.start()["ctx"])
+        self.assertEqual(night.read_state(ctx)["session"], ["orch-1", "orch-2"])
 
     def test_report_model_from_handback_keeps_effort(self) -> None:
         ctx = Path(self.start(impl="claude.heavy")["ctx"])
