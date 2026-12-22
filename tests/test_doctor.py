@@ -55,6 +55,12 @@ def _write(path: Path, text: str) -> Path:
     return path
 
 
+def _write_paths(workspace: Path, paths: dict[str, str]) -> None:
+    """Profil testowy z mapą ``paths:`` (#777)."""
+    lines = "".join(f"  {key}: {value}\n" for key, value in paths.items())
+    _write(workspace / ".ai" / "project.profile.yaml", f"{PROFILE}paths:\n{lines}")
+
+
 def _rules_block(line: str, block: str = "rules") -> str:
     """Reguła w bloku projektu — plik z blokiem nie jest kandydatem do migracji (#277)."""
     return f"<!-- project:{block} -->\n{line}\n<!-- /project:{block} -->\n"
@@ -197,42 +203,27 @@ class TestPathFindings(unittest.TestCase):
             self.assertEqual([w.line for w in warnings], [2], warnings)
 
 
-class TestOverlayPaths(unittest.TestCase):
+class TestProjectPaths(unittest.TestCase):
     def test_missing_overlay_directory_warns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "backend").mkdir()
-            _write(
-                workspace / ".ai" / "project.md",
-                "\n".join(
-                    [
-                        "# Overlay",
-                        "",
-                        "## Ścieżki",
-                        "",
-                        "- backend: `backend/`",
-                        "- web: `frontend/web/`",
-                    ]
-                )
-                + "\n",
-            )
+            _write_paths(workspace, {"backend": "backend/", "web": "frontend/web/"})
 
             warnings = _report(workspace).warnings
 
             self.assertEqual(len(warnings), 1, warnings)
-            self.assertEqual(warnings[0].file, ".ai/project.md")
-            self.assertEqual(warnings[0].line, 6)
+            self.assertEqual(warnings[0].file, ".ai/project.profile.yaml")
+            self.assertEqual(warnings[0].line, len(PROFILE.splitlines()) + 3)
+            self.assertEqual(warnings[0].kind, "stale-path")
             self.assertIn("web:", warnings[0].message)
             self.assertIn("frontend/web/", warnings[0].message)
 
     def test_overlay_key_may_point_to_existing_file(self) -> None:
-        """F7: klucz `## Ścieżki` wskazujący istniejący plik to nie rozjazd."""
+        """F7: klucz `paths:` wskazujący istniejący plik to nie rozjazd."""
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
-            _write(
-                workspace / ".ai" / "project.md",
-                "## Ścieżki\n\n- Taskfile: `Taskfile.yml` — punkt wejścia\n",
-            )
+            _write_paths(workspace, {"Taskfile": "Taskfile.yml"})
             _write(workspace / "Taskfile.yml", "version: 3\n")
 
             self.assertEqual(_report(workspace).warnings, ())
@@ -240,10 +231,7 @@ class TestOverlayPaths(unittest.TestCase):
     def test_overlay_key_pointing_to_missing_file_warns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
-            _write(
-                workspace / ".ai" / "project.md",
-                "## Ścieżki\n\n- Taskfile: `Taskfile.yml` — punkt wejścia\n",
-            )
+            _write_paths(workspace, {"Taskfile": "Taskfile.yml"})
 
             warnings = _report(workspace).warnings
 
@@ -253,24 +241,47 @@ class TestOverlayPaths(unittest.TestCase):
     def test_overlay_path_is_not_reported_twice(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- backend: `backend/`\n")
+            _write_paths(workspace, {"backend": "backend/"})
 
             warnings = _report(workspace).warnings
 
             self.assertEqual(len(warnings), 1, warnings)
             self.assertIn("backend:", warnings[0].message)
 
+    def test_legacy_overlay_section_warns_about_migration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            (workspace / "backend").mkdir()
+            _write(
+                workspace / ".ai" / "project.md",
+                "# Overlay\n\n## Ścieżki\n\n- backend: `backend/`\n- web: `frontend/web/`\n",
+            )
+
+            warnings = _report(workspace).warnings
+
+            self.assertEqual(
+                [(w.kind, w.file, w.line) for w in warnings],
+                [
+                    ("deprecated-overlay-paths", ".ai/project.md", 5),
+                    ("stale-path", ".ai/project.md", 6),
+                ],
+            )
+            self.assertIn("kit-ai reload", warnings[0].message)
+
+    def test_invalid_paths_map_is_reported(self) -> None:
+        for block, needle in (("paths: backend/\n", "mapą"), ("paths:\n  web: ''\n", "paths.web")):
+            with self.subTest(block=block), tempfile.TemporaryDirectory() as tmp:
+                workspace = _workspace(tmp)
+                _write(workspace / ".ai" / "project.profile.yaml", PROFILE + block)
+
+                [warning] = _report(workspace).warnings
+
+                self.assertEqual(warning.kind, "invalid-paths-config")
+                self.assertIn(needle, warning.message)
+
 
 MONOREPO_OVERLAY = """\
 # Overlay
-
-## Ścieżki
-
-- backend: `backend/`
-- frontend: `frontend/`
-- web: `frontend/web/`
-- mobile: `frontend/mobile/`
-- Taskfile: `Taskfile.yml` — główny punkt wejścia komend
 
 ## Backend
 
@@ -282,6 +293,15 @@ MONOREPO_OVERLAY = """\
 - API przez DRF pod prefiksem `customers/` (`customers/profile`, `customers/addresses`).
 - Web: komponenty w `ui/`, layout w `app/`, helpery w `src/lib/`.
 """
+
+
+MONOREPO_PATHS = {
+    "backend": "backend/",
+    "frontend": "frontend/",
+    "web": "frontend/web/",
+    "mobile": "frontend/mobile/",
+    "Taskfile": "Taskfile.yml",
+}
 
 
 def _monorepo(tmp: str) -> Path:
@@ -305,6 +325,7 @@ def _monorepo(tmp: str) -> Path:
     _write(workspace / "frontend/web/package.json", json.dumps({"dependencies": {"next": "15"}}))
     _write(workspace / "frontend/packages/api/package.json", "{}")
     _write(workspace / ".ai" / "project.md", MONOREPO_OVERLAY)
+    _write_paths(workspace, MONOREPO_PATHS)
     return workspace
 
 
@@ -550,14 +571,6 @@ def _kit_with_history(tmp: str) -> Path:
     return kit
 
 
-TIERED_OVERLAY = """\
-## Ścieżki
-
-- backend: `backend/`
-- web: `frontend/web/`
-"""
-
-
 def _tiered(tmp: str) -> Path:
     """Backend + web; ``config/settings.json`` w obu Tierach, ``utils/date.ts`` tylko w web."""
     workspace = _workspace(tmp)
@@ -567,7 +580,7 @@ def _tiered(tmp: str) -> Path:
         "frontend/web/src/utils/date.ts",
     ):
         _write(workspace / rel, "")
-    _write(workspace / ".ai" / "project.md", TIERED_OVERLAY)
+    _write_paths(workspace, {"backend": "backend/", "web": "frontend/web/"})
     return workspace
 
 
@@ -877,7 +890,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "web" / "src" / "components" / "ui").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- backend: `apps/`\n")
+            _write_paths(workspace, {"backend": "apps/"})
             _write(workspace / "BUGBOT.md", render_bugbot(self.TEMPLATE, "backend client"))
 
             warnings = run_doctor(workspace, KIT_ROOT, clients="claude").warnings
@@ -891,8 +904,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "web" / "src" / "components" / "ui").mkdir(parents=True)
-            overlay = "## Ścieżki\n\n- web: `apps/web/`\n"
-            _write(workspace / ".ai" / "project.md", overlay)
+            _write_paths(workspace, {"web": "apps/web/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "client", paths={"web": "apps/web/"}),
@@ -909,7 +921,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "web" / "src" / "components" / "ui").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- web: `apps/web/`\n")
+            _write_paths(workspace, {"web": "apps/web/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "client", paths={"web": "apps/web/"}),
@@ -925,7 +937,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "web").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- web: `apps/web/`\n")
+            _write_paths(workspace, {"web": "apps/web/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "client", paths={"web": "apps/web/"}),
@@ -958,7 +970,7 @@ class TestBugbotPathKeys(unittest.TestCase):
             (workspace / "gen").mkdir()
             for default in ("backend", "frontend/web/src/components/ui", "frontend/mobile"):
                 (workspace / default).mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- codegen-output: `gen/`\n")
+            _write_paths(workspace, {"codegen-output": "gen/"})
             rendered = render_bugbot(
                 self.TEMPLATE, "backend client", paths={"api-generated": "gen/"}
             )
@@ -971,7 +983,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "backend").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- backend: `apps/backend/`\n")
+            _write_paths(workspace, {"backend": "apps/backend/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "backend", paths={"backend": "apps/backend/"}),
@@ -986,7 +998,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "backend").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- backend: `apps/backend/`\n")
+            _write_paths(workspace, {"backend": "apps/backend/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "backend", paths={"backend": "apps/backend/"}),
@@ -1130,7 +1142,8 @@ class TestWorkspacePackages(unittest.TestCase):
                 json.dumps({"workspaces": ["packages/*"]}) + "\n",
             )
             _write(workspace / "packages" / "foo" / "package.json", "{}\n")
-            _write(workspace / ".ai" / "project.md", "# Overlay\n\n## Ścieżki\n\n- web: `apps/`\n")
+            _write(workspace / ".ai" / "project.md", "# Overlay\n")
+            _write_paths(workspace, {"web": "apps/"})
             _write(workspace / "apps" / "package.json", "{}\n")
 
             report = _report(workspace)
@@ -1304,7 +1317,7 @@ class TestCli(unittest.TestCase):
     def test_reload_with_warnings_points_to_mode_c_and_writes_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- web: `frontend/web/`\n")
+            _write_paths(workspace, {"web": "frontend/web/"})
             state = workspace / ".ai" / ".kit-doctor.json"
 
             code, out = self._main("reload", str(workspace))

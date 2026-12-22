@@ -395,6 +395,32 @@ class TestBootstrapShellMergeE2E(_BootstrapTestCase, unittest.TestCase):
             self.assertEqual(second.count("# >>> instruction-kit >>>"), 1)
             self.assertIn("node_modules/", second)
 
+    def test_overlay_paths_move_to_profile_once(self) -> None:
+        """Przebieg powłoki przenosi ``## Ścieżki`` do Profilu, a ``BUGBOT.md`` je zachowuje (#777)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            ai = workspace / ".ai"
+            ai.mkdir(parents=True)
+            profile, overlay = ai / "project.profile.yaml", ai / "project.md"
+            profile.write_text(
+                "name: app\nbackend: django\nweb: none\nmobile: none\n", encoding="utf-8"
+            )
+            overlay.write_text(
+                "# Overlay\n\n## Ścieżki\n\n- backend: `srv/api/`\n", encoding="utf-8"
+            )
+
+            first = run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            migrated = (profile.read_text(encoding="utf-8"), overlay.read_text(encoding="utf-8"))
+            second = run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+
+            self.assertIn("przeniesione do `paths:`", first)
+            self.assertNotIn("przeniesione do `paths:`", second)
+            self.assertIn("paths:\n  backend: srv/api/\n", migrated[0])
+            self.assertNotIn("## Ścieżki", migrated[1])
+            self.assertEqual(profile.read_text(encoding="utf-8"), migrated[0])
+            self.assertEqual(overlay.read_text(encoding="utf-8"), migrated[1])
+            self.assertIn("srv/api/", (workspace / "BUGBOT.md").read_text(encoding="utf-8"))
+
 
 if __name__ == "__main__":
     unittest.main()
