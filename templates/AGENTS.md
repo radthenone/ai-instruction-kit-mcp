@@ -117,7 +117,7 @@ Projekt ma połączenie z Claude Design (`.ai/design.json`). Przed zmianą UI:
 - Przeczytaj przewodnik stylu: `{{path:design-guide|docs/design/style.md}}`.
 - Dla ekranu ze specem przeczytaj `docs/design/<N>.md` (`N` = `screens.<ekran>.spec` w `.ai/design.json`) i trzymaj się go.
 - Styluj wyłącznie rolami tokenów, bez literałów kolorów, odstępów i typografii.
-- Brak wzorca w przewodniku i specu → nie wymyślaj wyglądu, oznacz zadanie `needs-human`.
+- Brak przewodnika albo wzorca w przewodniku i specu → nie wymyślaj wyglądu: zatrzymaj się i zgłoś `needs-human` (etykieta `ready-for-human`).
 <!-- /tier:design -->
 
 ## Slash commands

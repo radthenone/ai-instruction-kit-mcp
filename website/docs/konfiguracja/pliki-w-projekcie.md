@@ -9,7 +9,7 @@ Bootstrap zapisuje do repo aplikacji pliki zgodne z Profilem. Część z nich po
 - skille (`.claude/skills/`, `.codex/skills/`, `.agents/skills/`),
 - hooki guardów klienta,
 - `BUGBOT.md` (oraz `.cursor/BUGBOT.md` dla Cursora),
-- `AGENTS.md` (kopiowany tylko, gdy go brak),
+- `AGENTS.md` (renderowany z szablonu; sekcja „Wygląd (UI)” tylko przy `.ai/design.json`),
 - `.ai/project.profile.yaml` (Profil) i `.ai/project.md` (Overlay, tylko gdy go brak),
 - `.ai/.kit-bootstrap.json` (stamp z commitem kita).
 

@@ -14,7 +14,7 @@ mobile: none
 codegen: orval
 
 # Ścieżki projektu (od korzenia repo): jedyne miejsce, z którego czytają je reguły `BUGBOT.md`,
-# doctor, agenci i moduły Stacków. Klucz bez wpisu = wartość domyślna z komentarza. Uzupełnia
+# `AGENTS.md`, doctor, agenci i moduły Stacków. Klucz bez wpisu = wartość domyślna z komentarza. Uzupełnia
 # `@KIT_CMD_PREFIX@kit-project-begin`; po zmianie `kit-ai reload`.
 # paths:
 #   backend: backend/

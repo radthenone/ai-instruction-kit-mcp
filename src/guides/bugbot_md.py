@@ -345,9 +345,9 @@ def render(
 
 
 def _render_pattern(template: str, tiers: frozenset[str], block: str) -> re.Pattern[str]:
-    """Render szablonu jako regex: każde ``{{path:…}}`` to dowolna ścieżka bez spacji."""
+    """Render szablonu jako regex: każde ``{{path:…}}`` to dowolna niepusta ścieżka w jednej linii."""
     rendered = render(PATH_PLACEHOLDER.sub(_ANY_PATH, template), tiers, block=block)
-    return re.compile(r"[^\s`]+".join(map(re.escape, rendered.split(_ANY_PATH))))
+    return re.compile(r"[^`\n]+".join(map(re.escape, rendered.split(_ANY_PATH))))
 
 
 def is_pristine(text: str, template: str, block: str = "rules") -> bool:

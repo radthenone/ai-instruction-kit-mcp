@@ -6,7 +6,7 @@ Profil (``.ai/project.profile.yaml``) jest jedynym miejscem ścieżek kodu proje
       backend: backend/
       web: frontend/web/
 
-Czytają je render ``BUGBOT.md``, doctor, brief i ``get_bundle``. Sekcja ``## Ścieżki``
+Czytają je render ``BUGBOT.md`` i ``AGENTS.md``, doctor, brief i ``get_bundle``. Sekcja ``## Ścieżki``
 w ``.ai/project.md`` to stary zapis: ``kit-ai reload`` przenosi ją do Profilu, a wpisy,
 których nie da się przenieść bez zgadywania, działają dalej jako źródło zapasowe
 (z ostrzeżeniem doctora ``deprecated-overlay-paths``).
