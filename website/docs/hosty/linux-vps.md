@@ -14,6 +14,18 @@ kit-ai install
 
 Wymagania są takie same: `uv`, `git`, `bash`, `node`, `python3`.
 
+## Aktualizacja lokalnego klonu
+
+Start serwera MCP z klonu niczego nie instaluje ani nie buduje, a `kit-ai reload` na VPS pomija zależności. Instalujesz je sam, w zwykłym terminalu (server guard blokuje `uv sync` agentom). Jest to potrzebne tylko w świeżym klonie i po zmianie `uv.lock`:
+
+```bash title="bash (VPS)"
+git -C <klon> pull
+uv sync --project <klon> --frozen --no-dev --inexact --no-install-project
+kit-ai reload                   # w każdym projekcie
+```
+
+`--no-install-project` pomija budowanie pakietu kita. Bez zależności serwer kończy pracę z tą komendą na stderr.
+
 ## Profil hosta
 
 VPS wykrywany jest automatycznie: Linux, bez CI, bez WSL, z małymi zasobami. Sprawdź `kit-ai host`, który wypisze `vps` albo `local`.

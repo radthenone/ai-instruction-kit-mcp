@@ -56,7 +56,20 @@ reload_workspace(dry_run=False)     # odświeżenie z Profilu
 
 ## Lokalny klon kita
 
-Serwer MCP ze **zdalnego** źródła (`git+https://…`) czyta moduły z kopii w cache `uv`, która zmienia się dopiero po zmianie wersji. Przy **lokalnym klonie** bootstrap generuje `uv run --project <klon>`, więc edycja `modules/` albo `src/guides/` działa po restarcie klienta.
+Serwer MCP ze **zdalnego** źródła (`git+https://…`) czyta moduły z kopii w cache `uv`, która zmienia się dopiero po zmianie wersji. Przy **lokalnym klonie** bootstrap generuje `uv run --no-sync --project <klon> python <klon>/scripts/start_server.py`, więc edycja `modules/` albo `src/guides/` działa po restarcie klienta.
+
+Start serwera niczego nie instaluje i nie używa pliku `guides-mcp.exe`, więc działa także wtedy, gdy inna sesja trzyma ten plik. Zależności klonu dogrywają `kit-ai install` i `kit-ai reload`.
+
+Aktualizacja na PC (Windows, macOS, Linux):
+
+```bash title="Git Bash · bash"
+git -C <klon> pull
+kit-ai reload                   # w każdym projekcie: konfiguracja MCP i zależności klonu
+```
+
+Potem zrestartuj klienta. Jeśli `reload` ostrzeże, że nie zainstalował zależności, zamknij sesje klientów AI i uruchom komendę z ostrzeżenia.
+
+Aktualizacja na VPS: `reload` niczego tam nie instaluje. Zob. [Linux (serwer VPS)](../hosty/linux-vps.md#aktualizacja-lokalnego-klonu).
 
 Objaw nieaktualnego cache: edytujesz `modules/…`, restartujesz klienta, a `get_bundle` zwraca starą treść, bez żadnego komunikatu. Rozwiązanie: lokalny klon albo nowa wersja narzędzia.
 

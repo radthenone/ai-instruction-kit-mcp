@@ -8,6 +8,11 @@ Przyczyna: konfiguracja MCP została zacommitowana z innej maszyny. Ścieżki z 
 
 Rozwiązanie: pliki MCP są per maszyna. Każda maszyna uruchamia `kit-ai reload` u siebie. Jeśli pliki są w indeksie gita, usuń je z indeksu, ale najpierw przenieś z nich ustawienia wspólne dla zespołu (np. modele i providerów z `opencode.json`). Zob. [Pliki w projekcie](../konfiguracja/pliki-w-projekcie.md).
 
+Dwie inne przyczyny przy lokalnym klonie kita (szczegóły są w logu MCP klienta):
+
+- `failed to remove file … guides-mcp.exe` (os error 32): konfiguracja ma starą komendę `uv run --project … guides-mcp`, która przy starcie przeinstalowuje pakiet trzymany przez inną sesję. Uruchom `kit-ai reload` w projekcie.
+- `brak albo zła wersja zależności kita`: klon nie ma `.venv` albo zmienił się `uv.lock`. Uruchom `kit-ai reload`, a na VPS komendę z komunikatu. Zob. [Aktualizacja](../start/aktualizacja.md#lokalny-klon-kita).
+
 ## Komendy `/kit-ai:*` nie działają albo nie widać ich w menu
 
 Przyczyna: klient nie wystartował po bootstrapie. MCP i komendy ładują się przy starcie.
@@ -18,7 +23,7 @@ Rozwiązanie: zrestartuj IDE albo CLI. W side chacie T3 Code wpisz pełną nazw�
 
 Przyczyna: serwer działa ze zdalnego źródła i używa kopii w cache `uv`, zaktualizowanej dopiero po zmianie wersji.
 
-Rozwiązanie: użyj lokalnego klona (`uv run --project`) albo zainstaluj nową wersję. Zob. [Aktualizacja](../start/aktualizacja.md).
+Rozwiązanie: użyj lokalnego klona (`uv run --no-sync --project`) albo zainstaluj nową wersję. Zob. [Aktualizacja](../start/aktualizacja.md).
 
 ## Guard blokuje komendę, którą uważasz za bezpieczną
 

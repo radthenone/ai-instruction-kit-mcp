@@ -441,7 +441,7 @@ GITIGNORE_BEGIN="# >>> instruction-kit >>>"
 GITIGNORE_END="# <<< instruction-kit <<<"
 
 # Pliki, które bootstrap renderuje ze ścieżką TEJ maszyny: `fill_mcp` wstawia do konfigów
-# MCP lokalny klon kita (`uv run --project`, `--kit-root`) i absolutny `--workspace`,
+# MCP lokalny klon kita (`uv run --no-sync --project`, `--kit-root`) i absolutny `--workspace`,
 # stamp zapisuje `kit_from`. Zacommitowane z jednej maszyny psują serwer MCP na każdej
 # innej, więc idą do .gitignore (sekcja kita) i są sprawdzane w indeksie po instalacji.
 # Ścieżki względem $TARGET, w składni .gitignore (wiodący `/` = tylko root repo).

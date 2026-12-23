@@ -246,7 +246,7 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
                     self.assertIn(workspace.resolve().as_posix(), text)
 
     def test_local_source_uses_uv_run_not_uvx(self) -> None:
-        """Lokalny klon: `uv run --project` czyta kod i moduły z dysku."""
+        """Lokalny klon: `uv run --no-sync --project` czyta kod i moduły z dysku."""
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
             workspace.mkdir()
@@ -267,7 +267,7 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
                     text = (workspace / rel).read_text(encoding="utf-8")
                     self.assertIn('"uv"', text)
                     self.assertNotIn('"uvx"', text)
-                    self.assertIn('"run", "--project"', text)
+                    self.assertIn('"run", "--no-sync"', text)
                     self.assertNotIn("--codegen", text)
                     self.assertNotIn('"--from"', text)
                     self.assertIn("--kit-root", text)

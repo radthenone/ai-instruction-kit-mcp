@@ -27,7 +27,7 @@ Kolejność: najpierw `--from` i nazwa pakietu `guides-mcp`, potem flagi.
 
 | Flaga | Wymagana | Rola |
 |---|---|---|
-| `--from SOURCE` | przy `uvx` | źródło kita: `git+https://…@ref`. Przy lokalnym klonie bootstrap generuje `uv run --project` |
+| `--from SOURCE` | przy `uvx` | źródło kita: `git+https://…@ref`. Przy lokalnym klonie bootstrap generuje `uv run --no-sync --project <klon> python <klon>/scripts/start_server.py` |
 | `--language pl\|en` | nie | język prozy. Domyślnie `language:` z Profilu, potem `pl` |
 | `--clients LISTA` | nie | metadane klientów: `all`, `claude`, `codex`, `antigravity`, `opencode`. Wycofani klienci (`vscode`, `kiro`, `kilo`, `cursor`) są pomijani z ostrzeżeniem. Nie zmienia treści bundli |
 | `--kit-root PATH` | nie | klon kita, z którego serwer czyta manifest i moduły. Bootstrap dodaje go sam przy lokalnym źródle |
@@ -49,7 +49,7 @@ Stare flagi `--preset`, `--profile` i `--codegen` są ignorowane. Bootstrap zapi
 ## Źródło zdalne czy lokalny klon
 
 - **Zdalne** (`uvx --from git+https://…`): pakiet jest cache'owany pod wersję. Zmiana w kodzie bez zmiany wersji nie dociera do klienta.
-- **Lokalny klon** (`uv run --project <klon>`): kod i moduły czytane są wprost z klona. Zmiany działają po restarcie klienta.
+- **Lokalny klon** (`uv run --no-sync --project <klon>`): kod i moduły czytane są wprost z klona. Zmiany działają po restarcie klienta. Start niczego nie instaluje; zależności dogrywa `kit-ai reload`.
 
 Szczegóły i objaw nieaktualnego cache: [Aktualizacja kita](../start/aktualizacja.md).
 
