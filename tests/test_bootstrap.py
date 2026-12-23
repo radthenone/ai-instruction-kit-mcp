@@ -149,6 +149,17 @@ class TestJsonConfigMergeUnit(unittest.TestCase):
             workspace_repl="/tmp/app",
         )
 
+    def test_windows_paths_render_as_valid_json(self) -> None:
+        """Ukośniki Windows w ścieżkach nie psują escape'ów w wyrenderowanym konfigu."""
+        text = render_mcp_template(
+            (KIT_ROOT / "templates/claude/mcp.json").read_text(encoding="utf-8"),
+            from_src="C:\\Users\\kit",
+            language="pl",
+            clients_arg="claude",
+            workspace_repl="C:\\Users\\app",
+        )
+        self.assertIn("C:/Users/app", json.dumps(json.loads(text)))
+
     def test_json_configs_keep_user_servers_and_keys(self) -> None:
         """Reload podmienia tylko wpis kita, zachowuje serwery i klucze użytkownika."""
         mine = {"command": "my-server"}

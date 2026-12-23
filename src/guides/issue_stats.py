@@ -281,6 +281,17 @@ class IssueInfo:
     closed_deps: set[int] = field(default_factory=set)  # Zależności zamknięte na GitHubie, już nie blokują.
     linked_deps: set[int] = field(default_factory=set)  # Relacja ``blocked_by`` z API GitHuba, poza body (#788).
     repo_files: RepoFiles | None = field(default=None, repr=False, compare=False)
+    sub_issues: dict[int, str] = field(default_factory=dict)  # Sub-issues z GitHuba: numer -> stan (#848).
+
+    @property
+    def parent_skip_reason(self) -> str | None:
+        """Powód pominięcia issue nadrzędnego; ``None``, gdy nie ma sub-issues."""
+        if not self.sub_issues:
+            return None
+        opened = [f"#{num}" for num, state in sorted(self.sub_issues.items()) if state != "closed"]
+        if opened:
+            return f"issue nadrzędne, otwarte sub-issues: {', '.join(opened)}"
+        return f"issue nadrzędne, wszystkie sub-issues zamknięte ({len(self.sub_issues)}) — sprawdź i zamknij"
 
     @property
     def clean_title(self) -> str:
@@ -632,6 +643,36 @@ def fetch_issues(workspace: Path, gh_run: GhRun = _gh_run) -> tuple[list[IssueIn
         ))
     is_partial = len(issues) >= 100
     return issues, is_partial
+
+
+def attach_sub_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
+    """Uzupełnij ``sub_issues`` jednym zapytaniem GraphQL o wszystkie issues naraz (#848).
+
+    Args:
+        issues: Issues do sprawdzenia; dostają ``sub_issues``.
+        workspace: Katalog repo.
+        gh_run: Wywołanie ``gh``. Błąd (np. API bez sub-issues) zostawia plan bez zmian.
+    """
+    if not issues:
+        return
+    # ``issueOrPullRequest``: numer PR na liście nie psuje całego zapytania.
+    fields = " ".join(
+        f"i{issue.number}: issueOrPullRequest(number: {issue.number}) "
+        "{ ... on Issue { subIssues(first: 100) { nodes { number state } } } }"
+        for issue in issues
+    )
+    query = f"query($owner: String!, $repo: String!) {{ repository(owner: $owner, name: $repo) {{ {fields} }} }}"
+    try:
+        raw = gh_run(
+            ["gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-f", f"query={query}"],
+            workspace,
+        )
+        repository = json.loads(raw)["data"]["repository"]
+        for issue in issues:
+            nodes = ((repository.get(f"i{issue.number}") or {}).get("subIssues") or {}).get("nodes") or []
+            issue.sub_issues = {int(node["number"]): str(node["state"]).lower() for node in nodes}
+    except (RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        return
 
 
 def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
@@ -1000,7 +1041,7 @@ def build_wave_plan(
         """Przenieś (transytywnie) zależne od ``triggers`` issues do ``excluded``.
 
         Propagacja obejmuje wyłącznie ``triggers`` przekazane przez wywołującego
-        (wykluczenia hosta ``vps`` albo członków cyklu ``blocked_by`` odkryte
+        (issue nadrzędne, wykluczenia hosta ``vps`` albo członków cyklu ``blocked_by`` odkryte
         w trakcie planowania). Zależności spoza puli kandydatów — brakujące
         w ``issues`` albo wykluczone przed planowaniem (zmergowane, etykieta
         blokująca, brak ``ready-for-agent`` poza jawnym wyborem, numer spoza
@@ -1030,6 +1071,12 @@ def build_wave_plan(
             pool_candidates = kept_pool
             if not changed:
                 return pool_candidates
+
+    parents = {i.number: reason for i in candidates if (reason := i.parent_skip_reason)}
+    if parents:
+        excluded += [i for i in candidates if i.number in parents]
+        reasons.update(parents)
+        candidates = propagate_excluded([i for i in candidates if i.number not in parents], set(parents))
 
     if host_key == "vps":
         kept: list[IssueInfo] = []
@@ -1601,6 +1648,10 @@ def issue_waves_command(
     except RuntimeError as err:
         return f"Błąd GitHub CLI podczas pobierania issues: {err}\n"
     drop_closed_dependencies(issues, workspace, gh_run)
+    wanted = set(numbers or [])
+    attach_sub_issues(
+        [i for i in issues if not i.skip_label and (not wanted or i.number in wanted)], workspace, gh_run
+    )
     plan = build_wave_plan(
         issues, host=host, workspace=workspace, numbers=numbers
     )

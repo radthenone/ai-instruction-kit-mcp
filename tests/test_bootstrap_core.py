@@ -103,6 +103,56 @@ class TestDryRun(_BootstrapTestCase, unittest.TestCase):
             listed = plan.created + plan.modified + plan.deleted + plan.unchanged
             self.assertFalse([rel for rel in listed if "headless-runs" in rel], listed)
 
+    def test_dry_run_keeps_dangling_skill_symlinks(self) -> None:
+        """Wiszące dowiązanie nie wywraca planu i zachowuje się w nim jak w repo (#847)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            skills = workspace / ".claude" / "skills"
+            skills.mkdir(parents=True)
+            links = {
+                "relative": os.path.join("..", "..", ".agents", "skills", "relative"),
+                "absolute": str(workspace / ".agents" / "skills" / "absolute"),
+            }
+            try:
+                for name, target in links.items():
+                    os.symlink(target, skills / name, target_is_directory=True)
+            except OSError as err:
+                self.skipTest(f"system nie pozwala tworzyć dowiązań: {err}")
+            before = {name: os.readlink(skills / name) for name in links}
+
+            plan = plan_bootstrap(workspace_root=workspace, kit_root=KIT_ROOT, clients="claude")
+
+            self.assertEqual({name: os.readlink(skills / name) for name in links}, before)
+            self.assertFalse((workspace / ".agents").exists())
+            changed = plan.created + plan.modified + plan.deleted
+            self.assertFalse(
+                [rel for rel in changed if rel.startswith((".claude/skills/relative", ".claude/skills/absolute"))]
+            )
+
+    def test_dry_run_keeps_dangling_skill_junction(self) -> None:
+        """Wiszący junction (instalatory skilli na Windows) też nie wywraca planu (#847)."""
+        # ``sys.platform`` zamiast dekoratora: tylko tak ``ty`` na Linuksie widzi, że ``_winapi`` jest windowsowe.
+        if sys.platform != "win32":
+            self.skipTest("junction istnieje tylko na Windows")
+        import _winapi
+
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            skills = workspace / ".claude" / "skills"
+            skills.mkdir(parents=True)
+            target = workspace / ".agents" / "skills" / "gone"
+            target.mkdir(parents=True)
+            _winapi.CreateJunction(str(target), str(skills / "gone"))
+            for path in (target, target.parent, target.parent.parent):
+                path.rmdir()
+
+            plan = plan_bootstrap(workspace_root=workspace, kit_root=KIT_ROOT, clients="claude")
+
+            self.assertTrue(os.path.lexists(skills / "gone"))
+            self.assertFalse((workspace / ".agents").exists())
+            changed = plan.created + plan.modified + plan.deleted
+            self.assertFalse([rel for rel in changed if rel.startswith(".claude/skills/gone")])
+
     def test_dry_run_does_not_list_existing_claude_md_as_created(self) -> None:
         """Bootstrap tworzy `CLAUDE.md` tylko gdy brak — istniejący nie jest „Nowy” (#279)."""
         with tempfile.TemporaryDirectory() as tmp:

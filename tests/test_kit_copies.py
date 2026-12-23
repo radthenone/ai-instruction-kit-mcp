@@ -186,15 +186,17 @@ class TestBootstrapStamp(_BootstrapTestCase, unittest.TestCase):
             run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="all")
 
             files = _repo_files(workspace)
+            # `-z`: w trybie tekstowym Windows zamienia `\n` na CRLF i git dostaje ścieżki z `\r`.
             result = subprocess.run(
-                ["git", "check-ignore", "--no-index", "--stdin"],
+                ["git", "check-ignore", "--no-index", "--stdin", "-z"],
                 cwd=workspace,
-                input="\n".join(files),
+                input="\0".join(files) + "\0",
                 capture_output=True,
                 text=True,
+                encoding="utf-8",
                 check=False,
             )
-            ignored = set(result.stdout.split())
+            ignored = set(result.stdout.split("\0"))
             expected = set(files) - ignored - NOT_KIT_COPIES
 
             self.assertEqual(set(_stamp(workspace)["copies"]), expected)

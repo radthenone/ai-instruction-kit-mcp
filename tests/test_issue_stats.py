@@ -794,6 +794,27 @@ class TestSizeLabelAndScopeResolution(unittest.TestCase):
             self.assertNotIn("#759", issue_waves_command(Path(tmp), gh_run=gh_run))
             self.assertNotIn("#759", issue_stats_command(Path(tmp), gh_run=gh_run))
 
+    def test_waves_skips_parent_issues_and_their_dependents(self) -> None:
+        base = _make_gh_run(
+            [
+                _sample_issue(1, body="## Zakres\n- `src/a.py`\n"),
+                _sample_issue(2, body="## Zakres\n- `src/b.py`\n"),
+                _sample_issue(3, body="## Zakres\n- `src/c.py`\n\nwymaga #1\n"),
+            ]
+        )
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            if argv[1:3] == ["api", "graphql"]:
+                node = {"subIssues": {"nodes": [{"number": 2, "state": "OPEN"}]}}
+                return json.dumps({"data": {"repository": {"i1": node}}})
+            return base(argv, cwd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = json.loads(issue_waves_command(Path(tmp), gh_run=gh_run, fmt="json"))
+        self.assertEqual(plan["ordered"], [2])
+        self.assertIn("otwarte sub-issues: #2", json.dumps(plan, ensure_ascii=False))
+        self.assertIn("zależne od wykluczonego #1", json.dumps(plan, ensure_ascii=False))
+
 
 if __name__ == "__main__":
     unittest.main()
