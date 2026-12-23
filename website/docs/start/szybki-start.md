@@ -2,6 +2,8 @@
 
 Cykl życia kita w projekcie to trzy kroki. Szczegóły każdego są na osobnych stronach.
 
+Zaczynasz od pustego repo? Zamiast kroków 1–2 wklej [prompt startowy](nowe-repo.md).
+
 ## 1. Instalacja
 
 ```bash title="Git Bash · bash"

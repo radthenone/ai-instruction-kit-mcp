@@ -17,11 +17,11 @@ cd /m/projects/moja-appka        # repo aplikacji; na Linux: ~/projects/moja-app
 kit-ai install
 ```
 
-Potem w kliencie AI uruchom `/kit-ai:kit-project-begin` (Claude Code; w OpenCode `/kit-ai/kit-project-begin`). Trzy kroki cyklu życia: [Szybki start](start/szybki-start.md).
+Potem w kliencie AI uruchom `/kit-ai:kit-project-begin` (Claude Code; w OpenCode `/kit-ai/kit-project-begin`). Trzy kroki cyklu życia: [Szybki start](start/szybki-start.md). Nowe, puste repo: [jeden prompt startowy](start/nowe-repo.md).
 
 ## Mapa dokumentacji
 
-- **Start**: [instalacja](start/instalacja.md), [pierwsza konfiguracja](start/pierwsza-konfiguracja.md), [aktualizacja](start/aktualizacja.md), [narzędzia zewnętrzne](start/narzedzia-zewnetrzne.md).
+- **Start**: [nowe repo](start/nowe-repo.md), [instalacja](start/instalacja.md), [pierwsza konfiguracja](start/pierwsza-konfiguracja.md), [aktualizacja](start/aktualizacja.md), [narzędzia zewnętrzne](start/narzedzia-zewnetrzne.md).
 - **Samouczek**: [sklep Lumen w T3](samouczek/index.md), [projekt krok po kroku](samouczek/projekt.md).
 - **Koncepcja**: [jak działa kit](koncepcja/jak-dziala-kit.md), [warstwy AI](koncepcja/warstwy-ai.md), [przepływ zmiany](koncepcja/przeplyw-zmiany.md), [Managed Worktree](koncepcja/managed-worktree.md), [glosariusz](koncepcja/glosariusz.md).
 - **Konfiguracja**: [profil](konfiguracja/profil.md), [tiery i stacki](konfiguracja/tiery-i-stacki.md), [overlay](konfiguracja/overlay.md), [moduły i bundle](konfiguracja/moduly-i-bundle.md), [klienci](konfiguracja/klienci.md).
