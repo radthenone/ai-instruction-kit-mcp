@@ -58,7 +58,7 @@ Wynik ma cztery części — w raporcie `issue-stats` ujmij go jako sekcję 5 �
 
 ### Fale
 
-Tabela `Fala | Tryb | Issues | Host | Ścieżki zakresu` — fale równoległe i szeregowe z numerami ticketów. Numeracja fal i numery w falach przejmujesz bez przeliczania; tickety spoza planu (zmergowane, etykieta blokująca, brak `ready-for-agent`, cykl `blocked_by`, numer nieistniejący) lądują w sekcji „Odrzucone z planu” z powodem.
+Tabela `Fala | Tryb | Issues | Host | Ścieżki zakresu` — fale równoległe i szeregowe z numerami ticketów. Numeracja fal i numery w falach przejmujesz bez przeliczania; tickety spoza planu (zmergowane, etykieta blokująca, brak `ready-for-agent`, issue nadrzędne z sub-issues (i zależne od niego), cykl `blocked_by`, numer nieistniejący) lądują w sekcji „Odrzucone z planu” z powodem.
 
 ### VPS vs local
 
