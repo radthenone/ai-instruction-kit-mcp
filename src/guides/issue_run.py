@@ -29,7 +29,7 @@ import yaml
 
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
 from guides.host_profile import VPS_PROFILE, get_host_profile
-from guides.issue_stats import SIZE_PREFIX, SIZES, GhRun, IssueInfo, _gh_run, build_wave_plan
+from guides.issue_stats import SIZE_PREFIX, SIZES, GhRun, IssueInfo, _gh_run, build_wave_plan, detect_merged_issues
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import (
     base_branch,
@@ -546,6 +546,7 @@ def build_plan(
     taken = _order(candidates, blockers, listed, skipped)
     waves: list[list[int]] = []
     if parallel and taken:
+        detect_merged_issues(taken, workspace, gh_run)
         waves, taken = _waves(workspace, taken, blockers, skipped, host="local" if local_env else host)
     tickets = []
     for issue in taken:
@@ -1011,7 +1012,8 @@ def start_night(
         lean: Dopisać chudy zestaw MCP (``apply_lean_settings``); ``None`` = tylko w T3
             (``T3CODE_THREAD_ID``), gdzie każda tura i delegacja to nowy proces Claude Code.
         parallel: Fale równoległe (#788). Włącza je też ``parallel:`` w Profilu albo ``sessions``. Poza T3
-            noc idzie szeregowo z linią w raporcie. Wznowiona noc zachowuje swój tryb.
+            noc idzie szeregowo z linią w raporcie. Wznowiona noc zachowuje swój tryb, ale wznowiona
+            poza T3 przechodzi na szeregowy.
         sessions: Limit sesji ticketów naraz; ``parallel:`` z Profilu jest jego sufitem.
         **plan_kwargs: Parametry dla ``build_plan``.
 
@@ -1038,7 +1040,11 @@ def start_night(
                     f"równoległa noc → `ctx: <sufiks>`; zakończenie tamtej → "
                     f"`kit-ai run set --ctx {ctx} finished=now`; wznowienie → bez numerów"
                 )
-            if _add_session(state, os.environ.get(SESSION_ENV)):
+            changed = _add_session(state, os.environ.get(SESSION_ENV))
+            if state.get("parallel") and not os.environ.get("T3CODE_THREAD_ID"):
+                state["parallel"] = None
+                changed = True
+            if changed:
                 write_state(ctx, state)
             return {"ctx": str(ctx), "resumed": True, "state": state}
     busy = {
@@ -1115,18 +1121,20 @@ def parallel_ceiling(profile: dict[str, Any]) -> int | None:
     return raw
 
 
-def wave_view(state: dict[str, Any]) -> dict[str, Any]:
+def wave_view(state: dict[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
     """Bieżąca fala, tickety do startu i kolejka merge wyliczone ze statusów ticketów (#788).
 
     Nic nie zapisuje: fala i kolejka wynikają ze ``state.json``, więc po restarcie są te same.
 
     Args:
         state: Stan nocy z ``parallel``.
+        now: Bieżący czas (testy); po suficie nocy nic już nie startuje.
 
     Returns:
         dict: ``wave`` (od 1; ``None`` po ostatniej), ``waves``, ``start`` (w limicie sesji, puste w pauzie
-            i po halt), ``merge`` (PR do merge teraz), ``queue`` (PR-y fali w kolejności planu),
-            ``skipped`` (``{numer: nota}`` zależnych od niezmergowanego blokującego), ``paused`` i ``done``.
+            i przy ``stopped``), ``merge`` (PR do merge teraz), ``queue`` (PR-y fali w kolejności planu),
+            ``skipped`` (``{numer: nota}`` zależnych od niezmergowanego blokującego), ``paused``,
+            ``stopped`` (powód halt albo minięty sufit, inaczej ``None``) i ``done``.
 
     Raises:
         ValueError: Noc szeregowa.
@@ -1155,20 +1163,25 @@ def wave_view(state: dict[str, Any]) -> dict[str, Any]:
     paused = any(ticket["status"] == "paused" for ticket in tickets.values())
     view = {"wave": None, "waves": len(waves), "start": [], "merge": None, "queue": [], "skipped": skipped}
     view["paused"] = paused
+    deadline = state.get("deadline")
+    late = f"sufit nocy minął {deadline}" if deadline and (now or _now()) >= _parse_iso(deadline) else None
+    view["stopped"] = state.get("halt") or late
     index = next((i for i, wave in enumerate(waves) if not all(closed(num) for num in wave)), None)
     if index is None:
         return {**view, "done": True}
     left = [num for num in waves[index] if not closed(num)]
     busy = sum(ticket["status"] in (*ACTIVE_STATUSES, "review") for ticket in tickets.values())
-    stopped = paused or state.get("halt") or state.get("finished")
+    stopped = paused or view["stopped"] or state.get("finished")
     pending = [num for num in left if tickets[num]["status"] == "pending"]
     queue = [num for num in left if tickets[num]["status"] == "pr"]
+    # Ticket w pauzie po limicie nie trzyma gotowych PR-ów fali: są od niego niezależne.
+    first = next((num for num in left if tickets[num]["status"] != "paused"), None)
     return {
         **view,
         "wave": index + 1,
         "start": [] if stopped else pending[: max(parallel["limit"] - busy, 0)],
         # Kolejność planu: PR czeka na wcześniejszy ticket fali, który jeszcze pracuje.
-        "merge": left[0] if left[0] in queue else None,
+        "merge": first if first in queue else None,
         "queue": queue,
         "done": False,
     }
@@ -1227,7 +1240,7 @@ def _coerce(key: str, raw: str, clock: Clock) -> Any:
         return _iso(clock())
     if raw in ("null", "none", ""):
         return None
-    if key in ("rounds", "idle_ticks", "pauses", "max_pauses") and raw.lstrip("-").isdigit():
+    if key in ("rounds", "idle_ticks", "pauses", "max_pauses", "no_merge") and raw.lstrip("-").isdigit():
         return int(raw)
     return raw
 
@@ -1473,9 +1486,12 @@ def _pause(
     if ticket.get("status") != "paused":
         ticket["paused_from"] = ticket.get("status")
     until = _iso(ends[index])
-    # Fala na tym samym limicie to jedna pauza nocy, nie po jednej na sesję (#788).
-    shared = state.get("parallel") and any(
-        other is not ticket and other.get("status") == "paused" for other in state["tickets"].values()
+    # Fala na tym samym limicie to jedna pauza nocy, nie po jednej na sesję (#788). Kolejna pauza ticketu,
+    # który pauzował już tyle razy co noc, liczy się zawsze: pauzy na zakładkę nie omijają ``max_pauses``.
+    shared = (
+        state.get("parallel")
+        and int(ticket.get("pauses") or 0) < int(state.get("pauses") or 0)
+        and any(other is not ticket and other.get("status") == "paused" for other in state["tickets"].values())
     )
     ticket.update(status="paused", until=until, idle_ticks=0, pauses=int(ticket.get("pauses") or 0) + 1)
     if not shared:
