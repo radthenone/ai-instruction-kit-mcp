@@ -64,8 +64,17 @@ class FakeGh:
         self.issues = {item["number"]: item for item in issues}
         self.blockers = blockers or {}
         self.merged: set[int] = set()
+        self.sub_issues: dict[int, list[tuple[int, str]]] = {}
+        self.graphql: list[str] = []
 
     def __call__(self, argv: list[str], cwd: Path) -> str:
+        if argv[1:3] == ["api", "graphql"]:
+            self.graphql.append(argv[-1])
+            found = {
+                f"i{num}": {"subIssues": {"nodes": [{"number": n, "state": s.upper()} for n, s in subs]}}
+                for num, subs in self.sub_issues.items()
+            }
+            return json.dumps({"data": {"repository": found}})
         if argv[1:3] == ["issue", "view"]:
             return json.dumps(self.issues[int(argv[3])])
         if argv[1:3] == ["issue", "list"]:
@@ -98,7 +107,7 @@ class NightTestCase(unittest.TestCase):
         # Pamięć limitów (#840) nie może trafić do prawdziwego ~/.cache.
         os.environ["XDG_CACHE_HOME"] = str(self.root / "xdg")
 
-    def plan(self, gh: FakeGh, numbers: list[int] | None, **kwargs) -> dict:
+    def plan(self, gh: night.GhRun, numbers: list[int] | None, **kwargs) -> dict:
         return night.build_plan(
             self.ws, numbers, host=kwargs.pop("host", "local"), gh_run=gh, design_spec=kwargs.pop("spec", lambda *_: None), **kwargs
         )
@@ -329,6 +338,30 @@ class PlanTest(NightTestCase):
     def test_queue_without_numbers_takes_ready_for_agent(self) -> None:
         gh = FakeGh([_issue(1, labels=["ready-for-agent"]), _issue(2)])
         self.assertEqual([t["number"] for t in self.plan(gh, None)["tickets"]], [1])
+
+    def test_parent_issues_are_skipped(self) -> None:
+        gh = FakeGh([_issue(1), _issue(2), _issue(3), _issue(4)], blockers={4: [(1, "open")]})
+        gh.sub_issues = {1: [(2, "open"), (9, "closed")], 3: [(8, "closed")]}
+        for parallel in (False, True):
+            with self.subTest(parallel=parallel):
+                gh.graphql.clear()
+                plan = self.plan(gh, [1, 2, 3, 4], parallel=parallel)
+                self.assertEqual([t["number"] for t in plan["tickets"]], [2])
+                reasons = {item["number"]: item["reason"] for item in plan["skipped"]}
+                self.assertEqual(reasons[1], "issue nadrzędne, otwarte sub-issues: #2")
+                self.assertIn("wszystkie sub-issues zamknięte (1)", reasons[3])
+                self.assertEqual(reasons[4], "zależność #1 pominięta")
+                self.assertEqual(len(gh.graphql), 1)
+
+    def test_sub_issues_api_error_keeps_plan(self) -> None:
+        gh = FakeGh([_issue(1)])
+
+        def failing(argv: list[str], cwd: Path) -> str:
+            if argv[1:3] == ["api", "graphql"]:
+                raise RuntimeError("Field 'subIssues' doesn't exist")
+            return gh(argv, cwd)
+
+        self.assertEqual([t["number"] for t in self.plan(failing, [1])["tickets"]], [1])
 
 
 class StateTest(NightTestCase):

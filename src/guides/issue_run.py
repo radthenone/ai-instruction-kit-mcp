@@ -29,7 +29,16 @@ import yaml
 
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
 from guides.host_profile import VPS_PROFILE, get_host_profile
-from guides.issue_stats import SIZE_PREFIX, SIZES, GhRun, IssueInfo, _gh_run, build_wave_plan, detect_merged_issues
+from guides.issue_stats import (
+    SIZE_PREFIX,
+    SIZES,
+    GhRun,
+    IssueInfo,
+    _gh_run,
+    attach_sub_issues,
+    build_wave_plan,
+    detect_merged_issues,
+)
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import (
     base_branch,
@@ -542,6 +551,13 @@ def build_plan(
             skipped.append({"number": issue.number, "title": issue.title, "reason": reason})
         else:
             candidates.append(issue)
+    attach_sub_issues(candidates, workspace, gh_run)
+    skipped += [
+        {"number": issue.number, "title": issue.title, "reason": issue.parent_skip_reason}
+        for issue in candidates
+        if issue.parent_skip_reason
+    ]
+    candidates = [issue for issue in candidates if not issue.parent_skip_reason]
     blockers = {issue.number: _blockers(workspace, issue, gh_run) for issue in candidates}
     taken = _order(candidates, blockers, listed, skipped)
     waves: list[list[int]] = []
