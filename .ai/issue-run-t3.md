@@ -31,7 +31,7 @@ bo `isolation: worktree` bierze jego `HEAD`.
 `target`, `task` z `kit-ai run brief` (rola wg procedury: `implement`, `fallback`, `resume`). `isolation: "shared"`
 (zapas, wznowienie) = dziecko pracuje w worktree poprzedniej sesji wskazanym w `task`, z jej commitami i WIP.
 `title` = branch z planu (T3 wyprowadza z niego branch worktree); ten sam `clientRequestId` przy ponowieniu nie
-tworzy drugiego dziecka.
+tworzy drugiego dziecka. `--parallel`: tickety z `start` naraz, `.ai/issue-run-reference.md` §9.
 
 Ticket z polem `env` (`needs-local` z VPS): `brief` daje `target.environmentId`, reszta wg
 `.ai/issue-run-reference.md` §8.
@@ -82,7 +82,7 @@ Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>
 1. Bramki z procedury (`kit-ai gates --ctx <CTX> --ticket N --format json` w worktree ticketu, z `env`: `.ai/issue-run-reference.md` §8: `auto_merge`, Spec bez `niespełnione`,
    brak „bez merge” w celu). Nie przechodzi → needs-human albo PR otwarty; bez merge.
 2. Odczytaj PR tuż przed merge (`gh pr view <PR> --json headRefOid,mergeable,statusCheckRollup`) i merguj ten head:
-   `gh pr merge <PR> --merge --match-head-commit <headRefOid>` (T3 też odrzuca merge, gdy head przesunął się od odczytu).
+   `gh pr merge <PR> --merge --match-head-commit <headRefOid>`.
 3. Komentarz `## Final report (issue-run) — #<N>` na PR, `gh issue close <N>` z linkiem.
 4. Sprzątanie (§5).
 

@@ -53,6 +53,7 @@ Cały wywiad od zera: /kit-ai:kit-project-begin
    | Inna sekcja overlayu | `.ai/project.md` | Tekst użytkownika |
    | `server:` (server-guard: `guard`, `deny`, `allow`) | Profil, sekcja `server` | `guard: auto` albo `off`; `deny`/`allow`: dosłowne wywołania (allow projektu > deny projektu > lista kita) |
    | Ścieżki chronione i bramki (`merge:`, `gates:`, #776) | Profil | `merge.protected`: globy (zaproponuj z wykrytych katalogów auth, płatności, migracji; bez UI i kodu generowanego); `merge.protected_mode`: `review` \| `human`; `gates`: lista `{paths, run}`, opcjonalnie `host: local` \| `vps` |
+   | `parallel` (fale równoległe `issue-run`, #788) | Profil | Liczba sesji naraz (≥ 1); brak = tickety po kolei |
 
    Wartość spoza dozwolonych → pokaż listę, nie zgaduj. Brak Stacka w katalogu → `none` +
    podpowiedź `/kit-ai:create-task` w repo kita.
