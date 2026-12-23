@@ -41,15 +41,14 @@ import { constants, homedir } from "node:os"
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const KNOWN_CLIENTS = ["cursor", "claude", "codex", "vscode", "kiro", "kilo", "antigravity", "opencode"]
+const KNOWN_CLIENTS = ["claude", "codex", "antigravity", "opencode"]
 const FLAGS = ["--model", "--timeout", "--heartbeat", "--ctx"]
 const DEFAULT_TIMEOUT_MIN = 60
 const DEFAULT_HEARTBEAT_MIN = 10
 const TAIL_LINES = 20
 // Pauza limitu dostawcy wykonawcy (nie błąd): kod wyjścia 75 (EX_TEMPFAIL).
 const PAUSE_CODE = 75
-// Komunikaty limitu opencode/Codex/agy i innych (watchdog.sh czyta limit Claude z pól JSON
-// transkryptu, nie z tekstu — tam wzorca nie ma). agy sprawdza też `/quota` (`quota` w EXECUTORS).
+// Komunikaty limitu opencode/Codex/agy i innych. agy sprawdza też `/quota` (`quota` w EXECUTORS).
 const LIMIT_PATTERN = /usage limit|\brate[ _-]limit|session limit|quota exceeded|quota exhausted|resource_exhausted|too many requests|api error: 429/i
 // Błędny model agy (tylko wykonawca antigravity): kod wyjścia 1, komunikat odrzucenia modelu i lista
 // od początku linii — format z logu agy: `error: invalid model selection (...): model X is not
@@ -89,14 +88,14 @@ const LIMIT_TAIL_LINES = 20
 const OUTPUT_TAIL_BYTES = 65_536
 // Raport zabitego w prompcie zastępcy (#408): limit argumentu CLI na Windows to około 32 KB.
 const HANDOFF_REPORT_CHARS = 4_000
-// Okno godziny resetu jak MAX_RESET_AHEAD_SEC w watchdog.sh (dalsza godzina = brak, nie zgadujemy).
+// Okno godziny resetu (dalsza godzina = brak, nie zgadujemy).
 const MAX_RESET_AHEAD_MS = 6 * 3_600_000
 const QUOTA_TIMEOUT_MS = 60_000
 
 // Numer ticketu z brancha `typ/<N>-slug`; inny branch (dev, detached, brak gita) — linia pominięta.
 const ticketNumber = () => /^[a-z]+\/(\d+)-/.exec(git("branch", "--show-current") || "")?.[1]
 
-// Godzina resetu z komunikatu limitu → ISO. Formy jak w watchdog.sh: „resets 3pm”, „resets 3:30pm”,
+// Godzina resetu z komunikatu limitu → ISO. Formy: „resets 3pm”, „resets 3:30pm”,
 // „try again at 15:30” (czas lokalny, najbliższa taka godzina ≤ MAX_RESET_AHEAD_MS) albo ISO
 // po „reset”/„try again”. Brak lub za daleko → null (w raporcie `reset=brak`).
 export function resetIso(text, now = Date.now()) {
@@ -388,7 +387,7 @@ function profileClients() {
   const match = /^clients:[ \t]*([^#\n]*)((?:\n[ \t]+-[^\n]*)*)/m.exec(text)
   const raw = match ? `${match[1]},${match[2].replace(/^[ \t]+-/gm, ",")}` : ""
   const list = raw.split(/[,\n]/).map((c) => c.replace(/[[\]'"\s]/g, "").toLowerCase()).filter(Boolean)
-  return list.includes("all") ? KNOWN_CLIENTS : list.map((c) => (c === "copilot" ? "vscode" : c))
+  return list.includes("all") ? KNOWN_CLIENTS : list
 }
 
 // Język tematu commitów z Profilu (`language:`); bez klucza albo pliku — `pl`, jak w bootstrapie kita (#398).
@@ -415,6 +414,8 @@ function profileText() {
 export function profileModel(client, tier, text = profileText()) {
   const open = [] // otwarte klucze pod `targets:`: { indent, key }
   let inTargets = false
+  let entries = 0 // wpisy listy `- …` w szukanym tierze
+
   for (const raw of lines(text)) {
     if (/^\s*#/.test(raw)) continue
     const line = raw.replace(/\r$/, "").replace(/\s+#.*$/, "")
@@ -423,13 +424,16 @@ export function profileModel(client, tier, text = profileText()) {
       open.length = 0
       continue
     }
-    const key = /^(\s+)([\w-]+):(?:[ \t]+(.*?))?[ \t]*$/.exec(line)
+    // Pozycja listy `- klucz: …` (#737): myślnik zamieniamy na spację, pole zostaje w kolumnie z Profilu.
+    const key = /^(\s+)([\w-]+):(?:[ \t]+(.*?))?[ \t]*$/.exec(line.replace(/^(\s*)-(?=\s)/, "$1 "))
     if (!inTargets || !key) continue
     const indent = key[1].length
     while (open.length && open[open.length - 1].indent >= indent) open.pop()
     open.push({ indent, key: key[2] })
-    if (open.length === 3 && open[0].key === client && open[1].key === tier && key[2] === "model") {
-      return key[3]?.replace(/^["']|["']$/g, "") || null
+    if (open.length === 3 && open[0].key === client && open[1].key === tier) {
+      // #781: model tylko z pierwszego wpisu łańcucha, jak `_first_entries` w model_tiers.py; bez niego — model sesji.
+      if (/^\s*-\s/.test(line) && ++entries > 1) return null
+      if (key[2] === "model") return key[3]?.replace(/^["']|["']$/g, "") || null
     }
   }
   return null

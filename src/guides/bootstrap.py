@@ -9,9 +9,11 @@ testować bezpośrednio w Pythonie bez uruchamiania podprocesu basha.
 from __future__ import annotations
 
 import json
+import logging
 import os
 import re
 import shutil
+import stat
 import subprocess
 import sys
 import tempfile
@@ -21,6 +23,8 @@ from typing import Any
 
 from guides import __version__
 from guides.kit_status import installed_kit_commit
+
+logger = logging.getLogger(__name__)
 
 SCRIPT_REL_PATH = "scripts/bootstrap-project.sh"
 
@@ -45,15 +49,8 @@ KIT_SURFACE: tuple[str, ...] = (
     ".claude",
     ".coderabbit.yaml",
     ".codex",
-    ".cursor",
-    ".github/copilot-instructions.md",
-    ".github/hooks",
-    ".github/prompts",
-    ".kilocode",
-    ".kiro",
     ".mcp.json",
     ".opencode",
-    ".vscode",
     ".gitattributes",
     ".gitignore",
     "AGENTS.md",
@@ -256,6 +253,70 @@ def run_bootstrap(**kwargs) -> str:
     return (result.stdout or "").strip()
 
 
+def _recreate_dangling(link: Path, workspace_root: Path, sandbox: Path) -> None:
+    """Odtwórz w sandboxie wiszące dowiązanie albo junction tak, by nie prowadziło poza sandbox.
+
+    Skrypt może przez dowiązanie coś zapisać, więc cel w repo przenosimy na ten sam cel
+    w sandboxie, a cel spoza repo na nieistniejącą ścieżkę w katalogu tymczasowym.
+
+    Args:
+        link: Wiszące dowiązanie w repo aplikacji (tylko odczyt).
+        workspace_root: Repo aplikacji.
+        sandbox: Kopia kitowej powierzchni repo.
+    """
+    raw = os.readlink(link).removeprefix("\\\\?\\")
+    dest = sandbox / link.relative_to(workspace_root)
+    try:
+        inside = os.path.relpath(
+            os.path.realpath(os.path.join(link.parent, raw)), os.path.realpath(workspace_root)
+        )
+    except ValueError:  # inny dysk na Windows
+        inside = os.pardir
+    if Path(inside).parts[:1] == (os.pardir,):
+        target = str(sandbox.parent / "dangling" / link.name)
+    else:
+        target = str(sandbox / inside) if os.path.isabs(raw) else raw
+    # ``os.path.isjunction`` jest dopiero od 3.12.
+    meta = os.lstat(link)
+    try:
+        if os.name == "nt" and meta.st_reparse_tag == stat.IO_REPARSE_TAG_MOUNT_POINT:
+            import _winapi
+
+            # Junction powstaje tylko na istniejący katalog — tworzymy go na chwilę.
+            placeholder = Path(os.path.normpath(os.path.join(dest.parent, target)))
+            missing = [path for path in (placeholder, *placeholder.parents) if not path.exists()]
+            placeholder.mkdir(parents=True, exist_ok=True)
+            _winapi.CreateJunction(str(placeholder), str(dest))
+            for path in missing:
+                path.rmdir()
+        else:
+            is_dir = bool(getattr(meta, "st_file_attributes", 0) & stat.FILE_ATTRIBUTE_DIRECTORY)
+            os.symlink(target, dest, target_is_directory=is_dir)
+    except OSError as err:
+        # Np. brak prawa do dowiązań: plan powstaje bez niego, a że to nie plik, raport się nie zmienia.
+        logger.warning("Dry-run bez wiszącego dowiązania %s: %s", link, err)
+
+
+def _copy_surface_dir(src: Path, dest: Path, workspace_root: Path, sandbox: Path) -> None:
+    """``copytree`` katalogu kitowej powierzchni, odporny na wiszące dowiązania (#847)."""
+    # Runy /kit-ai:headless (#183): logi i worktree wykonawcy — nie kitowa powierzchnia.
+    skip = shutil.ignore_patterns("headless-runs")
+    dangling: list[Path] = []
+
+    def ignore(directory: str, names: list[str]) -> set[str]:
+        ignored = set(skip(directory, names))
+        for name in set(names) - ignored:
+            path = Path(directory) / name
+            if os.path.lexists(path) and not os.path.exists(path):
+                dangling.append(path)
+                ignored.add(name)
+        return ignored
+
+    shutil.copytree(src, dest, dirs_exist_ok=True, ignore=ignore)
+    for link in dangling:
+        _recreate_dangling(link, workspace_root, sandbox)
+
+
 def _seed_sandbox(workspace_root: Path, sandbox: Path) -> None:
     """Skopiuj do sandboxu tylko te ścieżki repo, których dotyka bootstrap."""
     for rel in KIT_SURFACE:
@@ -265,8 +326,7 @@ def _seed_sandbox(workspace_root: Path, sandbox: Path) -> None:
         dest = sandbox / rel
         dest.parent.mkdir(parents=True, exist_ok=True)
         if src.is_dir():
-            # Runy /kit-ai:headless (#183): logi i worktree wykonawcy — nie kitowa powierzchnia.
-            shutil.copytree(src, dest, dirs_exist_ok=True, ignore=shutil.ignore_patterns("headless-runs"))
+            _copy_surface_dir(src, dest, workspace_root, sandbox)
         else:
             shutil.copy2(src, dest)
 
@@ -335,6 +395,9 @@ def render_mcp_template(
     workspace_repl: str = "",
 ) -> str:
     """Podstaw zmienne środowiska i źródła kita w szablonie konfiguracji MCP."""
+    # Ukośniki Windows w łańcuchu JSON/TOML to błędne escape'y; `/` działa też na Windows.
+    from_src = from_src.replace("\\", "/")
+    workspace_repl = workspace_repl.replace("\\", "/")
     text = template_text.replace(
         "git+https://github.com/radthenone/ai-instruction-kit-mcp.git",
         from_src,
@@ -378,6 +441,22 @@ def render_mcp_template(
     return text
 
 
+def upgrade_opencode_mcp(mcp: dict) -> dict:
+    """Przenieś wpisy opencode 1 (``mcp.<nazwa>``) pod ``mcp.servers`` (opencode 2) i je zwróć."""
+    servers = mcp.setdefault("servers", {})
+    if not isinstance(servers, dict):
+        raise ValueError("`mcp.servers` nie jest obiektem")
+    for name, entry in list(mcp.items()):
+        if name == "servers" or not isinstance(entry, dict) or not {"type", "enabled"} & entry.keys():
+            continue
+        if "enabled" in entry:
+            entry["disabled"] = not entry.pop("enabled")
+        if isinstance(timeout := entry.get("timeout"), int):
+            entry["timeout"] = {"catalog": timeout, "execution": timeout}
+        servers[name] = mcp.pop(name)
+    return servers
+
+
 def merge_json_config(old_text: str, new_text: str) -> str:
     """Scal nowy wpis serwera MCP kita z istniejącym plikiem JSON użytkownika."""
     old = json.loads(old_text)
@@ -390,9 +469,14 @@ def merge_json_config(old_text: str, new_text: str) -> str:
         if k != key:
             merged.setdefault(k, v)
     servers = merged.setdefault(key, {})
+    new_servers = new[key]
+    if key == "mcp":
+        for stale in (*LEGACY_KIT_SERVERS, KIT_SERVER):
+            servers.pop(stale, None)
+        servers, new_servers = upgrade_opencode_mcp(servers), new_servers["servers"]
     for legacy in LEGACY_KIT_SERVERS:
         servers.pop(legacy, None)
-    servers[KIT_SERVER] = new[key][KIT_SERVER]
+    servers[KIT_SERVER] = new_servers[KIT_SERVER]
     if merged == old:
         return old_text
     return json.dumps(merged, indent=2, ensure_ascii=False) + "\n"
@@ -565,7 +649,6 @@ def render_gitignore_section(
     template_text: str,
     shared_skills_dir: Path | str,
     shared_agents_dir: Path | str,
-    cursor_skills_dir: Path | str,
     machine_files: tuple[str, ...] | list[str],
     begin: str = GITIGNORE_BEGIN,
     end: str = GITIGNORE_END,
@@ -578,10 +661,6 @@ def render_gitignore_section(
         skill_allow(".agents/skills", shared_skills_dir, names=agent_names),
     )
     body = body.replace("@KIT_SKILLS_CLAUDE@", skill_allow(".claude/skills", shared_skills_dir))
-    body = body.replace(
-        "@KIT_SKILLS_CURSOR@",
-        skill_allow(".cursor/skills", shared_skills_dir, cursor_skills_dir),
-    )
     rendered_machine = "\n".join(
         f"/{rel}\n/{rel}.bak"
         if rel.endswith((".json", ".toml")) and "kit-bootstrap" not in rel
@@ -615,7 +694,6 @@ def sync_gitignore_file(
     template_path: Path,
     shared_skills_dir: Path | str,
     shared_agents_dir: Path | str,
-    cursor_skills_dir: Path | str,
     machine_files: tuple[str, ...] | list[str],
     begin: str = GITIGNORE_BEGIN,
     end: str = GITIGNORE_END,
@@ -625,7 +703,6 @@ def sync_gitignore_file(
         template_text=template_path.read_text(encoding="utf-8"),
         shared_skills_dir=shared_skills_dir,
         shared_agents_dir=shared_agents_dir,
-        cursor_skills_dir=cursor_skills_dir,
         machine_files=machine_files,
         begin=begin,
         end=end,

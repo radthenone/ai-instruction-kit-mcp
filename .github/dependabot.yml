@@ -3,10 +3,12 @@ updates:
   # uv zamiast pip: ekosystem pip nie odświeża uv.lock, więc `uv sync --locked` padałby w PR-ach Dependabota.
   - package-ecosystem: uv
     directory: "/"
+    target-branch: dev
     schedule:
       interval: weekly
 
   - package-ecosystem: github-actions
     directory: "/"
+    target-branch: dev
     schedule:
       interval: weekly

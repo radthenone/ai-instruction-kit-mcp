@@ -51,12 +51,12 @@ class TestServerInstructions(unittest.TestCase):
         self.assertNotIn("Użyj get_language", text)
         self.assertNotIn("Użyj get_language", server._STATIC_INSTRUCTIONS)
 
-        saved_instructions = server.mcp._mcp_server.instructions
+        saved_instructions = server.mcp._lowlevel_server.instructions
         try:
             server._set_instructions(text)
-            options = server.mcp._mcp_server.create_initialization_options()
+            options = server.mcp._lowlevel_server.create_initialization_options()
         finally:
-            server.mcp._mcp_server.instructions = saved_instructions
+            server.mcp._lowlevel_server.instructions = saved_instructions
         self.assertEqual(options.instructions, text)
 
     def test_instruction_failure_is_logged_to_stderr(self) -> None:
@@ -116,10 +116,10 @@ class TestServerInstructions(unittest.TestCase):
                 resolved_claude = server._get_resolved()
                 self.assertIn("### CodeGraph", resolved_claude.project_brief)
 
-                # Dla klienta cursor sekcji nie ma
-                server._client = "cursor"
-                resolved_cursor = server._get_resolved()
-                self.assertNotIn("CodeGraph", resolved_cursor.project_brief)
+                # Dla klienta codex sekcji nie ma
+                server._client = "codex"
+                resolved_codex = server._get_resolved()
+                self.assertNotIn("CodeGraph", resolved_codex.project_brief)
 
                 # Bez klienta sekcji nie ma
                 server._client = None

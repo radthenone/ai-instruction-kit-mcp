@@ -1,7 +1,6 @@
 {
   "copy": [
     ".mcp.json",
-    ".vscode/mcp.json",
     ".codex/config.toml",
     ".agents/mcp_config.json",
     ".agents/hooks.json",
@@ -12,9 +11,7 @@
     ".env",
     ".claude/settings.local.json"
   ],
-  "link": [
-    ".agents/skills"
-  ],
+  "link": [],
   "setup": [],
   "venv": "auto"
 }

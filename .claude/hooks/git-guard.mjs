@@ -22,8 +22,8 @@
  * rm -rf wewnątrz repo, każda inna mutacja poza repo — git odzyska to, co w repo,
  * a poza repo pilnujemy tylko katalogów systemowych i sekretów (sensitive-files-guard).
  *
- * Kontrakt: Claude Code (`hookSpecificOutput.permissionDecision`). Cursor dostaje
- * tłumaczenie z invoke-hook.js --to cursor. Wejście: `.tool_input.command` albo `.command`.
+ * Kontrakt: Claude Code (`hookSpecificOutput.permissionDecision`). Pozostali
+ * klienci przez `invoke-hook.js --to <klient>`. Wejście: `.tool_input.command` albo `.command`.
  */
 import { spawnSync } from "node:child_process";
 import { createHash } from "node:crypto";

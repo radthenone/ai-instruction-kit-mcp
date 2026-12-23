@@ -406,10 +406,10 @@ ISSUE_STATS_WAVE_NEEDLES = (
     "## Fale",
     "/kit-ai:issue-run #150 #151",
     "/kit-ai:wave-run #150 #151",
-    "targets.<host>.<tier>",
+    "targets.<klient>.<tier>",
     "implementacja: target antigravity.light",
-    "implementacja: opencode <model-id> @high",
-    "git-start: model haiku",
+    "implementacja: target opencode:<model-id>@high",
+    "#151 review: target claude.heavy",
 )
 
 NIGHT_RUN_PAGE = DOCS / "komendy" / "issue-run.md"
@@ -429,7 +429,10 @@ NIGHT_RUN_NEEDLES = (
     "kit-ai run tick",
     "kit-ai run report",
     "kit-ai gates",
-    "## Bramki po ścieżkach",
+    "merge:",
+    "protected_mode: review",
+    "gates:",
+    "required_reviews",
     "needs-human",
     ".ai/issue-run-t3.md",
     "delegate_task",
@@ -443,7 +446,6 @@ NIGHT_RUN_NEEDLES = (
 NIGHT_RUN_MANUAL_CHAIN = (
     "/kit-ai:git-start",
     "/implement",
-    "kit-ai gates --run",
     "/kit-ai:git-commit",
     "/kit-ai:review-bugbot",
     "/kit-ai:git-end",

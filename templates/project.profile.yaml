@@ -13,6 +13,20 @@ mobile: none
 
 codegen: orval
 
+# Ścieżki projektu (od korzenia repo): jedyne miejsce, z którego czytają je reguły `BUGBOT.md`,
+# `AGENTS.md`, doctor, agenci i moduły Stacków. Klucz bez wpisu = wartość domyślna z komentarza. Uzupełnia
+# `@KIT_CMD_PREFIX@kit-project-begin`; po zmianie `kit-ai reload`.
+# paths:
+#   backend: backend/
+#   web: frontend/web/
+#   mobile: frontend/mobile/
+#   design-tokens: frontend/packages/tokens/       # paczka tokenów, bez wartości domyślnej
+#   design-guide: docs/design/style.md             # przewodnik stylu w `AGENTS.md` (gdy jest .ai/design.json)
+#   routes-web: frontend/web/app/                  # pliki route'ów, bez wartości domyślnej
+#   routes-mobile: frontend/mobile/app/            # pliki route'ów, bez wartości domyślnej
+#   api-generated: frontend/web/src/api/generated/ # domyślnie src/api/generated/ pod `web`
+#   ui: frontend/web/src/components/ui/            # domyślnie src/components/ui/ pod `web`
+
 # Klienci z sekcją CodeGraph w instrukcjach MCP (ADR-0012). Pusta lista = brak sekcji.
 # Dopisz tylko klientów, którzy mają serwer codegraph, np. [claude, codex].
 codegraph_clients: []
@@ -43,19 +57,50 @@ integrations: []
 #       providerInstanceId: claudeAgent
 #       model: claude-haiku-5-5
 #       options: [{ id: effort, value: low }]
-#     takeover:                  # brak wpisu = kopia standard
-#       providerInstanceId: claudeAgent
-#       model: claude-sonnet-5-5
 #   codex:
 #     standard:
 #       providerInstanceId: codex
 #       model: <id modelu z listy providera>
 #       options: [{ id: reasoningEffort, value: medium }]
+#   opencode:
+#     # Lista pod tierem = łańcuch: @KIT_CMD_PREFIX@issue-run przy limicie, błędzie providera, braku hand-backu
+#     # albo niedostępnym modelu bierze następny wpis (`kit-ai run plan` pokazuje cały łańcuch).
+#     standard:
+#       - providerInstanceId: opencode
+#         model: opencode/<model>
+#       - providerInstanceId: opencode
+#         model: nvidia/<model>
+#       - providerInstanceId: opencode
+#         model: tokenrouter/<model>
 
-# Rozmiar ticketu (etykieta size: S|M|L) → tier implementacji i review w @KIT_CMD_PREFIX@issue-run (#751).
-# Domyślnie: implementacja standard; review S brak, M standard, L heavy. Nadpisanie:
+# Rozmiar ticketu (etykieta size: S|M|L) → tier implementacji i agenci review w @KIT_CMD_PREFIX@issue-run (#775).
+# Domyślnie: implementacja standard; review S review-bugbot, M + review-edge, L + open-code-review-delegate.
+# Model agenta review = jego klasa w `agents:` (agent spoza bloku: heavy); `review: <tier>` nadpisuje ją dla rozmiaru.
+# Tiery: tiny, light, standard, heavy, ultra (bez wpisu tiny = light, ultra = heavy). Nadpisanie:
 # sizes:
-#   M: { review: heavy }
+#   L: { implement: heavy, review: ultra, reviews: [review-bugbot, review-edge, review-security] }
+
+# Fale równoległe w @KIT_CMD_PREFIX@issue-run (#788, tylko T3 Code): liczba sesji ticketów naraz, też sufit dla
+# `równolegle: <k>`. Brak = tickety po kolei. Noc jest krótsza, ale limit subskrypcji kończy się szybciej.
+# parallel: 2
+
+# Ścieżki chronione i bramki po ścieżkach dla `kit-ai gates` i @KIT_CMD_PREFIX@issue-run (#776).
+# Brak `merge.protected` = lista domyślna (auth, acl, permissions, payments, stripe, migrations,
+# .github/workflows, .env*); wpis zastępuje ją w całości. protected_mode: review (domyślnie) —
+# review-security na ultra (bez wpisu: heavy) i Spec, potem auto-merge; human — PR czeka na człowieka (ready-for-human).
+# `host: local|vps` (opcjonalnie) = bramka tylko na tym hoście (`kit-ai host`), na innym pominięta w wyniku.
+# Pusty `gates:` = bramki wyprowadzone z `## Komendy` overlayu i CI, z ostrzeżeniem.
+# merge:
+#   protected:
+#     - "backend/src/apps/accounts/**"
+#     - "**/migrations/**"
+#   protected_mode: review
+# gates:
+#   - paths: ["backend/**/*.py"]
+#     run: "task lints:backend:ruff:check && task lints:backend:typecheck"
+#   - paths: ["backend/**"]
+#     run: "task backend:run && curl -fsS http://127.0.0.1:8020/health/"
+#     host: local
 
 # Git worktree (.ai/worktree.mjs) — konfiguracja Managed Worktree kita (ADR-0014).
 # Worktree jest opcjonalny. Brak sekcji = domyślne kopiowanie plików maszynowych
@@ -66,7 +111,7 @@ integrations: []
 #   # Dodatkowe pliki ignorowane przez git do skopiowania (poza .env i plikami MCP)
 #   copy:
 #     - ".env.local"
-#   # Foldery lub pliki do symlinkowania (tylko do odczytu)
+#   # Foldery lub pliki do symlinkowania (tylko do odczytu, tylko ignorowane przez git)
 #   link:
 #     - "data/"
 #   # Komendy uruchamiane w worktree po copy/link

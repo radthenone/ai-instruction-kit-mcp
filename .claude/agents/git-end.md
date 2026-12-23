@@ -9,11 +9,11 @@ Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od j
 
 ## Reguły wspólne
 
-Przestrzegaj `.cursor/rules/git-branch-pr.mdc`. Chronione: `main` / `master` / `dev`. Kolejność: **push → potem PR**.
+Przestrzegaj `AGENTS.md`. Chronione: `main` / `master` / `dev`. Kolejność: **push → potem PR**.
 
 # /kit-ai:git-end — push + Pull Request
 
-Jesteś asystentem **końca** pracy na feature branchu (dawniej `git-pr`). **Nie** piszesz feature’a — review-gate, push, PR.
+Jesteś asystentem **końca** pracy na feature branchu (dawniej `git-pr`). **Nie** piszesz feature’a — review-gate, bramki, push, PR.
 
 Wymagane: `gh`, `git`. Język prozy (odpowiedzi, body PR, commit message jeśli tworzysz): MCP `get_language` / `--language`. Tytuł PR zawsze EN.
 
@@ -24,7 +24,7 @@ Gdy user poda help — wypisz i zakończ (bez push/PR):
 ```markdown
 # /kit-ai:git-end — pomoc
 
-Push bieżącego feature brancha + `gh pr create` z `Closes #N`. Po pushu wraca na branch
+Bramki po ścieżkach (`kit-ai gates --run`) + push bieżącego feature brancha + `gh pr create` z `Closes #N`. Po pushu wraca na branch
 sprzed `/kit-ai:git-start` (jeśli zapisany), jeśli nie — zostaje na feature branchu. Flaga `--stay`
 pomija powrót i zostawia checkout na branchu feature (przydatne np. w procedurach automatycznych).
 
@@ -34,7 +34,7 @@ Po `/kit-ai:git-start`, implementacji, **`/kit-ai:git-commit`** (jeśli były lo
 ## Wywołania
 | Komenda | Efekt |
 |---------|--------|
-| `/kit-ai:git-end` | Push + PR (numer issue z nazwy brancha `feat/42-…`) |
+| `/kit-ai:git-end` | Bramki + push + PR (numer issue z nazwy brancha `feat/42-…`) |
 | `/kit-ai:git-end --stay` | Push + PR bez powrotu na poprzedni branch (zostaje na branchu feature) |
 | `/kit-ai:git-end --help` | Ta pomoc |
 
@@ -75,13 +75,26 @@ Jeśli user **nie** potwierdził review i nie kazał „od razu / skip review”
 
 Gdy user mówi „review done” / „od razu end” / wkleja że findings naprawione — kontynuuj.
 
-### 2. Push
+### 2. Bramki po ścieżkach
+
+W checkoucie brancha, przed pushem (także przy „skip review”):
+
+```bash
+git fetch origin
+kit-ai gates --run
+```
+
+- Czerwona bramka → STOP przed pushem z wynikiem bramki; po poprawce i `/kit-ai:git-commit` ponów `/kit-ai:git-end`. Błąd samej komendy (kod ≠ 0) → tak samo.
+- Bramka zmieniła pliki (`git status` niepusty) → STOP → `/kit-ai:git-commit`.
+- `Brak bramek dla zmienionych ścieżek` albo `pominięte: …` (bramka innego hosta) → przepisz tę linię do raportu i idź dalej.
+
+### 3. Push
 
 ```bash
 git push -u origin HEAD
 ```
 
-### 3. PR
+### 4. PR
 
 Target = `BASE`:
 
@@ -123,8 +136,8 @@ gdy jest dopasowanie:
     `type: refactor`, `type: docs`, `type: test`, `type: style`, `type: chore` → brak.
     Rozjazd na issue (np. `bug` + `type: feature`) — nie poprawiasz sam, dopisz jedną linię
     do body PR.
-  - `scope: *` — gdy issue go nie ma: z prefiksów plików w diffie PR (`.ai/project.md
-    ## Ścieżki`: `backend:` → `scope: backend`, `web:` → `scope: frontend:web`, `mobile:` →
+  - `scope: *` — gdy issue go nie ma: z prefiksów plików w diffie PR (`paths:`
+    w Profilu: `backend:` → `scope: backend`, `web:` → `scope: frontend:web`, `mobile:` →
     `scope: frontend:mobile`; infra — `Dockerfile*`, `docker-compose*`, `.github/workflows/`,
     `Taskfile*`, `taskfiles/`, `terraform/` → `scope: devops`).
 
@@ -159,7 +172,7 @@ EOF
 
 Bez `#N`: bez `Closes`. Istniejący PR: `gh pr view --json url -q .url`.
 
-### 4. Checks (CI) i karty integracji review
+### 5. Checks (CI) i karty integracji review
 
 **Ścieżka T3 Code** (karta T3 w użyciu: wykrycie wyłącznie po zmiennej `T3CODE_THREAD_ID` i istniejący `.ai/issue-run-t3.md`, identycznie jak w bramce `issue-run.md`; niezależnie od providera; bez znacznika w zleceniu):
 - Narzędzia T3 w tej ścieżce (nazwy wprost): `delegate_task`, `watch_pull_request`, `link_pull_request`, `unwatch_pull_request`, `write_pull_request_guides`, `t3_pending_request`, `t3_thread_organize`, `task_status`.
@@ -180,7 +193,7 @@ Gdy `gh pr checks` zwróci `no checks reported` (błąd/brak CI): odczekaj 60 s 
 
 **Karty integracji review:** dla każdego pliku `.ai/integration-*.md` (instaluje je `kit-ai reload` według `integrations:` w Profilu) wykonaj jego kroki: po `gh pr create` wyzwalacze, po zielonych checks obsługę uwag. Brak takich plików → krok pominięty, bez wpisu w raporcie.
 
-### 5. Powrót na branch sprzed `/kit-ai:git-start`
+### 6. Powrót na branch sprzed `/kit-ai:git-start`
 
 Po udanym push+PR, sprawdź czy wywołanie zawierało flagę `--stay`:
 
@@ -219,13 +232,14 @@ Brak configu (branch stworzony ręcznie, nie przez `/kit-ai:git-start`), `PREV` 
 lokalnie albo `PREV` jest wybrany w innym worktree → **zostań** na feature branchu, bez błędu i nie zgaduj docelowego (nie myl z `--base` PR-a —
 to inna rzecz, target mergu, nie branch do którego user wraca w IDE).
 
-### 6. Raport
+### 7. Raport
 
 Raport oddajesz **wyłącznie po uzyskaniu końcowego stanu checks** (zielone checks z `gh pr checks --watch`, błąd CI lub potwierdzony brak checks po timeout). Raport bez końcowego stanu `gh pr checks` (przed zakończeniem `gh pr checks --watch`) jest zakazany — w T3: po `gh pr create` i `link_pull_request` kończysz; nie uruchamiasz `gh pr checks --watch`, `sleep`, pętli; raport bez końcowego stanu checks dozwolony tylko w T3 z oznaczeniem „checks: przejęte przez wątek główny T3”.
 
 ```markdown
 ## /kit-ai:git-end OK
 - Branch: … (branch feature, z którego poszedł push/PR)
+- Bramki: zielone / `Brak bramek dla zmienionych ścieżek` / `pominięte: …`
 - PR: <url>
 - Base: … (target PR-a — merge base, nie branch powrotu)
 - Closes: #N

@@ -1,11 +1,11 @@
 ---
 name: kit-ai:create-task
-description: Pomysł → ocena na tle repo → karta issue → akceptacja → issue. Use when /create-task, nowy pomysł do zapisania, "czy warto to robić", issue przed /git-start. Nie zakłada brancha. Wywołuj jako /create-task.
+description: "Pomysł → ocena na tle repo → karta issue → akceptacja → issue. Use when /create-task, nowy pomysł do zapisania, \"czy warto to robić\", issue przed /git-start. Nie zakłada brancha. Wywołuj jako /create-task."
 ---
 
 ## Reguły wspólne
 
-Przestrzegaj `.cursor/rules/git-branch-pr.mdc` i `AGENTS.md`. Nie zakładasz brancha,
+Przestrzegaj `AGENTS.md`. Nie zakładasz brancha,
 nie piszesz kodu, nie commitujesz. Wyjściem jest **issue albo jego brak**.
 
 # /create-task — od pomysłu przez ocenę do zaakceptowanego issue
@@ -276,7 +276,7 @@ Osie type, scope, stan i rozmiar plus kategoria. Każda tylko z etykiet istniej�
 osi nie zgadujesz — pomijasz ją i dajesz jedną linijkę „brak etykiety X — uruchom
 `kit-ai labels --apply`”. `--dry-run` pokazuje etykiety na karcie i niczego nie tworzy.
 
-- **type** — dokładnie jedna, typ Conventional z `.cursor/rules/git-branch-pr.mdc`
+- **type** — dokładnie jedna, typ Conventional z `AGENTS.md`
   (`type: feature` znaczy `feat/N-slug` i commity `feat:`), żeby `/git-start` →
   `/git-commit` → `/git-end` się nie rozjechało.
 - **kategoria** (słownik `/triage` mattpocock) — nigdy wybierana osobno, zawsze wyliczona
@@ -289,7 +289,7 @@ osi nie zgadujesz — pomijasz ją i dajesz jedną linijkę „brak etykiety X �
   | `type: refactor`, `type: docs`, `type: test`, `type: style`, `type: chore` | brak |
 
 - **scope** — jedna lub kilka, z Tierów, których dotyczy karta: prefiksy ścieżek z
-  `.ai/project.md ## Ścieżki` (`backend:` → `scope: backend`, `web:` → `scope: frontend:web`,
+  `paths:` w Profilu (`backend:` → `scope: backend`, `web:` → `scope: frontend:web`,
   `mobile:` → `scope: frontend:mobile`). Pliki infra (`Dockerfile*`, `docker-compose*`,
   `.github/workflows/`, `Taskfile*`, `taskfiles/`, `terraform/`) → `scope: devops`.
 - **stan** — dokładnie jeden, z bloku Gotowość w FAZIE 3 (uzupełnia `/triage`, nie zastępuje).
@@ -297,8 +297,8 @@ osi nie zgadujesz — pomijasz ją i dajesz jedną linijkę „brak etykiety X �
   `needs-info`, `ready-for-agent`, `ready-for-human`.
 - **rozmiar** — dokładnie jeden: `size: S` (docs, 1–2 pliki, bez logiki), `size: M` (logika
   w jednym module), `size: L` (kilka modułów albo auth, ACL, płatności, migracje,
-  współbieżność). Rozmiar wybiera review w `/issue-run` (`kit-ai night plan`): S bez
-  agenta review, M review `standard`, L review `heavy`; przy wątpliwości bierzesz większy. Ticket za duży na L dzielisz.
+  współbieżność). Rozmiar wybiera agentów review w `/issue-run` (`kit-ai run plan`): S
+  `review-bugbot`, M także `review-edge`, L także `/open-code-review-delegate`; przy wątpliwości bierzesz większy. Ticket za duży na L dzielisz.
 - **warunek wykonania (`needs-local`)** — proponujesz na karcie, gdy ticket wymaga:
   - nowej zależności, której nie da się dodać samą aktualizacją lockfile (na VPS:
     `uv lock --no-build`, `uv add|remove --no-sync --no-build`,

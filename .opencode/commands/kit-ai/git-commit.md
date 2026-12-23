@@ -1,6 +1,6 @@
 ---
 description: "Stage and create Conventional Commit(s) from local diffs. Use when /kit-ai/git-commit, dirty tree before /kit-ai/git-end. Wywołuj jako /kit-ai/git-commit."
-model: opencode/deepseek-v4.1-flash-free#high
+model: opencode/hy4-flash-free
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS
@@ -9,7 +9,7 @@ Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od j
 
 ## Reguły wspólne
 
-Przestrzegaj `.cursor/rules/git-branch-pr.mdc` i `AGENTS.md`. Chronione: `main` / `master` / `dev`.
+Przestrzegaj `AGENTS.md`. Chronione: `main` / `master` / `dev`.
 
 Język **treści** commita (subject/body): MCP `get_language` / `--language` (domyślnie PL).  
 **Typ** Conventional zawsze EN: `feat` / `fix` / `docs` / `chore` / `test` / `refactor` / `ci` / `build`.  

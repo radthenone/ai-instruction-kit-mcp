@@ -26,6 +26,9 @@ SECTION_HEADERS = [
     "## 4. Przegląd gotowości issues pod issue-run",
 ]
 
+SIZES = ("S", "M", "L")
+SIZE_PREFIX = "size: "
+
 _LABEL_READY = "ready-for-agent"
 _LABEL_HUMAN = "ready-for-human"
 _LABEL_NEEDS_INFO = "needs-info"
@@ -44,6 +47,10 @@ _PATH_RE = re.compile(
     r"|[A-Za-z0-9_.\-]+\.(?:py|md|toml|yaml|yml|json|mjs|js|ts|tsx|sh))"
 )
 _BACKTICK_RE = re.compile(r"`([^`]+)`")
+# Cały span backtickowy jako katalog: bez spacji, placeholderów (``<N>``, ``…``) i wiodącego ``/``,
+# więc ``git grep … templates/shared`` czy ``/kit-ai:git-start`` to nie ścieżki.
+_BARE_DIR_RE = re.compile(r"[^\s/<>…:]+(?:/[^\s/<>…:]+)+")
+_ROOT_GLOB_RE = re.compile(r"\*+[A-Za-z0-9_.\-]*\.[A-Za-z0-9]+")
 _DIR_PATH_RE = re.compile(r"^(?:[A-Za-z0-9_.\-]+/)+$")
 _SCOPE_HEADER_RE = re.compile(r"^#{1,6}\s+Zakres\b", re.IGNORECASE)
 _PARENT_RE = re.compile(
@@ -68,6 +75,7 @@ _PLAIN_GLOB_RE = re.compile(
     r"[A-Za-z0-9_.\-]*\*+[A-Za-z0-9_.\-]*(?:/[A-Za-z0-9_.\-*]+)*)"
 )
 _SPEC_SECTION_RE = re.compile(r"^#{1,6}\s+(?:design\s+)?spec\b", re.IGNORECASE)
+_NO_SCOPE_REASON = "brak ścieżek w ## Zakres — szeregowo"
 
 
 def _clean_md(text: str) -> str:
@@ -201,6 +209,65 @@ def _has_design_spec(
     return False
 
 
+class RepoFiles:
+    """Indeks plików z ``git ls-files``: rozwija gołe nazwy ze ``## Zakres`` i odsiewa nie-ścieżki."""
+
+    def __init__(self, files: list[str]) -> None:
+        """Zbuduj indeks.
+
+        Args:
+            files: Ścieżki plików względem korzenia repo, z separatorem ``/``.
+        """
+        self._root = {f for f in files if "/" not in f}
+        self._top_dirs = {f.split("/", 1)[0] for f in files if "/" in f}
+        self._by_name: dict[str, list[str]] = {}
+        for path in files:
+            self._by_name.setdefault(path.rsplit("/", 1)[-1], []).append(path)
+
+    def resolve(self, path: str) -> list[str]:
+        """Rozwiń ścieżkę ze zakresu do ścieżek repo.
+
+        Args:
+            path: Ścieżka wyciągnięta z body issue.
+
+        Returns:
+            list[str]: Goła nazwa pliku → plik w korzeniu albo wszystkie pliki o tej nazwie (brak = pusta
+            lista). Katalog bez końcowego ``/`` spoza katalogów głównych repo (``n/d``) → pusta lista.
+            Reszta bez zmian, bo ``## Zakres`` może wskazywać plik, którego jeszcze nie ma.
+        """
+        if path == "." or path.endswith("/") or path in self._top_dirs or path in _KNOWN_ROOT_DIRS:
+            return [path]
+        if "/" not in path:
+            return [path] if path in self._root else self._by_name.get(path, [])
+        if _is_dir_path(path) and path.split("/", 1)[0] not in self._top_dirs:
+            return []
+        return [path]
+
+
+def load_repo_files(workspace: Path) -> RepoFiles | None:
+    """Indeks plików repo.
+
+    Args:
+        workspace: Katalog repo.
+
+    Returns:
+        RepoFiles | None: ``None``, gdy to nie repo gita albo brak śledzonych plików (ścieżki zostają surowe).
+    """
+    try:
+        proc = subprocess.run(
+            ["git", "-c", "core.quotepath=off", "ls-files"],
+            cwd=workspace,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError:
+        return None
+    files = proc.stdout.splitlines() if proc.returncode == 0 else []
+    return RepoFiles(files) if files else None
+
+
 @dataclass
 class IssueInfo:
     """Dane jednego issue z listy."""
@@ -211,6 +278,20 @@ class IssueInfo:
     body: str = ""
     state: str = "open"
     merged_pr: bool = False  # Czy powiązane PR zmergowane na dev?
+    closed_deps: set[int] = field(default_factory=set)  # Zależności zamknięte na GitHubie, już nie blokują.
+    linked_deps: set[int] = field(default_factory=set)  # Relacja ``blocked_by`` z API GitHuba, poza body (#788).
+    repo_files: RepoFiles | None = field(default=None, repr=False, compare=False)
+    sub_issues: dict[int, str] = field(default_factory=dict)  # Sub-issues z GitHuba: numer -> stan (#848).
+
+    @property
+    def parent_skip_reason(self) -> str | None:
+        """Powód pominięcia issue nadrzędnego; ``None``, gdy nie ma sub-issues."""
+        if not self.sub_issues:
+            return None
+        opened = [f"#{num}" for num, state in sorted(self.sub_issues.items()) if state != "closed"]
+        if opened:
+            return f"issue nadrzędne, otwarte sub-issues: {', '.join(opened)}"
+        return f"issue nadrzędne, wszystkie sub-issues zamknięte ({len(self.sub_issues)}) — sprawdź i zamknij"
 
     @property
     def clean_title(self) -> str:
@@ -260,34 +341,47 @@ class IssueInfo:
         return max(count, 0)
 
     @property
-    def effort_label(self) -> str:
+    def size_label(self) -> str | None:
+        """Rozmiar z etykiety ``size: S|M|L`` albo ``None``."""
+        for lbl in self.labels:
+            if lbl.startswith(SIZE_PREFIX) and lbl.removeprefix(SIZE_PREFIX) in SIZES:
+                return lbl.removeprefix(SIZE_PREFIX)
+        return None
+
+    @property
+    def effort(self) -> str:
+        """Nakład ``S``/``M``/``L``: etykieta ``size:`` wygrywa, bez niej liczba kryteriów."""
+        if self.size_label:
+            return self.size_label
         cnt = self.acceptance_criteria_count
-        if cnt <= 2:
-            return "S (≤2 kryteria)"
-        if cnt <= 4:
-            return "M (3–4 kryteria)"
-        return "L (>4 kryteria)"
+        return "S" if cnt <= 2 else "M" if cnt <= 4 else "L"
+
+    @property
+    def effort_label(self) -> str:
+        """Nakład z podanym źródłem: etykieta albo liczba kryteriów."""
+        if self.size_label:
+            return f"{self.size_label} (etykieta)"
+        return {"S": "S (≤2 kryteria)", "M": "M (3–4 kryteria)", "L": "L (>4 kryteria)"}[self.effort]
+
+    @property
+    def effort_key(self) -> tuple[int, int]:
+        """Klucz sortowania: rozmiar, potem liczba kryteriów."""
+        return SIZES.index(self.effort), self.acceptance_criteria_count
 
     @property
     def estimated_minutes(self) -> str:
-        cnt = self.acceptance_criteria_count
-        if cnt <= 2:
-            return "5–15 min"
-        if cnt <= 4:
-            return "15–30 min"
-        return "30–60 min"
+        """Szacunek czasu dla nakładu."""
+        return {"S": "5–15 min", "M": "15–30 min", "L": "30–60 min"}[self.effort]
 
     @property
     def dependencies(self) -> list[int]:
-        """Numery innych issues, od których to issue zależy."""
-        if not self.body:
-            return []
-        deps: list[int] = []
-        for line in self.body.splitlines():
+        """Numery innych issues, od których to issue zależy (bez zamkniętych, ``closed_deps``)."""
+        deps = sorted(self.linked_deps - self.closed_deps - {self.number})
+        for line in (self.body or "").splitlines():
             for match in _DEP_RE.finditer(line):
                 try:
                     num = int(match.group(1))
-                    if num != self.number and num not in deps:
+                    if num != self.number and num not in deps and num not in self.closed_deps:
                         deps.append(num)
                 except ValueError:
                     continue
@@ -316,6 +410,13 @@ class IssueInfo:
 
     @property
     def scope_paths(self) -> list[str]:
+        """Ścieżki zakresu; przy znanym ``repo_files`` rozwinięte do ścieżek repo."""
+        if self.repo_files is None:
+            return self._raw_scope_paths
+        return list(dict.fromkeys(p for raw in self._raw_scope_paths for p in self.repo_files.resolve(raw)))
+
+    @property
+    def _raw_scope_paths(self) -> list[str]:
         """Ścieżki/katalogi z sekcji ``## Zakres`` (fallback: całe body, gdy sekcji brak)."""
         if not self.body:
             return []
@@ -344,6 +445,9 @@ class IssueInfo:
         def add_glob(token: str) -> None:
             """Dodaj katalog wynikający z globa (``.`` dla globów od korzenia repo)."""
             token = token.strip().rstrip(".,;")
+            # Glob ma ``/`` albo postać ``*.ext``; reszta to kursywa, lista lub rodzina nazw (``review-*``).
+            if token.startswith("/") or ("/" not in token and not _ROOT_GLOB_RE.fullmatch(token)):
+                return
             # Usuń wiodące segmenty ``**/`` — nie zawężają katalogu.
             while token.startswith("**/"):
                 token = token[3:]
@@ -358,11 +462,13 @@ class IssueInfo:
         for span in _BACKTICK_RE.finditer(source):
             inner = span.group(1).strip()
             if "*" in inner:
-                add_glob(inner)
+                # Komenda ze spacjami: tylko same globy, bez reszty argumentów.
+                for token in _PLAIN_GLOB_RE.findall(inner) if re.search(r"\s", inner) else [inner]:
+                    add_glob(token)
                 continue
             if _DIR_PATH_RE.match(inner):
                 add(inner)
-            elif "/" in inner and "." not in inner.rstrip("/").rsplit("/", 1)[-1]:
+            elif _BARE_DIR_RE.fullmatch(inner) and "." not in inner.rsplit("/", 1)[-1]:
                 # Katalog bez końcowego ``/`` (``src/guides``).
                 add(inner)
             elif "/" not in inner and "." not in inner and inner in _KNOWN_ROOT_DIRS:
@@ -376,11 +482,7 @@ class IssueInfo:
             add(match.group(1).rstrip("."))
         # Globy także poza backtickami (``src/**/*.py``, ``**/*.py``, ``*.py``).
         for match in _PLAIN_GLOB_RE.finditer(plain):
-            token = match.group(1)
-            # W prozie odrzuć markdownowe ``*`` (kursywa/listy): glob ma ``/`` albo ``*.ext``.
-            if "/" not in token and not re.fullmatch(r"\*+[A-Za-z0-9_.\-]*\.[A-Za-z0-9]+", token):
-                continue
-            add_glob(token)
+            add_glob(match.group(1))
         # Katalogi także poza backtickami (ostatni segment bez rozszerzenia).
         for match in re.finditer(
             r"(?<![\w./-])((?:[A-Za-z0-9_.\-]+/)+[A-Za-z0-9_.\-]+(?:/\*[\w.*-]*)?|\*{1,2}/[\w.*/-]+)",
@@ -394,10 +496,17 @@ class IssueInfo:
         # Katalog jednosegmentowy z ``/`` (``src/``) oraz goły znany katalog główny.
         for match in re.finditer(r"(?<![\w./-])([A-Za-z0-9_.\-]+/)(?![\w./-])", plain):
             add(match.group(1))
-        for match in re.finditer(r"(?<![\w./-])([A-Za-z0-9_.\-]+)(?![\w./-])", plain):
-            if match.group(1) in _KNOWN_ROOT_DIRS:
-                add(match.group(1))
+        # Fallback na całe body: goły ``docs`` w prozie to zwykłe słowo, nie katalog (#787).
+        if seen_scope:
+            for match in re.finditer(r"(?<![\w./-])([A-Za-z0-9_.\-]+)(?![\w./-])", plain):
+                if match.group(1) in _KNOWN_ROOT_DIRS:
+                    add(match.group(1))
         return paths
+
+    @property
+    def has_scope_section(self) -> bool:
+        """Czy body ma sekcję ``## Zakres``."""
+        return any(_SCOPE_HEADER_RE.match(line.strip()) for line in (self.body or "").splitlines())
 
     def host_reasons(
         self,
@@ -422,7 +531,9 @@ class IssueInfo:
             self.body or "", number=self.number, workspace=workspace
         ):
             reasons.append(f"etykieta `{self.design_labels[0]}` bez speca (brak `docs/design/*.md`)")
-        if snapshot_paths and _touches_reload_snapshot(self.scope_paths, snapshot_paths):
+        if snapshot_paths and not self.scope_paths:
+            reasons.append("nieznany zakres (brak ścieżek w ## Zakres) — możliwy reload/snapshot")
+        elif snapshot_paths and _touches_reload_snapshot(self.scope_paths, snapshot_paths):
             reasons.append("zmiany objęte `reload_snapshot.json` (wymaga snapshotu/reloadu)")
         return ("local" if reasons else "vps"), reasons
 
@@ -534,6 +645,36 @@ def fetch_issues(workspace: Path, gh_run: GhRun = _gh_run) -> tuple[list[IssueIn
     return issues, is_partial
 
 
+def attach_sub_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
+    """Uzupełnij ``sub_issues`` jednym zapytaniem GraphQL o wszystkie issues naraz (#848).
+
+    Args:
+        issues: Issues do sprawdzenia; dostają ``sub_issues``.
+        workspace: Katalog repo.
+        gh_run: Wywołanie ``gh``. Błąd (np. API bez sub-issues) zostawia plan bez zmian.
+    """
+    if not issues:
+        return
+    # ``issueOrPullRequest``: numer PR na liście nie psuje całego zapytania.
+    fields = " ".join(
+        f"i{issue.number}: issueOrPullRequest(number: {issue.number}) "
+        "{ ... on Issue { subIssues(first: 100) { nodes { number state } } } }"
+        for issue in issues
+    )
+    query = f"query($owner: String!, $repo: String!) {{ repository(owner: $owner, name: $repo) {{ {fields} }} }}"
+    try:
+        raw = gh_run(
+            ["gh", "api", "graphql", "-F", "owner={owner}", "-F", "repo={repo}", "-f", f"query={query}"],
+            workspace,
+        )
+        repository = json.loads(raw)["data"]["repository"]
+        for issue in issues:
+            nodes = ((repository.get(f"i{issue.number}") or {}).get("subIssues") or {}).get("nodes") or []
+            issue.sub_issues = {int(node["number"]): str(node["state"]).lower() for node in nodes}
+    except (RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+        return
+
+
 def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
     """Oznacz issues, których powiązane PR zostały faktycznie zmergowane na dev."""
     for issue in issues:
@@ -587,6 +728,28 @@ def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun
                 if title_linked or branch_linked or body_linked:
                     issue.merged_pr = True
                     break
+
+
+def drop_closed_dependencies(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
+    """Zdejmij z issues zależności, które na GitHubie są już zamknięte albo zmergowane.
+
+    Args:
+        issues: Otwarte issues; dostają ``closed_deps``.
+        workspace: Katalog repo.
+        gh_run: Wywołanie ``gh``. Błąd zostawia zależność jako blokadę.
+    """
+    open_numbers = {i.number for i in issues}
+    closed: set[int] = set()
+    for num in sorted({d for i in issues for d in i.dependencies} - open_numbers):
+        try:
+            # Działa też dla numeru PR (stan ``MERGED``).
+            data = json.loads(gh_run(["gh", "issue", "view", str(num), "--json", "state"], workspace))
+        except (RuntimeError, ValueError):
+            continue
+        if isinstance(data, dict) and str(data.get("state", "")).upper() in ("CLOSED", "MERGED"):
+            closed.add(num)
+    for issue in issues:
+        issue.closed_deps = closed
 
 
 def _issue_run_command(issue: IssueInfo) -> str:
@@ -681,8 +844,8 @@ def _sort_with_dependencies(ready: list[IssueInfo]) -> list[IssueInfo]:
                 visit(ready_by_num[dep_num])
         order.append(issue)
 
-    # Sortuj wstępnie wg liczby kryteriów akceptacji (S -> M -> L)
-    effort_sorted = sorted(ready, key=lambda i: i.acceptance_criteria_count)
+    # Sortuj wstępnie wg nakładu (S -> M -> L)
+    effort_sorted = sorted(ready, key=lambda i: i.effort_key)
     for i in effort_sorted:
         visit(i)
 
@@ -705,6 +868,13 @@ class Wave:
     def kind(self) -> str:
         """``parallel`` dla fali z >1 issue, inaczej ``serial``."""
         return "parallel" if len(self.issues) > 1 else "serial"
+
+    @property
+    def reason(self) -> str:
+        """Powód fali szeregowej wymuszonej nieznanym zakresem (pusty, gdy brak)."""
+        if any(not issue.scope_paths for issue in self.issues):
+            return _NO_SCOPE_REASON
+        return ""
 
     @property
     def paths(self) -> list[str]:
@@ -739,6 +909,19 @@ class WavePlan:
     def ordered_numbers(self) -> list[int]:
         """Numery issues w kolejności krok po kroku."""
         return [i.number for i in self.ordered_issues]
+
+    @property
+    def warnings(self) -> list[dict[str, Any]]:
+        """Ostrzeżenia o zaplanowanych issues bez sekcji ``## Zakres`` (#787)."""
+        return [
+            {
+                "number": i.number,
+                "message": "brak sekcji `## Zakres` — zakres zgadnięty z body; "
+                "uzupełnij ją przez `/kit-ai:create-task`",
+            }
+            for i in self.ordered_issues
+            if not i.has_scope_section
+        ]
 
     @property
     def steps(self) -> list[IssueInfo]:
@@ -805,7 +988,7 @@ def build_wave_plan(
         host: ``auto`` | ``vps`` | ``local``.
         tiers: Tiery Profilu (backend/web/mobile) — tylko do metadanych planu.
         snapshot_paths: Klucze snapshotu reloadu; bez niego — z ``workspace``.
-        workspace: Repo (snapshot + Profil tierów), gdy podano.
+        workspace: Repo (snapshot, Profil tierów, pliki do rozwinięcia ścieżek), gdy podano.
         numbers: Gdy podano, planuj tylko te numery (pomija filtr ready).
 
     Returns:
@@ -816,6 +999,10 @@ def build_wave_plan(
     resolved_tiers = tiers
     if resolved_tiers is None and workspace is not None:
         resolved_tiers = read_profile_tiers(Path(workspace))
+    if workspace is not None:
+        repo_files = load_repo_files(Path(workspace))
+        for issue in issues:
+            issue.repo_files = repo_files
     host_key = (host or "auto").strip().lower()
     if host_key not in ("auto", "vps", "local"):
         raise ValueError(f"Nieznany host: {host!r} (auto|vps|local)")
@@ -854,7 +1041,7 @@ def build_wave_plan(
         """Przenieś (transytywnie) zależne od ``triggers`` issues do ``excluded``.
 
         Propagacja obejmuje wyłącznie ``triggers`` przekazane przez wywołującego
-        (wykluczenia hosta ``vps`` albo członków cyklu ``blocked_by`` odkryte
+        (issue nadrzędne, wykluczenia hosta ``vps`` albo członków cyklu ``blocked_by`` odkryte
         w trakcie planowania). Zależności spoza puli kandydatów — brakujące
         w ``issues`` albo wykluczone przed planowaniem (zmergowane, etykieta
         blokująca, brak ``ready-for-agent`` poza jawnym wyborem, numer spoza
@@ -884,6 +1071,12 @@ def build_wave_plan(
             pool_candidates = kept_pool
             if not changed:
                 return pool_candidates
+
+    parents = {i.number: reason for i in candidates if (reason := i.parent_skip_reason)}
+    if parents:
+        excluded += [i for i in candidates if i.number in parents]
+        reasons.update(parents)
+        candidates = propagate_excluded([i for i in candidates if i.number not in parents], set(parents))
 
     if host_key == "vps":
         kept: list[IssueInfo] = []
@@ -923,7 +1116,13 @@ def build_wave_plan(
         while True:
             while idx >= len(waves):
                 waves.append(Wave(index=len(waves) + 1))
-            if not any(paths_collide(issue.scope_paths, other.scope_paths) for other in waves[idx].issues):
+            # Pusta lista ścieżek = nieznany zakres = kolizja z każdym issue (#787).
+            if not any(
+                not issue.scope_paths
+                or not other.scope_paths
+                or paths_collide(issue.scope_paths, other.scope_paths)
+                for other in waves[idx].issues
+            ):
                 waves[idx].issues.append(issue)
                 wave_of[issue.number] = idx
                 break
@@ -932,7 +1131,7 @@ def build_wave_plan(
     waves = [w for w in waves if w.issues]
     for pos, wave in enumerate(waves, 1):
         wave.index = pos
-        wave.issues.sort(key=lambda i: (i.acceptance_criteria_count, i.number))
+        wave.issues.sort(key=lambda i: (i.effort_key, i.number))
 
     return WavePlan(
         waves=waves,
@@ -965,6 +1164,7 @@ def wave_plan_to_dict(plan: WavePlan | list[IssueInfo]) -> dict[str, Any]:
                 "kind": wave.kind,
                 "numbers": wave.numbers,
                 "paths": wave.paths,
+                "reason": wave.reason,
                 "hosts": {str(i.number): plan.host_of(i) for i in wave.issues},
             }
             for wave in plan.waves
@@ -1007,6 +1207,7 @@ def wave_plan_to_dict(plan: WavePlan | list[IssueInfo]) -> dict[str, Any]:
         ],
         "commands": plan.commands,
         "tiers": plan.tiers,
+        "warnings": plan.warnings,
     }
 
 
@@ -1041,10 +1242,18 @@ def render_wave_plan(
         nums = ", ".join(f"#{n}" for n in wave.numbers)
         hosts = ", ".join(sorted({plan.host_of(i) for i in wave.issues}))
         paths = ", ".join(f"`{p}`" for p in wave.paths) or "—"
+        if wave.reason:
+            paths = f"{paths} ({wave.reason})"
         lines.append(f"| {wave.index} | {mode} | {nums} | {hosts} | {paths} |")
     if not plan.waves:
         lines.append("| — | — | brak issues do zaplanowania | — | — |")
     lines.append("")
+    if plan.warnings:
+        lines.append("## Ostrzeżenia")
+        lines.append("")
+        for warning in plan.warnings:
+            lines.append(f"- #{warning['number']}: {warning['message']}")
+        lines.append("")
     lines.append("## VPS vs local")
     lines.append("")
     lines.append("| # | Tytuł | Host | Powód | `blocked_by` | Kryteria |")
@@ -1316,7 +1525,7 @@ def render_report(
         ready_ordered = _sort_with_dependencies(ready) if ready else []
         if ready_ordered:
             # Segmentacja: zadania solo (S lub infrastruktura), duety/zależne
-            solo: list[IssueInfo] = [i for i in ready_ordered if i.acceptance_criteria_count <= 2 and not i.dependencies]
+            solo: list[IssueInfo] = [i for i in ready_ordered if i.effort == "S" and not i.dependencies]
             dependent_or_heavy: list[IssueInfo] = [i for i in ready_ordered if i not in solo]
 
             segment_idx = 1
@@ -1366,6 +1575,7 @@ def issue_stats_command(workspace: Path, gh_run: GhRun = _gh_run) -> str:
         return "\n".join(empty_lines)
 
     detect_merged_issues(issues, workspace, gh_run)
+    drop_closed_dependencies(issues, workspace, gh_run)
     return render_report(issues, is_partial=is_partial, workspace=workspace)
 
 
@@ -1437,6 +1647,11 @@ def issue_waves_command(
         issues, _is_partial = fetch_issues(workspace, gh_run)
     except RuntimeError as err:
         return f"Błąd GitHub CLI podczas pobierania issues: {err}\n"
+    drop_closed_dependencies(issues, workspace, gh_run)
+    wanted = set(numbers or [])
+    attach_sub_issues(
+        [i for i in issues if not i.skip_label and (not wanted or i.number in wanted)], workspace, gh_run
+    )
     plan = build_wave_plan(
         issues, host=host, workspace=workspace, numbers=numbers
     )

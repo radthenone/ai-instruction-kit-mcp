@@ -10,6 +10,7 @@ Użycie:
 ten blok, raport na stdout). `apply` dopisuje do frontmattera plików `DEST_DIR/<agent>.md`
 `model:` (Claude także `effort:`) z `targets.<klient>.<tier>`; OpenCode dostaje wariant jako
 sufiks nazwy modelu (`provider/model#variant`). Codex i Antigravity nie mają plików.
+W katalogu pluginu Claude (`DEST_DIR/skills/<agent>/SKILL.md`) dostają je tylko skille z `context: fork`.
 
 Bez PyYAML — bootstrap leci na systemowym Pythonie, a bloki mają wcięcia i proste wartości.
 """
@@ -23,16 +24,19 @@ from pathlib import Path
 
 from frontmatter import find_frontmatter_end, parse_frontmatter
 
-TIERS = ("light", "standard", "heavy")
+TIERS = ("tiny", "light", "standard", "heavy", "ultra")
+# Tiery opcjonalne (#814): klient bez wpisu bierze sąsiedni, więc Profile z trzema tierami działają bez zmian.
+FALLBACK_TIERS = {"tiny": "light", "ultra": "heavy"}
 _ALLOWED = ", ".join(TIERS)
-# Blok `targets:` (ADR-0018): klienci i tiery; `takeover` jest opcjonalny u każdego klienta (brak = kopia `standard`).
+# Blok `targets:` (ADR-0018): klienci i tiery.
 TARGET_CLIENTS = ("claude", "codex", "antigravity", "opencode")
-TARGET_TIERS = TIERS + ("takeover",)
+# Wycofany tier `takeover` (#778): pomijany, żeby stare Profile dalej przechodziły reload.
+RETIRED_TIERS = ("takeover",)
 TARGET_FIELDS = ("providerInstanceId", "model", "options")
-# Aliasy Claude Code dla przejęcia poza T3 (narzędzie Agent przyjmuje tylko alias).
-TAKEOVER_ALIASES = ("haiku", "sonnet", "opus", "fable")
 # Stare klucze modeli: nie są czytane, a ich obecność to błąd z instrukcją migracji.
 RETIRED_KEYS = ("models", "t3")
+# Skille zewnętrzne review (#775): bez szablonu w kicie, a reload zostawia je w `agents:`.
+EXTERNAL_REVIEWERS = ("open-code-review-delegate",)
 
 # Pole opcji bez przecinka i nawiasów, bez spacji na brzegach: dopasowanie jednoznaczne, czas liniowy.
 _FIELD = r"[^,{}\s](?:[^,{}]*[^,{}\s])?"
@@ -44,6 +48,11 @@ _OPTIONS_BODY = re.compile(rf"(?:{_OPTION_NC}(?:\s*,\s*{_OPTION_NC})*\s*,?)?")
 
 class ProfileError(ValueError):
     """Profil ma niepoprawne `targets:`, `agents:` albo stare klucze modeli."""
+
+
+def effective_tier(tiers: dict, tier: str) -> str:
+    """Tier z wpisem w ``targets.<klient>``; brak ``tiny`` daje ``light``, brak ``ultra`` daje ``heavy``."""
+    return tier if tier in tiers else FALLBACK_TIERS.get(tier, tier)
 
 
 def template_tiers(agents_dir: Path) -> dict[str, str]:
@@ -207,6 +216,11 @@ def _targets_tree(lines: list[str]) -> dict:
             node.append(item)
             item_path = f"{path}[{len(node) - 1}]"
             rest = line[indent + 1 :]
+            if rest.strip().startswith("{"):
+                raise ProfileError(
+                    f"Profil: `{item_path}` zapisz blokowo, nie inline `- {{ … }}`: "
+                    "`- providerInstanceId: …`, a pod nim `model:` i `options:` wcięte do pierwszego pola."
+                )
             if not rest.strip():
                 stack.append([indent, item, item_path, None, None])
                 continue
@@ -304,7 +318,7 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
 
     Tier to jeden wpis (pola pod kluczem tieru) albo lista `- providerInstanceId: …`.
     Powtórzona para `providerInstanceId` + `model` w liście to błąd `ProfileError`.
-    Brak `takeover` = kopia `standard` tego klienta.
+    Wycofany tier `takeover` jest pomijany.
     """
     tree = _targets_tree(lines)
     targets: dict[str, dict[str, list[dict]]] = {}
@@ -312,15 +326,17 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
         if client not in TARGET_CLIENTS:
             raise ProfileError(f"Profil: nieznany klient `targets.{client}`. Dozwolone: {', '.join(TARGET_CLIENTS)}.")
         if not isinstance(tiers, dict):
-            raise ProfileError(f"Profil: `targets.{client}` ma wartość zamiast tierów ({', '.join(TARGET_TIERS)}).")
+            raise ProfileError(f"Profil: `targets.{client}` ma wartość zamiast tierów ({', '.join(TIERS)}).")
         if not tiers:
             raise ProfileError(
-                f"Profil: `targets.{client}` bez tierów — dopisz co najmniej jeden tier ({', '.join(TARGET_TIERS)}) albo usuń klienta."
+                f"Profil: `targets.{client}` bez tierów — dopisz co najmniej jeden tier ({', '.join(TIERS)}) albo usuń klienta."
             )
         found: dict[str, list[dict]] = {}
         for tier, fields in tiers.items():
-            if tier not in TARGET_TIERS:
-                raise ProfileError(f"Profil: nieznany tier `targets.{client}.{tier}`. Dozwolone: {', '.join(TARGET_TIERS)}.")
+            if tier in RETIRED_TIERS:
+                continue
+            if tier not in TIERS:
+                raise ProfileError(f"Profil: nieznany tier `targets.{client}.{tier}`. Dozwolone: {', '.join(TIERS)}.")
             where = f"targets.{client}.{tier}"
             if isinstance(fields, list):
                 found[tier] = []
@@ -341,11 +357,9 @@ def _parse_targets(lines: list[str]) -> dict[str, dict[str, list[dict]]]:
                 raise ProfileError(
                     f"Profil: `{where}` ma wartość zamiast pól (`providerInstanceId`, `model`, `options`)."
                 )
-        if "takeover" not in found and "standard" in found:
-            found["takeover"] = copy.deepcopy(found["standard"])
-        if "standard" not in found and "takeover" not in found:
+        if not found:
             raise ProfileError(
-                f"Profil: `targets.{client}` bez `standard` wymaga wpisu `takeover` — kopia standard nie ma skąd wziąć."
+                f"Profil: `targets.{client}` ma tylko wycofany `takeover` — dopisz tier ({', '.join(TIERS)}) albo usuń klienta."
             )
         targets[client] = found
     return targets
@@ -470,7 +484,7 @@ def sync_agents(text: str, template: dict[str, str]) -> tuple[str, list[str]]:
     synced: dict[str, list[str]] = {tier: [] for tier in TIERS}
     for tier, names in (agents or {}).items():
         for name in names:
-            if name in template:
+            if name in template or name in EXTERNAL_REVIEWERS:
                 synced[tier].append(name)
             else:
                 report.append(f"- agents.{tier}: {name} (nie ma takiego agenta w kicie)")
@@ -496,9 +510,7 @@ def sync_agents(text: str, template: dict[str, str]) -> tuple[str, list[str]]:
 
 def resolve_target(entry: dict, targets: dict[str, dict[str, dict]]) -> dict:
     """
-    Wpis `target` (Clean Slate, council) → obiekt `{providerInstanceId, model, options}`.
-
-    Bez wywołań w kodzie produkcyjnym do czasu #546 (Clean Slate) i #545 (council).
+    Wpis `target` (council) → obiekt `{providerInstanceId, model, options}`.
 
     Args:
         entry: Ref ``{"target": "<klient>.<tier>"}`` z opcjonalnym ``model`` / ``options``
@@ -514,7 +526,8 @@ def resolve_target(entry: dict, targets: dict[str, dict[str, dict]]) -> dict:
     if "target" in entry:
         ref = entry["target"]
         client, _, tier = ref.partition(".")
-        base = targets.get(client, {}).get(tier)
+        tiers = targets.get(client, {})
+        base = tiers.get(effective_tier(tiers, tier))
         if base is None:
             raise ProfileError(f"Profil: nieznany ref `target: {ref}` — brak `targets.{client}.{tier}`.")
         resolved = copy.deepcopy(base)
@@ -550,29 +563,11 @@ def resolve_chain(entry: dict, chains: dict[str, dict[str, list[dict]]]) -> list
     if "target" not in entry:
         return [head]
     client, _, tier = entry["target"].partition(".")
-    tail = copy.deepcopy(chains[client][tier])
+    tail = copy.deepcopy(chains[client][effective_tier(chains[client], tier)])
     if "model" not in entry and "options" not in entry:
         return tail
     pair = (head["providerInstanceId"], head["model"])
     return [head] + [item for item in tail if (item["providerInstanceId"], item["model"]) != pair]
-
-
-def takeover_alias(model: str | None) -> str | None:
-    """
-    Alias Claude Code dla przejęcia poza T3 (ADR-0018).
-
-    Args:
-        model: Id modelu z ``targets.claude.takeover.model`` albo sam alias; None = brak modelu.
-
-    Returns:
-        str | None: ``haiku`` / ``sonnet`` / ``opus`` / ``fable``; None = brak albo nieznane id, czyli model sesji.
-    """
-    if not model:
-        return None
-    if model in TAKEOVER_ALIASES:
-        return model
-    match = re.fullmatch(r"claude-(haiku|sonnet|opus|fable)-.+", model)
-    return match.group(1) if match else None
 
 
 def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:
@@ -582,7 +577,7 @@ def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:
     targets, agents = parse_profile(profile_text)
     mapping = targets.get(client, {})
     for tier, names in (agents or {}).items():
-        entry = mapping.get(tier)
+        entry = mapping.get(effective_tier(mapping, tier))
         if not entry:
             continue
         option = {opt["id"]: opt["value"] for opt in entry["options"]}
@@ -596,10 +591,15 @@ def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:
             continue
         for name in names:
             path = dest_dir / f"{name}.md"
+            skill = dest_dir / "skills" / name / "SKILL.md"
+            if not path.is_file():
+                path = skill
             if not path.is_file():
                 continue
             lines = path.read_text(encoding="utf-8").splitlines(keepends=True)
             end = find_frontmatter_end(lines)
+            if path == skill and "context: fork\n" not in lines[:end]:
+                continue  # Skill bez forka działa w sesji głównej: `model:` przepisałby cache wątku.
             lines[end:end] = extra
             path.write_text("".join(lines), encoding="utf-8", newline="\n")
 

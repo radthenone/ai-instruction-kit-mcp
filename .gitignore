@@ -9,11 +9,6 @@ dist/
 # skills z ~/.agents/skills/, nie należą do kita. Gwiazdka: whitelista kita niżej
 # (sekcja instruction-kit) wymaga, żeby git mógł wejść do katalogu.
 .agents/skills/*
-# Gwiazdka jest nośna: `.cursor/skills/` (bez niej) wyklucza sam katalog, git do
-# niego nie schodzi i negacja niżej przestaje działać. Nie upraszczać.
-.cursor/skills/*
-# Skill kitowy (bootstrap kopiuje go z templates/cursor/skills/).
-!.cursor/skills/compact/
 skills-lock.json
 # Materiały do nauki pracy z agentami — trzymane lokalnie, poza repo.
 # Ukośnik wiodący zakotwicza wzorzec w roocie: bez niego `usage/` łapałby
@@ -55,6 +50,8 @@ skills-lock.json
 !.claude/skills/kit-ai/
 !.claude/skills/kit-ai/**
 !.claude/settings.json
+# Zestaw MCP nocy issue-run w T3 (#783) — plik kita, wspólny dla repo.
+!.claude/issue-run-settings.json
 # Prywatne nadpisania: uprawnienia, włączone serwery MCP. Per maszyna, nie per repo.
 .claude/settings.local.json
 
@@ -68,34 +65,6 @@ skills-lock.json
 !.codex/hooks/
 !.codex/hooks/**
 !.codex/hooks.json
-
-# --- GitHub Copilot (VS Code) ------------------------------------------------
-# Pliki kita pod .github/ — instrukcje i prompty Copilota, nie stan IDE (MCP Copilota
-# to .vscode/mcp.json, per maszyna — sekcja niżej).
-!.github/copilot-instructions.md
-!.github/prompts/
-!.github/prompts/**
-!.github/hooks/
-!.github/hooks/**
-
-# --- Cursor ------------------------------------------------------------------
-.cursor/*
-!.cursor/hooks.json
-!.cursor/BUGBOT.md
-!.cursor/agents/
-!.cursor/agents/**
-!.cursor/hooks/
-!.cursor/hooks/**
-!.cursor/rules/
-!.cursor/rules/**
-!.cursor/skills/
-.cursor/skills/*
-!.cursor/skills/compact/
-!.cursor/skills/compact/**
-!.cursor/skills/kit-retro/
-!.cursor/skills/kit-retro/**
-!.cursor/skills/skill-authoring/
-!.cursor/skills/skill-authoring/**
 
 # --- Per maszyna: konfigi MCP i stamp ----------------------------------------
 # Bootstrap renderuje w nich ścieżkę lokalnego klona kita (`uv run --project`,
@@ -129,7 +98,7 @@ skills-lock.json
 # to duplikat, który zaraz rozjedzie się z globalną wersją — trzymaj je globalnie.
 # Wyjątek: agenty i skille kita dla Antigravity (.agents/skills/<nazwa>/). Katalog
 # wykluczamy gwiazdką, nie ukośnikiem: przy `.agents/skills/` git nie wejdzie do środka
-# i negacja niżej nie zadziała (tak samo jak `.cursor/skills/*`).
+# i negacja niżej nie zadziała (tak samo jak `.claude/skills/*`).
 .agents/skills/*
 !.agents/skills/cleanup/
 !.agents/skills/cleanup/**

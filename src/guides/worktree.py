@@ -19,11 +19,7 @@ DEFAULT_VENV = "auto"
 
 MACHINE_FILES: tuple[str, ...] = (
     ".mcp.json",
-    ".cursor/mcp.json",
-    ".vscode/mcp.json",
     ".codex/config.toml",
-    ".kiro/settings/mcp.json",
-    ".kilocode/mcp.json",
     ".agents/mcp_config.json",
     "opencode.json",
     ".ai/.kit-bootstrap.json",

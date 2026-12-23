@@ -1,6 +1,6 @@
 ---
 description: "Dzienny, nadzorowany tryb równoległej realizacji fal issue w T3 Code — plan fal z `kit-ai issue waves` do potwierdzenia, równoległe sesje `issue-run-ticket` (isolation worktree) per fala, review wg rozmiaru i szeregowa kolejka merge w wątku głównym. Use when /kit-ai/wave-run albo użytkownik chce falę issue wykonać równolegle za dnia w T3 Code (z `--auto` bez pytania). Wywołuj jako /kit-ai/wave-run."
-model: opencode/deepseek-v4.1-flash-free#high
+model: opencode/hy4-flash-free
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS
@@ -15,35 +15,36 @@ Transport: karta `.ai/issue-run-t3.md`. Poza T3 Code zatrzymujesz się z komunik
 „`/kit-ai/wave-run` działa tylko w T3 Code. Poza T3 użyj `/kit-ai/issue-run`.”
 
 ```text
-/kit-ai/wave-run [#N1 #N2 …] [--auto] [implementacja: target <klient>.<tier>] [review: target <klient>.<tier> | review: none]
+/kit-ai/wave-run [#N1 #N2 …] [równolegle: <k>] [--auto] [--agy] [[#N] implementacja: target <ref>] [[#N] review: target <ref> | review: none]
 ```
+
+Nadpisania i `--agy` jak w `/kit-ai/issue-run` (sekcja Argumenty): z `#N` tylko dla ticketu N (`--impl N=<ref>`),
+`<ref>` = `<klient>.<tier>` albo `<klient>:<model>[@<effort>]`, np. `#699 implementacja: target claude:claude-opus-5-6@medium`.
 
 ## Krok 0 — plan
 
-1. `kit-ai issue waves #N1 #N2 … --format json`: fale (`waves[].numbers`) i `excluded` z powodem.
-2. `kit-ai run start #N1 #N2 … --ctx wave --client <klient sesji> [--impl …] [--review …]`: katalog,
-   rozmiary, targety i pominięcia (stan jak w nocy, sufit można wyłączyć `--hours 0`).
-3. Tabela `Fala | # | Tytuł | Rozmiar | Uwaga`; bez `--auto` pytasz `[t] start / [a] anuluj`.
+1. `kit-ai run plan #N1 #N2 … --parallel --client <klient sesji> [--impl …] [--review …] [--agy]`: `waves` (podział jak
+   w `kit-ai issue waves`), rozmiary, targety i `skipped` z powodem.
+   Host `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
+2. Tabela `Fala | # | Tytuł | Rozmiar | Uwaga`; bez `--auto` pytasz `[t] start / [a] anuluj`.
+3. `kit-ai run start` z tymi samymi argumentami i `--ctx wave [--sessions <k>]` (domyślnie 2 sesje naraz; sufit można
+   wyłączyć `--hours 0`).
 
-## Krok 1 — fala równolegle
+## Krok 1 — fale i kolejka merge
 
-Dla każdego ticketu fali jedna sesja `issue-run-ticket` (karta §1, `isolation: "worktree"`), wszystkie
-naraz; zlecenie jak w `/kit-ai/issue-run` (łańcuch, krok 1). Handoffy tylko od zmergowanych
-blokujących z poprzednich fal. W wątku trzymasz jedną linię stanu na ticket.
+Starty sesji, kolejka merge, pominięcia i przejście do następnej fali: `kit-ai run next` wg
+`.ai/issue-run-reference.md` §9, tak samo jak `/kit-ai/issue-run --parallel`. Łańcuch na ticket (sesja, review,
+bramki, merge) jak w `/kit-ai/issue-run`. W wątku trzymasz jedną linię stanu na ticket. Różnice:
 
-## Krok 2 — review i kolejka merge
-
-- Review wg rozmiaru z planu (S bez review, M `standard`, L `heavy`; karta §1a); do sesji ticketu wracają
-  tylko potwierdzone High/Medium, reszta do body PR. Nie zakładasz issue z uwag review.
-- Merge szeregowo, jeden PR naraz, w kolejności fal: `link_pull_request` dla PR fali, `watch_pull_request`
-  dla bieżącego, przed każdym kolejnym merge re-sync dziecka z `origin/<BASE>` (`t3_thread_send`: merge
-  `origin/<BASE>` + push), potem bramki i merge wg karty §4a, sprzątanie wg §5.
 - Czerwone CI, konflikty i niejasności: pytasz w wątku albo przekazujesz sesji ticketu; bez zielonego CI nie mergujesz.
+- Porażka wykonawcy (limit, błąd providera, brak hand-backu, niedostępny model): `kit-ai run limit --reason <powód>`
+  jak w `/kit-ai/issue-run` (karta §2). Fala nie ma ticku: przy `paused`
+  piszesz w wątku godzinę `until`, a po niej `kit-ai run tick --ctx <CTX>` daje `resume #N` do wznowienia.
+- PR zatrzymany decyzją człowieka: `status=needs-human note="<powód>"`, żeby zwolnił kolejkę.
 
-## Krok 3 — następna fala i koniec
+## Krok 2 — koniec
 
-Fala N+1 startuje po opróżnieniu kolejki merge fali N (każdy PR `MERGED` albo zatrzymany decyzją
-człowieka). Ticket zależny od niezmergowanego blokującego → `skipped`. Na końcu
+Gdy `next` zwraca `done`:
 `kit-ai run set --ctx <CTX> finished=now` i wynik `kit-ai run report --ctx <CTX>`.
 
 ## Zakazy

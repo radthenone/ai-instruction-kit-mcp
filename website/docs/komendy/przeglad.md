@@ -6,11 +6,10 @@ Komendy kita mają neutralne nazwy, np. `git-start`. Każdy klient wywołuje je 
 |---|---|---|
 | Claude Code | `/kit-ai:<komenda>` | |
 | Codex | `$kit-ai:<komenda>` | w T3: `/skill:kit-ai:<komenda>` |
-| VS Code (Copilot) | `/<komenda>` | odłożone (#522) |
 | Antigravity | `/kit-ai:<komenda>` | w T3: `/skill:kit-ai:<komenda>` |
 | opencode | `/kit-ai/<komenda>` | |
 
-Zewnętrzne skille (`/tdd`, `/grill-me`, `/goal`) wywołujesz bez zmian. Cursor ma osobny skill `/compact`, który działa tylko w Cursorze.
+Zewnętrzne skille (`/tdd`, `/grill-me`, `/goal`) wywołujesz bez zmian.
 
 !!! tip "Pomoc przy każdej komendzie"
     Wpisz `--help` po nazwie komendy, np. `/kit-ai:git-start --help` albo `/kit-ai:create-task --help`. Flagi są tam opisane.

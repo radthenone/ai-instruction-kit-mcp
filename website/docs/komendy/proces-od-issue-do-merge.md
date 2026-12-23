@@ -21,9 +21,9 @@ Obie drogi używają tych samych komend, zasad i bramek.
 
 1. **Jeden wątek to jedna zmiana albo jedna noc.** Nie kontynuuj starego wątku nową pracą, bo każda tura czyta całą historię. Po skończonej pracy archiwizujesz wątek.
 2. **Issue ma kryteria i rozmiar.** Sekcję `Kryterium ukończenia` i etykietę `size: S|M|L` nadaje `create-task`. Bez kryteriów agent nie startuje.
-3. **Rozmiar wybiera review, nie model.** Implementacja zawsze idzie na tierze `standard`. Review zależy od rozmiaru: przy S nie ma agenta review, przy M jest review na `standard`, przy L na `heavy`.
+3. **Rozmiar wybiera review, nie model.** Implementacja zawsze idzie na tierze `standard`. Review dostaje każdy rozmiar, a rozmiar wybiera zestaw agentów: S `review-bugbot`, M także `review-edge`, L także `/open-code-review-delegate`. Model agenta review to jego klasa w `agents:` Profilu.
 4. **Review nie produkuje issue.** Potwierdzone uwagi High i Medium poprawiasz w tym samym PR. Low i Minor lądują w opisie PR.
-5. **Bramki przed pushem.** `kit-ai gates --run` uruchamia sprawdzenia przypisane do zmienionych ścieżek (overlay `## Bramki po ścieżkach`). Dzięki temu CI nie wykrywa błędów dopiero po pushu.
+5. **Bramki przed pushem.** `/kit-ai:git-end` (a w nocy sesja ticketu) uruchamia `kit-ai gates --run`: sprawdzenia przypisane do zmienionych ścieżek (blok `gates:` w Profilu). Samo `kit-ai gates` bez `--run` pokazuje, które bramki obejmą zmianę i czy przejdzie auto-merge. Dzięki temu CI nie wykrywa błędów dopiero po pushu. Bramka z `host: local`, np. smoke `task backend:run && curl -fsS http://127.0.0.1:8020/health/`, działa tylko na Twoim komputerze, a na VPS jest pomijana z adnotacją „weryfikuje CI” ([przykład](issue-run.md#bramka-tylko-na-jednym-hoscie)).
 6. **Maks. 2 rundy poprawek** po review i 2 po CI. Potem decyduje człowiek, a nie kolejna runda.
 
 ## 1. Analiza: co jest do zrobienia
@@ -47,7 +47,7 @@ Przed oddaniem listy agentowi sprawdzasz, co faktycznie wykona:
 kit-ai run plan #150 #151 #152
 ```
 
-Wynik pokazuje bazę, kolejność po `blocked_by`, rozmiar każdego issue (z etykiety albo z heurystyki), model implementacji i review. Pokazuje też pominięcia z powodem: `needs-local` na VPS, brak speca designu, tokeny czekające na otwarte issue, ticket z innej nocy. Plan niczego nie zapisuje. Zły rozmiar poprawiasz etykietą `size:`, a brakujące kryteria uzupełniasz w issue.
+Wynik pokazuje bazę, kolejność po `blocked_by`, rozmiar każdego issue (z etykiety albo z heurystyki), model implementacji i review. Pokazuje też pominięcia z powodem: `needs-local` na VPS (bez `--local-env`), brak speca designu, tokeny czekające na otwarte issue, ticket z innej nocy, issue nadrzędne z sub-issues (także gdy wszystkie dzieci są zamknięte: sprawdź je i zamknij ręcznie). Plan niczego nie zapisuje. Zły rozmiar poprawiasz etykietą `size:`, a brakujące kryteria uzupełniasz w issue.
 
 ## 2. Tworzenie issue
 
@@ -76,12 +76,12 @@ Kroki, po kolei, bez pomijania:
 2. /kit-ai:git-start #<N>
 3. Implementacja test-first według kryteriów #<N> (/tdd albo /implement). Commit po każdym zielonym
    kroku przez /kit-ai:git-commit.
-4. kit-ai gates --run — czerwone poprawiasz do zielonego.
-5. Review wg rozmiaru: size: S → bez review; M → /kit-ai:review-bugbot; L → /kit-ai:review-bugbot
-   i /kit-ai:review-security. Poprawiasz tylko potwierdzone High/Medium (z testem), resztę wpisujesz do
+4. Review wg rozmiaru: size: S → /kit-ai:review-bugbot; M → także /kit-ai:review-edge; L → także
+   /open-code-review-delegate. Poprawiasz tylko potwierdzone High/Medium (z testem), resztę wpisujesz do
    opisu PR. Nie zakładasz nowych issue z uwag review.
-6. /kit-ai:git-end, potem watch_pull_request. Czerwone CI naprawiasz, maks. 2 rundy.
-7. Po zielonym CI pokaż mi podsumowanie. Merge (gh pr merge <PR> --merge) dopiero po mojej zgodzie,
+5. /kit-ai:git-end (sam uruchamia bramki przed pushem; czerwone poprawiasz do zielonego), potem
+   watch_pull_request. Czerwone CI naprawiasz, maks. 2 rundy.
+6. Po zielonym CI pokaż mi podsumowanie. Merge (gh pr merge <PR> --merge) dopiero po mojej zgodzie,
    potem gh issue close <N> (baza dev nie zamyka issue sama).
 ```
 
@@ -115,7 +115,7 @@ W T3 Code orkiestrator obsługuje każdy ticket tak samo:
 1. Deleguje ticket do świeżej sesji w osobnym worktree.
 2. Robi review według rozmiaru.
 3. Obserwuje PR (`watch_pull_request`).
-4. Merguje po zielonym CI, o ile `kit-ai gates` pozwala na auto-merge. Ścieżki auth, ACL, płatności, migracji, workflowów CI, guardów i `.env*` zawsze czekają na człowieka.
+4. Merguje po zielonym CI, o ile `kit-ai gates` pozwala na auto-merge. Ścieżki chronione (`merge.protected` w Profilu, domyślnie auth, ACL, płatności, migracje, workflowy CI i `.env*`) dostają dodatkowe `review-security` i merge idzie dalej; tylko przy `merge.protected_mode: human` PR czeka na człowieka.
 
 Co godzinę tick (`schedule_task`) sprawdza stan nocy i budzi wątek, który się zatrzymał. Komputer z T3 musi działać i nie usypiać do końca nocy.
 
@@ -157,4 +157,4 @@ Wydanie mergujesz **merge commitem**, nigdy squashem. Squash tworzy na `master` 
 
 ## Jak dobrać model
 
-Model wybiera Profil (`targets` w `.ai/project.profile.yaml`), a rozmiar decyduje tylko o review. Domyślnie implementacja idzie na tierze `standard`, review M na `standard`, a review L na `heavy`. Ustawienia per projekt zmieniasz blokiem `sizes:` w Profilu ([issue-run](issue-run.md#rozmiar-ticketu)). Limit providera (429, quota) przełącza na następny wpis łańcucha zapasowego targetu ([modele agentów](../konfiguracja/modele-agentow.md)).
+Model wybiera Profil (`targets` w `.ai/project.profile.yaml`), a rozmiar decyduje tylko o zestawie agentów review. Domyślnie implementacja idzie na tierze `standard`, a każdy agent review na swojej klasie z `agents:` (`review-bugbot` i `review-edge` na `standard`, `/open-code-review-delegate` na `heavy`). Ustawienia per projekt zmieniasz blokiem `sizes:` w Profilu ([issue-run](issue-run.md#rozmiar-ticketu)). Porażka wykonawcy (limit, błąd providera, sesja bez hand-backu, utknięcie, niedostępny model) przełącza na następny wpis łańcucha zapasowego targetu ([modele agentów](../konfiguracja/modele-agentow.md)).

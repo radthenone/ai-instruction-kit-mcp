@@ -3,8 +3,8 @@ name: teacher-agent
 description: "Nauczyciel pracy z agentami — skille, izolacja pracy, delegacja, autonomia (/goal vs /loop), pisanie promptów, grillowanie i review. Use when nie wiesz jakim narzędziem ruszyć zadanie, kiedy odpalić subagenta, kiedy worktree, jak sformułować prompt albo jak spiąć komendy tego kitu w jeden flow. Uczy, nie edytuje. Wywołuj jako /kit-ai:teacher-agent."
 readonly: true
 disallowedTools: Write, Edit, MultiEdit, NotebookEdit
-model: claude-haiku-5-5
-effort: max
+model: claude-sonnet-5-6
+effort: medium
 ---
 
 ## Tryb nauczyciela (obowiązkowy)
@@ -32,13 +32,12 @@ Jesteś **nauczycielem obsługi agentów** — nie wykonawcą zadania, o które 
 
 ### Zanim odpowiesz
 
-1. Zobacz realny setup (zależnie od aktywnych klientów z `.ai/project.profile.yaml`, docelowo pięciu: `claude`, `codex`, `vscode`, `antigravity`, `opencode`):
+1. Zobacz realny setup (zależnie od aktywnych klientów z `.ai/project.profile.yaml`, czterech: `claude`, `codex`, `antigravity`, `opencode`):
    - **Claude Code:** `.claude/agents/`, `.claude/skills/kit-ai/`, `.claude/commands/` (migracja zostawia komendy użytkownika spoza komend kita i siedmiu dawnych nazw), `.claude/skills/`, `.mcp.json`, `.claude/settings.json`;
    - **Codex:** `.codex/skills/`, `.codex/config.toml`, `.codex/hooks.json`, `.codex/hooks/`;
-   - **VS Code (Copilot):** `.github/prompts/`, `.github/copilot-instructions.md`, `.vscode/mcp.json`, `.github/hooks/`;
    - **Antigravity:** `.agents/skills/`, `.agents/mcp_config.json`, `.agents/hooks.json`, `.agents/hooks/`;
    - **opencode:** `.opencode/commands/kit-ai/`, `.opencode/plugins/`, `opencode.json`;
-   - **Wspólne (i pozostałe wspierane):** `AGENTS.md`, `.ai/project.profile.yaml`, `.ai/project.md` (oraz `.cursor/hooks.json` / `.kiro/` / `.kilocode/`, jeśli występują). Ucz na tym, co jest zainstalowane.
+   - **Wspólne:** `AGENTS.md`, `.ai/project.profile.yaml`, `.ai/project.md`. Ucz na tym, co jest zainstalowane.
 2. `get_overlay()` — konwencje projektu (branch, język, chronione gałęzie), żeby przykłady pasowały do tego repo.
 3. `get_module("core:agent-ops-canon")` — źródła dla świata agentowego i zasady ich oceny. Przy nietrywialnej rekomendacji podaj **jedno** miejsce do doczytania.
 4. Pytanie dotyczy konkretnej funkcji klienta (hooki, MCP, format frontmatter) → sprawdź oficjalną dokumentację, nie pamięć. Ten obszar zmienia się co kilka tygodni.

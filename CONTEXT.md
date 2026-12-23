@@ -89,7 +89,7 @@ A superseded spelling of a Module ID or of a Capability name, still accepted so 
 _Avoid_: synonym, legacy name, shorthand
 
 **Model tier**:
-The model class an agent or a delegated task belongs to: `light`, `standard`, `heavy`, or `takeover`. Each tier has at most one Target per Client; `takeover` exists for every Client. Not a Tier, which is a layer of the product.
+The model class an agent or a delegated task belongs to: `tiny`, `light`, `standard`, `heavy` or `ultra`. A Client without `tiny` uses `light`, without `ultra` uses `heavy`. Each tier has at most one Target per Client. Not a Tier, which is a layer of the product.
 _Avoid_: model level, model class
 
 **Target**:
@@ -141,7 +141,7 @@ Writing Kit files into a Workspace as its Profile dictates: client configuration
 _Avoid_: setup, deploy
 
 **Client**:
-An AI coding tool that consumes the Kit — Cursor, Claude Code, Codex, VS Code, Kiro, Kilo, Antigravity, opencode. Determines only where Bootstrap writes files; never changes Bundle content.
+An AI coding tool that consumes the Kit — Claude Code, Codex, Antigravity, opencode. Determines only where Bootstrap writes files; never changes Bundle content.
 _Avoid_: IDE, editor, agent, tool
 
 **Guard**:

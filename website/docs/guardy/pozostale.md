@@ -34,6 +34,12 @@ Blokuje `pwsh`, `powershell` i `cmd` uruchamiane z narzędzia Bash. Agent na Win
 
 Na każdym hoście blokuje narzędzia zdalne (`mcp__claude-code-remote__*`), gdy wywołuje je subagent. Powód: dialog zaufania zatrzymywał noc `/kit-ai:issue-run`, a `archive_session` mógł zniszczyć sesję. Sesja główna nie jest objęta tą regułą.
 
+## read-range-guard (Claude)
+
+Blokuje Read pliku tekstowego, który ma ponad 400 linii, gdy wywołanie nie ma ani `offset`, ani `limit`. Powód odmowy podpowiada drogę: najpierw `codegraph_context`, `codegraph_explore` albo `grep -n`, potem Read z zakresem. Cały plik zostałby w kontekście do końca sesji i byłby czytany ponownie z cache przy każdym kolejnym wywołaniu. rtk tego nie łapie, bo Read omija hook Bash.
+
+Przechodzą: odczyt z `offset` albo `limit`, pliki do 400 linii, obrazy, PDF, notebooki, pliki binarne i ścieżki, których nie ma. Guard liczy linie tylko do progu, więc koszt nie rośnie z rozmiarem pliku. Próg jest stałą w hooku. Działa tak samo na hoście `local` i `vps`.
+
 ## linters-guard (Claude)
 
 Po `Edit` i `Write` uruchamia formatowanie i lint edytowanego pliku: ruff, prettier, eslint, shellcheck, hadolint, yamllint. Działa tylko wtedy, gdy repo ma konfigurację danego narzędzia. Wynik wraca do modelu jako dodatkowy kontekst. **Nigdy nie blokuje.**
@@ -56,7 +62,6 @@ Wspólna detekcja hosta `vps` albo `local` dla hooków JS. Używa jej server-gua
 
 ## Hooki poza Claude
 
-- **Copilot**: `rtk-rewrite.json` przepisuje komendy na `rtk …`. `kit-guards.json` uruchamia git-guard, server-guard i sensitive-files-guard.
 - **Antigravity**: `.agents/hooks.json` z nazwanym hookiem `kit-guards`. Plik jest wspólny z użytkownikiem, więc kit scala tylko swój klucz.
 - **Codex**: `.codex/hooks.json`. Bootstrap nadpisuje ten plik, więc własne wpisy dopisz po każdym reloadzie.
 - **OpenCode**: plugin `.opencode/plugins/kit-guards.js`. Awaria guarda albo timeout 10 sekund oznacza `deny`.

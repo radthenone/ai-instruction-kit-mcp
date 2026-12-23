@@ -2,7 +2,7 @@
 
 Tier `web: react` (aktualne podejście, React 19+) albo `web: react@legacy` (React 16–18).
 Ten moduł jest wspólny dla obu; szczegóły podejścia: `stack:react:modern` albo
-`stack:react:legacy`. Katalog kodu: klucz `web:` w sekcji `## Ścieżki` w `.ai/project.md`
+`stack:react:legacy`. Katalog kodu: klucz `paths.web` w Profilu
 (dalej: `<web>`).
 
 ## Typowy zestaw

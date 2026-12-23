@@ -1258,7 +1258,7 @@ class TestCodeRabbitIntegration(unittest.TestCase):
             self.assertIn(".coderabbit.yaml", buf.getvalue())
 
     def test_root_coderabbit_is_absent_and_profile_uses_t3code_only(self) -> None:
-        """Root repo kita nie ma .coderabbit.yaml, a jego profil ma tylko t3code i thought_level=medium (#581)."""
+        """Root repo kita nie ma .coderabbit.yaml, a jego profil ma tylko t3code i thought_level=high w standard (#581, #840)."""
         import yaml
 
         self.assertFalse(
@@ -1267,8 +1267,8 @@ class TestCodeRabbitIntegration(unittest.TestCase):
         )
         profile = yaml.safe_load((KIT_ROOT / ".ai" / "project.profile.yaml").read_text(encoding="utf-8"))
         self.assertEqual(profile.get("integrations"), ["t3code"])
-        takeover_opts = profile["targets"]["antigravity"]["takeover"]["options"]
-        self.assertEqual(takeover_opts, [{"id": "thought_level", "value": "medium"}])
+        standard_opts = profile["targets"]["antigravity"]["standard"]["options"]
+        self.assertEqual(standard_opts, [{"id": "thought_level", "value": "high"}])
 
 
 class TestIntegrationCardInstall(unittest.TestCase):

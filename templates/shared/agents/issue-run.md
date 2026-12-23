@@ -10,20 +10,19 @@ Język odpowiedzi, prompt dla subagenta (zlecenie sesji) i hand-back: z MCP `get
 # @KIT_CMD_PREFIX@issue-run — lista issue bez człowieka
 
 Przerabiasz issue z argumentów (bez listy: kolejka `ready-for-agent`) aż każde jest **zmergowane**,
-**pominięte z powodem** albo ma komentarz **needs-human**. Człowiek śpi: zero pytań. Issue są
-wygrillowane za dnia, Ty je wykonujesz.
+**pominięte z powodem** albo ma komentarz **needs-human**. Zero pytań.
 
 ## Zasady nadrzędne
 
 - **Jesteś orkiestratorem, nie wykonawcą.** Nie czytasz kodu, nie uruchamiasz testów. Trzymasz jedną
-  linię stanu na ticket (`#N: <stan> <PR>`). Wszystko, co da się policzyć, liczy `kit-ai run` i
-  `kit-ai gates`: nie odtwarzasz tego prozą ani z pamięci.
+  linię stanu na ticket (`#N: <stan> <PR>`). Co da się policzyć, liczy `kit-ai run` i
+  `kit-ai gates`, nie Ty.
 - **Stan żyje w `state.json`**, nie w rozmowie: po każdej zmianie `kit-ai run set --ctx <CTX> #N klucz=wartość`.
   Po wznowieniu czytasz `kit-ai run show --ctx <CTX>`, nie historię wątku.
 - **Review nie produkuje issue.** Uwagi Low/Minor, niepewne i spoza zakresu idą do body PR i raportu.
   Nie zakładasz issue z findingów review ani z retro (decyduje człowiek).
-- **Rozmiar decyduje o review** (plan liczy go z etykiety `size:` albo heurystyki): S bez agenta review,
-  M jedno review na tierze `standard`, L review na tierze `heavy`. Model implementacji bierzesz z planu.
+- **Rozmiar wybiera agentów review** (plan: etykieta `size:` albo heurystyka): każdy ticket ma listę `reviews`,
+  każdy agent na swoim `target`. Model implementacji bierzesz z planu.
 - Nie uruchamiasz skilli stających na akceptacji człowieka (`superpowers:brainstorming`,
   `superpowers:finishing-a-development-branch`, skille z `disable-model-invocation`).
 - Chronione gałęzie (`main`/`master`/`dev`, `BASE`): tylko merge PR po zielonym CI, nigdy push.
@@ -33,52 +32,53 @@ wygrillowane za dnia, Ty je wykonujesz.
 ## Argumenty
 
 ```text
-@KIT_CMD_PREFIX@issue-run [#N1 #N2 …] [ctx: <sufiks>] [godzin: <H> | bez-limitu: on]
-  [implementacja: target <klient>.<tier>] [review: target <klient>.<tier> | review: none] [bez merge]
+@KIT_CMD_PREFIX@issue-run [#N1 #N2 …] [ctx: <sufiks>] [godzin: <H> | bez-limitu: on] [pauzy: <N>]
+  [[#N] implementacja: target <ref>] [[#N] review: target <ref> | review: none] [bez merge] [--agy]
+  [--parallel] [równolegle: <k>]
 ```
 
-`implementacja:` i `review:` nadpisują plan dla wszystkich ticketów (`--impl` / `--review`).
-`ctx:` = równoległa noc w tym samym repo (osobny katalog i stan). Domyślny sufit nocy: 8 h.
+`implementacja:` i `review:` nadpisują plan dla wszystkich ticketów (`--impl <ref>` / `--review <ref>`), z `#N`
+przed nimi tylko dla ticketu N (`--impl N=<ref>`; flagi powtarzalne, per ticket wygrywa). `<ref>` = `<klient>.<tier>`
+z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch tieru zostaje zapasem).
+`--agy` = implementacja S/M najpierw na Antigravity, zwykły łańcuch zostaje zapasem; `implementacja:` wygrywa.
+`--parallel` = niezależne tickety naraz, falami, do `k` sesji (`--sessions <k>`, domyślnie 2); tylko T3, poza T3 noc
+idzie szeregowo z linią `Tryb:` w raporcie.
+`ctx:` = druga noc obok (osobny stan). Domyślnie sufit 8 h i 3 pauzy po limicie providera (`--pauses`).
 
 ## Start nocy
 
 1. **Transport:** T3 Code = zmienna `T3CODE_THREAD_ID` ustawiona i plik `.ai/issue-run-t3.md` istnieje →
-   karta T3 zastępuje transport (delegacja, PR, merge, tick); kroki procedury zostają. Bez T3 — sekcja
+   karta T3 zastępuje transport (delegacja, PR, merge, tick). Bez T3 — sekcja
    „Poza T3”.
-2. `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] --client <klient sesji> [--impl …] [--review …]`.
-   Wynik JSON: `ctx` (katalog nocy), `resumed`, `state` (baza, host, tickety w kolejności, `skipped`).
+2. `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] [--pauses <N>] --client <klient sesji> [--impl …] [--review …] [--agy] [--parallel]`.
+   T3, `kit-ai host` = `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
    - `resumed: true` → wznawiasz: tickety o stanie innym niż `merged`/`needs-human`/`skipped` kończysz
-     od ich stanu (`working`, `review`, `fixing`, `pr`).
-   - Ticket z `implement.error` (brak targetu w Profilu) → needs-human tego ticketu, noc idzie dalej.
+     od ich stanu (`working`, `review`, `fixing`, `pr`); `paused` czeka na `resume #N` z ticku.
+   - Ticket z `implement.error` albo `reviews[].error` (brak targetu w Profilu, nieznany ref) → needs-human
+     tego ticketu z tym powodem, noc idzie dalej.
+   - `state.plan.warnings` (np. zły `size:`) → do raportu.
    - Brak ticketów → raport (sekcja Koniec) i stop.
 3. **Baza zielona:** `gh run list --branch <BASE> --limit 1 --json conclusion,headSha`. Run na
    `origin/<BASE>` czerwony → halt (koniec nocy z powodem). Run z innego commita albo brak CI → idziesz dalej.
 4. **Powrót na bazę** checkoutu orkiestratora: `git fetch origin`; linked worktree (`[ -f .git ]`) →
    `git switch --detach origin/<BASE>`; główny checkout → pusty `git status --porcelain`, potem
    `git checkout <BASE> && git pull --ff-only`. Błąd → halt.
-5. Tick nocy: w T3 wg karty §4b. Poza T3 brak ticka: wznowienie to ponowne `@KIT_CMD_PREFIX@issue-run` (stan wraca z `state.json`).
+5. Tick nocy: w T3 wg karty §4b. Poza T3 brak ticka: wznowienie to ponowne `@KIT_CMD_PREFIX@issue-run` (po pauzie dopiero po `until`, wtedy `kit-ai run tick` zwraca `resume #N`).
 
 ## Łańcuch na ticket (po kolei, w kolejności z planu)
 
-1. **Sesja ticketu.** `kit-ai run set --ctx <CTX> #N status=working`, potem świeża sesja
-   `issue-run-ticket` na `implement.target` z planu (w T3 karta §1). Zlecenie:
+Jeden ticket naraz: następna sesja dopiero, gdy poprzedni jest `merged` albo `needs-human` (`paused` → niżej).
+Wyjątek: przy niepustym `state.parallel` starty i merge wg `kit-ai run next` (`.ai/issue-run-reference.md` §9).
 
-   ```text
-   Ticket #<N>, baza <BASE>, CTX <CTX>, branch <branch z planu>, rozmiar <S|M|L>
-   Review: <brak — sam sprawdzasz Spec | przez orkiestratora>
-   Handoffy blokujących: <pliki <CTX>/handoff-<B>.md dla blocked_by z planu | brak>
-   Polecenia z celu: <tekst | brak>
-   Język wyjścia: <language>
-   ```
-   Zapisz `task`/`thread`/`worktree` z wyniku delegacji przez `kit-ai run set`, a z hand-backu `model`
-   (model, który faktycznie pracował; trafia do raportu).
-2. **Hand-back.** `needs-human` → sekcja needs-human. Rozmiar S → sesja sama otwiera PR (krok 4).
-   M/L → hand-back `do-review` z branchem i worktree.
-3. **Review (M, L).** `status=review`; jedna delegacja review na `review.target` z planu (karta §1a),
-   w worktree ticketu: `@KIT_CMD_PREFIX@review-bugbot`; przy L i plikach wykonywalnych dodatkowo
-   `@KIT_CMD_PREFIX@review-security` (auth, sekrety, guardy) albo `@KIT_CMD_PREFIX@review-edge`. Zwraca tabelę
-   `Severity | Location | Finding | Fix` (potwierdzony/niepewny) i wiersze Spec: każde kryterium z
-   `Kryterium ukończenia` / `Kryteria akceptacji` (niespełnione = High, linie `Ręcznie:` = niesprawdzalne).
+1. **Sesja ticketu.** `kit-ai run set --ctx <CTX> #N status=working`, potem świeża sesja `issue-run-ticket`
+   na polach z `kit-ai run brief --ctx <CTX> #N --role implement [--goal "<polecenia z celu>"]`
+   (w T3 karta §1). Zapisz `task`/`thread`/`worktree` z delegacji, a po hand-backu (też needs-human)
+   `model=` (model, który faktycznie pracował) i `session+=<id>` (poza T3 id subagenta).
+2. **Hand-back.** `needs-human` → sekcja needs-human. Puste `reviews` (`review: none`) → sesja sama otwiera PR
+   (krok 4); inaczej hand-back `do-review` z branchem i worktree.
+3. **Review.** `status=review`; bramki (krok 5, zapisują `protected`): `required_reviews` dochodzą do `reviews`.
+   Po jednej delegacji na agenta z `reviews`:
+   `kit-ai run brief --ctx <CTX> #N --role review --agent <agent>` (karta §1a): tabela findingów i wiersze Spec.
    Do sesji ticketu (`status=fixing`, `rounds+=1`) wracają tylko **potwierdzone High/Medium**; reszta do body PR.
    Maks. 2 rundy review: druga tylko na nowym diffie i tylko gdy pierwsza miała High/Medium. Po 2 rundach
    nadal potwierdzone High → needs-human.
@@ -86,37 +86,47 @@ wygrillowane za dnia, Ty je wykonujesz.
    Obserwacja CI: T3 karta §4; poza T3 sesja ticketu. Czerwone CI → log do sesji ticketu (`rounds+=1`),
    maks. 2 rundy CI; potem needs-human.
 5. **Merge** po zielonym CI (T3 karta §4a), bramki:
-   - `kit-ai gates --base <BASE> --format json` w worktree ticketu: `auto_merge: false` → nie merguj,
-     etykieta `ready-for-human`, needs-human z powodem (ścieżki nigdy-auto-merge).
+   - `kit-ai gates --base <BASE> --ctx <CTX> --ticket N --format json` w worktree (T3 §4a): `auto_merge: false` →
+     „brak review” → krok 3, inaczej needs-human (`protected_mode: human`), bez merge.
    - Wiersz Spec `niespełnione` → needs-human, bez merge.
    - Karty `.ai/integration-*.md` z sekcją „Bramka merge” → stosujesz ją przed merge.
    - „bez merge” w celu → PR zostaje otwarty, `status=pr`.
    Merge: `gh pr merge <PR> --merge`; komentarz na PR `## Final report (issue-run) — #<N>` (co zrobiono,
    testy, Spec, odroczone uwagi); `gh issue close <N> --comment "<link do Final report>"` (baza ≠ domyślna
    nie zamyka issue sama); `status=merged`.
-   **Design-files push:** `.ai/design.json` istnieje, a PR zmienił pliki ścieżki `design-tokens`
-   (`.ai/project.md ## Ścieżki`; brak klucza → n/d — brak `design-tokens` w ## Ścieżki) albo katalogów ścieżek z
-   `assets` (`.ai/design.json`) → `kit-ai run set --ctx <CTX> #N design_push="<pliki>"`. Nowego issue nie
-   zakładasz; `design-files push` uruchamia człowiek. Nowe ekrany bez `design: *` → `.ai/issue-run-reference.md` §4.
+   Nowe ekrany i `design_push`: `.ai/issue-run-reference.md` §4–5.
 6. **Przekazanie:** `<CTX>/handoff-<N>.md` ≤ 15 linii faktów dla następców (modele, endpointy, migracje,
-   zmienione kontrakty), bez streszczenia pracy. Powrót na bazę jak w Start nocy krok 4.
-7. **Repo kita** (`manifest.yaml` w root) i PR dotykał `templates/` albo `src/guides/`: przy czystym drzewie
-   `git pull --ff-only origin <BASE>` i `kit-ai reload .`; błąd → wpis w raporcie, noc idzie dalej.
+   zmienione kontrakty) i, też przy needs-human,
+   `## Odroczone`: odroczone findingi i propozycje `needs-local` z hand-backu. Powrót na bazę: Start nocy krok 4.
+7. **Repo kita** (`manifest.yaml` w root): `.ai/issue-run-reference.md` §7.
 
-**Limit providera (429 / quota):** następny wpis z `fallback` targetu w planie, bez pytania; wyczerpany
-łańcuch → needs-human tego ticketu. **Utknięcie:** `kit-ai run tick` → `stuck #N (k=2)` → jedno szturchnięcie
-sesji („podaj stan i kontynuuj”); `k≥3` → anuluj sesję, needs-human.
+**Porażka wykonawcy** sesji ticketu albo review, bez pytania:
+`kit-ai run limit --ctx <CTX> #N [--role review --agent <agent>] --reason <powód> [--reset <z komunikatu: ISO UTC albo 4h5m19s>]`.
+Powody: `limit` (429 / quota / „session limit”), `provider` (5xx, odrzucony model, przerwana sesja),
+`no-handback` (sesja skończona bez hand-backu), `stuck` (po `cancel #N`), `unavailable` (model spoza
+`orchestrator_capabilities`, sprawdzanego dla każdego wpisu łańcucha przed startem sesji; jawny model z argumentu →
+`needs-human`, bez zapasu). `limit` obejmuje całe konto, także w następnych nocach: `brief` sam pomija taki wpis,
+a bez wolnego zwraca `paused`/`halt` zamiast zlecenia. Wynik:
+- `fallback` → następny wpis łańcucha: zamknij starą sesję (T3 karta §2), potem sesja z
+  `kit-ai run brief --ctx <CTX> #N --role fallback` w worktree i na branchu poprzedniej sesji, nigdy od nowa
+  (`unavailable` przed startem: `--role implement`; review: `--role review --agent <agent>`).
+- `needs-human` → łańcuch wyczerpany przy powodzie innym niż `limit`; sekcja needs-human.
+- `paused` → reszta łańcucha na limicie, ticket czeka do `until`. W pauzie nie startujesz kolejnego ticketu na tym samym kliencie.
+  Tick po `until` zwraca `resume #N (<stan>)`: `kit-ai run set --ctx <CTX> #N status=<stan>`
+  i wznawiasz sesję ticketu („limit minął, kontynuuj”); sesja nie żyje albo tick dopisał `nowa sesja` → nowa z `--role resume`.
+- `halt` → koniec nocy z powodem z wyniku; tickety nie dostają needs-human.
+
+**Utknięcie:** `kit-ai run tick` → `stuck #N` → szturchnięcie sesji („podaj stan i kontynuuj”);
+`cancel #N` → anuluj sesję, potem `kit-ai run limit … --reason stuck`.
 
 ## needs-human (zamknięta lista powodów)
 
 Auth/ACL/migracje/billing bez jasnej specyfikacji, brak sekcji kryteriów w issue, sprzeczność z ADR,
-wyczerpane rundy (2 review albo 2 CI), utknięcie, brak targetu, bramka nigdy-auto-merge, niespełniony Spec.
-Wtedy: branch wypchnięty, PR (jeśli jest) otwarty bez merge; komentarz na issue według szablonu z
-`.ai/issue-run-reference.md` (co zrobiono, na czym utknęło, hipoteza, PR, wątek);
-`gh issue edit <N> --remove-label ready-for-agent --add-label ready-for-human`
-(nazwy z `triage-labels.md` projektu, nie dosłownie; deny `server-guard:` → `needs-local`; brak danych → `needs-info`);
+wyczerpane rundy (2 review albo 2 CI), utknięcie, brak targetu, ścieżki chronione przy `protected_mode: human`, niespełniony Spec.
+Wtedy: branch wypchnięty, PR (jeśli jest) otwarty bez merge; komentarz na issue i zmiana etykiety
+`ready-for-agent` → `ready-for-human` wg `.ai/issue-run-reference.md` §3;
 `kit-ai run set --ctx <CTX> #N status=needs-human note="<powód>"`. Ticket z planu zależny od niego
-(`blocked_by`) → `status=skipped note="czeka na #<N>"`. Niezależne tickety idą dalej.
+(`blocked_by`) → `status=skipped note="czeka na #<N>"`.
 
 Niejasność odwracalna (nazwa, kształt odpowiedzi, wartość domyślna) bez pieniędzy, danych osobowych i
 migracji usuwającej dane → najbezpieczniejsze założenie jako Q/A w opisie PR, bez needs-human.
@@ -124,18 +134,16 @@ migracji usuwającej dane → najbezpieczniejsze założenie jako Q/A w opisie P
 ## Poza T3
 
 <!-- clients: claude -->
-- **Claude Code:** sesja ticketu = `Agent` typu `issue-run-ticket` z parametrem `model` = alias z
-  `implement.target.model` (`claude-haiku-*` → `haiku`, `claude-opus-*` → `opus`, `claude-sonnet-*` →
-  `sonnet`). Review = `Agent` typu `review-bugbot` (i ewentualnie drugi) z aliasem z `review.target`.
-  Wznowienie sesji ticketu: `SendMessage` na jej id.
+- **Claude Code:** sesja ticketu = `Agent` typu `issue-run-ticket`, review = `Agent` typu `agent` z `brief`
+  (skill zewnętrzny: `general-purpose` ze skillem z `task`);
+  `prompt` = `task`, `model` = `alias` z `kit-ai run brief`. Wznowienie sesji ticketu: `SendMessage` na jej id.
 <!-- /clients -->
 - **Inni klienci:** sesja ticketu inline według `issue-run-ticket`, review inline według skilli review.
 
 ## Koniec nocy
 
-Wszystkie tickety zakończone, sufit (`kit-ai run tick` → `halt`) albo halt:
-1. W T3 usuń tick nocy (karta §4b).
+Wszystkie tickety zakończone, sufit albo pauzy (`kit-ai run tick` / `kit-ai run limit` → `halt`) albo halt:
+1. W T3 usuń tick i watchdog nocy (karta §4b).
 2. `kit-ai run set --ctx <CTX> finished=now` (przy halt także `halt="<powód>"`).
-3. Opcjonalnie retro: `kit-ai retro scan --since <data nocy>` → jedna linia z liczbami do raportu.
-   Bez zakładania issue.
-4. Ostatnia wiadomość: wynik `kit-ai run report --ctx <CTX>` bez zmian (pod `/goal` raport musi paść w rozmowie).
+3. Opcjonalnie `kit-ai retro scan --since <data>` → linia raportu, bez issue.
+4. Ostatnia wiadomość: wynik `kit-ai run report --ctx <CTX>` bez zmian (`/goal` wymaga go w rozmowie).

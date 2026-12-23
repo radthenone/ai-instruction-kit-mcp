@@ -70,6 +70,23 @@ def normalize_claude_agent(text: str) -> str:
     return "".join(out)
 
 
+def normalize_skill(text: str) -> str:
+    """
+    Znormalizuj frontmatter skilla Codexa albo Antigravity (``<nazwa>/SKILL.md``).
+
+    Cytuje ``description:`` i usuwa ``readonly:``, bo to pole subagentów, nie skilli (#696).
+
+    Args:
+        text: Treść skilla z frontmatterem między liniami ``---``.
+
+    Returns:
+        str: Treść przygotowana dla ``.codex/skills/`` i ``.agents/skills/``.
+    """
+    lines = quote_description(text).splitlines(keepends=True)
+    end = next(i for i in range(1, len(lines)) if lines[i].strip() == "---")
+    return "".join(line for i, line in enumerate(lines) if not (0 < i < end and line.startswith("readonly:")))
+
+
 def main(argv: list[str]) -> int:
     """
     Punkt wejścia CLI: normalizuje frontmatter agenta Claude Code w pliku na miejscu.

@@ -2,7 +2,7 @@
 
 ## Zakres
 
-Zmiany w `<backend>/**` (klucz `backend:` w `## Ścieżki` w `.ai/project.md`). Układ:
+Zmiany w `<backend>/**` (klucz `paths.backend` w Profilu). Układ:
 `stack:fastapi:structure`. Wersje bibliotek — lockfile; API FastAPI/Pydantic/SQLAlchemy
 zmienia się między wydaniami, więc wątpliwość = Context7, nie pamięć.
 

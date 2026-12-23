@@ -1,4 +1,4 @@
-"""Serwer MCP FastMCP — wystawia instrukcje projektu jako tools i resources."""
+"""Serwer MCP (MCPServer, mcp 2.x) — wystawia instrukcje projektu jako tools i resources."""
 
 from __future__ import annotations
 
@@ -8,7 +8,7 @@ import logging
 import os
 from pathlib import Path
 
-from mcp.server.fastmcp import FastMCP
+from mcp.server.mcpserver import MCPServer
 
 from guides import configure_logging, get_version
 from guides.bootstrap import BootstrapError, BootstrapPlan, plan_bootstrap, run_bootstrap
@@ -23,9 +23,9 @@ from guides.cli import (
 )
 from guides.cli import reload_workspace as reload_workspace_files
 from guides.clients import (
+    active_client_id,
     expand_clients,
     format_clients_arg,
-    normalize_client_id,
     parse_clients,
 )
 from guides.council import load_council
@@ -58,7 +58,7 @@ _STATIC_INSTRUCTIONS = (
     "jedyne narzędzia zapisujące, domyślnie dry_run=True."
 )
 
-mcp = FastMCP("kit-ai-mcp", instructions=_STATIC_INSTRUCTIONS)
+mcp = MCPServer("kit-ai-mcp", instructions=_STATIC_INSTRUCTIONS)
 
 _kit_root: Path | None = None
 _workspace_root: Path | None = None
@@ -120,8 +120,8 @@ def build_instructions(resolved: ResolvedProfile) -> str:
 
 
 def _set_instructions(text: str) -> None:
-    """Podmień instructions po parsowaniu argv (FastMCP 1.x nie ma publicznego settera)."""
-    mcp._mcp_server.instructions = text
+    """Podmień instructions po parsowaniu argv (MCPServer 2.x ma tylko getter ``instructions``)."""
+    mcp._lowlevel_server.instructions = text
 
 
 def _apply_profile_instructions() -> None:
@@ -160,7 +160,8 @@ def get_bundle(name: str) -> str:
         name: Nazwa bundle'a, np. backend, frontend, architecture, full.
 
     Returns:
-        str: Połączona treść Markdown wszystkich modułów w bundle'u + overlay (jeśli dotyczy).
+        str: Połączona treść Markdown wszystkich modułów w bundle'u + ścieżki
+            projektu i overlay (jeśli dotyczy).
     """
     resolved = _get_resolved()
     bundle = resolved.bundles.get(name)
@@ -169,9 +170,13 @@ def get_bundle(name: str) -> str:
         return f"Nieznany bundle `{name}`. Dostępne: {available}"
 
     content = bundle.content
-    if resolved.overlay_content and name in (
+    if name not in (
         "backend", "frontend", "architecture", "payments", "infra", "devops", "full"
     ):
+        return content
+    if resolved.paths_line:
+        content += f"\n\n---\n\n{resolved.paths_line}"
+    if resolved.overlay_content:
         content += f"\n\n---\n\n{resolved.overlay_content}"
     return content
 
@@ -534,8 +539,7 @@ def bootstrap_workspace(
     a nie nazwy narzędzi MCP, więc ta domyślka jest tu jedyną bramką.
 
     Args:
-        clients: ``--clients``: all | cursor | claude | codex | vscode | kiro | kilo |
-            antigravity | opencode (po przecinku). Domyślnie: wartość startowa serwera.
+        clients: ``--clients``: all | claude | codex | antigravity | opencode (po przecinku). Domyślnie: wartość startowa serwera.
         language: Język prozy ``pl``/``en``. Domyślnie: język bieżącego profilu.
         with_overlay: Skopiuj szablon ``.ai/project.md``, jeśli repo go nie ma.
         keep_unselected_clients: Nie usuwaj kitowych plików klientów spoza ``clients``.
@@ -643,7 +647,7 @@ def get_clients() -> str:
         "# Clients (MCP metadata)",
         "",
         f"- Flag `--clients`: `{flag}`",
-        f"- Expanded: {', '.join(f'`{c}`' for c in expanded)}",
+        f"- Expanded: {', '.join(f'`{c}`' for c in expanded) or '_none_'}",
         client_line,
         "",
         "Bundle content is identical for every client. "
@@ -733,8 +737,8 @@ def main(argv: list[str] | None = None) -> None:
         required=False,
         default=None,
         help=(
-            "Metadane klientów AI: all | cursor | claude | codex | vscode | kiro | kilo | "
-            "antigravity | opencode (lista po przecinku; alias copilot→vscode). Nie zmienia bundle."
+            "Metadane klientów AI: all | claude | codex | antigravity | opencode "
+            "(lista po przecinku). Nie zmienia bundle."
         ),
     )
     parser.add_argument(
@@ -742,8 +746,8 @@ def main(argv: list[str] | None = None) -> None:
         required=False,
         default=None,
         help=(
-            "Identyfikator klienta AI tego serwera MCP: cursor | claude | codex | vscode | "
-            "kiro | kilo | antigravity | opencode. Służy do celowanego deliverowania instrukcji (np. codegraph)."
+            "Identyfikator klienta AI tego serwera MCP: claude | codex | "
+            "antigravity | opencode. Służy do celowanego deliverowania instrukcji (np. codegraph)."
         ),
     )
     args = parser.parse_args(argv)
@@ -775,7 +779,7 @@ def main(argv: list[str] | None = None) -> None:
     client_raw = args.client if args.client is not None else os.environ.get("GUIDES_CLIENT")
     if client_raw:
         try:
-            _client = normalize_client_id(client_raw)
+            _client = active_client_id(client_raw)
         except ValueError as exc:
             parser.error(f"--client: {exc}")
 

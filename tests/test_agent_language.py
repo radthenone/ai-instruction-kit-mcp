@@ -27,9 +27,6 @@ INDEPENDENCE = "niezależnie od języka wejścia"
 INSTRUCTION_SOURCES = (
     KIT_ROOT / "AGENTS.md",
     TEMPLATES / "AGENTS.md",
-    TEMPLATES / "shared" / "rules" / "use-guides.md",
-    TEMPLATES / "cursor" / "rules" / "use-guides.mdc",
-    TEMPLATES / "kiro" / "steering" / "instruction-kit.md",
 )
 
 # Orkiestratory, które odpalają subagentów: prompt dla subagenta idzie w języku z get_language.
@@ -56,8 +53,6 @@ PLAIN_ROLES = (
 # Render: plik, który klient czyta jako instrukcje, i czy ma w nim być reguła wprost.
 RENDER_RULE_FILES = {
     "AGENTS.md": True,
-    ".cursor/rules/use-guides.mdc": True,
-    ".kiro/steering/instruction-kit.md": True,
 }
 
 HOOK_COMMAND = "language-reminder.mjs"
@@ -92,9 +87,11 @@ class SourceRuleTest(unittest.TestCase):
 
     def test_issue_run_ticket_prompt_forces_handback_language(self) -> None:
         self.assertIn("get_language", (AGENTS / "issue-run-ticket.md").read_text(encoding="utf-8"))
-        text = (AGENTS / "issue-run.md").read_text(encoding="utf-8")
-        start = text.index("Ticket #<N>, baza <BASE>")
-        self.assertIn("Język wyjścia: <language>", text[start:])
+        # Zlecenie sesji ticketu składa `kit-ai run brief` (#799), karta tylko do niego odsyła.
+        self.assertIn("kit-ai run brief", (AGENTS / "issue-run.md").read_text(encoding="utf-8"))
+        text = (Path(__file__).resolve().parents[1] / "src" / "guides" / "issue_run.py").read_text(encoding="utf-8")
+        start = text.index('f"Ticket #{number}, baza {base}')
+        self.assertIn('f"Język wyjścia: {language}"', text[start:])
 
     def test_headless_md_and_mjs_footer_name_language(self) -> None:
         md = (AGENTS / "headless.md").read_text(encoding="utf-8")

@@ -4,23 +4,41 @@ Parsowanie i normalizacja listy klientów AI (`--clients` / GUIDES_CLIENTS).
 
 from __future__ import annotations
 
+import logging
+from functools import lru_cache
+
 # Kanoniczne identyfikatory klientów (kolejność stabilna dla `all`).
 KNOWN_CLIENTS: tuple[str, ...] = (
-    "cursor",
     "claude",
     "codex",
-    "vscode",
-    "kiro",
-    "kilo",
     "antigravity",
     "opencode",
 )
 
+# Klienci wycofani z kita (#699). Stare Profile i konfiguracje MCP wciąż ich wymieniają,
+# więc nazwy są pomijane z ostrzeżeniem zamiast kończyć się błędem.
+RETIRED_CLIENTS: frozenset[str] = frozenset(
+    {"vscode", "copilot", "github-copilot", "kiro", "kilo", "cursor"}
+)
+
 _ALIASES: dict[str, str] = {
-    "copilot": "vscode",
-    "github-copilot": "vscode",
     "agy": "antigravity",
 }
+
+# Zapis pustej listy: pusty string znaczy `all`, więc potrzebuje osobnej wartości.
+_NO_CLIENTS = "none"
+
+logger = logging.getLogger(__name__)
+
+
+@lru_cache(maxsize=None)
+def _warn_retired(client: str) -> None:
+    """Ostrzeż o wycofanym kliencie — raz na proces (serwer czyta Profil wielokrotnie)."""
+    logger.warning(
+        "klient `%s` został wycofany z kita i jest pomijany; usuń go z `clients:` w Profilu "
+        "i z argumentów serwera MCP",
+        client,
+    )
 
 
 def normalize_client_id(raw: str) -> str:
@@ -28,7 +46,7 @@ def normalize_client_id(raw: str) -> str:
     Znormalizuj pojedynczy identyfikator klienta (lowercase, aliasy).
 
     Args:
-        raw: Surowy token, np. ``Cursor``, ``copilot``.
+        raw: Surowy token, np. ``Claude``, ``agy``.
 
     Returns:
         str: Kanoniczne id z ``KNOWN_CLIENTS``.
@@ -42,8 +60,28 @@ def normalize_client_id(raw: str) -> str:
     key = _ALIASES.get(key, key)
     if key not in KNOWN_CLIENTS:
         allowed = ", ".join(KNOWN_CLIENTS)
-        raise ValueError(f"nieznany klient `{raw}` (dozwolone: {allowed}, all, alias copilot→vscode)")
+        raise ValueError(f"nieznany klient `{raw}` (dozwolone: {allowed}, all)")
     return key
+
+
+def active_client_id(raw: str) -> str | None:
+    """
+    Znormalizuj identyfikator klienta, pomijając klientów wycofanych.
+
+    Args:
+        raw: Surowy token, np. ``claude``, ``vscode``.
+
+    Returns:
+        str | None: Kanoniczne id albo ``None`` (z ostrzeżeniem) dla klienta wycofanego.
+
+    Raises:
+        ValueError: Gdy id nie jest ani znane, ani wycofane.
+    """
+    key = raw.strip().lower()
+    if key in RETIRED_CLIENTS:
+        _warn_retired(key)
+        return None
+    return normalize_client_id(raw)
 
 
 def parse_clients(value: str | None) -> list[str]:
@@ -52,11 +90,12 @@ def parse_clients(value: str | None) -> list[str]:
 
     Args:
         value: ``all``, pojedynczy klient, albo lista po przecinku.
-            ``None`` / pusty string → ``["all"]`` (semantyka: wszystkie).
+            ``None`` / pusty string → ``["all"]`` (semantyka: wszystkie), ``none`` → ``[]``.
 
     Returns:
         list[str]: Albo ``["all"]``, albo posortowana unikalna lista kanonicznych id
-        w kolejności ``KNOWN_CLIENTS``.
+        w kolejności ``KNOWN_CLIENTS``. Klienci wycofani są pomijani, więc lista samych
+        wycofanych daje ``[]`` — nigdy ``all``.
 
     Raises:
         ValueError: Gdy któryś token jest nieprawidłowy.
@@ -66,13 +105,9 @@ def parse_clients(value: str | None) -> list[str]:
     raw = str(value).strip()
     if raw.lower() == "all":
         return ["all"]
-    seen: set[str] = set()
-    ordered: list[str] = []
-    for part in raw.split(","):
-        cid = normalize_client_id(part)
-        if cid not in seen:
-            seen.add(cid)
-            ordered.append(cid)
+    if raw.lower() == _NO_CLIENTS:
+        return []
+    seen = {active_client_id(part) for part in raw.split(",")}
     # Stabilna kolejność jak w KNOWN_CLIENTS
     return [c for c in KNOWN_CLIENTS if c in seen]
 
@@ -101,7 +136,7 @@ def expand_clients(clients: list[str]) -> list[str]:
 
 def format_clients_arg(clients: list[str]) -> str:
     """
-    Sformatuj listę do zapisu w mcp.json (``all`` albo ``cursor,claude``).
+    Sformatuj listę do zapisu w mcp.json (``all``, ``claude,codex`` albo ``none``).
 
     Args:
         clients: Wynik ``parse_clients`` (przed expand).
@@ -111,7 +146,8 @@ def format_clients_arg(clients: list[str]) -> str:
     """
     if clients == ["all"]:
         return "all"
-    return ",".join(clients)
+    return ",".join(clients) or _NO_CLIENTS
+
 
 def parse_codegraph_clients(raw: object) -> set[str]:
     """

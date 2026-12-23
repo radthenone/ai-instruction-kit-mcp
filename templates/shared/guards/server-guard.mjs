@@ -28,8 +28,8 @@
  * `GUARD_PLATFORM`, `GUARD_CPU_COUNT`, `GUARD_MEM_BYTES`, `GUARD_SWAP_BYTES`,
  * `GUARD_VIRT`, `GUARD_HAS_DESKTOP` (1/0), `GUARD_IS_CI` (1/0), `GUARD_IS_WSL` (1/0).
  *
- * Kontrakt: Claude Code (`hookSpecificOutput.permissionDecision`). Cursor/OpenCode
- * przez `invoke-hook.js --to cursor|opencode`. Narzędzia Playwright MCP
+ * Kontrakt: Claude Code (`hookSpecificOutput.permissionDecision`). Pozostali klienci
+ * przez `invoke-hook.js --to <klient>`. Narzędzia Playwright MCP
  * (`mcp__plugin_playwright_*`, `mcp__playwright_*`) → deny, gdy guard aktywny.
  */
 import { spawnSync } from "node:child_process";
@@ -74,7 +74,7 @@ const EMBEDDED_DEFAULTS = [
   {"id": "pnpm-pkg", "kind": "deny", "pattern": "^\\s*pnpm\\s+(?:install|i|add|update|up|upgrade|remove|rm)(?=\\s|$)", "reason": "instalacja paczek na serwerze — tylko `pnpm install --lockfile-only --ignore-scripts`, inaczej zależności zmieniają się na PC albo w CI"},
   {"id": "pnpm-install-lock-only", "kind": "allow", "pattern": "^\\s*pnpm\\s+(?:install|i)(?=\\s|$)(?!.*[`$\\\\{])(?!.*\\s[\"']+-)(?!.*\\s-[^\\s=]*[\"'])(?!.*\"[^\"]*\\s[^\"]*\")(?!.*'[^']*\\s[^']*')(?!.*\\s--no-(?:lockfile-only|ignore-scripts)(?=[\\s=]|$))(?!.*\\s--(?:lockfile-only|ignore-scripts)=(?![\"']?true[\"']?(?=\\s|$)))(?=(?:\\s+(?!--(?:\\s|$))(?!#)\\S+)*?\\s+--lockfile-only(?=\\s|$))(?=(?:\\s+(?!--(?:\\s|$))(?!#)\\S+)*?\\s+--ignore-scripts(?:=[\"']?true[\"']?)?(?=\\s|$))", "reason": "aktualizacja tylko `pnpm-lock.yaml` — bez instalacji i bez skryptów"},
   {"id": "yarn-pkg", "kind": "deny", "pattern": "^\\s*yarn\\s+(?:global\\s+add|install|add|update|up|upgrade|remove)(?=\\s|$)", "reason": "instalacja paczek na serwerze — Yarn nie ma trybu „tylko lockfile” bez skryptów, więc zależności zmieniają się na PC albo w CI"},
-  {"id": "yarn-bare", "kind": "deny", "pattern": "^\\s*yarn(?=(?:\\s+(?:--cwd(?:=|\\s+)\\S+|-\\S+))*\\s*$)(?!.*\\s(?:-v|--version|-h|--help)(?=\\s|$))", "reason": "goły `yarn` instaluje zależności — instalacja tylko na PC albo w CI"},
+  {"id": "yarn-bare", "kind": "deny", "pattern": "^\\s*yarn(?=(?:\\s+(?:--cwd(?:=|\\s+)\\S+|-(?!-cwd(?:=|\\s+)\\S)\\S+))*\\s*$)(?!.*\\s(?:-v|--version|-h|--help)(?=\\s|$))", "reason": "goły `yarn` instaluje zależności — instalacja tylko na PC albo w CI"},
   {"id": "shadcn", "kind": "deny", "pattern": "^\\s*shadcn(?:@\\S+)?\\s+(?:init|add)(?=\\s|$)", "reason": "`shadcn init|add` instaluje paczki sam — instalacja tylko na PC albo w CI"},
   {"id": "expo-install", "kind": "deny", "pattern": "^\\s*expo(?:@\\S+)?\\s+install(?=\\s|$)", "reason": "`expo install` zmienia zależności — instalacja tylko na PC albo w CI"},
   {"id": "cargo-install", "kind": "deny", "pattern": "^\\s*cargo\\s+install(?=\\s|$)", "reason": "instalacja na serwerze — zależności zmieniają się na PC albo w CI"},
@@ -103,7 +103,7 @@ const EMBEDDED_DEFAULTS = [
   {"id": "pytest-xdist", "kind": "deny", "pattern": "^\\s*pytest(?=\\s|$).*\\s(?:-n(?:=?[a-zA-Z0-9]+)?|--numprocesses(?:=\\S+)?)(?=\\s|$)", "reason": "xdist mnoży procesy na słabym CPU — użyj `pytest` bez `-n`"}
 ];
 
-// `mcp__plugin_playwright_…`/`mcp__playwright__…` (Claude) i `mcp_playwright_…` (VS Code).
+// `mcp__plugin_playwright_…`/`mcp__playwright__…` (Claude).
 const PLAYWRIGHT_TOOL = /^mcp_+(plugin_)?playwright/;
 
 // Test parzystości porównuje wbudowaną kopię z `DEFAULTS` w Pythonie.
@@ -169,7 +169,7 @@ const PREFIXES = [
   [/^\s*(?:\S*\/)?sudo\b\s*(?:(?:-[ugpCDhrtU]\s+\S+|-\S+)\s+)*/, ""],
   [/^\s*(?:\S*\/)?env(?:\s+(?:-[uC]\s+\S+|-\S+))*\s+/, ""],
   [/^\s*(?:\S*\/)?(?:nice|ionice|nohup|time|command|exec|xargs|eval)\b\s*(?:-\S+(?:\s+\d+)?\s+)*/, ""],
-  [/^\s*(?:\S*\/)?timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+[\d.]+[smhd]?\s+/, ""],
+  [/^\s*(?:\S*\/)?timeout(?:\s+(?:-[sk]\s+\S+|-(?:[^sk\s]\S*|[sk]\S+)))*\s+[\d.]+[smhd]?\s+/, ""],
   [/^\s*["']+/, ""],
   [/^(\s*)(?:[^\s/'"]*\/)+(?=\S)/, "$1"],
 ];
@@ -191,7 +191,7 @@ const NPX_ARG = new Set(["-p", "--package"]);
 // Launchery i `rtk` nie dostają skrótu „--help przed podkomendą” (jak `_HELP_EXEMPT`).
 const HELP_EXEMPT = new Set(["npx", "bunx", "uvx", "pnpx", "rtk"]);
 const PYTHON = /^python(?:\d+(?:\.\d+)?)?$/;
-// `rtk` to globalna wtyczka przepisująca komendę (opencode/Claude/Codex/Cursor):
+// `rtk` to globalna wtyczka przepisująca komendę (opencode/Claude/Codex):
 // `bun install` → `rtk bun install`, `next build` → `rtk next`. Traktujemy go jak
 // launcher, bo przepisana komenda nie zawiera już słów, na których stoją reguły.
 const RTK_LAUNCHER = new Set(["proxy", "err", "test", "summary", "run"]);
@@ -612,7 +612,7 @@ if (hit) {
 }
 abstainOrAllow(toolName);
 
-// Bash: jawne allow jak pozostałe guardy kita (ADR 0006; adapter Cursor/OpenCode
+// Bash: jawne allow jak pozostałe guardy kita (ADR 0006; adapter OpenCode
 // wymaga decyzji). Inne narzędzia (Playwright MCP w Claude): bez decyzji — jawne
 // `allow` zatwierdzałoby narzędzie z pominięciem pytania o zgodę.
 function abstainOrAllow(name) {

@@ -3,8 +3,8 @@ name: review-security
 description: "Reviewer bezpieczeństwa — auth, sesje, ACL, webhooki, sekrety. Use when zmiana dotyka uwierzytelniania, uprawnień, płatności lub sekretów. Wywołuj jako /kit-ai:review-security."
 readonly: true
 disallowedTools: Write, Edit, MultiEdit, NotebookEdit
-model: claude-opus-5-5
-effort: medium
+model: claude-opus-5-6
+effort: high
 ---
 
 Język odpowiedzi, prompt dla subagenta i hand-back: z MCP `get_language` (Profil), niezależnie od języka wejścia.
@@ -69,7 +69,7 @@ w diffie to `medium` (Procedura pkt 3) — tu brak testu jest faktem, nie domys�
 
 ## Procedura
 
-1. Przeczytaj diff: `git diff <base>...HEAD` (baza z `git-branch-pr.md`/`git-branch-pr.mdc`)
+1. Przeczytaj diff: `git diff <base>...HEAD` (baza z `.ai/project.md`, linia `base:`)
    oraz `git diff HEAD`.
 2. Przejdź checklistę po zmienionych liniach; przy każdym findingu wskaż `path:line`.
 3. Sprawdź, czy zmiana ma test na publicznym seamie (np. próba dostępu do cudzego

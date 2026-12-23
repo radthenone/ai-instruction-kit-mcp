@@ -171,8 +171,11 @@ class TestAgentsUseLabels(unittest.TestCase):
     def test_issue_run_queue_and_hand_back(self) -> None:
         text = self._text("issue-run.md")
         self.assertIn("kolejka `ready-for-agent`", text)
-        self.assertIn("--remove-label ready-for-agent --add-label ready-for-human", text)
-        self.assertIn("nazwy z `triage-labels.md` projektu, nie dosłownie", text)
+        self.assertIn("`.ai/issue-run-reference.md` §3", text)
+        # Szczegóły etykiet needs-human są w referencji (#799).
+        reference = " ".join(self._text("../issue-run/reference.md").split())
+        self.assertIn("--remove-label ready-for-agent --add-label ready-for-human", reference)
+        self.assertIn("nazwy z `triage-labels.md` projektu, nie dosłownie", reference)
         self.assertIn("status=skipped", text)
         ticket_text = self._text("issue-run-ticket.md")
         self.assertIn("AGENT-BRIEF", ticket_text)

@@ -118,7 +118,7 @@ Intro (stara wersja szablonu).
             self.skipTest("brak gita w środowisku")
         self._git(root, "config", "user.email", "test@test.local")
         self._git(root, "config", "user.name", "test")
-        template = root / "templates" / "cursor" / "BUGBOT.md"
+        template = root / "templates" / "BUGBOT.md"
         template.write_text(self.OLD_TEMPLATE, encoding="utf-8", newline="\n")
         self._git(root, "add", ".")
         self._git(root, "commit", "-q", "-m", "old template")
@@ -149,17 +149,27 @@ class TestJsonConfigMergeUnit(unittest.TestCase):
             workspace_repl="/tmp/app",
         )
 
+    def test_windows_paths_render_as_valid_json(self) -> None:
+        """Ukośniki Windows w ścieżkach nie psują escape'ów w wyrenderowanym konfigu."""
+        text = render_mcp_template(
+            (KIT_ROOT / "templates/claude/mcp.json").read_text(encoding="utf-8"),
+            from_src="C:\\Users\\kit",
+            language="pl",
+            clients_arg="claude",
+            workspace_repl="C:\\Users\\app",
+        )
+        self.assertIn("C:/Users/app", json.dumps(json.loads(text)))
+
     def test_json_configs_keep_user_servers_and_keys(self) -> None:
         """Reload podmienia tylko wpis kita, zachowuje serwery i klucze użytkownika."""
         mine = {"command": "my-server"}
         cases = {
             "templates/claude/mcp.json": ("mcpServers", {}),
-            "templates/vscode/mcp.json": ("servers", {"inputs": []}),
-            "templates/opencode/opencode.json": ("mcp", {"model": "anthropic/claude-x"}),
+            "templates/antigravity/mcp_config.json": ("mcpServers", {"inputs": []}),
         }
         for template_rel, (key, extra) in cases.items():
             with self.subTest(template=template_rel):
-                new_text = self._render(template_rel, "claude,vscode,opencode")
+                new_text = self._render(template_rel, "claude,antigravity,opencode")
                 data = json.loads(new_text)
                 data[key]["mine"] = mine
                 data[key]["kit-ai-mcp"] = {"command": "stale"}
@@ -172,6 +182,38 @@ class TestJsonConfigMergeUnit(unittest.TestCase):
                 self.assertNotIn("project-guides", merged[key])
                 for k, v in extra.items():
                     self.assertEqual(merged[k], v)
+
+    def test_opencode_v1_entries_move_to_servers(self) -> None:
+        """Config opencode 1: wpisy użytkownika trafiają do ``mcp.servers``, wpis kita jest świeży."""
+        new_text = self._render("templates/opencode/opencode.json", "opencode")
+        old = {
+            "model": "anthropic/claude-x",
+            "mcp": {
+                "mine": {"type": "local", "command": ["my-server"], "enabled": False, "timeout": 5000},
+                "kit-ai-mcp": {"type": "local", "command": ["stale"], "enabled": True},
+                "project-guides": {"type": "local", "command": ["legacy"]},
+            },
+        }
+
+        merged_text = merge_json_config(json.dumps(old), new_text)
+        merged = json.loads(merged_text)
+
+        self.assertEqual(list(merged["mcp"]), ["servers"])
+        self.assertEqual(
+            merged["mcp"]["servers"]["mine"],
+            {
+                "type": "local",
+                "command": ["my-server"],
+                "disabled": True,
+                "timeout": {"catalog": 5000, "execution": 5000},
+            },
+        )
+        self.assertEqual(
+            merged["mcp"]["servers"]["kit-ai-mcp"], json.loads(new_text)["mcp"]["servers"]["kit-ai-mcp"]
+        )
+        self.assertEqual(sorted(merged["mcp"]["servers"]), ["kit-ai-mcp", "mine"])
+        self.assertEqual(merged["model"], "anthropic/claude-x")
+        self.assertEqual(merge_json_config(merged_text, new_text), merged_text)
 
     def test_unchanged_config_is_not_rewritten(self) -> None:
         """Niezmieniony plik JSON nie jest nadpisywany (zachowane formatowanie i mtime)."""
@@ -225,7 +267,7 @@ class TestJsonConfigMergeUnit(unittest.TestCase):
             assert warning is not None
             self.assertIn("opencode.json.bak", warning)
             self.assertEqual((workspace / "opencode.json.bak").read_text(encoding="utf-8"), original)
-            self.assertIn("kit-ai-mcp", json.loads(dest.read_text(encoding="utf-8"))["mcp"])
+            self.assertIn("kit-ai-mcp", json.loads(dest.read_text(encoding="utf-8"))["mcp"]["servers"])
 
 
 class TestCodexTomlMergeUnit(unittest.TestCase):
@@ -406,7 +448,6 @@ class TestGitignoreSectionUnit(unittest.TestCase):
                     template_path=KIT_ROOT / "templates" / "gitignore-kit.txt",
                     shared_skills_dir=KIT_ROOT / "templates" / "shared" / "skills",
                     shared_agents_dir=KIT_ROOT / "templates" / "shared" / "agents",
-                    cursor_skills_dir=KIT_ROOT / "templates" / "cursor" / "skills",
                     machine_files=_MACHINE_FILES,
                 )
 
@@ -430,7 +471,6 @@ class TestGitignoreSectionUnit(unittest.TestCase):
             template_text=KIT_SKILLS_TEMPLATE,
             shared_skills_dir=KIT_ROOT / "templates" / "shared" / "skills",
             shared_agents_dir=KIT_ROOT / "templates" / "shared" / "agents",
-            cursor_skills_dir=KIT_ROOT / "templates" / "cursor" / "skills",
             machine_files=_MACHINE_FILES,
         )
 

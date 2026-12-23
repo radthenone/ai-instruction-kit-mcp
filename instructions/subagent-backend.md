@@ -54,6 +54,6 @@ Inny podział ról, ale bez przeklejania.
 
 ## Do przemyślenia
 
-Para `subagent-*` powstała pod dwa okna Cursora. W Claude Code mogę odpalić
+Para `subagent-*` powstała pod dwa okna edytora. W Claude Code mogę odpalić
 dwa worktree i dwie sesje — mechanika ta sama, ale nazwy komend sugerują
-Cursora. Może warto to kiedyś przemianować.
+co innego. Może warto to kiedyś przemianować.

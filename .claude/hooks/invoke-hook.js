@@ -1,18 +1,13 @@
 #!/usr/bin/env node
 /**
- * Adapter kontraktu hooka dla Cursora, OpenCode i Codexa.
+ * Adapter kontraktu hooka dla OpenCode, Codexa i Antigravity.
  *
  * Guardy w templates/shared/guards/*.mjs mówią jednym dialektem — kontraktem
  * Claude Code (`hookSpecificOutput.permissionDecision`). Claude Code woła je
  * wprost (`node .claude/hooks/git-guard.mjs`). Ten plik jest jedynym miejscem,
- * które wie, że Cursor ma własny kształt wejścia i wyjścia:
+ * które wie, że pozostali klienci mają własny kształt wejścia i wyjścia:
  *
- *   node .cursor/hooks/invoke-hook.js git-guard.mjs --to cursor
- *   node .cursor/hooks/invoke-hook.js sensitive-files-guard.mjs --to cursor --tool Read
- *
- * Wejście: Cursor `beforeShellExecution` daje `.command`, `beforeReadFile` daje
- * `.file_path` + `.content` bez nazwy narzędzia — `--tool` dopisuje `tool_name`,
- * żeby Guard odróżnił odczyt od zapisu. `preToolUse` już niesie `tool_name`.
+ *   node .codex/hooks/invoke-hook.js git-guard.mjs --to codex
  *
  * OpenCode (`--to opencode`, woła go plugin `.opencode/plugins/kit-guards.js`):
  * wejście `{ tool, input }` z `tool.execute.before` (`input.command`, `input.filePath`),
@@ -23,18 +18,6 @@
  * `command` jako string albo argv — sklejamy do stringa jako `Bash`. `apply_patch` nie ma
  * `file_path`: ścieżki z nagłówków `*** Add|Update|Delete File:` / `*** Move to:` idą
  * przez guard po kolei (pierwszy deny wygrywa); patch bez ścieżek = deny.
- *
- * Copilot (`--to copilot`, `.github/hooks/kit-guards.json` PreToolUse): payload
- * w kształcie Claude Code (`tool_name` + `tool_input`) albo camelCase (`toolName` +
- * `toolArgs`). Nazwy narzędzi runtime (Copilot CLI: `bash` / `view` / `create` / `edit`;
- * VS Code: `run_in_terminal` / `read_file` / `create_file` / `replace_string_in_file`,
- * MCP `mcp_<server>_<tool>`) i `tool_input` jako string JSON / `filePath` sprowadzamy do
- * kształtu guardów; `apply_patch` i `multi_replace_string_in_file` → guard na każdej
- * ścieżce. Narzędzie plikowe bez ścieżki = deny.
- * Wyjście: `allow` = pusty stdout (w VS Code jawne allow auto-approve'uje narzędzie i
- * wyłącza natywne potwierdzenia). `deny` = nadzbiór: top-level `permissionDecision` /
- * `permissionDecisionReason` (Copilot CLI — zakładamy, niezweryfikowane) plus
- * `hookSpecificOutput` (VS Code). Timeout hooka (`timeout: 5`) przepuszcza (fail-open).
  *
  * Antigravity (`--to antigravity`, workspace `.agents/hooks.json`): wejście
  * `{ toolCall: { name, args } }`. Nazwy narzędzi runtime (`run_command`, `view_file`,
@@ -47,9 +30,7 @@
  * uprawnień (w `-p` komenda dalej wymaga reguły `command(...)`), pusta decyzja = deny,
  * awaria/exit≠0 hooka = deny (fail-closed), deny działa też z `--dangerously-skip-permissions`.
  *
- * Wyjście Cursora: `{ permission, user_message, agent_message }`. Po wypisaniu JSON zawsze
- * exit 0 — przy failClosed: true niezerowy kod ukrywa payload (Cursor traktuje to
- * jak awarię hooka). Awaria adaptera = deny (fail-closed).
+ * Po wypisaniu JSON zawsze exit 0. Awaria adaptera = deny (fail-closed).
  */
 "use strict";
 
@@ -58,39 +39,9 @@ const fs = require("fs");
 const path = require("path");
 
 const CLAUDE = "claude";
-const CURSOR = "cursor";
 const OPENCODE = "opencode";
 const CODEX = "codex";
-const COPILOT = "copilot";
 const ANTIGRAVITY = "antigravity";
-
-// Copilot: nazwa runtime → nazwa Claude, którą operują guardy. Tabela z GitHub
-// Copilot hooks reference (bash|powershell → Bash, view → Read, create → Write,
-// edit|str_replace_editor|apply_patch → Edit, grep|rg → Grep, glob → Glob).
-const COPILOT_TOOLS = {
-  bash: "Bash",
-  powershell: "Bash",
-  shell: "Bash",
-  view: "Read",
-  read: "Read",
-  create: "Write",
-  write: "Write",
-  edit: "Edit",
-  str_replace_editor: "Edit",
-  apply_patch: "Edit",
-  grep: "Grep",
-  rg: "Grep",
-  glob: "Glob",
-  create_and_run_task: "Bash",
-  // VS Code agent mode (wbudowane narzędzia, `filePath` w tool_input).
-  run_in_terminal: "Bash",
-  read_file: "Read",
-  create_file: "Write",
-  replace_string_in_file: "Edit",
-  multi_replace_string_in_file: "Edit",
-  insert_edit_into_file: "Edit",
-  edit_notebook_file: "Edit",
-};
 
 const argv = process.argv.slice(2);
 const scriptName = argv.shift();
@@ -113,17 +64,6 @@ for (let i = 0; i < argv.length; i++) {
 }
 
 function render(decision, reason) {
-  // Copilot: `allow` w VS Code = auto-approve narzędzia (hooki bez matchera wyłączyłyby
-  // natywne potwierdzenia terminala/MCP/fetch), więc allow = pusty stdout (brak opinii).
-  // Deny jako nadzbiór: top-level (Copilot CLI — zakładamy, niezweryfikowane) + hookSpecificOutput.
-  if (target === COPILOT) {
-    if (decision === "allow") return "";
-    return JSON.stringify({
-      permissionDecision: decision,
-      permissionDecisionReason: reason,
-      hookSpecificOutput: { hookEventName: "PreToolUse", permissionDecision: decision, permissionDecisionReason: reason },
-    });
-  }
   if (target === OPENCODE) {
     return JSON.stringify({ decision, reason });
   }
@@ -133,16 +73,6 @@ function render(decision, reason) {
     return decision === "allow"
       ? JSON.stringify({ decision: "allow" })
       : JSON.stringify({ decision, reason });
-  }
-  if (target === CURSOR) {
-    if (decision === "allow") {
-      return '{ "permission": "allow" }';
-    }
-    return JSON.stringify({
-      permission: decision,
-      user_message: `Zablokowano: ${reason}`,
-      agent_message: `Hook ${scriptName || "invoke-hook"}: ${decision.toUpperCase()} — ${reason}`,
-    });
   }
   return JSON.stringify({
     hookSpecificOutput: {
@@ -256,65 +186,6 @@ if (target === CODEX) {
   }
 }
 
-// Copilot: nazwa runtime → Claude, `tool_input` string-JSON → obiekt, ścieżka `filePath`/
-// `path` → `file_path`, `cmd`/`argv` → `command`. PascalCase `PreToolUse` daje snake_case
-// `tool_name`/`tool_input`, camelCase `preToolUse` daje `toolName`/`toolArgs` — bierzemy oba.
-if (target === COPILOT) {
-  let payload;
-  try {
-    payload = JSON.parse(stdin || "{}");
-  } catch {
-    emitDeny("nieczytelny payload copilot");
-  }
-  let input = payload.tool_input ?? payload.toolArgs ?? {};
-  let bareString = false;
-  if (typeof input === "string") {
-    try {
-      input = JSON.parse(input);
-    } catch {
-      // Nie-JSON (np. goła komenda/ścieżka) — guard ma z czego wybrać.
-      input = { command: input, file_path: input };
-      bareString = true;
-    }
-  }
-  if (!input || typeof input !== "object") input = {};
-  const sourceName = String(payload.tool_name || payload.toolName || "");
-  const lower = sourceName.toLowerCase();
-  // apply_patch: patch w `tool_input.input`; multi_replace: ścieżki w `replacements[].filePath`.
-  if (lower === "apply_patch") {
-    const text = typeof input.input === "string"
-      ? input.input
-      : Object.values(input).filter((v) => typeof v === "string").join("\n");
-    guardPaths(patchPaths(text), "apply_patch");
-  }
-  if (lower === "multi_replace_string_in_file") {
-    const reps = Array.isArray(input.replacements) ? input.replacements : [];
-    const paths = reps.map((r) => r && (r.filePath ?? r.path ?? r.file_path));
-    guardPaths(paths.filter((p) => typeof p === "string" && p), sourceName);
-  }
-  const name = COPILOT_TOOLS[lower] || sourceName;
-  const normalized = { ...input };
-  // Goły string to komenda dla Bash, a ścieżka dla narzędzi plikowych — nie obie naraz.
-  if (bareString && name === "Bash") delete normalized.file_path;
-  if (bareString && ["Read", "Write", "Edit"].includes(name)) delete normalized.command;
-  if (name === "Bash" && normalized.command === undefined) {
-    // create_and_run_task: `task.command` + `task.args`.
-    const task = input.task && typeof input.task === "object" ? input.task : null;
-    const raw = input.cmd ?? input.argv
-      ?? (task ? [task.command, ...(Array.isArray(task.args) ? task.args : [])].filter(Boolean) : undefined);
-    if (raw !== undefined) normalized.command = Array.isArray(raw) ? raw.join(" ") : String(raw);
-  }
-  if (["Read", "Write", "Edit"].includes(name) && normalized.file_path === undefined) {
-    const p = input.filePath ?? input.path ?? input.file;
-    if (p !== undefined) normalized.file_path = p;
-  }
-  // Narzędzie plikowe bez ścieżki = deny (jak OpenCode) — zmiana schematu nie może przepuścić.
-  if (["Read", "Write", "Edit"].includes(name) && !normalized.file_path) {
-    emitDeny(`brak filePath/path w wejściu narzędzia ${sourceName || "?"}`);
-  }
-  stdin = JSON.stringify({ ...payload, tool_name: name, tool_input: normalized });
-}
-
 // Antigravity: `{ toolCall: { name, args } }` → kształt Claude Code. Nazwy runtime →
 // Claude (`run_command`→Bash, `view_file`→Read, `write_to_file`→Write, `replace_file_content`/
 // `multi_replace_file_content`/`edit_file`→Edit), argumenty PascalCase (`CommandLine`,
@@ -362,7 +233,7 @@ if (target === ANTIGRAVITY) {
   stdin = JSON.stringify({ ...payload, tool_name: name, tool_input: toolInput });
 }
 
-// `--tool` uzupełnia payload Cursora o to, co Claude Code daje z natury.
+// `--tool` dopisuje nazwę narzędzia, gdy payload klienta jej nie niesie.
 if (toolName) {
   try {
     const payload = JSON.parse(stdin || "{}");
@@ -386,11 +257,9 @@ try {
 } catch {
   calledTool = "";
 }
-// VS Code nazywa narzędzia MCP `mcp_<server>_<tool>`, Claude/Cursor/OpenCode (i Antigravity po
-// mapowaniu `call_mcp_tool`) `mcp__…`.
-const isMcp = calledTool.startsWith(target === COPILOT ? "mcp_" : "mcp__");
+const isMcp = calledTool.startsWith("mcp__");
 // Guard bez decyzji dla narzędzia MCP (np. server-guard poza VPS) = nie wtrąca się.
-if (!out && isMcp && target !== CURSOR && target !== OPENCODE && target !== ANTIGRAVITY) {
+if (!out && isMcp && target !== OPENCODE && target !== ANTIGRAVITY) {
   process.exit(0);
 }
 if (!out && isMcp) {
@@ -401,7 +270,7 @@ if (!out) {
   emitDeny(err);
 }
 
-if (target !== CURSOR && target !== OPENCODE && target !== COPILOT && target !== ANTIGRAVITY) {
+if (target !== OPENCODE && target !== ANTIGRAVITY) {
   process.stdout.write(out);
   process.exit(0);
 }

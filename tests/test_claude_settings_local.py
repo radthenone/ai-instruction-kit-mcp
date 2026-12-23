@@ -175,6 +175,24 @@ class ClaudeSettingsLocalTest(unittest.TestCase):
         gitignore = (app_dir / ".gitignore").read_text(encoding="utf-8").splitlines()
         self.assertIn(".claude/settings.local.json", gitignore)
 
+    def test_dropping_claude_client_keeps_user_local_settings(self) -> None:
+        """Prune klienta claude nie kasuje settings.local.json użytkownika (#809)."""
+        app_dir = Path(self._tmp.name) / "app"
+        (app_dir / ".ai").mkdir(parents=True)
+        (app_dir / ".ai" / "project.profile.yaml").write_text(
+            "version: '4'\nlanguage: pl\nclients: claude\nstack:\n  backend: none\n  web: none\n  mobile: none\n",
+            encoding="utf-8",
+        )
+        run_bootstrap(target=app_dir, kit_root=ROOT, clients="claude", language="pl")
+        local = app_dir / ".claude" / "settings.local.json"
+        data = json.loads(local.read_text(encoding="utf-8"))
+        data["permissions"] = {"allow": ["Bash(ls:*)"]}
+        local.write_text(json.dumps(data), encoding="utf-8")
+
+        run_bootstrap(target=app_dir, kit_root=ROOT, clients="codex", language="pl")
+
+        self.assertEqual(json.loads(local.read_text(encoding="utf-8")), {"permissions": {"allow": ["Bash(ls:*)"]}})
+
 
 if __name__ == "__main__":
     unittest.main()

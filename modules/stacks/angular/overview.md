@@ -2,8 +2,8 @@
 
 Tier `web: angular` (aktualne podejście: standalone + signals) albo `web: angular@rxjs`
 (NgModule + RxJS-first). Ten moduł jest wspólny dla obu; szczegóły: `stack:angular:modern`
-albo `stack:angular:legacy`. Katalog kodu: klucz `web:` w sekcji `## Ścieżki`
-w `.ai/project.md` (dalej: `<web>`).
+albo `stack:angular:legacy`. Katalog kodu: klucz `paths.web`
+w Profilu (dalej: `<web>`).
 
 ## Typowy zestaw
 

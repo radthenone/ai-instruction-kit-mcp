@@ -4,7 +4,7 @@
 > Część osi czasu: [git-start](git-start.md) → kod → [git-commit](git-commit.md) →
 > [[git-check]](git-check.md) → `@KIT_CMD_PREFIX@review-*` → `@KIT_CMD_PREFIX@git-end`.
 
-**Robi:** bramka review → `git push -u origin HEAD` → `gh pr create` z
+**Robi:** bramka review → `kit-ai gates --run` → `git push -u origin HEAD` → `gh pr create` z
 `Closes #N` → **powrót na branch sprzed `@KIT_CMD_PREFIX@git-start`**.
 **Nie robi:** nie pisze feature'a, nie mergeuje.
 

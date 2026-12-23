@@ -169,6 +169,26 @@ class NightCtxTest(unittest.TestCase):
         self.assertIn("Bramki szybkie: `make test-fast`", out)
         self.assertIn("overlay", out)
 
+    def test_header_gates_come_from_profile_like_kit_ai_gates(self) -> None:
+        from guides.night_ctx import render_night_ctx
+
+        _write_overlay(self.repo, commands=("Szybko: `make test-fast`",))
+        _write_profile(self.repo)
+        profile = self.repo / ".ai" / "project.profile.yaml"
+        profile.write_text(
+            profile.read_text(encoding="utf-8")
+            + 'gates:\n  - paths: ["src/**"]\n    run: "make lint"\n  - paths: ["tests/**"]\n    run: "make lint"\n',
+            encoding="utf-8",
+        )
+        out = render_night_ctx(self.repo, host="local")
+        self.assertIn("Bramki szybkie: `make lint` — źródło: Profil (`gates:`)", out)
+        profile.write_text(
+            profile.read_text(encoding="utf-8") + '  - paths: ["src/**"]\n    run: "make smoke"\n    host: local\n',
+            encoding="utf-8",
+        )
+        self.assertIn("`make lint`, `make smoke` —", render_night_ctx(self.repo, host="local"))
+        self.assertNotIn("make smoke", render_night_ctx(self.repo, host="vps"))
+
     def test_quick_gates_merge_overlay_and_ci(self) -> None:
         _init_repo(self.repo)
         _write_overlay(self.repo, commands=("Szybko: `make test-fast`",))
@@ -323,9 +343,10 @@ class NightCtxTest(unittest.TestCase):
         _write_profile(self.repo)
         self._write_ci_with_test_step()
         gates = self._gates_line()
-        self.assertIn("`pytest <pliki dotknięte ticketem>`", gates)
+        # #776: linia bramek = wynik `kit-ai gates`; podpowiedź testów (#647) ma osobną linię.
+        self.assertNotIn("pytest <pliki", gates)
         self.assertNotIn("task test:backend-local", gates)
-        self.assertIn("założenie", gates)
+        self.assertIn("- Testy ticketu: `pytest <pliki dotknięte ticketem>` — źródło: założenie", self._ctx())
 
     def test_overlay_without_test_fast_still_gets_default_pytest(self) -> None:
         # #647: bez wpisu `test-fast` w overlayu bramką testów wraca domyślny pytest,
@@ -336,8 +357,20 @@ class NightCtxTest(unittest.TestCase):
         self._write_ci_with_test_step()
         gates = self._gates_line()
         self.assertIn("`make lint`", gates)
-        self.assertIn("`pytest <pliki dotknięte ticketem>`", gates)
         self.assertNotIn("make test", gates)
+        self.assertIn("- Testy ticketu: `pytest <pliki dotknięte ticketem>`", self._ctx())
+
+    def test_header_gates_equal_kit_ai_gates_with_empty_gates_block(self) -> None:
+        from guides.issue_run import evaluate_gates
+        from guides.night_ctx import derived_gates, render_night_ctx
+
+        _write_overlay(self.repo, commands=("Lint: `make lint`",))
+        _write_profile(self.repo)
+        self._write_ci_with_test_step()
+        overlay = (self.repo / ".ai" / "project.md").read_text(encoding="utf-8")
+        result = evaluate_gates(["a.py"], "dev", overlay_text=overlay, fallback=derived_gates(self.repo, overlay))
+        expected = ", ".join(f"`{check['command']}`" for check in result["checks"])
+        self.assertIn(f"- Bramki szybkie: {expected} — źródło:", render_night_ctx(self.repo, host="local"))
 
     def test_no_sources_marks_assumption(self) -> None:
         _init_repo(self.repo)

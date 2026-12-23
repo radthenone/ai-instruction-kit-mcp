@@ -3,7 +3,7 @@
 
 name: ai-instruction-kit-mcp
 language: pl
-clients: claude,codex,opencode,vscode,antigravity
+clients: claude,codex,opencode,antigravity
 
 backend: none
 web: none
@@ -19,29 +19,64 @@ server:
 overlays:
   - .ai/project.md
 
+# Ścieżki chronione (#776): lista domyślna kita + guardy, które obowiązują tylko w repo kita.
+merge:
+  protected:
+    - "**/auth/**"
+    - "**/acl/**"
+    - "**/permissions/**"
+    - "**/payments/**"
+    - "**/stripe/**"
+    - "**/migrations/**"
+    - ".github/workflows/**"
+    - "templates/shared/guards/**"
+    - ".env*"
+  protected_mode: review
+
+# Bramki po ścieżkach: `kit-ai gates --run` przed pushem (#754, #776). Czerwona bramka kopii albo
+# snapshotu: `uv run kit-ai reload .`, potem `KIT_UPDATE_SNAPSHOT=1 uv run python -m unittest discover
+# -s tests -p "test_reload_snapshot.py"` (tylko host `local`) i osobny commit `chore:`.
+gates:
+  - paths: ["templates/**", "manifest.yaml", "scripts/**", "modules/**", "instructions/**"]
+    run: 'uv run python -m unittest discover -s tests -p "test_reload_snapshot.py" && uv run python -m unittest discover -s tests -p "test_generated_artifacts.py"'
+  - paths: ["src/**/*.py", "tests/**/*.py", "scripts/**/*.py"]
+    run: "uv run --no-sync ruff check . && uv run --no-sync ty check"
+
 agents:
-  light: cleanup,git-check,git-commit,git-end,git-start,headless,issue-stats,pr-stats
-  standard: create-skill,create-task,kit-project-begin,kit-project-edit,night-run,subagent-backend,subagent-frontend,teacher-agent,teacher-architecture,teacher-backend,teacher-frontend,review-council,design-link,design-audit,design-spec,design-files,wave-run,issue-run,issue-run-ticket
-  heavy: review-architecture,review-backend,review-bugbot,review-edge,review-frontend,review-security,review-tests,review-ui
+  tiny: cleanup,git-check,git-commit,git-end,git-start,headless,issue-stats,pr-stats
+  light: issue-run,wave-run,night-run
+  standard: create-skill,kit-project-begin,kit-project-edit,teacher-agent,teacher-architecture,teacher-backend,teacher-frontend,design-link,design-files
+  heavy: create-task,issue-run-ticket,subagent-backend,subagent-frontend,design-audit,design-spec,review-council,review-backend,review-bugbot,review-edge,review-frontend,review-tests,review-ui,open-code-review-delegate
+  ultra: review-security,review-architecture
+
+# Rozmiar ticketu → tier implementacji i review (#814); zestaw agentów review zostaje domyślny.
+sizes:
+  S: { implement: standard, review: standard }
+  M: { implement: heavy, review: heavy }
+  L: { implement: heavy, review: ultra }
 
 targets:
   claude:
-    light:
+    tiny:
       providerInstanceId: claudeAgent
       model: claude-haiku-5-5
       options: [{ id: effort, value: low }]
+    light:
+      providerInstanceId: claudeAgent
+      model: claude-haiku-5-5
+      options: [{ id: effort, value: high }]
     standard:
       providerInstanceId: claudeAgent
-      model: claude-haiku-5-5
-      options: [{ id: effort, value: max }]
+      model: claude-sonnet-5-6
+      options: [{ id: effort, value: medium }]
     heavy:
       providerInstanceId: claudeAgent
-      model: claude-opus-5-5
-      options: [{ id: effort, value: medium }]
-    takeover:
+      model: claude-opus-5-6
+      options: [{ id: effort, value: low }]
+    ultra:
       providerInstanceId: claudeAgent
-      model: claude-haiku-5-5
-      options: [{ id: effort, value: max }]
+      model: claude-opus-5-6
+      options: [{ id: effort, value: high }]
   codex:
     light:
       providerInstanceId: codex
@@ -53,53 +88,80 @@ targets:
       options: [{ id: reasoningEffort, value: medium }]
     heavy:
       providerInstanceId: codex
-      model: gpt-5.6-terra
+      model: gpt-6-luna
       options: [{ id: reasoningEffort, value: high }]
-    takeover:
+    ultra:
       providerInstanceId: codex
       model: gpt-6-luna
-      options: [{ id: reasoningEffort, value: medium }]
+      options: [{ id: reasoningEffort, value: xhigh }]
   antigravity:
+    tiny:
+      providerInstanceId: antigravity
+      model: gemini-helium
+      options: [{ id: thought_level, value: low }]
     light:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
-      options: [{ id: thought_level, value: low }]
+      model: gemini-helium
+      options: [{ id: thought_level, value: medium }]
     standard:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
-      options: [{ id: thought_level, value: medium }]
+      model: gemini-helium
+      options: [{ id: thought_level, value: high }]
     heavy:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
+      model: gemini-helium
       options: [{ id: thought_level, value: high }]
-    takeover:
+    ultra:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
-      options: [{ id: thought_level, value: medium }]
+      model: gemini-helium
+      options: [{ id: thought_level, value: xhigh }]
   opencode:
     light:
-      providerInstanceId: opencode
-      model: opencode/deepseek-v4.1-flash-free
-      options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: opencode/hy4-flash-free
+      - providerInstanceId: opencode
+        model: xkiro/minimax/minimax-m3.1-flash-free
+      - providerInstanceId: opencode
+        model: xkiro/z-ai/glm-5.3-flash-free
+      - providerInstanceId: opencode
+        model: opencode/muse-ember-1.1-free
     standard:
-      providerInstanceId: opencode
-      model: opencode/deepseek-v4.1-flash-free
-      options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: opencode/deepseek-v4.1-flash-free
+        options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: xkiro/deepseek/deepseek-v4.1-flash-free
+      - providerInstanceId: opencode
+        model: tokenrouter/deepseek/deepseek-v4.1-flash-1214-free
+      - providerInstanceId: opencode
+        model: openrouter/z-ai/glm-5.3:free
+      - providerInstanceId: opencode
+        model: xkiro/qwen/qwen3.8-max:free
+      - providerInstanceId: opencode
+        model: xkiro/meta/muse-ember-1.1:free
+      - providerInstanceId: opencode
+        model: nvidia/qwen/qwen4-35b-a3b
     heavy:
-      providerInstanceId: opencode
-      model: opencode/deepseek-v4.1-flash-free
-      options: [{ id: variant, value: high }]
-    takeover:
-      providerInstanceId: opencode
-      model: opencode/deepseek-v4.1-flash-free
-      options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: nvidia/moonshotai/kimi-k3.1-pro
+      - providerInstanceId: opencode
+        model: xkiro/qwen/qwen3.8-max:free
+      - providerInstanceId: opencode
+        model: openrouter/nvidia/nemotron-3-ultra-550b-a55b:free
+      - providerInstanceId: opencode
+        model: openrouter/z-ai/glm-5.3:free
+      - providerInstanceId: opencode
+        model: opencode/deepseek-v4.1-flash-free
+        options: [{ id: variant, value: high }]
+      - providerInstanceId: opencode
+        model: tokenrouter/deepseek/deepseek-v4.1-flash-1214-free
 
 council:
   rounds: 2
   members:
     claude:
       target: claude.heavy
-      supp-target: { providerInstanceId: claudeAgent, model: claude-opus-5-5, options: [{ id: effort, value: medium }] }
+      supp-target: { providerInstanceId: claudeAgent, model: claude-opus-5-6, options: [{ id: effort, value: medium }] }
     opencode:
       target: opencode.heavy
       supp-target: { providerInstanceId: opencode, model: opencode/deepseek-v4.1-flash-free, options: [{ id: variant, value: high }] }
@@ -110,7 +172,6 @@ council:
 worktree:
   copy:
     - .mcp.json
-    - .vscode/mcp.json
     - .codex/config.toml
     - .agents/mcp_config.json
     - .agents/hooks.json
@@ -120,8 +181,5 @@ worktree:
     - .ai/.kit-doctor.json
     - .env
     - .claude/settings.local.json
-  # skille Codexa i Antigravity generowane przez reload: jedna kopia, zawsze aktualna
-  link:
-    - .agents/skills
   # .venv w roocie: kit sam robi nakładkę
   venv: auto

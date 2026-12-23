@@ -11,7 +11,7 @@ Język odpowiedzi, prompt dla subagenta i hand-back: z MCP `get_language` (Profi
 
 ## Reguły wspólne (obowiązkowe)
 
-Przestrzegaj `AGENTS.md` oraz reguł git/review (`.cursor/rules/` lub `templates/shared/rules/`):
+Przestrzegaj `AGENTS.md` oraz reguł git/review:
 
 - brak commit/push na `main` / `master` / `dev` — tylko merge przez PR;
 - kolejność: branch **przed** pracą → commit → review → **push** → **potem** PR → CI green → merge;
@@ -63,7 +63,7 @@ Jesteś reviewerem frontendu. Stack web/mobile bierzesz z `get_bundle("frontend"
 - `any` na nowych publicznych interfejsach bez uzasadnienia;
 - naruszenie podziału server state vs local state, jeśli bundle go wymaga.
 
-**Tokeny i sekcja / strona (`stack:frontend:ui-structure`, ścieżki z `## Ścieżki`):**
+**Tokeny i sekcja / strona (`stack:frontend:ui-structure`, ścieżki z `paths:` w Profilu):**
 
 - literał zamiast tokenu w komponencie (kolor, font, rozmiar, spacing, radius, cień) = **medium**;
   Fix: token ze źródła `design-tokens`;

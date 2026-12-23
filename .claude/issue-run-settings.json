@@ -1,0 +1,21 @@
+{
+  "deniedMcpServers": [
+    { "serverName": "mikrus" },
+    { "serverName": "wmux" },
+    { "serverName": "headroom" },
+    { "serverName": "claude-artifacts" },
+    { "serverName": "context7" },
+    { "serverName": "github" }
+  ],
+  "disableClaudeAiConnectors": true,
+  "enabledPlugins": {
+    "caveman@caveman": false,
+    "claude-md-management@claude-plugins-official": false,
+    "code-review@claude-plugins-official": false,
+    "code-simplifier@claude-plugins-official": false,
+    "frontend-design@claude-plugins-official": false,
+    "playwright@claude-plugins-official": false,
+    "ponytail@ponytail": false,
+    "skill-creator@claude-plugins-official": false
+  }
+}

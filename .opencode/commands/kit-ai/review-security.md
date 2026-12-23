@@ -1,6 +1,6 @@
 ---
 description: "Reviewer bezpieczeństwa — auth, sesje, ACL, webhooki, sekrety. Use when zmiana dotyka uwierzytelniania, uprawnień, płatności lub sekretów. Wywołuj jako /kit-ai/review-security."
-model: opencode/deepseek-v4.1-flash-free#high
+model: nvidia/moonshotai/kimi-k3.1-pro
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS
@@ -67,7 +67,7 @@ w diffie to `medium` (Procedura pkt 3) — tu brak testu jest faktem, nie domys�
 
 ## Procedura
 
-1. Przeczytaj diff: `git diff <base>...HEAD` (baza z `git-branch-pr.md`/`git-branch-pr.mdc`)
+1. Przeczytaj diff: `git diff <base>...HEAD` (baza z `.ai/project.md`, linia `base:`)
    oraz `git diff HEAD`.
 2. Przejdź checklistę po zmienionych liniach; przy każdym findingu wskaż `path:line`.
 3. Sprawdź, czy zmiana ma test na publicznym seamie (np. próba dostępu do cudzego

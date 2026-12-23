@@ -1,4 +1,4 @@
-"""Smoke testy CLI / zależności MCP (uvx nie może wciągnąć mcp 2.x)."""
+"""Smoke testy CLI / zależności MCP (linia mcp 2.x, MCPServer)."""
 
 from __future__ import annotations
 
@@ -10,19 +10,19 @@ from guides.manifest import find_kit_root, load_manifest
 
 
 class TestMcpCompat(unittest.TestCase):
-    """Kompatybilność z linią MCP Python SDK 1.x (FastMCP)."""
+    """Kompatybilność z linią MCP Python SDK 2.x (MCPServer)."""
 
-    def test_mcp_major_is_one(self) -> None:
-        """Zainstalowany mcp musi być 1.x — FastMCP znika w 2.0."""
+    def test_mcp_major_is_two(self) -> None:
+        """Zainstalowany mcp musi być 2.x — guides.server używa MCPServer."""
         version = importlib.metadata.version("mcp")
         major = int(version.split(".", maxsplit=1)[0])
-        self.assertEqual(major, 1, msg=f"Oczekiwano mcp 1.x, jest {version}")
+        self.assertEqual(major, 2, msg=f"Oczekiwano mcp 2.x, jest {version}")
 
-    def test_fastmcp_import(self) -> None:
+    def test_mcpserver_import(self) -> None:
         """Import ścieżki używanej przez guides.server."""
-        from mcp.server.fastmcp import FastMCP
+        from mcp.server.mcpserver import MCPServer
 
-        self.assertTrue(callable(FastMCP))
+        self.assertTrue(callable(MCPServer))
 
 
 class TestWorkspaceDiscovery(unittest.TestCase):

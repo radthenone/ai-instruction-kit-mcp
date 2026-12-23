@@ -11,7 +11,7 @@ import unittest
 from pathlib import Path
 from unittest import mock
 
-from guides import cli, server
+from guides import cli, kit_copies, server
 from guides.bugbot_md import MAX_MIGRATED_LINES, read_template_history
 from guides.bugbot_md import render as render_bugbot
 from guides.doctor import run_doctor
@@ -53,6 +53,12 @@ def _write(path: Path, text: str) -> Path:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_text(text, encoding="utf-8", newline="\n")
     return path
+
+
+def _write_paths(workspace: Path, paths: dict[str, str]) -> None:
+    """Profil testowy z mapą ``paths:`` (#777)."""
+    lines = "".join(f"  {key}: {value}\n" for key, value in paths.items())
+    _write(workspace / ".ai" / "project.profile.yaml", f"{PROFILE}paths:\n{lines}")
 
 
 def _rules_block(line: str, block: str = "rules") -> str:
@@ -197,42 +203,27 @@ class TestPathFindings(unittest.TestCase):
             self.assertEqual([w.line for w in warnings], [2], warnings)
 
 
-class TestOverlayPaths(unittest.TestCase):
+class TestProjectPaths(unittest.TestCase):
     def test_missing_overlay_directory_warns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "backend").mkdir()
-            _write(
-                workspace / ".ai" / "project.md",
-                "\n".join(
-                    [
-                        "# Overlay",
-                        "",
-                        "## Ścieżki",
-                        "",
-                        "- backend: `backend/`",
-                        "- web: `frontend/web/`",
-                    ]
-                )
-                + "\n",
-            )
+            _write_paths(workspace, {"backend": "backend/", "web": "frontend/web/"})
 
             warnings = _report(workspace).warnings
 
             self.assertEqual(len(warnings), 1, warnings)
-            self.assertEqual(warnings[0].file, ".ai/project.md")
-            self.assertEqual(warnings[0].line, 6)
+            self.assertEqual(warnings[0].file, ".ai/project.profile.yaml")
+            self.assertEqual(warnings[0].line, len(PROFILE.splitlines()) + 3)
+            self.assertEqual(warnings[0].kind, "stale-path")
             self.assertIn("web:", warnings[0].message)
             self.assertIn("frontend/web/", warnings[0].message)
 
     def test_overlay_key_may_point_to_existing_file(self) -> None:
-        """F7: klucz `## Ścieżki` wskazujący istniejący plik to nie rozjazd."""
+        """F7: klucz `paths:` wskazujący istniejący plik to nie rozjazd."""
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
-            _write(
-                workspace / ".ai" / "project.md",
-                "## Ścieżki\n\n- Taskfile: `Taskfile.yml` — punkt wejścia\n",
-            )
+            _write_paths(workspace, {"Taskfile": "Taskfile.yml"})
             _write(workspace / "Taskfile.yml", "version: 3\n")
 
             self.assertEqual(_report(workspace).warnings, ())
@@ -240,10 +231,7 @@ class TestOverlayPaths(unittest.TestCase):
     def test_overlay_key_pointing_to_missing_file_warns(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
-            _write(
-                workspace / ".ai" / "project.md",
-                "## Ścieżki\n\n- Taskfile: `Taskfile.yml` — punkt wejścia\n",
-            )
+            _write_paths(workspace, {"Taskfile": "Taskfile.yml"})
 
             warnings = _report(workspace).warnings
 
@@ -253,24 +241,47 @@ class TestOverlayPaths(unittest.TestCase):
     def test_overlay_path_is_not_reported_twice(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- backend: `backend/`\n")
+            _write_paths(workspace, {"backend": "backend/"})
 
             warnings = _report(workspace).warnings
 
             self.assertEqual(len(warnings), 1, warnings)
             self.assertIn("backend:", warnings[0].message)
 
+    def test_legacy_overlay_section_warns_about_migration(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            (workspace / "backend").mkdir()
+            _write(
+                workspace / ".ai" / "project.md",
+                "# Overlay\n\n## Ścieżki\n\n- backend: `backend/`\n- web: `frontend/web/`\n",
+            )
+
+            warnings = _report(workspace).warnings
+
+            self.assertEqual(
+                [(w.kind, w.file, w.line) for w in warnings],
+                [
+                    ("deprecated-overlay-paths", ".ai/project.md", 5),
+                    ("stale-path", ".ai/project.md", 6),
+                ],
+            )
+            self.assertIn("kit-ai reload", warnings[0].message)
+
+    def test_invalid_paths_map_is_reported(self) -> None:
+        for block, needle in (("paths: backend/\n", "mapą"), ("paths:\n  web: ''\n", "paths.web")):
+            with self.subTest(block=block), tempfile.TemporaryDirectory() as tmp:
+                workspace = _workspace(tmp)
+                _write(workspace / ".ai" / "project.profile.yaml", PROFILE + block)
+
+                [warning] = _report(workspace).warnings
+
+                self.assertEqual(warning.kind, "invalid-paths-config")
+                self.assertIn(needle, warning.message)
+
 
 MONOREPO_OVERLAY = """\
 # Overlay
-
-## Ścieżki
-
-- backend: `backend/`
-- frontend: `frontend/`
-- web: `frontend/web/`
-- mobile: `frontend/mobile/`
-- Taskfile: `Taskfile.yml` — główny punkt wejścia komend
 
 ## Backend
 
@@ -282,6 +293,15 @@ MONOREPO_OVERLAY = """\
 - API przez DRF pod prefiksem `customers/` (`customers/profile`, `customers/addresses`).
 - Web: komponenty w `ui/`, layout w `app/`, helpery w `src/lib/`.
 """
+
+
+MONOREPO_PATHS = {
+    "backend": "backend/",
+    "frontend": "frontend/",
+    "web": "frontend/web/",
+    "mobile": "frontend/mobile/",
+    "Taskfile": "Taskfile.yml",
+}
 
 
 def _monorepo(tmp: str) -> Path:
@@ -305,6 +325,7 @@ def _monorepo(tmp: str) -> Path:
     _write(workspace / "frontend/web/package.json", json.dumps({"dependencies": {"next": "15"}}))
     _write(workspace / "frontend/packages/api/package.json", "{}")
     _write(workspace / ".ai" / "project.md", MONOREPO_OVERLAY)
+    _write_paths(workspace, MONOREPO_PATHS)
     return workspace
 
 
@@ -528,7 +549,7 @@ Hooki: `.claude/hooks/gate-push.sh` i `.claude/hooks/gate-destructive.sh`.
 def _kit_with_history(tmp: str) -> Path:
     """Kit z gitem: stare wersje szablonów, potem aktualne (historia jak w `bugbot_md`)."""
     kit = Path(tmp) / "kit"
-    bugbot = _write(kit / "templates" / "cursor" / "BUGBOT.md", OLD_BUGBOT)
+    bugbot = _write(kit / "templates" / "BUGBOT.md", OLD_BUGBOT)
     agents = _write(kit / "templates" / "AGENTS.md", OLD_AGENTS)
 
     def git(*args: str) -> None:
@@ -550,14 +571,6 @@ def _kit_with_history(tmp: str) -> Path:
     return kit
 
 
-TIERED_OVERLAY = """\
-## Ścieżki
-
-- backend: `backend/`
-- web: `frontend/web/`
-"""
-
-
 def _tiered(tmp: str) -> Path:
     """Backend + web; ``config/settings.json`` w obu Tierach, ``utils/date.ts`` tylko w web."""
     workspace = _workspace(tmp)
@@ -567,7 +580,7 @@ def _tiered(tmp: str) -> Path:
         "frontend/web/src/utils/date.ts",
     ):
         _write(workspace / rel, "")
-    _write(workspace / ".ai" / "project.md", TIERED_OVERLAY)
+    _write_paths(workspace, {"backend": "backend/", "web": "frontend/web/"})
     return workspace
 
 
@@ -766,7 +779,7 @@ class TestUncertainMigration(unittest.TestCase):
         """Kit bez gita (koło): brak propozycji — zostaje linia reloadu (`bugbot_md`)."""
         with tempfile.TemporaryDirectory() as tmp:
             kit = Path(tmp) / "kit"
-            _write(kit / "templates" / "cursor" / "BUGBOT.md", "# Bugbot\n\n<!-- project:rules -->\n<!-- /project:rules -->\n")
+            _write(kit / "templates" / "BUGBOT.md", "# Bugbot\n\n<!-- project:rules -->\n<!-- /project:rules -->\n")
             _write(kit / "templates" / "AGENTS.md", "# AGENTS.md\n")
             workspace = _workspace(tmp)
             _write(workspace / "BUGBOT.md", OLD_BUGBOT.replace("# Bugbot", "# Bugbot (nasz)"))
@@ -838,7 +851,7 @@ class TestUncertainMigration(unittest.TestCase):
             kinds = [w.kind for w in run_doctor(workspace, KIT_ROOT, clients="claude").warnings]
 
             self.assertIn("stale-path", kinds)
-            if read_template_history(KIT_ROOT, "templates/cursor/BUGBOT.md"):
+            if read_template_history(KIT_ROOT, "templates/BUGBOT.md"):
                 self.assertIn("uncertain-migration", kinds)
 
     def test_agents_over_limit_proposes_full_list(self) -> None:
@@ -857,7 +870,7 @@ class TestUncertainMigration(unittest.TestCase):
 class TestBugbotPathKeys(unittest.TestCase):
     """#266: reguła szablonu na ścieżce domyślnej, której nie ma — `missing-path-key`."""
 
-    TEMPLATE = (KIT_ROOT / "templates" / "cursor" / "BUGBOT.md").read_text(encoding="utf-8")
+    TEMPLATE = (KIT_ROOT / "templates" / "BUGBOT.md").read_text(encoding="utf-8")
 
     def test_missing_key_with_absent_default_warns_with_detected_value(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -877,7 +890,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "web" / "src" / "components" / "ui").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- backend: `apps/`\n")
+            _write_paths(workspace, {"backend": "apps/"})
             _write(workspace / "BUGBOT.md", render_bugbot(self.TEMPLATE, "backend client"))
 
             warnings = run_doctor(workspace, KIT_ROOT, clients="claude").warnings
@@ -891,8 +904,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "web" / "src" / "components" / "ui").mkdir(parents=True)
-            overlay = "## Ścieżki\n\n- web: `apps/web/`\n"
-            _write(workspace / ".ai" / "project.md", overlay)
+            _write_paths(workspace, {"web": "apps/web/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "client", paths={"web": "apps/web/"}),
@@ -909,7 +921,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "web" / "src" / "components" / "ui").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- web: `apps/web/`\n")
+            _write_paths(workspace, {"web": "apps/web/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "client", paths={"web": "apps/web/"}),
@@ -925,7 +937,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "web").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- web: `apps/web/`\n")
+            _write_paths(workspace, {"web": "apps/web/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "client", paths={"web": "apps/web/"}),
@@ -958,7 +970,7 @@ class TestBugbotPathKeys(unittest.TestCase):
             (workspace / "gen").mkdir()
             for default in ("backend", "frontend/web/src/components/ui", "frontend/mobile"):
                 (workspace / default).mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- codegen-output: `gen/`\n")
+            _write_paths(workspace, {"codegen-output": "gen/"})
             rendered = render_bugbot(
                 self.TEMPLATE, "backend client", paths={"api-generated": "gen/"}
             )
@@ -971,7 +983,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "backend").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- backend: `apps/backend/`\n")
+            _write_paths(workspace, {"backend": "apps/backend/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "backend", paths={"backend": "apps/backend/"}),
@@ -986,7 +998,7 @@ class TestBugbotPathKeys(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
             (workspace / "apps" / "backend").mkdir(parents=True)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- backend: `apps/backend/`\n")
+            _write_paths(workspace, {"backend": "apps/backend/"})
             _write(
                 workspace / "BUGBOT.md",
                 render_bugbot(self.TEMPLATE, "backend", paths={"backend": "apps/backend/"}),
@@ -1130,7 +1142,8 @@ class TestWorkspacePackages(unittest.TestCase):
                 json.dumps({"workspaces": ["packages/*"]}) + "\n",
             )
             _write(workspace / "packages" / "foo" / "package.json", "{}\n")
-            _write(workspace / ".ai" / "project.md", "# Overlay\n\n## Ścieżki\n\n- web: `apps/`\n")
+            _write(workspace / ".ai" / "project.md", "# Overlay\n")
+            _write_paths(workspace, {"web": "apps/"})
             _write(workspace / "apps" / "package.json", "{}\n")
 
             report = _report(workspace)
@@ -1304,7 +1317,7 @@ class TestCli(unittest.TestCase):
     def test_reload_with_warnings_points_to_mode_c_and_writes_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             workspace = _workspace(tmp)
-            _write(workspace / ".ai" / "project.md", "## Ścieżki\n\n- web: `frontend/web/`\n")
+            _write_paths(workspace, {"web": "frontend/web/"})
             state = workspace / ".ai" / ".kit-doctor.json"
 
             code, out = self._main("reload", str(workspace))
@@ -1449,6 +1462,123 @@ class TestMcpStatus(unittest.TestCase):
 
             self.assertIn("Kit status", out)
             self.assertIn("doctor: OSTRZEŻENIE BUGBOT.md:1", out)
+
+
+class TestStaleBootstrapStamp(unittest.TestCase):
+    """Stary Stamp to jedno ostrzeżenie; ręczna zmiana Kit Copy zostaje przy pliku (#822)."""
+
+    FIRST = ".claude/hooks/first.mjs"
+    SECOND = ".claude/hooks/zażółć plik.mjs"
+    AGENTS = "AGENTS.md"
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.repo = Path(tmp.name)
+        self.workspace = _workspace(tmp.name)
+        for rel in (self.FIRST, self.SECOND):
+            _write(self.workspace / rel, "// nowa wersja\n")
+        _write(self.workspace / self.AGENTS, _rules_block("stara reguła", "agents"))
+        old = kit_copies.copy_hash("// stara wersja\n".encode())
+        _write(
+            self.workspace / kit_copies.STAMP_REL,
+            json.dumps({"copies": dict.fromkeys((self.FIRST, self.SECOND, self.AGENTS), old)}),
+        )
+
+    def _commit(self) -> None:
+        # Repo o poziom wyżej niż workspace: ścieżki HEAD muszą być względem workspace.
+        for args in (
+            ("init", "-q"),
+            ("add", "."),
+            ("-c", "user.email=t@test.local", "-c", "user.name=t", "commit", "-q", "-m", "init"),
+        ):
+            self._git(*args)
+
+    def _git(self, *args: str) -> None:
+        subprocess.run(
+            ["git", "-C", str(self.repo), *args],
+            check=True,
+            capture_output=True,
+            stdin=subprocess.DEVNULL,
+        )
+
+    def _found(self, kind: str) -> list:
+        return [finding for finding in _report(self.workspace).findings if finding.kind == kind]
+
+    def test_copies_matching_head_give_single_stamp_warning(self) -> None:
+        self._commit()
+
+        stale = self._found("kit-stamp-stale")
+
+        self.assertEqual([finding.file for finding in stale], [kit_copies.STAMP_REL])
+        self.assertEqual(stale[0].severity, "warning")
+        self.assertIn("kit-ai reload", stale[0].message)
+        self.assertEqual(self._found("kit-copy-drift"), [])
+        self.assertNotIn(stale[0], _report(self.workspace).fixable)
+
+    def test_committed_edit_names_file_and_warns_about_overwrite(self) -> None:
+        """Aktualny Stamp i ręczna zmiana w commicie: nazwa pliku i ryzyko reloadu (ADR-0020)."""
+        rels = (self.FIRST, self.SECOND, self.AGENTS)
+        fresh = kit_copies.current_hashes(self.workspace, rels)
+        _write(self.workspace / kit_copies.STAMP_REL, json.dumps({"copies": fresh}))
+        self._commit()
+        self.assertEqual(self._found("kit-stamp-stale"), [])
+        _write(self.workspace / self.FIRST, "// ręczna zmiana\n")
+        self._commit()
+
+        [stale] = self._found("kit-stamp-stale")
+
+        self.assertIn(self.FIRST, stale.message)
+        self.assertNotIn(self.SECOND, stale.message)
+        self.assertIn("reload ją nadpisze", stale.message)
+        self.assertIn("git diff", stale.message)
+
+    def test_long_list_of_stale_copies_is_shortened(self) -> None:
+        rels = [f".claude/hooks/h{number}.mjs" for number in range(7)]
+        for rel in rels:
+            _write(self.workspace / rel, "// nowa wersja\n")
+        _write(
+            self.workspace / kit_copies.STAMP_REL, json.dumps({"copies": dict.fromkeys(rels, "x")})
+        )
+        self._commit()
+
+        [stale] = self._found("kit-stamp-stale")
+
+        self.assertIn(f"{rels[4]} i 2 więcej", stale.message)
+        self.assertNotIn(rels[5], stale.message)
+
+    def test_uncommitted_edit_is_reported_next_to_stale_stamp(self) -> None:
+        self._commit()
+        _write(self.workspace / self.SECOND, "// ręczna zmiana\n")
+
+        self.assertEqual([f.file for f in self._found("kit-copy-drift")], [self.SECOND])
+        self.assertEqual(len(self._found("kit-stamp-stale")), 1)
+
+    def test_staged_edit_is_reported(self) -> None:
+        self._commit()
+        _write(self.workspace / self.FIRST, "// ręczna zmiana\n")
+        self._git("add", ".")
+
+        self.assertEqual([f.file for f in self._found("kit-copy-drift")], [self.FIRST])
+
+    def test_project_block_and_crlf_edits_are_not_manual_changes(self) -> None:
+        self._commit()
+        text = _rules_block("nowa reguła", "agents").replace("\n", "\r\n")
+        (self.workspace / self.AGENTS).write_bytes(text.encode())
+
+        self.assertEqual(self._found("kit-copy-drift"), [])
+
+    def test_file_absent_from_head_is_reported(self) -> None:
+        self._commit()
+        self._git("rm", "-q", "--cached", "--", f"workspace/{self.FIRST}")
+        self._git("-c", "user.email=t@test.local", "-c", "user.name=t", "commit", "-q", "-m", "rm")
+
+        self.assertEqual([f.file for f in self._found("kit-copy-drift")], [self.FIRST])
+
+    def test_without_git_every_changed_copy_is_reported(self) -> None:
+        with mock.patch.object(kit_copies.subprocess, "run", side_effect=OSError):
+            self.assertEqual(len(self._found("kit-copy-drift")), 3)
+            self.assertEqual(self._found("kit-stamp-stale"), [])
 
 
 if __name__ == "__main__":

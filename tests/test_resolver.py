@@ -539,7 +539,7 @@ class TestProjectBrief(unittest.TestCase):
         )
         try:
             resolved = resolve_workspace_profile(
-                workspace, kit_root=KIT_ROOT, client="cursor"
+                workspace, kit_root=KIT_ROOT, client="codex"
             )
         finally:
             tmp.cleanup()

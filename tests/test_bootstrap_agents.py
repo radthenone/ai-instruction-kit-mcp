@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import subprocess
 import sys
 import tempfile
 import unittest
@@ -82,12 +83,8 @@ class TestDesignLinkAgent(_BootstrapTestCase, unittest.TestCase):
 
     AGENT = "design-link"
     CLIENT_PATH_TEMPLATES = {
-        "cursor": ".cursor/agents/{}.md",
         "claude": ".claude/agents/{}.md",
         "codex": ".codex/skills/{}/SKILL.md",
-        "vscode": ".github/prompts/{}.prompt.md",
-        "kiro": ".kiro/agents/{}.md",
-        "kilo": ".kilocode/workflows/{}.md",
         "antigravity": ".agents/skills/{}/SKILL.md",
         "opencode": ".opencode/commands/kit-ai/{}.md",
     }
@@ -179,6 +176,10 @@ class TestModelTiers(_BootstrapTestCase, unittest.TestCase):
             )
             self.assertNotIn("model:", read(".claude/skills/kit-ai/skills/git-start/SKILL.md").split("---")[1])
             self.assertNotIn("model:", read(".claude/agents/issue-run.md").split("---")[1])
+            for name in ("issue-stats", "pr-stats"):
+                skill = read(f".claude/skills/kit-ai/skills/{name}/SKILL.md").split("---")[1]
+                self.assertIn("\ncontext: fork\n", skill)
+                self.assertIn("\nmodel: claude-haiku-5-5\neffort: low\n", skill)
 
     def test_models_key_stops_bootstrap_with_migration_hint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -228,7 +229,6 @@ class TestHeadlessAgent(_BootstrapTestCase, unittest.TestCase):
         "claude": (".claude/agents/headless.md", ".claude/skills/kit-ai/skills/headless/SKILL.md"),
         "opencode": (".opencode/commands/kit-ai/headless.md",),
         "codex": (".codex/skills/headless/SKILL.md",),
-        "cursor": (".cursor/agents/headless.md",),
     }
 
     def _install(self, workspace: Path, clients: str) -> None:
@@ -238,7 +238,7 @@ class TestHeadlessAgent(_BootstrapTestCase, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
             workspace.mkdir()
-            self._install(workspace, "claude,opencode,codex,cursor")
+            self._install(workspace, "claude,opencode,codex")
             sys.path.insert(0, str(KIT_ROOT / "scripts"))
             from command_prefix import read_values, resolve
             sigil, namespace, name_prefix = read_values(KIT_ROOT / "manifest.yaml", "shared")
@@ -263,7 +263,7 @@ class TestHeadlessAgent(_BootstrapTestCase, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
             workspace.mkdir()
-            self._install(workspace, "claude,codex,cursor")
+            self._install(workspace, "claude,codex")
             self.assertFalse((workspace / ".ai/headless.mjs").exists())
             self.assertFalse((workspace / ".claude/agents/headless.md").exists())
             self.assertFalse((workspace / ".codex/skills/headless").exists())
@@ -312,6 +312,49 @@ class TestHeadlessAgent(_BootstrapTestCase, unittest.TestCase):
             self._install(workspace, "claude,opencode")
             run_bootstrap(target=workspace, kit_root=KIT_ROOT, remove=True)
             self.assertFalse((workspace / ".ai/headless.mjs").exists())
+
+
+class TestRenderedFrontmatter(_BootstrapTestCase, unittest.TestCase):
+    """Frontmatter wygenerowanych agentów i skilli parsuje się u każdego klienta (#696)."""
+
+    ROOTS = (".claude", ".codex/skills", ".agents/skills", ".opencode")
+
+    def test_every_client_gets_valid_yaml_without_readonly_in_skills(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            (workspace / ".ai").mkdir(parents=True)
+            (workspace / ".ai" / "project.profile.yaml").write_text(
+                "name: t\nbackend: fastapi\nweb: react\nmobile: none\n", encoding="utf-8"
+            )
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex,antigravity,opencode")
+            for root in self.ROOTS:
+                files = [
+                    path
+                    for path in (workspace / root).rglob("*.md")
+                    if path.read_text(encoding="utf-8").startswith("---\n")
+                ]
+                self.assertTrue(files, root)
+                for path in files:
+                    with self.subTest(file=path.relative_to(workspace).as_posix()):
+                        block = path.read_text(encoding="utf-8").split("---\n", 2)[1]
+                        data = yaml.safe_load(block)
+                        if root in (".codex/skills", ".agents/skills"):
+                            self.assertNotIn("readonly", data)
+
+    def test_skill_installer_reads_client_subdirectory(self) -> None:
+        for target in ("codex", "antigravity"):
+            with self.subTest(target=target), tempfile.TemporaryDirectory() as tmp:
+                src, dest = Path(tmp) / "src", Path(tmp) / "skills"
+                (src / target).mkdir(parents=True)
+                (src / target / "only-here.md").write_text(
+                    "---\nname: only-here\ndescription: a: b # c\nreadonly: true\n---\nbody\n", encoding="utf-8"
+                )
+                subprocess.run(
+                    [sys.executable, str(KIT_ROOT / "scripts" / "install_agent_skills.py"), str(src), str(dest), target],
+                    check=True,
+                )
+                block = (dest / "only-here" / "SKILL.md").read_text(encoding="utf-8").split("---\n", 2)[1]
+                self.assertEqual(yaml.safe_load(block), {"name": "only-here", "description": "a: b # c"})
 
 
 if __name__ == "__main__":

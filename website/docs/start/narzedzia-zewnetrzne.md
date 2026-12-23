@@ -20,7 +20,7 @@ Nie mieszaj warstw: kit jest prawdą o stacku i nazwach branchy, Matt o procesie
 ## Skille Matta Pococka (`/grill-me`, `/tdd`)
 
 - **Claude Code**: `/plugin install mattpocock-skills`.
-- **Codex, OpenCode, VS Code**: `npx skills@latest add mattpocock/skills -a <id>`.
+- **Codex, OpenCode**: `npx skills@latest add mattpocock/skills -a <id>`.
 - **Antigravity per projekt**: `npx skills@latest add mattpocock/skills -a antigravity -s '*' -y`.
 
 `/diagnosing-bugs` z tej samej paczki prowadzi pętlę diagnozy trudnego błędu albo spadku wydajności. Używasz go, gdy przyczyna nie jest znana, zanim powstanie karta poprawki.
@@ -71,7 +71,7 @@ Najprościej: `npx ctx7 setup --claude` (albo `--opencode`). Ręcznie to zdalny 
 
 ```bash title="Git Bash · bash"
 npm i -g @colbymchenry/codegraph
-codegraph install --target claude,codex,opencode,copilot-vscode,antigravity --location global
+codegraph install --target claude,codex,opencode,antigravity --location global
 codegraph init -i        # w każdym repo: buduje indeks .codegraph/
 ```
 
@@ -79,7 +79,7 @@ W `--target` zostaw tylko swoich klientów.
 
 ## GitHub MCP (issues i PR z agenta)
 
-Serwer zdalny `https://api.githubcopilot.com/mcp/`. Poza VS Code potrzebny jest PAT w zmiennej środowiskowej, nigdy w pliku w repo:
+Serwer zdalny `https://api.githubcopilot.com/mcp/`. Potrzebny jest PAT w zmiennej środowiskowej, nigdy w pliku w repo:
 
 ```bash title="Git Bash · bash"
 export GITHUB_PAT_TOKEN=…        # PowerShell: $env:GITHUB_PAT_TOKEN = "…"
@@ -89,7 +89,7 @@ Klient musi wystartować z już ustawioną zmienną.
 
 ## `.agents/skills/`
 
-Skille z `npx skills` dla Codexa, OpenCode, Copilota i Antigravity trafiają do `.agents/skills/`. Kit ignoruje ten katalog w `.gitignore`, więc na nowej maszynie instalację powtarzasz.
+Skille z `npx skills` dla Codexa, OpenCode i Antigravity trafiają do `.agents/skills/`. Kit ignoruje ten katalog w `.gitignore`, więc na nowej maszynie instalację powtarzasz.
 
 !!! warning "Antigravity CLI"
     `agy` czyta globalnie tylko `~/.gemini/config/skills/`, a `npx skills -g` kładzie skille w `~/.agents/skills/`. Po aktualizacji skopiuj skille ponownie.
@@ -104,7 +104,6 @@ Rtk przepisuje komendy na `rtk …` i oszczędza tokeny. Brak rtk niczego nie ps
 
 - Instalacja: `winget install rtk-ai.rtk` (Windows) albo skrypt z GitHuba (Linux, macOS).
 - Hook na klienta: `rtk init -g --auto-patch` (Claude Code), `rtk init -g --codex` (Codex), `rtk init -g --opencode` (OpenCode), `rtk init -g --agent antigravity` (Antigravity).
-- Copilot dostaje hook z kita (`.github/hooks/rtk-rewrite.json`). Nie uruchamiaj `rtk init --copilot`, bo nadpisze `.github/copilot-instructions.md`.
 
 !!! warning "Kolizja nazw"
     Jeśli `rtk --version` działa, a `rtk gain` nie, masz inne narzędzie o tej nazwie (`reachingforthejack/rtk`), a nie Rust Token Killer.

@@ -7,16 +7,23 @@
 ```text
 /kit-ai:wave-run #150 #151 #152          # plan fal do potwierdzenia: [t] start / [a] anuluj
 /kit-ai:wave-run #150 #151 --auto        # bez pytania
+/kit-ai:wave-run #150 #151 #152 równolegle: 3   # do 3 sesji naraz (domyślnie 2)
+/kit-ai:wave-run #150 #151 --agy         # S/M najpierw na Antigravity, zapas: Claude
 /kit-ai:wave-run #150 review: target claude.heavy
+/kit-ai:wave-run #150 #151 #151 implementacja: target claude:claude-opus-5-6@medium   # tylko #151
 ```
+
+Nadpisania targetów (globalne i per ticket `#N`, jawny model) działają jak w [`issue-run`](issue-run.md).
 
 ## Przebieg
 
-1. **Plan:** `kit-ai issue waves #… --format json` dzieli issue na fale (niezależne w jednej fali, zależne w kolejnych), `kit-ai run start #… --ctx wave` liczy rozmiary i modele.
-2. **Fala:** jedna sesja `issue-run-ticket` na ticket, wszystkie naraz (`delegate_task`, `isolation: worktree`).
-3. **Review** wg rozmiaru (S bez review, M `standard`, L `heavy`); do sesji wracają tylko potwierdzone High/Medium.
+1. **Plan:** `kit-ai run plan #… --parallel` dzieli issue na fale tym samym kodem co `kit-ai issue waves` (niezależne w jednej fali, zależne w kolejnych; issue bez ścieżek w `## Zakres` zawsze osobno) i liczy rozmiary oraz modele. Po potwierdzeniu `kit-ai run start #… --parallel --ctx wave` zapisuje stan.
+2. **Fala:** jedna sesja `issue-run-ticket` na ticket, najwyżej `k` naraz (`delegate_task`, `isolation: worktree`).
+3. **Review** wg rozmiaru: agenci z `reviews` planu, każdy na swojej klasie z `agents:`; do sesji wracają tylko potwierdzone High/Medium.
 4. **Kolejka merge:** jeden PR naraz, w kolejności fal; przed każdym merge re-sync z bazą, potem bramki i merge jak w `issue-run`.
 5. **Następna fala** startuje po opróżnieniu kolejki poprzedniej. Na końcu `kit-ai run report`.
+
+Plan, kolejkę i stan liczy ten sam kod co w [`issue-run --parallel`](issue-run.md#fale-rownolegle): kolejny krok podaje `kit-ai run next`.
 
 `wave-run` działa tylko w T3 Code. Poza T3 użyj [`issue-run`](issue-run.md), który robi tickety po kolei.
 
@@ -25,6 +32,6 @@
 | | `wave-run` | `issue-run` |
 | --- | --- | --- |
 | Kiedy | za dnia, jesteś w wątku | w nocy albo w dzień, bez Ciebie |
-| Tickety | równolegle, falami | po kolei |
+| Tickety | równolegle, falami | po kolei, z `--parallel` falami |
 | Niejasność | pytanie w wątku | `needs-human` i następny ticket |
 | Klient | tylko T3 Code | dowolny (T3 z kartą transportu) |

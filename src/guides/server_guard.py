@@ -116,7 +116,7 @@ DEFAULTS: tuple[dict[str, str], ...] = (
     # Goły `yarn` (także z flagami instalacji: `--frozen-lockfile`, `--cwd app`) instaluje; flagi
     # informacyjne (`--version`, `--help`, `-v`, `-h`) zostają.
     {"id": "yarn-bare", "kind": "deny",
-     "pattern": r"^\s*yarn(?=(?:\s+(?:--cwd(?:=|\s+)\S+|-\S+))*\s*$)(?!.*\s(?:-v|--version|-h|--help)(?=\s|$))",
+     "pattern": r"^\s*yarn(?=(?:\s+(?:--cwd(?:=|\s+)\S+|-(?!-cwd(?:=|\s+)\S)\S+))*\s*$)(?!.*\s(?:-v|--version|-h|--help)(?=\s|$))",
      "reason": "goły `yarn` instaluje zależności — instalacja tylko na PC albo w CI"},
     # CLI, które same instalują paczki (init/add) — poza skryptami projektu.
     {"id": "shadcn", "kind": "deny", "pattern": r"^\s*shadcn(?:@\S+)?\s+(?:init|add)(?=\s|$)",
@@ -197,7 +197,7 @@ _PREFIXES = (
     re.compile(r"^\s*(?:\S*/)?sudo\b\s*(?:(?:-[ugpCDhrtU]\s+\S+|-\S+)\s+)*"),
     re.compile(r"^\s*(?:\S*/)?env(?:\s+(?:-[uC]\s+\S+|-\S+))*\s+"),
     re.compile(r"^\s*(?:\S*/)?(?:nice|ionice|nohup|time|command|exec|xargs|eval)\b\s*(?:-\S+(?:\s+\d+)?\s+)*"),
-    re.compile(r"^\s*(?:\S*/)?timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+[\d.]+[smhd]?\s+"),
+    re.compile(r"^\s*(?:\S*/)?timeout(?:\s+(?:-[sk]\s+\S+|-(?:[^sk\s]\S*|[sk]\S+)))*\s+[\d.]+[smhd]?\s+"),
     re.compile(r"^\s*[\"']+"),
     re.compile(r"^(\s*)(?:[^\s/'\"]*/)+(?=\S)"),
 )
@@ -221,7 +221,7 @@ _NPX_ARG = frozenset(("-p", "--package"))
 # Launchery i `rtk` nie dostają skrótu „--help przed podkomendą”: ich pierwszy argument to narzędzie.
 _HELP_EXEMPT = frozenset(("npx", "bunx", "uvx", "pnpx", "rtk"))
 _PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
-# `rtk` to globalna wtyczka przepisująca komendę (opencode/Claude/Codex/Cursor):
+# `rtk` to globalna wtyczka przepisująca komendę (opencode/Claude/Codex):
 # `bun install` → `rtk bun install`, `next build` → `rtk next`. Traktujemy go jak
 # launcher, bo przepisana komenda nie zawiera już słów, na których stoją reguły.
 _RTK_LAUNCHER = frozenset(("proxy", "err", "test", "summary", "run"))

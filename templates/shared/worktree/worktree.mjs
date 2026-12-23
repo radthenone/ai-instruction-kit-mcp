@@ -8,6 +8,7 @@
  *   sync [<ścieżka>]
  *   remove <ścieżka> [--force]
  *   prune [--base <ref>]
+ *   index [<ścieżka>]
  *
  * Format wyjścia: linie `[worktree] key: value`.
  * Kody wyjścia: 0 = OK, 1 = błąd setup: (worktree zostaje), 2 = błędne wywołanie.
@@ -20,11 +21,7 @@ import process from "node:process";
 
 const DEFAULT_MACHINE_FILES = [
   ".mcp.json",
-  ".cursor/mcp.json",
-  ".vscode/mcp.json",
   ".codex/config.toml",
-  ".kiro/settings/mcp.json",
-  ".kilocode/mcp.json",
   ".agents/mcp_config.json",
   "opencode.json",
   ".ai/.kit-bootstrap.json",
@@ -47,10 +44,7 @@ const LOCKFILES = [
 ];
 
 const GUARD_LOCATIONS = [
-  ".cursor/hooks/server-guard.mjs",
   ".claude/hooks/server-guard.mjs",
-  ".vscode/.github/hooks/server-guard.mjs",
-  ".github/hooks/server-guard.mjs",
   ".agents/hooks/server-guard.mjs",
   ".codex/hooks/server-guard.mjs",
 ];
@@ -305,6 +299,16 @@ function performLink(mainRoot, wtPath, linkList, warnings) {
       continue;
     }
     if (!fs.existsSync(src)) continue;
+    // Śledzone pliki daje checkout; link do nich kasowałby je w głównym checkoucie przy `git worktree remove` na Windows (#813).
+    // Błąd gita (null) też pomija link: lepiej bez linku niż z utratą plików.
+    const spec = `:(literal,icase)${path.relative(mainRoot, src).split(path.sep).join("/")}`;
+    if (gitTry(["ls-files", "--", spec], mainRoot) !== "") {
+      warnings.push(`pominięto link do plików śledzonych przez git (usuń wpis z worktree.link): ${item}`);
+      if (lexists(dest) && fs.lstatSync(dest).isSymbolicLink()) {
+        warnings.push(`UWAGA: ${item} to dowiązanie do głównego checkoutu; usuwaj ten worktree przez node .ai/worktree.mjs remove`);
+      }
+      continue;
+    }
     if (lexists(dest)) {
       if (!fs.existsSync(dest)) warnings.push(`zerwany symlink w worktree, pomijam: ${item}`);
       continue;
@@ -316,27 +320,45 @@ function performLink(mainRoot, wtPath, linkList, warnings) {
     fs.mkdirSync(path.dirname(dest), { recursive: true });
     const stat = fs.statSync(src);
     if (isWin) {
+      // Git na Windows kasuje pliki przez junction, a worktree usuwa też obce narzędzie, np. T3 Code (#817).
       if (stat.isDirectory()) {
-        fs.symlinkSync(src, dest, "junction");
-        linked.push(item);
-      } else {
-        fs.copyFileSync(src, dest);
-        warnings.push(`link pliku na Windows skopiowany zamiast symlinka: ${item}`);
-        linked.push(item);
+        warnings.push(`pominięto link do katalogu na Windows (instalację zależności dodaj do worktree.setup): ${item}`);
+        continue;
       }
+      fs.copyFileSync(src, dest);
+      warnings.push(`link pliku na Windows skopiowany zamiast symlinka: ${item}`);
+      linked.push(item);
     } else {
       fs.symlinkSync(src, dest);
       linked.push(item);
     }
   }
 
-  if (linkList && linkList.some((it) => it.includes("node_modules"))) {
+  if (linked.some((it) => it.includes("node_modules"))) {
     warnings.push("link do node_modules: pakiety workspace (bun/pnpm/yarn) wskazują główne drzewo");
     warnings.push(
       "Zależności z link i overlay są wspólne z głównym checkoutem, więc traktuj je jako tylko do odczytu (postinstall, ensurepip i cache zmieniają środowisko główne)"
     );
   }
   return linked;
+}
+
+// Git na Windows kasuje pliki przez junction, więc dowiązania poza worktree zdejmujemy przed usunięciem (#813).
+function unlinkOutside(wtPath, dir = wtPath) {
+  if (process.platform !== "win32") return false;
+  let removed = false;
+  for (const entry of fs.readdirSync(dir, { withFileTypes: true })) {
+    const p = path.join(dir, entry.name);
+    if (entry.isSymbolicLink()) {
+      if (!isInside(real(wtPath), real(p))) {
+        fs.unlinkSync(p);
+        removed = true;
+      }
+    } else if (entry.isDirectory()) {
+      removed = unlinkOutside(wtPath, p) || removed;
+    }
+  }
+  return removed;
 }
 
 function performSetup(wtPath, mainRoot, setupCommands) {
@@ -407,6 +429,10 @@ function setupVenvOverlay(mainRoot, wtPath, venvMode, warnings) {
   if (!mainSp || !wtSp) return "overlay";
 
   const rewrittenPaths = [];
+  // Python nie czyta .pth z katalogu dodanego przez .pth, więc ich względne ścieżki i proste importy
+  // (np. pywin32: `win32`, `import pywin32_bootstrap`) przenosimy do pliku overlay (#817).
+  const nestedDirs = [];
+  const nestedImports = [];
   const pthFiles = fs.readdirSync(mainSp).filter((f) => f.endsWith(".pth"));
   for (const pth of pthFiles) {
     const fullPth = path.join(mainSp, pth);
@@ -419,7 +445,15 @@ function setupVenvOverlay(mainRoot, wtPath, venvMode, warnings) {
     for (const l of lines) {
       const trimmed = l.trim();
       if (!trimmed || trimmed.startsWith("#")) continue;
-      if (!path.isAbsolute(trimmed)) continue;
+      if (/^import [A-Za-z_][\w.]*$/.test(trimmed)) {
+        nestedImports.push(trimmed);
+        continue;
+      }
+      if (!path.isAbsolute(trimmed)) {
+        const nested = path.join(mainSp, trimmed);
+        if (!trimmed.startsWith("import ") && fs.existsSync(nested)) nestedDirs.push(nested);
+        continue;
+      }
       const rel = relInside(mainRoot, trimmed);
       if (rel !== null) {
         rewrittenPaths.push(path.join(wtPath, rel));
@@ -427,7 +461,7 @@ function setupVenvOverlay(mainRoot, wtPath, venvMode, warnings) {
     }
   }
 
-  const pthContent = [...rewrittenPaths, mainSp].join("\n") + "\n";
+  const pthContent = [...rewrittenPaths, mainSp, ...nestedDirs, ...nestedImports].join("\n") + "\n";
   fs.writeFileSync(path.join(wtSp, "_kit_worktree.pth"), pthContent, "utf8");
 
   warnings.push("Overlay nie ma console scripts w bin/, więc testy uruchamia się przez python -m …");
@@ -451,6 +485,50 @@ function checkLockfileDrift(mainRoot, wtPath, warnings) {
       }
     }
   }
+}
+
+function onPath(name) {
+  const exts = process.platform === "win32" ? (process.env.PATHEXT || ".EXE;.CMD;.BAT").split(";") : [""];
+  return (process.env.PATH || "")
+    .split(path.delimiter)
+    .some((dir) => dir && exts.some((ext) => fs.existsSync(path.join(dir, name + ext))));
+}
+
+// Indeks codegraph (#784): brak `.codegraph/` → init, jest → sync. Błąd nie przerywa komendy;
+// KIT_WORKTREE_CODEGRAPH=0 wyłącza krok. Zwraca opis wyniku do linii `[worktree] codegraph:`.
+function indexCodegraph(wtPath) {
+  if (process.env.KIT_WORKTREE_CODEGRAPH === "0") return "pominięty — KIT_WORKTREE_CODEGRAPH=0";
+  if (!onPath("codegraph")) return "pominięty — brak codegraph w PATH";
+  // `.codegraph/.gitignore` od codegraph odsłania sam siebie (`!.gitignore`): bez wpisu w ignore
+  // drzewo pokazuje `?? .codegraph/`, więc dopisujemy go do wspólnego info/exclude (nie do commitu).
+  if (gitTry(["check-ignore", "-q", ".codegraph/"], wtPath) === null) {
+    try {
+      const exclude = path.resolve(wtPath, git(["rev-parse", "--git-path", "info/exclude"], wtPath));
+      fs.mkdirSync(path.dirname(exclude), { recursive: true });
+      const prev = fs.existsSync(exclude) ? fs.readFileSync(exclude, "utf8") : "";
+      fs.appendFileSync(exclude, (prev && !prev.endsWith("\n") ? "\n" : "") + ".codegraph/\n", "utf8");
+    } catch (e) {
+      // Bez wpisu indeks brudziłby drzewo (remove/prune odmówią), więc bez indeksu.
+      return `błąd info/exclude — ${e.message.split("\n")[0]}`;
+    }
+  }
+  const mode = fs.existsSync(path.join(wtPath, ".codegraph")) ? "sync" : "init";
+  const started = Date.now();
+  // Stała komenda w cwd worktree (bez ścieżki w argumentach); powłoka, bo na Windows to shim `.cmd`.
+  // shortcut: timeout zabija powłokę, na Windows codegraph może działać dalej; do poprawy, gdy init zacznie wisieć.
+  const res = spawnSync(mode === "init" ? "codegraph init -y ." : "codegraph sync .", {
+    shell: true,
+    cwd: wtPath,
+    encoding: "utf8",
+    stdio: ["ignore", "pipe", "pipe"],
+    timeout: 600_000,
+  });
+  if (res.error || res.status !== 0) {
+    const why = res.error ? res.error.code || res.error.message : `kod ${res.status}`;
+    const last = `${res.stderr || ""}${res.stdout || ""}`.trim().split(/\r?\n/).pop() || "";
+    return `błąd ${mode} (${why})${last ? ` — ${last}` : ""}`;
+  }
+  return `${mode} (${((Date.now() - started) / 1000).toFixed(1)}s)`;
 }
 
 function cmdAdd(args) {
@@ -545,6 +623,7 @@ function cmdAdd(args) {
   console.log(`[worktree] venv: ${venvType}`);
 
   checkLockfileDrift(mainRoot, targetPath, warnings);
+  console.log(`[worktree] codegraph: ${indexCodegraph(targetPath)}`);
 
   for (const w of warnings) {
     console.log(`[worktree] ${w}`);
@@ -587,6 +666,7 @@ function cmdSync(args) {
   console.log(`[worktree] venv: ${venvType}`);
 
   checkLockfileDrift(mainRoot, targetPath, warnings);
+  console.log(`[worktree] codegraph: ${indexCodegraph(targetPath)}`);
 
   for (const w of warnings) {
     console.log(`[worktree] ${w}`);
@@ -625,9 +705,19 @@ function cmdRemove(args) {
   }
 
   // Dopiero po sprawdzeniu, że to worktree; git worktree remove usuwa też overlay .venv.
-  git(["worktree", "remove", ...(force ? ["--force"] : []), targetPath], mainRoot);
+  // Zdjęcie dowiązania na śledzonej ścieżce brudzi drzewo sprawdzone wyżej jako czyste, stąd --force.
+  const unlinked = unlinkOutside(targetPath);
+  git(["worktree", "remove", ...(force || (unlinked && status === "") ? ["--force"] : []), targetPath], mainRoot);
   gitTry(["worktree", "prune"], mainRoot);
   console.log(`[worktree] removed: ${targetPath}`);
+  process.exit(0);
+}
+
+// Sam indeks codegraph, np. w worktree z T3, które nie przechodzi przez add/sync (#784).
+function cmdIndex(args) {
+  const targetPath = path.resolve(process.cwd(), args[0] || ".");
+  console.log(`[worktree] path: ${targetPath}`);
+  console.log(`[worktree] codegraph: ${indexCodegraph(targetPath)}`);
   process.exit(0);
 }
 
@@ -668,7 +758,8 @@ function cmdPrune(args) {
       console.log(`[worktree] skipped: ${wt.path} — branch bez własnych commitów`);
       continue;
     }
-    if (gitTry(["worktree", "remove", wt.path], mainRoot) !== null) {
+    const unlinked = unlinkOutside(wt.path);
+    if (gitTry(["worktree", "remove", ...(unlinked && dirty === "" ? ["--force"] : []), wt.path], mainRoot) !== null) {
       console.log(`[worktree] removed: ${wt.path}`);
     } else {
       console.log(`[worktree] skipped: ${wt.path} — git worktree remove odmówił`);
@@ -692,7 +783,10 @@ switch (cmd) {
   case "prune":
     cmdPrune(rest);
     break;
+  case "index":
+    cmdIndex(rest);
+    break;
   default:
-    console.error("Nieznana komenda. Dozwolone: add, sync, remove, prune");
+    console.error("Nieznana komenda. Dozwolone: add, sync, remove, prune, index");
     process.exit(2);
 }

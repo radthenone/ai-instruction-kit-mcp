@@ -158,7 +158,7 @@ class TestKitBrief(unittest.TestCase):
         self.assertIn("| `codex` | `$kit-ai:<komenda>` | w T3: `/skill:kit-ai:<komenda>` |", brief)
         self.assertIn("| `antigravity` | `/kit-ai:<komenda>` | w T3: `/skill:kit-ai:<komenda>` |", brief)
         self.assertIn("| `opencode` | `/kit-ai/<komenda>` |", brief)
-        self.assertIn("| `vscode` | `/<komenda>` | odłożony (#522) |", brief)
+        self.assertNotIn("| `vscode` |", brief)
         self.assertNotIn("| `cursor` |", brief)
         self.assertNotIn("| `kiro` |", brief)
         self.assertNotIn("| `kilo` |", brief)
@@ -199,7 +199,7 @@ class TestKitBrief(unittest.TestCase):
         agents_template = (KIT_ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
         self.assertIsNone(bare_re.search(agents_template), "Gołe /<nazwa kita> w templates/AGENTS.md")
 
-        bugbot_template = (KIT_ROOT / "templates" / "cursor" / "BUGBOT.md").read_text(encoding="utf-8")
+        bugbot_template = (KIT_ROOT / "templates" / "BUGBOT.md").read_text(encoding="utf-8")
         rendered_bugbot = render_bugbot(bugbot_template, "backend client")
         self.assertIsNone(bare_re.search(rendered_bugbot), "Gołe /<nazwa kita> w wyrenderowanym BUGBOT.md")
 

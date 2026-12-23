@@ -188,6 +188,8 @@ integracyjnego.
   a `kit-ai night-ctx` składa z niego nagłówek CTX nocy ze znacznikiem generatora.
   Watchdog `/night-run` odrzuca nagłówek bez znacznika albo z `host=` różnym od
   bieżącego `kit-ai host` — nikt już nie wnioskuje Host z treści bundle'a.
+  (Kontrola znacznika przez watchdog: zastąpiona przez
+  [ADR-0022](0022-issue-run-keeps-plan-and-state-in-code.md); watchdog czyta `state.json` i stan wątku.)
 - Hooki nie wołają `kit-ai host`: używają współdzielonego modułu JS (ADR-0011),
   a parytet z `detect_host_profile()` pilnuje test na tabeli `GUARD_*`. Wyłącznik
   `config.guard` nie jest częścią detekcji hosta (ADR-0011).

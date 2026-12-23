@@ -132,6 +132,10 @@ test:backend-fast:
     - uv run --no-sync pytest --no-cov {{.XDIST}} {{.CLI_ARGS}}
 ```
 
+Wyjście `test-fast` czyta agent, więc ma być krótkie, ale z nazwą testu i błędem: pytest z
+`-q --tb=short --no-header`, unittest z `-b`. Nie owijaj ich w `rtk test` ani `rtk pytest`: gubią
+nazwy padłych testów i błędy fixture.
+
 Windows: komendy testów w bash (Git Bash), nie w pwsh/cmd; `pytest-xdist` działa tam bez zmian.
 
 ## Antywzorce

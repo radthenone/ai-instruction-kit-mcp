@@ -14,5 +14,6 @@ A Kit Copy changes only in the Kit; a hand edit in the Workspace is lost at the 
 - An unknown state allows, in line with ADR-0006: a deny without evidence would block every repo without the Kit.
 - A pure reload passes the Guard, so keeping it out of a ticket's PR is the commit Command's job: it leaves changed Kit Copies unstaged, lists them and proposes a separate `chore: sync kit files` PR.
 - The Guard reads the index (`git diff --cached`) and, for `git commit -a` or `git commit <paths>`, the tracked files in the working tree too.
+- `doctor` also compares a differing Kit Copy with `HEAD` (#822); the Guard does not. A file that differs from `HEAD` gets its own warning. Files that match `HEAD` share one stale-Stamp warning that names up to five of them, because `doctor` cannot tell a reload committed from another worktree from a committed hand edit; it therefore says that a reload overwrites a hand edit.
 - No "do not edit" header goes into Kit Copies (JSON and skill frontmatter take no comments): the Guard's deny message and `doctor` carry that information. Review Commands keep reading the whole `BUGBOT.md`: once hand edits are denied, its text outside Project Blocks is the Kit's.
 - Machine-specific files (`.codex/config.toml`, `opencode.json`) are gitignored, so they never reach a commit and the Guard ignores them.

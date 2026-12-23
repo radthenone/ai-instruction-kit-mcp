@@ -2,7 +2,7 @@
 
 ## Zakres
 
-Zmiany w `<backend>/**` (klucz `backend:` w `## Ścieżki` w `.ai/project.md`). Układ:
+Zmiany w `<backend>/**` (klucz `paths.backend` w Profilu). Układ:
 `stack:flask:structure`. Wersje bibliotek — lockfile; wątpliwość co do API = Context7,
 nie pamięć (Flask-SQLAlchemy 3 i SQLAlchemy 2 zmieniły sporo względem starszych tutoriali).
 

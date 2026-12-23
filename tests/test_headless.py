@@ -2424,6 +2424,34 @@ clients: claude,opencode
         (self.root / ".ai/project.profile.yaml").unlink()
         self.assertIsNone(node_export('h.profileModel("claude", "light")', self.root))
 
+    def test_model_as_first_field_of_list_entry_is_read(self) -> None:
+        # #737: pierwszym polem wpisu listy może być `model:`, nie tylko `providerInstanceId:`.
+        self._write_profile(
+            "targets:\n  claude:\n    light:\n      - model: haiku\n        providerInstanceId: claudeAgent\n"
+        )
+        self.assertEqual(node_export('h.profileModel("claude", "light")', self.root), "haiku")
+
+    def test_provider_as_first_field_of_list_entry_is_read(self) -> None:
+        self._write_profile(
+            "targets:\n  claude:\n    light:\n      - providerInstanceId: claudeAgent\n        model: haiku\n"
+        )
+        self.assertEqual(node_export('h.profileModel("claude", "light")', self.root), "haiku")
+
+    def test_fallback_entry_model_is_not_read_when_first_entry_has_none(self) -> None:
+        # #781: pierwszy wpis bez `model` to model sesji, jak `_first_entries` w model_tiers.py.
+        self._write_profile(
+            "targets:\n  claude:\n    light:\n      - providerInstanceId: claudeAgent\n      - model: sonnet\n"
+        )
+        self.assertIsNone(node_export('h.profileModel("claude", "light")', self.root))
+
+    def test_first_entry_model_wins_over_fallback(self) -> None:
+        self._write_profile(
+            "targets:\n  claude:\n    light:\n"
+            "      - providerInstanceId: claudeAgent\n        model: haiku\n"
+            "      - providerInstanceId: claudeAgent\n        model: sonnet\n"
+        )
+        self.assertEqual(node_export('h.profileModel("claude", "light")', self.root), "haiku")
+
 
 # Szkielet sprawdzenia postępu: `read` zwraca kolejne migawki (pierwsza przy starcie, potem po jednej
 # na kontrolę), `now` to wstrzyknięty zegar w ms. Wynik: czy kontrola widziała postęp i czasy zacięć.

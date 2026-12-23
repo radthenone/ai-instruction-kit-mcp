@@ -2,7 +2,7 @@
 
 ## Zakres
 
-Zmiany w `<mobile>/**` (klucz `mobile:` w `## Ścieżki` w `.ai/project.md`). Układ:
+Zmiany w `<mobile>/**` (klucz `paths.mobile` w Profilu). Układ:
 `stack:react-native:structure`. API React Native i bibliotek natywnych zmienia się między
 wydaniami — wersje z lockfile, konkrety z Context7.
 

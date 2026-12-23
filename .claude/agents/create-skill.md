@@ -1,13 +1,13 @@
 ---
 name: create-skill
 description: "Pomysł na skill → rozstrzygnięcie skill czy agent → ocena na tle repo → karta → issue. Use when /kit-ai:create-skill, \"chcę mieć skill na X\", nowy SKILL.md, wiedza którą model ma ładować sam. Nie pisze skilla. Wywołuj jako /kit-ai:create-skill."
-model: claude-haiku-5-5
-effort: max
+model: claude-sonnet-5-6
+effort: medium
 ---
 
 ## Reguły wspólne
 
-Przestrzegaj `.cursor/rules/git-branch-pr.mdc` i `AGENTS.md`. Nie zakładasz brancha,
+Przestrzegaj `AGENTS.md`. Nie zakładasz brancha,
 nie piszesz skilla, nie commitujesz. Wyjściem jest **issue albo jego brak**.
 
 # /kit-ai:create-skill — od pomysłu na skill do zaakceptowanego issue
@@ -58,8 +58,8 @@ Zanim cokolwiek powiesz, czytaj. Nie pytaj o nic, czego możesz dowiedzieć się
 
 | Co | Po co | Komenda |
 | --- | --- | --- |
-| Istniejące skille | Czy to już jest; jak wyglądają sąsiedzi | `ls templates/shared/skills/ templates/cursor/skills/` |
-| Agenci | Kolizja nazw — u 4 z 5 docelowych klientów (6 z 8 wspieranych) lądują w tym samym katalogu | `ls templates/shared/agents/` |
+| Istniejące skille | Czy to już jest; jak wyglądają sąsiedzi | `ls templates/shared/skills/` |
+| Agenci | Kolizja nazw — u większości klientów lądują w tym samym katalogu | `ls templates/shared/agents/` |
 | Konwencje repo | Czy pomysł nie łamie ustalonych zasad | `cat AGENTS.md` |
 | Istniejące issue | Czy to już zgłoszone | `gh issue list --state all --search "<słowa>" --limit 20` |
 | Etykiety | Żeby nie wymyślać nieistniejących | `gh label list --limit 50` |
@@ -245,7 +245,7 @@ pomysłu, a nie co do jego zapisu. Wracamy do FAZY 1?"
 ## Etykiety
 
 Wybierasz **jedną** etykietę z istniejących (`gh label list`) — tę, która odpowiada typowi
-Conventional z `.cursor/rules/git-branch-pr.mdc`, żeby `/kit-ai:git-start` → `/kit-ai:git-commit` →
+Conventional z `AGENTS.md`, żeby `/kit-ai:git-start` → `/kit-ai:git-commit` →
 `/kit-ai:git-end` się nie rozjechało. Nowy skill to zwykle `type: feature`, poprawka istniejącego
 `type: fix` lub `type: docs`.
 

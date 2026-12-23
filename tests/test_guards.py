@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -442,7 +443,7 @@ class GitGuardTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(out.get("permissionDecision"), expected, out.get("permissionDecisionReason"))
 
-    def test_cursor_shape_and_empty(self) -> None:
+    def test_top_level_command_and_empty(self) -> None:
         out_deny, out_allow = run_guard_batch(
             GUARDS / "git-guard.mjs",
             [({"command": "git reset --hard"}, None, None), ({}, None, None)],
@@ -782,6 +783,98 @@ class SubagentRemoteGuardTest(unittest.TestCase):
 
 
 @unittest.skipUnless(NODE, "brak node")
+class ReadRangeGuardTest(unittest.TestCase):
+    """Odczyt dużego pliku tekstowego bez zakresu kończy się `deny` z podpowiedzią (#785)."""
+
+    GUARD = "read-range-guard.mjs"
+
+    def setUp(self) -> None:
+        self.tmp = Path(tempfile.mkdtemp())
+        self.addCleanup(shutil.rmtree, self.tmp, ignore_errors=True)
+
+    def _file(self, name: str, lines: int, *, trailing_newline: bool = True) -> str:
+        body = "\n".join(f"linia {i}" for i in range(lines)) + ("\n" if trailing_newline else "")
+        path = self.tmp / name
+        path.write_text(body, encoding="utf-8")
+        return str(path)
+
+    def _decide(self, cases: list[dict], env: dict[str, str] | None = None) -> list[dict]:
+        return run_guard_batch(GUARDS / self.GUARD, [({"tool_name": "Read", "tool_input": c}, env, None) for c in cases])
+
+    def test_denies_large_file_without_range_with_hint(self) -> None:
+        out = run_guard(self.GUARD, {"tool_name": "Read", "tool_input": {"file_path": self._file("big.py", 401)}})
+        self.assertEqual(out.get("permissionDecision"), "deny")
+        reason = out.get("permissionDecisionReason", "")
+        for hint in ("offset", "limit", "codegraph_context", "grep -n"):
+            self.assertIn(hint, reason)
+
+    def test_passes_reads_with_range(self) -> None:
+        big = self._file("big.py", 2000)
+        for out in self._decide([
+            {"file_path": big, "limit": 100},
+            {"file_path": big, "offset": 900},
+            {"file_path": big, "offset": 900, "limit": 50},
+        ]):
+            self.assertEqual(out, {})
+
+    def test_threshold_is_400_lines(self) -> None:
+        cases = [
+            (self._file("at.py", 400), {}),
+            (self._file("at_no_eol.py", 400, trailing_newline=False), {}),
+            (self._file("over_no_eol.py", 401, trailing_newline=False), "deny"),
+        ]
+        for (path, expected), out in zip(cases, self._decide([{"file_path": p} for p, _ in cases]), strict=True):
+            with self.subTest(path=path):
+                self.assertEqual(out if expected == {} else out.get("permissionDecision"), expected)
+
+    def test_passes_small_file_images_pdf_notebooks(self) -> None:
+        paths = [
+            self._file("small.py", 120),
+            self._file("shot.png", 2000),
+            self._file("photo.JPG", 2000),
+            self._file("doc.pdf", 2000),
+            self._file("nb.ipynb", 2000),
+        ]
+        for path, out in zip(paths, self._decide([{"file_path": p} for p in paths]), strict=True):
+            with self.subTest(path=path):
+                self.assertEqual(out, {})
+
+    def test_passes_binary_missing_and_directory(self) -> None:
+        binary = self.tmp / "blob.bin"
+        binary.write_bytes(b"\x00\x01\n" * 5000)
+        paths = [str(binary), str(self.tmp / "missing.py"), str(self.tmp)]
+        for path, out in zip(paths, self._decide([{"file_path": p} for p in paths]), strict=True):
+            with self.subTest(path=path):
+                self.assertEqual(out, {})
+
+    def test_same_policy_on_vps_and_local(self) -> None:
+        big = self._file("big.md", 600)
+        for host in ("vps", "local"):
+            out = self._decide([{"file_path": big}], {"KIT_HOST_PROFILE": host})[0]
+            self.assertEqual(out.get("permissionDecision"), "deny", host)
+
+    def test_denies_unreadable_payload(self) -> None:
+        proc = subprocess.run(
+            [NODE or "node", str(GUARDS / self.GUARD)],
+            input="not json",
+            capture_output=True,
+            text=True,
+            encoding="utf-8",
+            check=True,
+        )
+        self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+
+    def test_claude_template_routes_only_read_to_guard(self) -> None:
+        settings = json.loads((ROOT / "templates" / "claude" / "settings.json").read_text(encoding="utf-8"))
+        entries = [
+            e
+            for e in settings["hooks"]["PreToolUse"]
+            if any(self.GUARD in h["command"] for h in e["hooks"])
+        ]
+        self.assertEqual([e["matcher"] for e in entries], ["Read"])
+
+
+@unittest.skipUnless(NODE, "brak node")
 class SensitiveFilesGuardTest(unittest.TestCase):
     def test_read(self) -> None:
         results = run_guard_batch(
@@ -806,8 +899,8 @@ class SensitiveFilesGuardTest(unittest.TestCase):
         out = run_guard("sensitive-files-guard.mjs", {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": "x.ipynb"}})
         self.assertEqual(out["permissionDecision"], "allow")
 
-    def test_cursor_before_read_file_shape(self) -> None:
-        # Cursor beforeReadFile: file_path + content, bez tool_name → traktuj jak Read.
+    def test_file_path_without_tool_name_is_a_read(self) -> None:
+        # file_path + content, bez tool_name → traktuj jak Read.
         out_lock, out_env = run_guard_batch(
             GUARDS / "sensitive-files-guard.mjs",
             [({"file_path": "uv.lock", "content": ""}, None, None), ({"file_path": ".env", "content": ""}, None, None)],
@@ -832,28 +925,8 @@ class SensitiveFilesGuardTest(unittest.TestCase):
         for out in results:
             self.assertEqual(out["permissionDecision"], "allow")
 
-    def test_copilot_string_input_still_denies_read(self) -> None:
-        # Adapter Copilota daje string jako command i file_path naraz — plik nie może zniknąć.
-        proc = subprocess.run(
-            [NODE or "node", str(GUARDS / "invoke-hook.js"), "sensitive-files-guard.mjs", "--to", "copilot"],
-            input=json.dumps({"tool_name": "view", "tool_input": ".env"}),
-            capture_output=True, text=True, encoding="utf-8", check=False,
-        )
-        self.assertIn("deny", proc.stdout)
-
-    def test_copilot_bare_string_is_command_for_bash_not_path(self) -> None:
-        # Nie-JSON toolArgs dla bash to komenda — `cat yarn.lock` nie jest zapisem lockfile.
-        for tool_args, expected in (("cat config/yarn.lock", "allow"), ("ls config/.env", "allow"), ("cat .env", "deny")):
-            with self.subTest(tool_args=tool_args):
-                proc = subprocess.run(
-                    [NODE or "node", str(GUARDS / "invoke-hook.js"), "sensitive-files-guard.mjs", "--to", "copilot"],
-                    input=json.dumps({"toolName": "bash", "toolArgs": tool_args}),
-                    capture_output=True, text=True, encoding="utf-8", check=False,
-                )
-                self.assertEqual("deny" in proc.stdout, expected == "deny", proc.stdout)
-
-    def test_cursor_before_shell_execution_shape(self) -> None:
-        # Cursor beforeShellExecution: `.command` bez tool_name.
+    def test_top_level_command_shape(self) -> None:
+        # `.command` na wierzchu, bez tool_name.
         out = run_guard("sensitive-files-guard.mjs", {"command": "cat .env"})
         self.assertEqual(out.get("permissionDecision"), "deny")
         out = run_guard("sensitive-files-guard.mjs", {"command": "cat README.md"})
@@ -881,7 +954,7 @@ class KitDoctorReminderTest(unittest.TestCase):
             self.assertEqual(out, {})
 
     def test_uses_payload_cwd_without_claude_project_dir(self) -> None:
-        """Codex i Copilot nie ustawiają CLAUDE_PROJECT_DIR — katalog z `cwd` wejścia."""
+        """Codex nie ustawia CLAUDE_PROJECT_DIR — katalog z `cwd` wejścia."""
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".ai").mkdir()
             (Path(tmp) / ".ai" / ".kit-doctor.json").write_text("{}", encoding="utf-8")
@@ -894,7 +967,6 @@ class KitDoctorReminderTest(unittest.TestCase):
         for rel in (
             "claude/settings.json",
             "codex/hooks.json",
-            "vscode/github/hooks/kit-guards.json",
         ):
             with self.subTest(rel=rel):
                 hooks = json.loads((templates / rel).read_text(encoding="utf-8"))["hooks"]
@@ -1383,6 +1455,26 @@ class ServerGuardTest(unittest.TestCase):
             with self.subTest(command=command):
                 denied, _, _ = check_command(command, [dict(r) for r in DEFAULTS])
                 self.assertEqual("deny" if denied else "allow", expected)
+
+    def test_repeated_value_flags_do_not_backtrack_exponentially(self) -> None:
+        # CodeQL js/redos, py/redos: flaga z wartością nie może pasować też jako flaga bez wartości.
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        script = (
+            "import sys; from guides.server_guard import DEFAULTS, check_command; "
+            "check_command(sys.argv[1], [dict(r) for r in DEFAULTS])"
+        )
+        for command in ("timeout " + "-k -! " * 40, "yarn " + "--cwd=! " * 40 + "x"):
+            with self.subTest(command=command[:20]):
+                subprocess.run(
+                    [sys.executable, "-c", script, command], check=True, timeout=20,
+                    env={**os.environ, "PYTHONPATH": src},
+                )
+                subprocess.run(
+                    [NODE or "node", str(GUARDS / "server-guard.mjs")],
+                    input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
+                    capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+                    env={**os.environ, **VPS},
+                )
 
     def test_rtk_install_names_kit_rule(self) -> None:
         # Powód musi wskazywać regułę kita, nie tylko „wrapper”.

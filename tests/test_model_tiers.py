@@ -22,7 +22,7 @@ from model_tiers import (  # noqa: E402
     parse_target_chains,
     resolve_chain,
     resolve_target,
-    takeover_alias,
+    sync_agents,
     template_tiers,
 )
 
@@ -111,10 +111,10 @@ class TestTemplates(unittest.TestCase):
 
 
 class TestDefaultModelTiers(unittest.TestCase):
-    """Domyślne model tiers z templates (#516): `review-*` heavy, `night-run` standard."""
+    """Domyślne model tiers z templates (#516, #775): `review-*` heavy poza bugbot/edge, `night-run` standard."""
 
     def test_sync_on_empty_profile_writes_default_tiers(self) -> None:
-        """Sync na pustym Profilu daje heavy dla `review-*` i standard dla `night-run`."""
+        """Sync na pustym Profilu: heavy dla `review-*`, standard dla tanich review (bugbot, edge) i `night-run`."""
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "project.profile.yaml"
             profile.write_text("", encoding="utf-8")
@@ -128,26 +128,35 @@ class TestDefaultModelTiers(unittest.TestCase):
             {
                 "review-architecture",
                 "review-backend",
-                "review-bugbot",
-                "review-edge",
                 "review-frontend",
                 "review-security",
                 "review-tests",
                 "review-ui",
             },
         )
-        self.assertLessEqual({path.stem for path in AGENTS_DIR.glob("review-*.md") if path.stem != "review-council"}, heavy)
-        self.assertIn("review-council", agents.get("standard", []))
+        cheap = {"review-council", "review-bugbot", "review-edge"}
+        self.assertLessEqual({path.stem for path in AGENTS_DIR.glob("review-*.md") if path.stem not in cheap}, heavy)
+        self.assertLessEqual(cheap, set(agents.get("standard", [])))
         self.assertIn("night-run", agents.get("standard", []))
 
 
+class TestSyncExternalReviewers(unittest.TestCase):
+    def test_sync_keeps_external_review_skill_without_report(self) -> None:
+        """Skill zewnętrzny review (#775) zostaje w `agents:` i nie trafia do raportu reloadu."""
+        text, _ = sync_agents("", template_tiers(AGENTS_DIR))
+        text = text.replace("  heavy: ", "  heavy: open-code-review-delegate,", 1)
+        synced, report = sync_agents(text, template_tiers(AGENTS_DIR))
+        self.assertEqual(report, [])
+        self.assertIn("open-code-review-delegate", (parse_profile(synced)[1] or {})["heavy"])
+
+
 class TestParseTargets(unittest.TestCase):
-    def test_reads_four_clients_with_four_tiers(self) -> None:
+    def test_reads_four_clients_with_three_tiers_and_skips_retired_takeover(self) -> None:
         targets, _ = parse_profile(FOUR_CLIENTS)
         self.assertEqual(set(targets), {"claude", "codex", "antigravity", "opencode"})
         for client in targets:
             with self.subTest(client=client):
-                self.assertEqual(set(targets[client]), {"light", "standard", "heavy", "takeover"})
+                self.assertEqual(set(targets[client]), {"light", "standard", "heavy"})
 
     def test_codex_entry_keeps_provider_model_and_options(self) -> None:
         targets, _ = parse_profile(FOUR_CLIENTS)
@@ -164,26 +173,16 @@ class TestParseTargets(unittest.TestCase):
         targets, _ = parse_profile(FOUR_CLIENTS)
         self.assertEqual(targets["claude"]["heavy"]["options"], [])
 
-    def test_takeover_without_entry_copies_standard_of_same_client(self) -> None:
-        text = "targets:\n  codex:\n    standard:\n      providerInstanceId: codex\n      model: gpt-5.5\n"
-        targets, _ = parse_profile(text)
-        self.assertEqual(targets["codex"]["takeover"], targets["codex"]["standard"])
-
-    def test_takeover_entry_keeps_its_own_full_shape(self) -> None:
+    def test_retired_takeover_is_skipped_not_copied(self) -> None:
         text = (
             "targets:\n  codex:\n    standard:\n      providerInstanceId: codex\n      model: gpt-5.5\n"
             "    takeover:\n      providerInstanceId: codex\n      model: gpt-5.5-mini\n"
-            "      options: [{ id: reasoningEffort, value: low }]\n"
         )
         targets, _ = parse_profile(text)
-        self.assertEqual(
-            targets["codex"]["takeover"],
-            {
-                "providerInstanceId": "codex",
-                "model": "gpt-5.5-mini",
-                "options": [{"id": "reasoningEffort", "value": "low"}],
-            },
-        )
+        self.assertEqual(set(targets["codex"]), {"standard"})
+        with self.assertRaises(ProfileError) as ctx:
+            parse_profile("targets:\n  claude:\n    takeover:\n      providerInstanceId: claudeAgent\n")
+        self.assertIn("takeover", str(ctx.exception))
 
     def test_quoted_option_id_and_value_are_read(self) -> None:
         targets, _ = parse_profile(
@@ -299,12 +298,11 @@ class TestParseTargets(unittest.TestCase):
         assert agents is not None
         self.assertEqual(agents["light"], ["git-start", "cleanup"])
 
-    def test_client_without_standard_or_takeover_is_error(self) -> None:
-        with self.assertRaises(ProfileError) as ctx:
-            parse_profile(
-                "targets:\n  claude:\n    heavy:\n      providerInstanceId: claudeAgent\n      model: claude-opus-5-5\n"
-            )
-        self.assertIn("takeover", str(ctx.exception))
+    def test_client_without_standard_is_valid(self) -> None:
+        targets, _ = parse_profile(
+            "targets:\n  claude:\n    heavy:\n      providerInstanceId: claudeAgent\n      model: claude-opus-5-5\n"
+        )
+        self.assertEqual(set(targets["claude"]), {"heavy"})
 
     def test_empty_agents_tier_is_error_but_explicit_list_is_kept(self) -> None:
         for raw in ('""', '",,,"', ""):
@@ -478,7 +476,7 @@ class TestParseTargets(unittest.TestCase):
         with self.assertRaises(ProfileError) as ctx:
             parse_profile("targets:\n  claude:\n    fast:\n      providerInstanceId: claudeAgent\n")
         self.assertIn("targets.claude.fast", str(ctx.exception))
-        self.assertIn("light, standard, heavy, takeover", str(ctx.exception))
+        self.assertIn("Dozwolone: tiny, light, standard, heavy, ultra.", str(ctx.exception))
 
     def test_list_at_tier_key_indent_gets_indent_hint(self) -> None:
         with self.assertRaises(ProfileError) as ctx:
@@ -578,7 +576,7 @@ class TestParseAgents(unittest.TestCase):
             parse_profile("agents:\n  medium: git-start\n")
         message = str(ctx.exception)
         self.assertIn("medium", message)
-        self.assertIn("light, standard, heavy", message)
+        self.assertIn("tiny, light, standard, heavy, ultra", message)
 
     def test_agent_in_two_tiers_is_error_with_hint(self) -> None:
         with self.assertRaises(ProfileError) as ctx:
@@ -756,6 +754,53 @@ class TestTargetChains(unittest.TestCase):
         with self.assertRaises(ProfileError):
             parse_target_chains(text)
 
+    def test_inline_flow_entry_is_error_with_block_hint(self) -> None:
+        """Wpis `- { … }` (forma z body #794) daje jasny błąd z formą blokową, nie „nieznane pole `{ …`”."""
+        text = (
+            "targets:\n  opencode:\n    standard:\n"
+            "      - { providerInstanceId: opencode, model: m1 }\n"
+        )
+        with self.assertRaises(ProfileError) as ctx:
+            parse_target_chains(text)
+        self.assertIn("targets.opencode.standard[0]", str(ctx.exception))
+        self.assertIn("- providerInstanceId:", str(ctx.exception))
+
+
+class TestKitProfileOpencodeChains(unittest.TestCase):
+    """Profil kita: listy `targets.opencode.*` z darmowych modeli oznaczonych gwiazdką (#794)."""
+
+    def setUp(self) -> None:
+        text = (KIT_ROOT / ".ai" / "project.profile.yaml").read_text(encoding="utf-8")
+        self.chains = parse_target_chains(text)["opencode"]
+
+    def test_every_tier_has_fallback(self) -> None:
+        for tier in self.chains:
+            with self.subTest(tier=tier):
+                self.assertGreater(len(self.chains[tier]), 1)
+                self.assertEqual({e["providerInstanceId"] for e in self.chains[tier]}, {"opencode"})
+
+    def test_chain_heads(self) -> None:
+        heads = {tier: self.chains[tier][0]["model"] for tier in self.chains}
+        self.assertEqual(
+            heads,
+            {
+                "light": "opencode/hy4-flash-free",
+                "standard": "opencode/deepseek-v4.1-flash-free",
+                "heavy": "nvidia/moonshotai/kimi-k3.1-pro",
+            },
+        )
+
+    def test_variant_only_on_deepseek_flash(self) -> None:
+        for tier in self.chains:
+            for entry in self.chains[tier]:
+                with self.subTest(tier=tier, model=entry["model"]):
+                    expected = (
+                        [{"id": "variant", "value": "high"}]
+                        if entry["model"] == "opencode/deepseek-v4.1-flash-free"
+                        else []
+                    )
+                    self.assertEqual(entry["options"], expected)
+
 
 class TestChainTemplatesAndDocs(unittest.TestCase):
     """Szablony i strony kita opisują łańcuch zapasowy zgodnie z parserem (#729)."""
@@ -764,7 +809,7 @@ class TestChainTemplatesAndDocs(unittest.TestCase):
 
     def test_issue_run_template_names_fallback_and_report_model(self) -> None:
         text = " ".join((AGENTS_DIR / "issue-run.md").read_text(encoding="utf-8").split())
-        self.assertIn("następny wpis z `fallback`", text)
+        self.assertIn("--role fallback", text)
         self.assertIn("model, który faktycznie pracował", text)
 
     def test_command_pages_have_examples_section(self) -> None:
@@ -784,28 +829,36 @@ class TestChainTemplatesAndDocs(unittest.TestCase):
                 self.assertIn("- providerInstanceId:", text)
 
 
-class TestTakeoverAlias(unittest.TestCase):
-    def test_alias_is_derived_from_claude_model_id(self) -> None:
-        cases = {
-            "claude-haiku-5-5": "haiku",
-            "claude-sonnet-5-5": "sonnet",
-            "claude-opus-5-5": "opus",
-            "claude-fable-5-2": "fable",
-        }
-        for model, alias in cases.items():
-            with self.subTest(model=model):
-                self.assertEqual(takeover_alias(model), alias)
+class TestOptionalTiers(unittest.TestCase):
+    """Tiery `tiny` i `ultra` (#814): własny wpis albo zapas `light` / `heavy`."""
 
-    def test_alias_passes_through(self) -> None:
-        self.assertEqual(takeover_alias("haiku"), "haiku")
+    AGENTS = "agents:\n  tiny: git-start\n  ultra: review-security\n"
 
-    def test_missing_model_means_session_model(self) -> None:
-        self.assertIsNone(takeover_alias(None))
+    def _applied(self, tiers: list[str]) -> dict[str, str]:
+        targets = "targets:\n  claude:\n" + "".join(
+            f"    {tier}:\n      providerInstanceId: claudeAgent\n      model: m-{tier}\n"
+            f"      options: [{{ id: effort, value: e-{tier} }}]\n"
+            for tier in tiers
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for name in ("git-start", "review-security"):
+                (Path(tmp) / f"{name}.md").write_text(f"---\nname: {name}\n---\n", encoding="utf-8")
+            apply_models("claude", self.AGENTS + targets, Path(tmp))
+            chains = parse_target_chains(targets)
+            for ref, tier in (("tiny", "light"), ("ultra", "heavy")):
+                expected = f"m-{ref if ref in tiers else tier}"
+                self.assertEqual(resolve_chain({"target": f"claude.{ref}"}, chains)[0]["model"], expected)
+            return {path.stem: path.read_text(encoding="utf-8") for path in Path(tmp).glob("*.md")}
 
-    def test_unknown_model_id_means_session_model(self) -> None:
-        for model in ("gpt-5.5", "ollama/llama3:8b", "claude-unknown-family"):
-            with self.subTest(model=model):
-                self.assertIsNone(takeover_alias(model))
+    def test_three_tier_profile_falls_back_to_neighbours(self) -> None:
+        files = self._applied(["light", "standard", "heavy"])
+        self.assertIn("model: m-light\neffort: e-light\n", files["git-start"])
+        self.assertIn("model: m-heavy\neffort: e-heavy\n", files["review-security"])
+
+    def test_five_tier_profile_uses_own_entries(self) -> None:
+        files = self._applied(list(TIERS))
+        self.assertIn("model: m-tiny\neffort: e-tiny\n", files["git-start"])
+        self.assertIn("model: m-ultra\neffort: e-ultra\n", files["review-security"])
 
 
 class TestApplyModels(unittest.TestCase):
@@ -831,6 +884,24 @@ class TestApplyModels(unittest.TestCase):
                 "---\nname: git-start\ndescription: d\nmodel: claude-haiku-5-5\neffort: low\n---\n\nbody\n",
             )
             self.assertEqual(night.read_text(encoding="utf-8"), before)
+
+    def test_claude_plugin_apply_touches_only_forked_skills(self) -> None:
+        profile = (
+            "targets:\n  claude:\n    light:\n      providerInstanceId: claudeAgent\n"
+            "      model: claude-haiku-5-5\n      options: [{ id: effort, value: low }]\n"
+            "    standard:\n      providerInstanceId: claudeAgent\n      model: claude-haiku-5-5\n"
+            "agents:\n  light: git-start,pr-stats\n"
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            skills = {name: Path(tmp) / "skills" / name / "SKILL.md" for name in ("git-start", "pr-stats")}
+            for name, path in skills.items():
+                path.parent.mkdir(parents=True)
+                fork = "context: fork\n" if name == "pr-stats" else ""
+                path.write_text(f"---\nname: {name}\n{fork}---\n\ncontext: fork\n", encoding="utf-8")
+            apply_models("claude", profile, Path(tmp))
+            frontmatter = skills["pr-stats"].read_text(encoding="utf-8").split("---")[1]
+            self.assertIn("\nmodel: claude-haiku-5-5\neffort: low\n", frontmatter)
+            self.assertNotIn("model:", skills["git-start"].read_text(encoding="utf-8"))
 
     def test_claude_apply_without_effort_option_writes_only_model(self) -> None:
         profile = (

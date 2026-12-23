@@ -33,13 +33,9 @@ NOT_KIT_COPIES = frozenset(
         ".claude/settings.json",
         ".claude/settings.local.json",
         ".codex/config.toml",
-        ".cursor/mcp.json",
         ".gitattributes",
         ".gitignore",
-        ".kilocode/mcp.json",
-        ".kiro/settings/mcp.json",
         ".mcp.json",
-        ".vscode/mcp.json",
         "CLAUDE.md",
         # Kontrakt Matta: matt_contract zakłada je tylko przy braku, potem są własnością projektu.
         "docs/agents/domain.md",
@@ -146,6 +142,49 @@ def current_hashes(
             hashes[rel] = copy_hash((target / rel).read_bytes())
         except OSError:
             continue
+    return hashes
+
+
+def head_hashes(target: Path, rels: Iterable[str]) -> dict[str, str]:
+    """Hashe treści Kit Copy z commita ``HEAD`` — liczone tak samo jak bieżące (#822).
+
+    Args:
+        target: Korzeń repo aplikacji (może leżeć głębiej niż korzeń repo git).
+        rels: Ścieżki plików względem ``target``.
+
+    Returns:
+        dict[str, str]: ``{ścieżka: hash}`` dla plików obecnych w ``HEAD``; pusty słownik
+            bez gita, bez commita albo przy błędzie gita.
+    """
+    paths = list(rels)
+    if not paths:
+        return {}
+    try:
+        result = subprocess.run(
+            ["git", "-C", str(target), "cat-file", "--batch"],
+            input="".join(f"HEAD:./{rel}\n" for rel in paths).encode("utf-8"),
+            capture_output=True,
+            timeout=_GIT_TIMEOUT_SECONDS,
+            check=False,
+        )
+    except (OSError, subprocess.SubprocessError):
+        return {}
+    if result.returncode != 0:
+        return {}
+    hashes: dict[str, str] = {}
+    out, pos = result.stdout, 0
+    for rel in paths:
+        end = out.find(b"\n", pos)
+        if end < 0:
+            break
+        header, pos = out[pos:end], end + 1
+        # Nagłówek ``<sha> <typ> <rozmiar>``, potem treść i ``\n``; brak obiektu to ``<nazwa> missing``.
+        last = header.rsplit(b" ", 1)[-1]
+        if not last.isdigit():
+            continue
+        size = int(last)
+        hashes[rel] = copy_hash(out[pos : pos + size])
+        pos += size + 1
     return hashes
 
 

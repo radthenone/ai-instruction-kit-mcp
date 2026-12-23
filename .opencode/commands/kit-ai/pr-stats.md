@@ -1,6 +1,6 @@
 ---
 description: "Inspekcja otwartych PR-ów — tabela stanu CI/checks, analiza ryzyk i konfliktów, rekomendowane akcje i blokery merge. Use when /kit-ai/pr-stats, 'status PR-ów', 'co wisi na PR', 'sprawdź otwarte PR-y'. Wywołuj jako /kit-ai/pr-stats."
-model: opencode/deepseek-v4.1-flash-free#high
+model: opencode/hy4-flash-free
 ---
 
 Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS
@@ -9,7 +9,7 @@ Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od j
 
 ## Reguły wspólne
 
-Przestrzegaj `.cursor/rules/git-branch-pr.mdc` i `AGENTS.md`.
+Przestrzegaj `AGENTS.md`.
 
 # /kit-ai/pr-stats — inspekcja otwartych Pull Requestów
 
@@ -46,6 +46,7 @@ gh pr view <numer> --json latestReviews
 - **HIGH:** failing checks (`bucket: fail` lub `state: FAILURE`), stan `CHANGES_REQUESTED` w aktualnych recenzjach lub status `CONFLICTING`.
 - **MEDIUM:** pending checks, brak danych o checkach (niezweryfikowane CI) lub brak review człowieka.
 - **LOW:** potwierdzone zielone checks (`bucket: pass` / `state: SUCCESS`) oraz akceptacja człowieka (`APPROVED`).
+- **Baza:** PR z bazą inną niż gałąź integracyjna oznacz osobno (poza PR-em z samej gałęzi integracyjnej, czyli release). Poziomu ryzyka to nie zmienia, ale nie polecaj merge.
 
 ### 4. Wygeneruj 3 sekcje raportu
 

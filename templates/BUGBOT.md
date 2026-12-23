@@ -1,7 +1,7 @@
 # Bugbot — reguły projektu
 
 Sekcje Tierów (backend, web/mobile) Bootstrap zostawia tylko dla Tierów wybranych w `.ai/project.profile.yaml`.
-Stack każdego Tieru: MCP `get_bundle`. Dostosuj ścieżki i taski do `.ai/project.md` (sekcja `## Ścieżki`). Bugbot ładuje ten plik przy review PR.
+Stack każdego Tieru: MCP `get_bundle`. Ścieżki: `paths:` w `.ai/project.profile.yaml`, taski: `.ai/project.md`. Plik czyta `review-bugbot`.
 
 ## Reguły projektu
 
@@ -23,7 +23,7 @@ If the diff adds or renames a function, class, or test (`test_*`, `class Test*`;
 <!-- tier:backend -->
 ## Backend
 
-If the PR modifies backend files (`{{path:backend|backend/}}` — key `backend:` in `.ai/project.md` → `## Ścieżki`) and there are no changes in backend test files (`**/test*.py`, `**/tests/**`, `**/*_test.py`):
+If the PR modifies backend files (`{{path:backend|backend/}}` — key `paths.backend` in `.ai/project.profile.yaml`) and there are no changes in backend test files (`**/test*.py`, `**/tests/**`, `**/*_test.py`):
 
 - Add a blocking bug titled "Missing tests for backend changes"
 - Body: "Dodaj lub zaktualizuj testy dla zmian w backendzie."
@@ -32,7 +32,7 @@ If the PR modifies backend files (`{{path:backend|backend/}}` — key `backend:`
 If changed files include API schema, endpoints, routes, or models affecting API
 **and** the project uses Orval (`codegen: orval` in `.ai/project.profile.yaml`; MCP `get_codegen`):
 
-- Add a blocking bug unless the generated API client (`{{path:api-generated|@web/src/api/generated/}}` — key `api-generated:` or `codegen-output:` in `.ai/project.md` → `## Ścieżki`; defaults to `src/api/generated/` under `web:`) was regenerated.
+- Add a blocking bug unless the generated API client (`{{path:api-generated|@web/src/api/generated/}}` — key `paths.api-generated` in `.ai/project.profile.yaml`; defaults to `src/api/generated/` under `paths.web`) was regenerated.
 - Body: "Po zmianie kontraktu API uruchom `task orval:generate` i commituj wygenerowany klient."
 
 If profile says `codegen: manual` or `codegen: none`: do **not** require Orval regeneration.
@@ -48,12 +48,12 @@ Flag `eval(`, `exec(`, raw SQL string concatenation with user input, and new end
 <!-- tier:client -->
 ## Frontend (web / mobile)
 
-If the PR modifies client code (`{{path:web|frontend/web/}}`, `{{path:mobile|frontend/mobile/}}` — keys `web:` / `mobile:` in `.ai/project.md` → `## Ścieżki`) without the typecheck task passing (assume CI will catch — flag risky patterns):
+If the PR modifies client code (`{{path:web|frontend/web/}}`, `{{path:mobile|frontend/mobile/}}` — keys `paths.web` / `paths.mobile` in `.ai/project.profile.yaml`) without the typecheck task passing (assume CI will catch — flag risky patterns):
 
 - Flag native-only imports in web-only files (and DOM-only APIs in native files), if the Stack splits platforms.
 - Flag `any` on new public interfaces without `@ts-expect-error` justification.
 
-If the PR changes UI library components (`{{path:ui|@web/src/components/ui/}}` — key `ui:` in `.ai/project.md` → `## Ścieżki`; defaults to `src/components/ui/` under `web:`) and they import the API client, stores, or feature code:
+If the PR changes UI library components (`{{path:ui|@web/src/components/ui/}}` — key `paths.ui` in `.ai/project.profile.yaml`; defaults to `src/components/ui/` under `paths.web`) and they import the API client, stores, or feature code:
 
 - Add a non-blocking finding titled "Impure UI library component"
 - Body: "Komponenty biblioteki UI są czyste — dane i logika przychodzą przez propsy."
@@ -86,4 +86,4 @@ When suggesting fixes, prefer `task <namespace>:<nazwa>` from `.ai/project.md` o
 
 ## Lokalny workflow
 
-Przed pushem developer powinien uruchomić `review-bugbot` w Cursor (przypomina o tym `git-end`). Guard `git-guard.mjs` blokuje push bezpośrednio na main/master/dev.
+Przed pushem developer powinien uruchomić `review-bugbot` (przypomina o tym `git-end`). Guard `git-guard.mjs` blokuje push bezpośrednio na main/master/dev.

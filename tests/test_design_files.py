@@ -71,7 +71,7 @@ class TestDesignFilesTemplate(unittest.TestCase):
 
     def test_push_scope_covers_tokens_fonts_and_assets(self) -> None:
         push = _section(_read(TEMPLATE), "## Tryb `push`")
-        for needle in ("`design-tokens`", "## Ścieżki", "type.fonts", "`assets`"):
+        for needle in ("`paths.design-tokens`", "`.ai/project.profile.yaml`", "type.fonts", "`assets`"):
             self.assertIn(needle, push)
 
     def test_pull_always_goes_through_pr(self) -> None:

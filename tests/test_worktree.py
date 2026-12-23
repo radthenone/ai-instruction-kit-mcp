@@ -33,7 +33,8 @@ def setUpModule() -> None:
     """Doctor czyta pluginy z pustego CLAUDE_HOME, nie z prawdziwego ~/.claude (#316)."""
     tmp = tempfile.TemporaryDirectory()
     unittest.addModuleCleanup(tmp.cleanup)
-    patcher = mock.patch.dict(os.environ, {"CLAUDE_HOME": tmp.name})
+    # Prawdziwy codegraph z PATH nie indeksuje repo testowych; TestWorktreeCodegraph zdejmuje flagę (#784).
+    patcher = mock.patch.dict(os.environ, {"CLAUDE_HOME": tmp.name, "KIT_WORKTREE_CODEGRAPH": "0"})
     patcher.start()
     unittest.addModuleCleanup(patcher.stop)
 
@@ -128,6 +129,26 @@ worktree:
             self.assertIn(".env", resolved["copy"])
             self.assertIn("opencode.json", resolved["copy"])
             self.assertIn(".mcp.json", resolved["copy"])
+
+    def test_doctor_validates_merge_and_gates_blocks(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp)
+            (workspace / ".ai").mkdir()
+            profile = workspace / ".ai" / "project.profile.yaml"
+            profile.write_text("name: test\nmerge:\n  protected_mode: auto\n", encoding="utf-8")
+            (workspace / ".ai" / "project.md").write_text(
+                "# Overlay\n\n## Bramki po ścieżkach\n\n- `src/**`: `make lint`\n", encoding="utf-8"
+            )
+            report = run_doctor(workspace, KIT_ROOT, clients="claude")
+            found = {w.kind: w.message for w in report.warnings}
+            self.assertIn("merge.protected_mode", found["invalid-gates-config"])
+            self.assertIn("gates:", found["deprecated-overlay-gates"])
+
+            profile.write_text('name: test\ngates:\n  - paths: ["src/**"]\n    run: make lint\n', encoding="utf-8")
+            (workspace / ".ai" / "project.md").write_text("# Overlay\n", encoding="utf-8")
+            kinds = [w.kind for w in run_doctor(workspace, KIT_ROOT, clients="claude").warnings]
+            self.assertNotIn("invalid-gates-config", kinds)
+            self.assertNotIn("deprecated-overlay-gates", kinds)
 
     def test_doctor_validates_worktree_and_drift(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -250,15 +271,18 @@ class TestWorktreeCLI(unittest.TestCase):
             )
             self.assertEqual(res.returncode, 0, f"stdout: {res.stdout}, stderr: {res.stderr}")
             self.assertIn("[worktree] copied: .env", res.stdout)
-            self.assertIn("[worktree] linked: node_modules", res.stdout)
             self.assertTrue((wt_dir / ".env").is_file())
             self.assertEqual((wt_dir / ".env").read_text(encoding="utf-8"), "SECRET=123\n")
-            self.assertTrue((wt_dir / "node_modules").exists())
             link = wt_dir / "node_modules"
-            # Na Windows katalog linkujemy jako junction (bez trybu dewelopera) — `is_symlink()`
-            # go nie widzi; `is_junction()` jest od Pythona 3.12, a wspieramy 3.11.
-            self.assertTrue(link.is_symlink() or os.path.realpath(link) != os.path.abspath(link))
-            self.assertIn("link do node_modules", res.stdout)
+            if sys.platform == "win32":
+                # Junction nie powstaje: git kasowałby przez niego pliki głównego checkoutu (#817).
+                self.assertFalse(os.path.lexists(link))
+                self.assertIn("pominięto link do katalogu na Windows", res.stdout)
+                self.assertNotIn("link do node_modules", res.stdout)
+            else:
+                self.assertTrue(link.is_symlink())
+                self.assertIn("[worktree] linked: node_modules", res.stdout)
+                self.assertIn("link do node_modules", res.stdout)
 
     def test_cli_setup_guard_denial(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -423,6 +447,11 @@ class TestWorktreeCLI(unittest.TestCase):
 
             # Add editable .pth pointing to repo/src
             (sp / "mypkg.pth").write_text(str(repo / "src") + "\n", encoding="utf-8")
+            # Układ jak w pywin32: .pth ze ścieżką względną i importem bootstrapu (#817).
+            (sp / "extra").mkdir()
+            (sp / "extra" / "nestedmod.py").write_text("", encoding="utf-8")
+            (sp / "boot_mod.py").write_text("import builtins\nbuiltins.BOOTED = True\n", encoding="utf-8")
+            (sp / "nested.pth").write_text("extra\nimport boot_mod\n", encoding="utf-8")
 
             (repo / ".ai").mkdir()
             (repo / ".ai" / "worktree.json").write_text(
@@ -455,7 +484,7 @@ class TestWorktreeCLI(unittest.TestCase):
 
             # Test import mypkg
             check_res = subprocess.run(
-                [str(wt_py), "-c", "import mypkg; print(mypkg.__file__)"],
+                [str(wt_py), "-c", "import builtins, mypkg, nestedmod; assert builtins.BOOTED; print(mypkg.__file__)"],
                 cwd=wt_dir,
                 capture_output=True,
                 text=True,
@@ -536,6 +565,61 @@ class TestWorktreeSafety(unittest.TestCase):
             self.assertEqual(res_sync.returncode, 0, res_sync.stderr)
             self.assertTrue((wt / "node_modules").is_dir())
             self.assertFalse((wt / "node_modules").is_symlink())
+
+    def test_link_to_tracked_directory_is_skipped_and_removal_keeps_main_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            repo = Path(tmp) / "repo"
+            repo.mkdir()
+            _init_git_repo(repo)
+            tracked = repo / ".agents" / "skills" / "a.md"
+            tracked.parent.mkdir(parents=True)
+            tracked.write_text("skill\n", encoding="utf-8")
+            _git(repo, "add", ".agents")
+            _git(repo, "commit", "-m", "skills")
+            _write_config(repo, {"copy": [], "link": [".agents/skills/"], "setup": [], "venv": "none"})
+            wt = repo / ".worktrees" / "tracked-wt"
+            # Commit bez katalogu: cel nie istnieje w worktree, więc decyduje samo śledzenie w głównym checkoucie.
+            res = _run_wt(repo, "add", str(wt), "--detach", "HEAD~1")
+            self.assertEqual(res.returncode, 0, res.stderr)
+            self.assertIn("pominięto link do plików śledzonych przez git", res.stdout)
+            self.assertFalse(os.path.lexists(wt / ".agents" / "skills"))
+            _git(repo, "worktree", "remove", "--force", str(wt))
+            self.assertEqual(tracked.read_text(encoding="utf-8"), "skill\n")
+
+    @unittest.skipUnless(sys.platform == "win32", "junction istnieje tylko na Windows")
+    def test_remove_and_prune_keep_main_files_behind_junctions(self) -> None:
+        for command in ("remove", "prune"):
+            with self.subTest(command=command), tempfile.TemporaryDirectory() as tmp:
+                repo = Path(tmp) / "repo"
+                repo.mkdir()
+                _init_git_repo(repo)
+                (repo / ".gitignore").write_text("node_modules\n.worktrees\n.ai\n", encoding="utf-8")
+                files = [repo / "skills" / "a.md", repo / "node_modules" / "b.js"]
+                for file in files:
+                    file.parent.mkdir()
+                    file.write_text("keep\n", encoding="utf-8")
+                _git(repo, "add", ".")
+                _git(repo, "commit", "-m", "files")
+                _write_config(repo, {"copy": [], "link": ["node_modules"], "setup": [], "venv": "none"})
+                wt = repo / ".worktrees" / "junction-wt"
+                res = _run_wt(repo, "add", str(wt), "feat")
+                self.assertEqual(res.returncode, 0, res.stderr)
+                # Stan po starej wersji kita (przed #817): junction z worktree.link.
+                subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(wt / "node_modules"), str(repo / "node_modules")],
+                    check=True,
+                    capture_output=True,
+                )
+                _git(wt, "commit", "--allow-empty", "-m", "feat")
+                _git(repo, "merge", "--ff-only", "feat")
+                # Stan po starej wersji kita: śledzony katalog jest junction do głównego checkoutu.
+                shutil.rmtree(wt / "skills")
+                subprocess.run(["cmd", "/c", "mklink", "/J", str(wt / "skills"), str(repo / "skills")], check=True, capture_output=True)
+                res = _run_wt(repo, command, *([str(wt)] if command == "remove" else []))
+                self.assertEqual(res.returncode, 0, res.stderr)
+                self.assertFalse(wt.exists(), res.stdout)
+                for file in files:
+                    self.assertTrue(file.is_file(), file)
 
     def test_paths_outside_repo_are_rejected(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -853,3 +937,85 @@ class TestOrcaWorktreeConfig(unittest.TestCase):
         self.assertEqual(setup_cmd.strip(), "node .ai/worktree.mjs sync .")
         # Orca odpala komendę w katalogu worktree, więc skrypt musi być trackowany pod tą ścieżką.
         self.assertTrue((KIT_ROOT / ".ai" / "worktree.mjs").is_file())
+
+
+_FAKE_CODEGRAPH_SH = """#!/bin/sh
+echo "$@" >> "$FAKE_CG_LOG"
+if [ "$1" = init ]; then mkdir -p .codegraph && printf '*\\n!.gitignore\\n' > .codegraph/.gitignore; fi
+exit "${FAKE_CG_EXIT:-0}"
+"""
+
+_FAKE_CODEGRAPH_CMD = """@echo off
+echo %* >> "%FAKE_CG_LOG%"
+if "%1"=="init" ( mkdir .codegraph 2>nul & (echo *& echo !.gitignore) > .codegraph\\.gitignore )
+exit /b %FAKE_CG_EXIT%
+"""
+
+
+class TestWorktreeCodegraph(unittest.TestCase):
+    """Indeks codegraph w worktree (#784): brak indeksu → init, jest → sync, brak CLI → pominięcie."""
+
+    def setUp(self) -> None:
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name)
+        self.repo = self.root / "repo"
+        self.repo.mkdir()
+        _init_git_repo(self.repo)
+        _write_config(self.repo, {"copy": [], "link": [], "setup": [], "venv": "none"})
+        self.log = self.root / "cg.log"
+        self.bin = self.root / "bin"
+        self.bin.mkdir()
+        (self.bin / "codegraph.cmd").write_text(_FAKE_CODEGRAPH_CMD, encoding="utf-8")
+        script = self.bin / "codegraph"
+        script.write_text(_FAKE_CODEGRAPH_SH, encoding="utf-8")
+        script.chmod(0o755)
+        self.env = {k: v for k, v in os.environ.items() if k != "KIT_WORKTREE_CODEGRAPH"}
+        self.env.update({"FAKE_CG_LOG": str(self.log), "FAKE_CG_EXIT": "0"})
+        self.env["PATH"] = str(self.bin) + os.pathsep + os.environ["PATH"]
+
+    def _run(self, *args: str, env: dict[str, str] | None = None) -> subprocess.CompletedProcess:
+        return subprocess.run(
+            [NODE, str(WRAPPER), *args], cwd=self.repo, capture_output=True, text=True, encoding="utf-8",
+            env=env or self.env,
+        )
+
+    def test_add_inits_then_sync_syncs_and_remove_drops_index(self) -> None:
+        wt = self.repo / ".worktrees" / "cg-wt"
+        res = self._run("add", str(wt), "feat-cg")
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: init", res.stdout)
+        self.assertTrue((wt / ".codegraph").is_dir())
+        # Repo bez `.codegraph/` w .gitignore: indeks nie brudzi drzewa (warunek kroku 1 ticketu).
+        status = subprocess.run(["git", "status", "--porcelain"], cwd=wt, capture_output=True, text=True)
+        self.assertEqual(status.stdout.strip(), "")
+
+        res_sync = self._run("sync", str(wt))
+        self.assertEqual(res_sync.returncode, 0, res_sync.stdout + res_sync.stderr)
+        self.assertIn("[worktree] codegraph: sync", res_sync.stdout)
+        self.assertEqual([line.split()[0] for line in self.log.read_text().splitlines()], ["init", "sync"])
+
+        res_rm = self._run("remove", str(wt))
+        self.assertEqual(res_rm.returncode, 0, res_rm.stdout + res_rm.stderr)
+        self.assertFalse(wt.exists())
+
+    def test_index_without_cli_is_skipped(self) -> None:
+        git_dir = os.path.dirname(shutil.which("git") or "git")
+        env = {**self.env, "PATH": git_dir}
+        res = self._run("index", ".", env=env)
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: pominięty — brak codegraph w PATH", res.stdout)
+        self.assertFalse((self.repo / ".codegraph").exists())
+
+    def test_index_failure_does_not_fail_command(self) -> None:
+        res = self._run("index", ".", env={**self.env, "FAKE_CG_EXIT": "3"})
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: błąd init (kod 3)", res.stdout)
+
+    def test_index_outside_git_skips_without_crash(self) -> None:
+        plain = self.root / "plain"
+        plain.mkdir()
+        res = self._run("index", str(plain))
+        self.assertEqual(res.returncode, 0, res.stdout + res.stderr)
+        self.assertIn("[worktree] codegraph: błąd info/exclude", res.stdout)
+        self.assertFalse((plain / ".codegraph").exists())

@@ -2,7 +2,7 @@
 name: @KIT_NAME_PREFIX@review-edge
 description: Pedantyczny reviewer. Use for większych zmian — szuka regresji, przypadków brzegowych, brakujących walidacji. Wywołuj jako @KIT_CMD_PREFIX@review-edge.
 readonly: true
-model-tier: heavy
+model-tier: standard
 classification: procedure
 ---
 

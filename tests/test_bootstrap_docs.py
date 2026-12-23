@@ -19,69 +19,61 @@ class TestBugbotProjectRules(_BootstrapTestCase, unittest.TestCase):
         """Blok reguł projektu wraca bajt w bajt, reszta pliku jest z szablonu."""
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
-            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,cursor")
-            template = (KIT_ROOT / "templates" / "cursor" / "BUGBOT.md").read_text(
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            template = (KIT_ROOT / "templates" / "BUGBOT.md").read_text(
                 encoding="utf-8"
             )
             hint = extract_rules(template)
             assert hint is not None
             rules = "\n- Reguła projektu A\n- Reguła projektu B\n"
-            for rel in ("BUGBOT.md", ".cursor/BUGBOT.md"):
-                path = workspace / rel
-                text = path.read_text(encoding="utf-8")
-                self.assertIn(hint, text)
-                # Zmiana poza blokiem też ma zniknąć przy reloadzie.
-                text = text.replace(hint, rules).replace(
-                    "- Preferuj minimalny diff", "- moja zmiana kita"
-                )
-                path.write_text(text, encoding="utf-8", newline="\n")
+            path = workspace / "BUGBOT.md"
+            text = path.read_text(encoding="utf-8")
+            self.assertIn(hint, text)
+            # Zmiana poza blokiem też ma zniknąć przy reloadzie.
+            text = text.replace(hint, rules).replace(
+                "- Preferuj minimalny diff", "- moja zmiana kita"
+            )
+            path.write_text(text, encoding="utf-8", newline="\n")
 
-            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,cursor")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
 
-            for rel in ("BUGBOT.md", ".cursor/BUGBOT.md"):
-                text = (workspace / rel).read_text(encoding="utf-8")
-                self.assertEqual(extract_rules(text), rules, rel)
-                self.assertIn("- Preferuj minimalny diff", text, rel)
-                self.assertNotIn("moja zmiana kita", text, rel)
+            text = path.read_text(encoding="utf-8")
+            self.assertEqual(extract_rules(text), rules)
+            self.assertIn("- Preferuj minimalny diff", text)
+            self.assertNotIn("moja zmiana kita", text)
 
     def test_migration_moves_added_rules_into_block(self) -> None:
         """Stary render + 2 dopisane reguły → bieżący szablon z regułami w bloku."""
         with tempfile.TemporaryDirectory() as tmp:
             kit = self._kit_with_history(Path(tmp) / "kit")
             workspace = Path(tmp) / "app"
-            run_bootstrap(target=workspace, kit_root=kit, clients="claude,cursor")
+            run_bootstrap(target=workspace, kit_root=kit, clients="claude")
 
             dest = workspace / "BUGBOT.md"
-            for path in (dest, workspace / ".cursor" / "BUGBOT.md"):
-                old = path.read_text(encoding="utf-8")
-                self.assertNotIn("project:rules", old)
-                path.write_text(
-                    old + "\n- Reguła projektu A\n- Reguła projektu B\n",
-                    encoding="utf-8",
-                    newline="\n",
-                )
+            old = dest.read_text(encoding="utf-8")
+            self.assertNotIn("project:rules", old)
+            dest.write_text(
+                old + "\n- Reguła projektu A\n- Reguła projektu B\n",
+                encoding="utf-8",
+                newline="\n",
+            )
 
-            (kit / "templates" / "cursor" / "BUGBOT.md").write_text(
-                (KIT_ROOT / "templates" / "cursor" / "BUGBOT.md").read_text(encoding="utf-8"),
+            (kit / "templates" / "BUGBOT.md").write_text(
+                (KIT_ROOT / "templates" / "BUGBOT.md").read_text(encoding="utf-8"),
                 encoding="utf-8",
                 newline="\n",
             )
             self._git(kit, "commit", "-q", "-am", "current template")
 
-            out = run_bootstrap(target=workspace, kit_root=kit, clients="claude,cursor")
+            out = run_bootstrap(target=workspace, kit_root=kit, clients="claude")
 
-            for path in (dest, workspace / ".cursor" / "BUGBOT.md"):
-                text = path.read_text(encoding="utf-8")
-                self.assertEqual(
-                    extract_rules(text), "\n- Reguła projektu A\n- Reguła projektu B\n"
-                )
-                self.assertIn("## Ogólne", text)
-                self.assertNotIn("stara reguła kita", text)
+            text = dest.read_text(encoding="utf-8")
+            self.assertEqual(extract_rules(text), "\n- Reguła projektu A\n- Reguła projektu B\n")
+            self.assertIn("## Ogólne", text)
+            self.assertNotIn("stara reguła kita", text)
             self.assertIn("Reguła projektu A", out)
             self.assertIn("Reguła projektu B", out)
-            # Kopia natywnego BugBota też raportuje przeniesione linie (#240).
             self.assertIn("  ~ BUGBOT.md: reguły", out)
-            self.assertIn("  ~ .cursor/BUGBOT.md: reguły", out)
 
 
 class TestAgentsProjectBlock(_BootstrapTestCase, unittest.TestCase):
@@ -264,6 +256,48 @@ class TestAgentsBriefBlock(_BootstrapTestCase, unittest.TestCase):
             self.assertIn("in English", rules)
             self.assertNotIn("Zadanie kodowe", rules)
             self.assertNotIn("po polsku", rules)
+
+
+class TestAgentsDesignSection(_BootstrapTestCase, unittest.TestCase):
+    """Sekcja „Wygląd (UI)” w ``AGENTS.md`` tylko przy ``.ai/design.json`` (#749)."""
+
+    HEADING = "## Wygląd (UI)"
+
+    def test_section_follows_design_json_and_design_guide_path(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            agents = workspace / "AGENTS.md"
+            template = (KIT_ROOT / "templates" / "AGENTS.md").read_text(encoding="utf-8")
+
+            def reload() -> str:
+                run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+                text = agents.read_text(encoding="utf-8")
+                self.assertNotIn("tier:design", text)
+                self.assertNotIn("{{path:", text)
+                self.assertTrue(is_pristine(text, template, "agents"))
+                return text
+
+            self.assertNotIn(self.HEADING, reload())
+
+            design = workspace / ".ai" / "design.json"
+            design.write_text("{}\n", encoding="utf-8")
+            text = reload()
+            self.assertIn(self.HEADING, text)
+            self.assertIn("`docs/design/style.md`", text)
+            self.assertIn("`docs/design/<N>.md`", text)
+            self.assertIn("`needs-human`", text)
+
+            profile = workspace / ".ai" / "project.profile.yaml"
+            profile.write_text(
+                profile.read_text(encoding="utf-8") + "\npaths:\n  design-guide: docs/ui/guide.md\n",
+                encoding="utf-8",
+            )
+            text = reload()
+            self.assertIn("`docs/ui/guide.md`", text)
+            self.assertNotIn("docs/design/style.md", text)
+
+            design.unlink()
+            self.assertNotIn(self.HEADING, reload())
 
 
 class TestBugbotTestPolicy(_BootstrapTestCase, unittest.TestCase):

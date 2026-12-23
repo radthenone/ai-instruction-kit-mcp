@@ -28,7 +28,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Pattern**: powtarzalne podejście projektowe, np. capability-provider albo webhooki.
 - **Language**: język prozy w instrukcjach i komunikacji agenta. Tytuły issue, PR, branchy i identyfikatory zawsze po angielsku.
 - **Alias**: wycofana pisownia Module ID albo nazwy Capability, nadal akceptowana.
-- **Model tier**: klasa modelu dla agenta lub zadania: `light`, `standard`, `heavy`, `takeover`.
+- **Model tier**: klasa modelu dla agenta lub zadania: `tiny`, `light`, `standard`, `heavy`, `ultra` (`tiny` i `ultra` opcjonalne).
 - **Target**: wpis `targets.<klient>.<model tier>` w Profilu, z `providerInstanceId`, `model` i `options`.
 - **Provider option**: ustawienie przyjmowane przez dostawcę modelu, np. `effort` (Claude), `reasoningEffort` (Codex).
 - **Codegen**: sposób generowania klienta API z kontraktu backendu: `orval`, `graphql` albo `none`. Bez pary backend i klient efektywny codegen to zawsze `none`. Zob. [Język i codegen](../konfiguracja/jezyk-i-codegen.md).
@@ -45,7 +45,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Project Block**: chroniona sekcja plików regułami projektu, np. `project:rules` w `BUGBOT.md`. Przechodzi przez każdy bootstrap bez zmian.
 - **Uncertain Migration**: migracja pliku bez Project Block, której kit nie stosuje sam, tylko proponuje.
 - **Bootstrap**: zapis plików kita do Workspace zgodnie z Profilem. Powtarzalny, nigdy nie rusza Overlay.
-- **Client**: narzędzie AI, które korzysta z kita: Cursor, Claude Code, Codex, VS Code, Kiro, Kilo, Antigravity, OpenCode.
+- **Client**: narzędzie AI, które korzysta z kita: Claude Code, Codex, Antigravity, OpenCode.
 - **Guard**: skrypt hooka, który odmawia albo zgłasza akcję agenta. Zawsze `allow` albo `deny`.
 - **Lock-only Form**: komenda menedżera paczek, która zmienia tylko lockfile i nic nie instaluje.
 - **Bootstrap Stamp**: zapis, z którego commita kita powstały skopiowane pliki (`.ai/.kit-bootstrap.json`).
@@ -63,12 +63,12 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 
 - **Orchestrator**: główna sesja, która prowadzi `/issue-run`. Wybiera tickety i uruchamia subagenta dla każdego.
 - **Ticket**: jedno issue przeprowadzone przez `/issue-run` od brancha do merge albo do Needs-human.
-- **Rozmiar** (`size: S|M|L`): etykieta issue, która wybiera review w `/issue-run`: S bez agenta review, M review `standard`, L review `heavy`. Implementacja zawsze idzie na `standard`.
+- **Rozmiar** (`size: S|M|L`): etykieta issue, która wybiera zestaw agentów review w `/issue-run`: S `review-bugbot`, M także `review-edge`, L także `/open-code-review-delegate`. Model agenta review to jego klasa w `agents:`. Implementacja zawsze idzie na `standard`.
 - **Hand-back**: końcowy raport subagenta dla agenta, który go uruchomił.
 - **Needs-human**: wynik ticketu, którego nie da się dokończyć bez człowieka. To status, nie etykieta.
 - **Finding blokujący**: finding o wadze High na osi Spec, nierozwiązany po poprawkach. Blokuje merge swojego ticketu.
 - **Etykieta stanu**: jedna z etykiet `ready-for-agent`, `ready-for-human`, `needs-info`, `needs-triage` albo `wontfix`. Z kolejki noc bierze tylko `ready-for-agent`.
-- **Needs-local**: etykieta `needs-local` na issue, którego nie da się sprawdzić na VPS, np. test na telefonie albo ręczna weryfikacja UI. Noc na `vps` takie issue pomija, na `local` bierze je normalnie.
+- **Needs-local**: etykieta `needs-local` na issue, którego nie da się sprawdzić na VPS, np. test na telefonie albo ręczna weryfikacja UI. Noc na `vps` takie issue pomija albo, w T3 Code z `--local-env`, oddaje połączonemu komputerowi; na `local` bierze je normalnie.
 - **Etykieta designu**: `design: layout` (układ ekranu, spec w `docs/design/<N>.md`) albo `design: tokens` (tokeny). Noc bierze `design: layout` ze specem na bazie, a `design: tokens` pomija.
 - **Blocked by** (`blocked_by`): relacja między issue w GitHubie. Zależne issue czeka na blokujące. Gdy blokujące kończy się needs-human, zależne issue dostaje needs-human z komentarzem „czeka na odpowiedzi z #N”.
 - **ISSUE-RUN REPORT**: raport na końcu nocy. Ma nagłówek z bazą i hostem oraz tabelę ticketów ze stanem, wykonawcą, review, modelem, dowodem i kosztem.

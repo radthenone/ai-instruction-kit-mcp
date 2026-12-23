@@ -15,6 +15,7 @@ import sys
 from pathlib import Path
 
 from command_prefix import copy_template
+from quote_agent_description import normalize_skill
 
 MANIFEST = Path(__file__).resolve().parents[1] / "manifest.yaml"
 
@@ -29,14 +30,17 @@ def main(argv: list[str]) -> int:
     if not src_dir.is_dir():
         print(f"Brak katalogu {src_dir}", file=sys.stderr)
         return 1
-    files = sorted(src_dir.glob("*.md"))
+    # Agenci tylko dla tego klienta (`clients:` we frontmatter) leżą w podkatalogu `<klient>/` (#659).
+    files = sorted([*src_dir.glob("*.md"), *(src_dir / target).glob("*.md")])
     if not files:
         return 0
     dest_dir.mkdir(parents=True, exist_ok=True)
     for md in files:
         skill_dir = dest_dir / md.stem
         skill_dir.mkdir(parents=True, exist_ok=True)
-        copy_template(MANIFEST, target, md, skill_dir / "SKILL.md")
+        skill = skill_dir / "SKILL.md"
+        copy_template(MANIFEST, target, md, skill)
+        skill.write_text(normalize_skill(skill.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     return 0
 
 

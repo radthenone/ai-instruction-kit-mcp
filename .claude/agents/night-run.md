@@ -2,7 +2,7 @@
 name: night-run
 description: "Alias /kit-ai:issue-run (dawna nazwa procedury pracy na liście issue). Użyj TYLKO gdy cel lub użytkownik wprost nazywa /kit-ai:night-run. Wywołuj jako /kit-ai:night-run."
 model: claude-haiku-5-5
-effort: max
+effort: high
 ---
 
 `/kit-ai:night-run` to dawna nazwa `/kit-ai:issue-run`. Wykonaj procedurę

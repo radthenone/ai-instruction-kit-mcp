@@ -5,6 +5,7 @@ Issue #419.
 
 from __future__ import annotations
 
+import os
 import subprocess
 import sys
 import tempfile
@@ -56,6 +57,19 @@ class TestTestChangedContract(unittest.TestCase):
         self.assertEqual(proc.returncode, 0)
         self.assertIn("test_guards", proc.stdout)
         self.assertIn("test_resolver", proc.stdout)
+
+    def test_cli_survives_cp1250_console(self) -> None:
+        """Konsola cp1250 nie wywraca skryptu na znakach „→” i „•” (#801)."""
+        proc = subprocess.run(
+            [sys.executable, str(KIT_ROOT / "scripts" / "test_changed.py"), "--dry-run", "src/guides/server_guard.py"],
+            cwd=str(KIT_ROOT),
+            env={**os.environ, "PYTHONIOENCODING": "cp1250", "PYTHONUTF8": "0"},
+            capture_output=True,
+            encoding="utf-8",
+            check=False,
+        )
+        self.assertEqual(proc.returncode, 0, proc.stderr)
+        self.assertIn("test_guards", proc.stdout)
 
     def test_bootstrap_maps_all_split_modules(self) -> None:
         """Zmiana w ``src/guides/bootstrap.py`` wybiera wszystkie podzielone moduły ``test_bootstrap*``."""
@@ -203,6 +217,8 @@ class TestTestChangedContract(unittest.TestCase):
             cwd=str(KIT_ROOT),
             capture_output=True,
             text=True,
+            # test_changed.py przełącza swoje wyjście na UTF-8; bez tego Windows czyta cp1250.
+            encoding="utf-8",
             check=False,
         )
         self.assertEqual(proc.returncode, 0)

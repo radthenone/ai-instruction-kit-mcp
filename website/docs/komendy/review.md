@@ -16,7 +16,7 @@ Nie odpalaj całego wachlarza. Minimalny stack wystarcza i jest szybszy.
 
 ## Opisy
 
-- **`review-bugbot`**: manualny odpowiednik Cursor BugBota. Stosuje reguły z `BUGBOT.md` do bieżącego diffa. Przydatny, gdy nie masz natywnego BugBota (Claude, Codex, inne klienty). Szuka problemów blokujących i bezpieczeństwa.
+- **`review-bugbot`**: stosuje reguły z `BUGBOT.md` do bieżącego diffa. Szuka problemów blokujących i bezpieczeństwa.
 - **`review-backend`**: konwencje backendu z Tieru `backend`: endpointy, kontrakt API, ACL, zadania w tle, migracje.
 - **`review-frontend`**: kod klienta web i mobile, generowany klient API, typy TypeScript.
 - **`review-ui`**: ekrany, formularze, flow użytkownika, komponenty wspólne.
@@ -47,6 +47,6 @@ Wynik to tabela. Każdy wiersz ma lokalizację i konkretną poprawkę. Finding n
 | przed pushem | `git-guard` blokuje push na chronione gałęzie |
 | na PR | BugBot przez integrację GitHuba |
 | reguły | `BUGBOT.md`, a Twoje reguły w bloku `project:rules` |
-| repo kita | unittest, suity powłoki i smoke serwera FastMCP w CI |
+| repo kita | unittest, suity powłoki i smoke serwera MCP (`MCPServer`) w CI |
 
 Pełne zasady: [Przepływ zmiany](../koncepcja/przeplyw-zmiany.md).

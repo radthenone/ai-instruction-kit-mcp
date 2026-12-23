@@ -8,7 +8,9 @@ from __future__ import annotations
 
 import json
 import re
+import subprocess
 import sys
+import tempfile
 import unittest
 from pathlib import Path
 
@@ -18,9 +20,12 @@ sys.path.insert(0, str(ROOT / "src"))
 from guides.issue_stats import (  # noqa: E402
     SECTION_HEADERS,
     IssueInfo,
+    RepoFiles,
     build_wave_plan,
+    drop_closed_dependencies,
     fetch_issues,
     issue_stats_command,
+    issue_waves_command,
     render_report,
     render_wave_plan,
     wave_plan_to_dict,
@@ -476,6 +481,18 @@ class TestWavePlanner(unittest.TestCase):
         )
         self.assertEqual(plan.host_of(issue), "local")
 
+    def test_unknown_scope_is_local_only_in_kit_repo(self) -> None:
+        """Issue bez ścieżek w repo kita jest ``local``; poza kitem ``vps`` (#790)."""
+        snap = [".agents/skills/issue-stats/SKILL.md"]
+        issue = IssueInfo(1, "Bez zakresu", labels=["ready-for-agent"], body="Opis bez ścieżek.\n")
+        klass, why = issue.host_reasons(snap)
+        self.assertEqual(klass, "local")
+        self.assertTrue(any("nieznany zakres" in r for r in why), why)
+        self.assertEqual(issue.host_reasons()[0], "vps")
+        plan = build_wave_plan([issue], host="vps", snapshot_paths=snap)
+        self.assertEqual([i.number for i in plan.excluded], [1])
+        self.assertIn("nieznany zakres", plan.excluded_reasons[1])
+
     def test_commands_for_all_three_modes(self) -> None:
         a = IssueInfo(1, "A", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
         b = IssueInfo(2, "B", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
@@ -590,6 +607,52 @@ class TestReviewRound2Fixes(unittest.TestCase):
         plan = build_wave_plan([], host="vps")
         self.assertEqual(plan.commands["issue_run"], "")
 
+    def test_issues_without_scope_paths_get_separate_waves_with_reason(self) -> None:
+        """Dwa issue bez ścieżek nie idą równolegle; każde ma powód w planie (#787)."""
+        a = IssueInfo(1, "Fix login redirect", labels=["ready-for-agent"], body="Popraw logowanie.\n")
+        b = IssueInfo(2, "Change login copy", labels=["ready-for-agent"], body="Zmień tekst.\n")
+        self.assertEqual((a.scope_paths, b.scope_paths), ([], []))
+        plan = build_wave_plan([a, b])
+        self.assertEqual([w.numbers for w in plan.waves], [[1], [2]])
+        for wave in plan.waves:
+            self.assertEqual(wave.reason, "brak ścieżek w ## Zakres — szeregowo")
+        data = wave_plan_to_dict(plan)
+        self.assertEqual(
+            [w["reason"] for w in data["waves"]], ["brak ścieżek w ## Zakres — szeregowo"] * 2
+        )
+        self.assertIn("brak ścieżek w ## Zakres — szeregowo", render_wave_plan(plan))
+
+    def test_issue_without_scope_paths_not_with_scoped_issue(self) -> None:
+        """Issue bez ścieżek i issue z ``## Zakres`` nie trafiają do jednej fali (#787)."""
+        scoped = IssueInfo(3, "S", labels=["ready-for-agent"], body="## Zakres\n- `src/guides/issue_run.py`\n")
+        unscoped = IssueInfo(1, "U", labels=["ready-for-agent"], body="Bez ścieżek.\n")
+        other = IssueInfo(5, "O", labels=["ready-for-agent"], body="## Zakres\n- `src/b.py`\n")
+        plan = build_wave_plan([scoped, unscoped, other])
+        for wave in plan.waves:
+            if 1 in wave.numbers:
+                self.assertEqual(wave.numbers, [1])
+        self.assertIn([3, 5], [w.numbers for w in plan.waves])
+
+    def test_fallback_body_bare_root_word_is_not_a_path(self) -> None:
+        """Bez ``## Zakres`` goły ``docs`` w prozie nie jest ścieżką; `` `docs/` `` jest (#787)."""
+        self.assertEqual(IssueInfo(1, "A", body="Popraw kod and docs w tym pliku.\n").scope_paths, [])
+        self.assertEqual(IssueInfo(1, "A", body="Popraw `docs/`.\n").scope_paths, ["docs/"])
+        self.assertEqual(IssueInfo(1, "A", body="Popraw `docs`.\n").scope_paths, ["docs"])
+        self.assertEqual(IssueInfo(1, "A", body="Popraw docs/ i tyle.\n").scope_paths, ["docs/"])
+
+    def test_waves_json_warns_issue_without_scope_section(self) -> None:
+        """``--format json`` ostrzega o issue bez sekcji ``## Zakres`` (#787)."""
+        scoped = IssueInfo(1, "S", labels=["ready-for-agent"], body="## Zakres\n- `src/a.py`\n")
+        prose = IssueInfo(2, "P", labels=["ready-for-agent"], body="Zmień `src/b.py`.\n")
+        plan = build_wave_plan([scoped, prose])
+        data = json.loads(render_wave_plan(plan, fmt="json"))
+        self.assertEqual([w["number"] for w in data["warnings"]], [2])
+        self.assertIn("## Zakres", data["warnings"][0]["message"])
+        self.assertIn("/kit-ai:create-task", data["warnings"][0]["message"])
+        text = render_wave_plan(plan)
+        self.assertIn("## Ostrzeżenia", text)
+        self.assertIn("#2", text.split("## Ostrzeżenia", 1)[1])
+
     def test_parent_and_dep_regex_word_boundary(self) -> None:
         """``\\b`` w regexach parent/dep nie łapie środków słów (#708)."""
         self.assertIsNone(IssueInfo(1, "A", body="xparent: #5").parent_number)
@@ -644,6 +707,113 @@ class TestTierFiltering(unittest.TestCase):
         report = render_report([issue], tiers={"backend": "django", "web": "none", "mobile": "none"})
         self.assertIn("review-backend", report)
         self.assertNotIn("review-frontend", report)
+
+
+class TestSizeLabelAndScopeResolution(unittest.TestCase):
+    """Etykieta ``size:``, ścieżki zakresu względem repo i zamknięte blokady."""
+
+    REPO = RepoFiles(["README.md", "src/guides/issue_run.py", "a/x.md", "b/x.md", "docs/README.md"])
+
+    def _paths(self, scope: str, repo: RepoFiles | None = REPO) -> list[str]:
+        return IssueInfo(1, "t", body=f"## Zakres\n\n{scope}\n", repo_files=repo).scope_paths
+
+    def test_size_label_wins_over_criteria_count(self) -> None:
+        issue = IssueInfo(727, "t", labels=["size: L"], body=_body_with_criteria(1))
+        self.assertEqual((issue.effort, issue.effort_label), ("L", "L (etykieta)"))
+        self.assertEqual(
+            issue.estimated_minutes, IssueInfo(1, "t", body=_body_with_criteria(6)).estimated_minutes
+        )
+        unknown = IssueInfo(1, "t", labels=["size: XL"], body=_body_with_criteria(3))
+        self.assertEqual(unknown.effort_label, IssueInfo(1, "t", body=_body_with_criteria(3)).effort_label)
+
+    def test_size_label_drives_order(self) -> None:
+        large = IssueInfo(1, "large", labels=["ready-for-agent", "size: L"], body=_body_with_criteria(1))
+        small = IssueInfo(2, "small", labels=["ready-for-agent", "size: S"], body=_body_with_criteria(6))
+        report = render_report([large, small])
+        roadmap = report.split("## 2.")[1]
+        self.assertLess(roadmap.index("small"), roadmap.index("large"))
+
+    def test_garbage_tokens_are_not_scope_paths(self) -> None:
+        for token in (
+            "git grep 'kit-ai gates' templates/shared",
+            "/kit-ai:git-start",
+            "/kit-ai:*",
+            "/tdd",
+            "/",
+            ".",
+            "gate-*",
+        ):
+            with self.subTest(token=token):
+                self.assertEqual(self._paths(f"- `{token}`"), [])
+
+    def test_repo_files_drop_unknown_names(self) -> None:
+        self.assertEqual(self._paths("- `n/d`, `state.json`"), [])
+
+    def test_repo_files_resolve_bare_names(self) -> None:
+        self.assertEqual(self._paths("- `issue_run.py`"), ["src/guides/issue_run.py"])
+        self.assertEqual(self._paths("- `README.md`"), ["README.md"])
+        self.assertEqual(self._paths("- `x.md`"), ["a/x.md", "b/x.md"])
+
+    def test_repo_files_keep_new_files_in_known_directories(self) -> None:
+        self.assertEqual(self._paths("- `src/new_mod.py`"), ["src/new_mod.py"])
+
+    def test_bare_and_full_name_of_one_file_are_not_parallel(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            target = Path(tmp) / "src" / "guides" / "issue_run.py"
+            target.parent.mkdir(parents=True)
+            target.write_text("", encoding="utf-8")
+            for argv in (["init", "-q"], ["add", "."]):
+                subprocess.run(["git", *argv], cwd=tmp, check=True, capture_output=True)
+            issues = [
+                IssueInfo(1, "a", body="## Zakres\n- `issue_run.py`\n"),
+                IssueInfo(2, "b", body="## Zakres\n- `src/guides/issue_run.py`\n"),
+            ]
+            plan = build_wave_plan(issues, workspace=Path(tmp))
+        self.assertEqual([w.numbers for w in plan.waves], [[1], [2]])
+
+    def test_closed_and_merged_dependencies_do_not_block(self) -> None:
+        states = {"10": "CLOSED", "11": "MERGED", "12": "OPEN"}
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            if argv[3] not in states:
+                raise RuntimeError("gh: not found")
+            return json.dumps({"state": states[argv[3]]})
+
+        body = "wymaga #10\nwymaga #11\nwymaga #12\nwymaga #13\nwymaga #2\n"
+        issues = [IssueInfo(1, "a", body=body), IssueInfo(2, "b")]
+        drop_closed_dependencies(issues, Path("."), gh_run)
+        self.assertEqual(set(issues[0].blocked_by), {2, 12, 13})
+
+    def test_waves_and_stats_commands_skip_closed_blocker(self) -> None:
+        base = _make_gh_run([_sample_issue(1, body="## Zakres\n- `src/a.py`\n\nwymaga #759\n")])
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            return json.dumps({"state": "MERGED"}) if argv[1:3] == ["issue", "view"] else base(argv, cwd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            self.assertNotIn("#759", issue_waves_command(Path(tmp), gh_run=gh_run))
+            self.assertNotIn("#759", issue_stats_command(Path(tmp), gh_run=gh_run))
+
+    def test_waves_skips_parent_issues_and_their_dependents(self) -> None:
+        base = _make_gh_run(
+            [
+                _sample_issue(1, body="## Zakres\n- `src/a.py`\n"),
+                _sample_issue(2, body="## Zakres\n- `src/b.py`\n"),
+                _sample_issue(3, body="## Zakres\n- `src/c.py`\n\nwymaga #1\n"),
+            ]
+        )
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            if argv[1:3] == ["api", "graphql"]:
+                node = {"subIssues": {"nodes": [{"number": 2, "state": "OPEN"}]}}
+                return json.dumps({"data": {"repository": {"i1": node}}})
+            return base(argv, cwd)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            plan = json.loads(issue_waves_command(Path(tmp), gh_run=gh_run, fmt="json"))
+        self.assertEqual(plan["ordered"], [2])
+        self.assertIn("otwarte sub-issues: #2", json.dumps(plan, ensure_ascii=False))
+        self.assertIn("zależne od wykluczonego #1", json.dumps(plan, ensure_ascii=False))
 
 
 if __name__ == "__main__":

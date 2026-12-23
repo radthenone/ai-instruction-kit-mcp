@@ -44,8 +44,13 @@ from guides.kit_status import STAMP_REL_PATH, _git, check_kit_updates, direct_ur
 from guides.labels import LabelsError, ensure_labels
 from guides.manifest import find_kit_root, load_manifest
 from guides.issue_run import (
+    BRIEF_ROLES,
+    FAILURE_REASONS,
+    brief,
     build_plan,
     gates_for,
+    limit,
+    next_step,
     read_state,
     render_gates,
     render_report,
@@ -53,6 +58,8 @@ from guides.issue_run import (
     set_fields,
     start_night,
     tick,
+    watchdog,
+    wave_view,
 )
 from guides.night_ctx import render_night_ctx
 from guides.pr_stats import run_pr_stats
@@ -73,12 +80,8 @@ SERVER_NAME = "kit-ai-mcp"
 
 # Gdzie Bootstrap kładzie konfigurację MCP każdego klienta.
 CLIENT_MCP_FILES: dict[str, str] = {
-    "cursor": ".cursor/mcp.json",
     "claude": ".mcp.json",
     "codex": ".codex/config.toml",
-    "vscode": ".vscode/mcp.json",
-    "kiro": ".kiro/settings/mcp.json",
-    "kilo": ".kilocode/mcp.json",
     "antigravity": ".agents/mcp_config.json",
     "opencode": "opencode.json",
 }
@@ -87,12 +90,8 @@ CLIENT_MCP_FILES: dict[str, str] = {
 # w .gitignore, więc świeży klon i worktree go nie mają). Ścieżki jak w
 # `prune_tier_agents` w bootstrap-project.sh.
 CLIENT_KIT_MARKERS: dict[str, str] = {
-    "cursor": ".cursor/agents/git-start.md",
     "claude": ".claude/agents/git-start.md",
     "codex": ".codex/skills/git-start/SKILL.md",
-    "vscode": ".github/prompts/git-start.prompt.md",
-    "kiro": ".kiro/agents/git-start.md",
-    "kilo": ".kilocode/workflows/git-start.md",
     "antigravity": ".agents/hooks/invoke-hook.js",
     "opencode": ".opencode/commands/kit-ai/git-start.md",
 }
@@ -643,21 +642,36 @@ def _issue_numbers(raw: list[str]) -> list[int]:
 
 
 def _run_command(args: argparse.Namespace, workspace: Path) -> int:
-    """Obsługa `kit-ai run <plan|start|show|set|tick|report>`."""
+    """Obsługa `kit-ai run <plan|start|show|next|set|limit|brief|tick|watchdog|report>`."""
     command = args.run_command
     if command in ("plan", "start"):
         numbers = _issue_numbers(args.numbers) or None
         host = None if args.host == "auto" else args.host
         if command == "plan":
             result = build_plan(
-                workspace, numbers, client=args.client, impl=args.impl, review=args.review, host=host
+                workspace,
+                numbers,
+                client=args.client,
+                impl=args.impl,
+                review=args.review,
+                host=host,
+                local_env=args.local_env,
+                agy=args.agy,
+                parallel=args.parallel,
             )
         else:
+            if args.pauses < 0:
+                raise ValueError("--pauses: oczekiwano liczby ≥ 0")
             result = start_night(
                 workspace,
                 numbers,
                 suffix=args.suffix,
                 hours=args.hours or None,
+                max_pauses=args.pauses,
+                parallel=args.parallel,
+                sessions=args.sessions,
+                local_env=args.local_env,
+                agy=args.agy,
                 client=args.client,
                 impl=args.impl,
                 review=args.review,
@@ -667,13 +681,28 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
         return 0
     ctx = to_path(args.ctx)
     if command == "show":
-        print(json.dumps(read_state(ctx), ensure_ascii=False, indent=2))
+        state = read_state(ctx)
+        if state.get("parallel"):
+            state["next"] = wave_view(state)
+        print(json.dumps(state, ensure_ascii=False, indent=2))
+    elif command == "next":
+        print(json.dumps(next_step(ctx), ensure_ascii=False, indent=2))
     elif command == "set":
         pairs = list(args.pairs)
         number = _issue_numbers([pairs.pop(0)])[0] if pairs and re.fullmatch(r"#?\d+", pairs[0]) else None
         print(json.dumps(set_fields(ctx, number, pairs), ensure_ascii=False, indent=2))
+    elif command == "limit":
+        number = _issue_numbers([args.number])[0]
+        result = limit(ctx, number, role=args.role, agent=args.agent, reason=args.reason, reset=args.reset)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
+    elif command == "brief":
+        number = _issue_numbers([args.number])[0] if args.number else None
+        result = brief(ctx, number, args.role, workspace=workspace, goal=args.goal, agent=args.agent)
+        print(json.dumps(result, ensure_ascii=False, indent=2))
     elif command == "tick":
         print("\n".join(tick(ctx)))
+    elif command == "watchdog":
+        print(watchdog(ctx, args.status))
     else:
         print(render_report(ctx), end="")
     return 0
@@ -729,7 +758,7 @@ def main(argv: list[str] | None = None) -> int:
 
     night = sub.add_parser(
         "run",
-        help="Kroki procedury issue-run: plan, start, show, set, tick, report",
+        help="Kroki procedury issue-run: plan, start, show, next, set, limit, brief, tick, watchdog, report",
     )
     night_sub = night.add_subparsers(dest="run_command", required=True)
     for name, help_text in (
@@ -739,30 +768,77 @@ def main(argv: list[str] | None = None) -> int:
         night_parser = night_sub.add_parser(name, help=help_text)
         night_parser.add_argument("numbers", nargs="*", help="Numery issues (#N albo N; puste = ready-for-agent)")
         night_parser.add_argument("--client", default="claude", help="Klient orkiestratora w targets (domyślnie: claude)")
-        night_parser.add_argument("--impl", help="Nadpisanie implementacji dla wszystkich: <klient>.<tier>")
-        night_parser.add_argument("--review", help="Nadpisanie review: <klient>.<tier> albo none")
+        night_parser.add_argument(
+            "--impl",
+            action="append",
+            help="Nadpisanie implementacji (powtarzalne): [N=]<klient>.<tier> albo [N=]<klient>:<model>[@<effort>]",
+        )
+        night_parser.add_argument(
+            "--review", action="append", help="Nadpisanie review (powtarzalne): jak --impl albo [N=]none"
+        )
+        night_parser.add_argument(
+            "--agy",
+            action="store_true",
+            help="Implementacja ticketów S/M na targets.antigravity.<tier>, zwykły łańcuch zostaje zapasem (--impl wygrywa)",
+        )
+        night_parser.add_argument(
+            "--parallel",
+            action="store_true",
+            help="Fale równoległe jak w `kit-ai issue waves` (start: tylko T3, poza T3 noc szeregowa)",
+        )
         night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
+        night_parser.add_argument(
+            "--local-env",
+            metavar="ENVIRONMENT_ID",
+            help="T3: połączone środowisko local, które na hoście vps wykona tickety needs-local zamiast je pomijać",
+        )
         night_parser.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
         if name == "start":
             night_parser.add_argument("--ctx", dest="suffix", help="Sufiks katalogu równoległej nocy (np. b)")
             night_parser.add_argument("--hours", type=float, default=8.0, help="Sufit nocy w godzinach; 0 = bez sufitu")
+            night_parser.add_argument("--pauses", type=int, default=3, help="Pauzy po limicie providera na noc (domyślnie: 3)")
+            night_parser.add_argument(
+                "--sessions",
+                type=int,
+                metavar="K",
+                help="Sesje ticketów naraz, włącza --parallel (domyślnie 2; `parallel:` z Profilu to wartość domyślna i sufit)",
+            )
     for name, help_text in (
         ("show", "Stan nocy (state.json)"),
+        ("next", "Noc --parallel: fala, tickety do startu w limicie sesji, PR do merge, pominięcia"),
         ("set", "Ustaw pola: [#N] klucz=wartość … (now, null, rounds+=1)"),
-        ("tick", "Wybudzenie: ok / stuck #N / halt / koniec"),
-        ("report", "NIGHT-RUN REPORT ze stanu i handoffów"),
+        ("limit", "Porażka wykonawcy ticketu: następny wpis łańcucha, pauza do resetu, needs-human albo halt"),
+        ("brief", "Pola delegate_task / Agent / schedule_task dla roli: zlecenie, target, clientRequestId"),
+        ("tick", "Wybudzenie: ok / resume #N / stuck #N / cancel #N / halt / koniec"),
+        ("watchdog", "T3: stan wątku orkiestratora → ok / resume / halt / koniec"),
+        ("report", "ISSUE-RUN REPORT ze stanu i handoffów"),
     ):
         night_parser = night_sub.add_parser(name, help=help_text)
         night_parser.add_argument("--ctx", required=True, help="Katalog przebiegu (pole ctx z run start)")
         night_parser.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
         if name == "set":
             night_parser.add_argument("pairs", nargs="+", help="[#N] klucz=wartość …")
+        if name == "limit":
+            night_parser.add_argument("number", help="Ticket (#N albo N)")
+            night_parser.add_argument("--role", choices=("implement", "review"), default="implement", help="Który target zawiódł")
+            night_parser.add_argument("--agent", help="Agent review, którego target zawiódł (przy kilku agentach review)")
+            night_parser.add_argument("--reason", choices=tuple(FAILURE_REASONS), default="limit", help="Powód porażki wykonawcy (domyślnie: limit)")
+            night_parser.add_argument("--reset", help="Reset z komunikatu limitu: ISO (2026-12-21T03:00:00Z) albo czas (4h5m19s)")
+        if name == "brief":
+            night_parser.add_argument("number", nargs="?", help="Ticket (#N albo N); bez numeru dla tick, watchdog i group")
+            night_parser.add_argument("--role", choices=BRIEF_ROLES, required=True, help="Rola delegacji albo zadania T3")
+            night_parser.add_argument("--goal", help="Polecenia z tekstu celu dla tego ticketu")
+            night_parser.add_argument("--agent", help="Agent review z reviews ticketu (rola review)")
+        if name == "watchdog":
+            night_parser.add_argument("--status", required=True, help="thread.status wątku orkiestratora (t3_thread_read)")
 
     gates = sub.add_parser("gates", help="Bramki po zmienionych ścieżkach i decyzja auto-merge")
     gates.add_argument("--base", help="Gałąź bazowa (domyślnie: reguła bazy kita)")
     gates.add_argument("--run", action="store_true", help="Uruchom dopasowane komendy; kod 1 przy błędzie")
     gates.add_argument("--format", choices=("md", "json"), default="md", help="Format wyniku")
     gates.add_argument("--path", default=".", help="Repo aplikacji (domyślnie: .)")
+    gates.add_argument("--ctx", help="Katalog nocy: zapis `protected` ticketu i sprawdzenie wykonanych `required_reviews`")
+    gates.add_argument("--ticket", help="Ticket nocy (#N) dla --ctx")
 
     doctor = sub.add_parser(
         "doctor", help="Czy reguły projektu wskazują istniejące ścieżki i komendy"
@@ -860,7 +936,10 @@ def main(argv: list[str] | None = None) -> int:
         elif args.command == "run":
             return _run_command(args, workspace)
         elif args.command == "gates":
-            result = gates_for(workspace, args.base)
+            if bool(args.ctx) != bool(args.ticket):
+                raise ValueError("--ctx i --ticket podaje się razem")
+            number = int(args.ticket.lstrip("#")) if args.ticket else None
+            result = gates_for(workspace, args.base, ctx=Path(args.ctx) if args.ctx else None, number=number)
             print(json.dumps(result, ensure_ascii=False, indent=2) if args.format == "json" else render_gates(result))
             if args.run:
                 return run_gates(workspace, result)

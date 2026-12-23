@@ -1,6 +1,6 @@
 ---
 name: @KIT_NAME_PREFIX@subagent-frontend
-description: Frontend reviewer do pracy w dwóch okienkach razem z subagent-backend. Use when robisz cross-review backend/frontend w dwóch osobnych oknach Cursor. Wywołuj jako @KIT_CMD_PREFIX@subagent-frontend.
+description: Frontend reviewer do pracy w dwóch okienkach razem z subagent-backend. Use when robisz cross-review backend/frontend w dwóch osobnych sesjach. Wywołuj jako @KIT_CMD_PREFIX@subagent-frontend.
 readonly: true
 tier: client
 model-tier: standard

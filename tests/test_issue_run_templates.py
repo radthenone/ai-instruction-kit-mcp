@@ -2,6 +2,10 @@
 
 Treść procedury nie jest tu testowana zdanie po zdaniu: każda reguła dopisana do prozy to koszt
 każdej tury agenta, więc test pilnuje limitów rozmiaru i tego, że logika żyje w `kit-ai run`.
+
+Budżet kart (#799): PR, który zmienia kartę z ``LIMITS``, podaje w body rozmiar przed i po.
+Limit karty podnosisz tylko z uzasadnieniem w PR; treść, którą da się policzyć, idzie do
+``kit-ai run`` (np. ``kit-ai run brief``), a rzadkie ścieżki do ``reference.md``.
 """
 
 from __future__ import annotations
@@ -20,9 +24,11 @@ LIMITS = {
     AGENTS / "wave-run.md": 4_500,
     AGENTS / "night-run.md": 1_000,
     CARDS / "t3.md": 8_000,
-    CARDS / "reference.md": 3_500,
+    # Czytany tylko w danej sytuacji, nie w każdej turze (#799).
+    # §9 (#788) trzyma w jednym miejscu prozę fal wspólną dla issue-run i wave-run.
+    CARDS / "reference.md": 7_000,
 }
-RETIRED = ("Clean Slate", "clean-slate", "watchdog.sh", "CronCreate", "coderabbit-rundy", "## Stan", "--parallel")
+RETIRED = ("Clean Slate", "clean-slate", "watchdog.sh", "CronCreate", "coderabbit-rundy", "## Stan")
 
 
 def _read(path: Path) -> str:
@@ -41,16 +47,85 @@ class IssueRunTemplatesTest(unittest.TestCase):
             for needle in RETIRED:
                 self.assertNotIn(needle, text, f"{path.name}: {needle}")
 
+    def test_agents_and_modules_do_not_name_retired_commands(self) -> None:
+        paths = [*AGENTS.rglob("*.md"), *(ROOT / "modules").rglob("*.md")]
+        self.assertTrue(paths)
+        for path in paths:
+            # Bez łamania wierszy: wycofane zdanie nie może wrócić także zawinięte.
+            text = " ".join(_read(path).split())
+            for needle in ("kit-ai night ", "watchdog kończy noc"):
+                with self.subTest(path=path.relative_to(ROOT).as_posix(), needle=needle):
+                    self.assertNotIn(needle, text)
+
     def test_orchestrator_uses_kit_ai_run_and_gates(self) -> None:
         text = _read(AGENTS / "issue-run.md")
-        for needle in ("kit-ai run start", "kit-ai run set", "kit-ai run report", "kit-ai gates"):
+        for needle in (
+            "kit-ai run start",
+            "kit-ai run set",
+            "kit-ai run limit",
+            "kit-ai run brief",
+            "kit-ai run report",
+            "kit-ai gates",
+        ):
             self.assertIn(needle, text)
         self.assertIn("Nie zakładasz issue z findingów review", text)
         self.assertIn("issue-run-ticket", _read(AGENTS / "issue-run-ticket.md"))
 
+    def test_cards_pass_session_and_deferred_to_report(self) -> None:
+        orchestrator = _read(AGENTS / "issue-run.md")
+        self.assertIn("`session+=<id>`", orchestrator)
+        self.assertIn("`## Odroczone`", orchestrator)
+        handback = _read(AGENTS / "issue-run-ticket.md").split("## Hand-back")[1]
+        self.assertIn("$CLAUDE_CODE_SESSION_ID", handback)
+        self.assertIn("needs-local", handback)
+
     def test_ticket_session_runs_gates_before_push(self) -> None:
         text = _read(AGENTS / "issue-run-ticket.md")
         self.assertLess(text.index("kit-ai gates --run"), text.index("git push -u origin"))
+
+    def test_git_end_runs_gates_before_push(self) -> None:
+        text = _read(AGENTS / "git-end.md")
+        algorithm = text[text.index("## Algorytm"):]
+        self.assertLess(algorithm.index("kit-ai gates --run"), algorithm.index("git push -u origin"))
+        self.assertIn("Czerwona bramka → STOP przed pushem", algorithm)
+        self.assertIn("Brak bramek dla zmienionych ścieżek", algorithm)
+
+    def test_ticket_session_lists_all_labels_and_flags_deps_drift(self) -> None:
+        text = _read(AGENTS / "issue-run-ticket.md")
+        self.assertIn("gh label list --limit 200", text)
+        self.assertIn("deps differ from main checkout", text)
+        self.assertIn("weryfikacja w CI", text)
+
+    def test_t3_card_resumes_orchestrator_from_separate_watchdog(self) -> None:
+        card = _read(CARDS / "t3.md")
+        for needle in ("kit-ai run watchdog", "--role watchdog", "--role tick", "--role review", "worktreePath"):
+            self.assertIn(needle, card)
+        self.assertNotIn("Wiadomość ticku wznawia", card)
+
+    def test_t3_card_groups_run_threads(self) -> None:
+        card = _read(CARDS / "t3.md")
+        for needle in ("--role group", "`t3_thread_group`", "threadId: <childThreadId>", "bez `ungroup`", "bez needs-human"):
+            self.assertIn(needle, card)
+
+    def test_cards_send_needs_local_to_linked_environment(self) -> None:
+        for name in ("issue-run.md", "wave-run.md"):
+            self.assertIn("`.ai/issue-run-reference.md` §8 (`--local-env`)", _read(AGENTS / name))
+        self.assertIn("target.environmentId", _read(CARDS / "t3.md"))
+        self.assertIn("z `env`: `.ai/issue-run-reference.md` §8", _read(CARDS / "t3.md").split("## 4a.")[1])
+        self.assertIn("`kit-ai host`; wynik `vps` → hand-back needs-human", _read(AGENTS / "issue-run-ticket.md"))
+        section = _read(CARDS / "reference.md").split("## 8.")[1]
+        for needle in ("t3_environment_links", "--local-env", "progress=<id ostatniego wywołania narzędzia>", "git switch --detach origin/<branch>"):
+            self.assertIn(needle, section)
+
+    def test_parallel_mode_has_one_shared_description(self) -> None:
+        for path in (AGENTS / "issue-run.md", AGENTS / "wave-run.md", CARDS / "t3.md"):
+            with self.subTest(path=path.name):
+                self.assertIn("--parallel", _read(path))
+                self.assertIn("`.ai/issue-run-reference.md` §9", _read(path))
+        self.assertIn("poza T3 noc\nidzie szeregowo z linią `Tryb:`", _read(AGENTS / "issue-run.md"))
+        section = _read(CARDS / "reference.md").split("## 9.")[1]
+        for needle in ("kit-ai run next", "CONFLICTING", "t3_thread_send", "no_merge=1", "unwatch_pull_request"):
+            self.assertIn(needle, section)
 
     def test_night_run_is_alias(self) -> None:
         text = _read(AGENTS / "night-run.md")
@@ -61,7 +136,9 @@ class IssueRunTemplatesTest(unittest.TestCase):
         headings = set(re.findall(r"^## (\d+[a-z]?)\.", card, flags=re.MULTILINE))
         refs = set()
         for path in (AGENTS / "git-end.md", AGENTS / "issue-run.md", AGENTS / "wave-run.md", ROOT / "templates" / "shared" / "design" / "t3.md"):
-            refs |= set(re.findall(r"§(\d+[a-z]?)", _read(path)))
+            # Odsyłacze do `.ai/issue-run-reference.md` §N to sekcje referencji, nie karty T3.
+            text = re.sub(r"reference\.md` §[\d–a-z]+", "", _read(path))
+            refs |= set(re.findall(r"§(\d+[a-z]?)", text))
         self.assertTrue(refs, "brak odwołań do sekcji karty")
         self.assertLessEqual(refs, headings, f"brak sekcji karty: {sorted(refs - headings)}")
 
