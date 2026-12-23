@@ -18,6 +18,8 @@ Wersja w tagu `vX.Y.Z` musi zgadzać się z polem `version` w `pyproject.toml`
 
 ### Naprawione
 
+- Watchdog nocy `issue-run` w T3 dołącza swój wątek do grupy runu (wcześniej
+  zostawał poza grupą orkiestratora i sesji ticketów).
 - Start serwera MCP z lokalnego klonu nie instaluje pakietu, więc nie pada na
   `guides-mcp.exe` trzymanym przez inną sesję (os error 32). Zależności klonu
   dogrywają `kit-ai install` i `kit-ai reload` (poza VPS). Istniejące projekty:

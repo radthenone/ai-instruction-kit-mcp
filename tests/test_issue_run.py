@@ -1033,6 +1033,8 @@ class BriefTest(NightTestCase):
         self.assertEqual((dog["bindToCurrentThread"], dog["freshSession"]), (False, True))
         self.assertIn("t3_thread_read(threadId: th-1", dog["prompt"])
         self.assertIn(f"kit-ai run watchdog --ctx {self.ctx}", dog["prompt"])
+        # Każda świeża sesja watchdoga sama dołącza do grupy runu: orkiestrator nie zna jej id.
+        self.assertIn(f"kit-ai run brief --ctx {self.ctx} --role group", dog["prompt"])
         with mock.patch.dict("os.environ", {"T3CODE_THREAD_ID": ""}), self.assertRaisesRegex(ValueError, "T3CODE_THREAD_ID"):
             self.brief(None, "watchdog")
 
