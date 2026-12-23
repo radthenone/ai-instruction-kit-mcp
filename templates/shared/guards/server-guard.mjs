@@ -169,7 +169,7 @@ const PREFIXES = [
   [/^\s*(?:\S*\/)?sudo\b\s*(?:(?:-[ugpCDhrtU]\s+\S+|-\S+)\s+)*/, ""],
   [/^\s*(?:\S*\/)?env(?:\s+(?:-[uC]\s+\S+|-\S+))*\s+/, ""],
   [/^\s*(?:\S*\/)?(?:nice|ionice|nohup|time|command|exec|xargs|eval)\b\s*(?:-\S+(?:\s+\d+)?\s+)*/, ""],
-  [/^\s*(?:\S*\/)?timeout(?:\s+(?:-[sk]\s+\S+|-(?![sk]\s+\S)\S+))*\s+[\d.]+[smhd]?\s+/, ""],
+  [/^\s*(?:\S*\/)?timeout(?:\s+(?:-[sk]\s+\S+|-(?:[^sk\s]\S*|[sk]\S+)))*\s+[\d.]+[smhd]?\s+/, ""],
   [/^\s*["']+/, ""],
   [/^(\s*)(?:[^\s/'"]*\/)+(?=\S)/, "$1"],
 ];

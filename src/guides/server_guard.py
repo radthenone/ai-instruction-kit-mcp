@@ -197,7 +197,7 @@ _PREFIXES = (
     re.compile(r"^\s*(?:\S*/)?sudo\b\s*(?:(?:-[ugpCDhrtU]\s+\S+|-\S+)\s+)*"),
     re.compile(r"^\s*(?:\S*/)?env(?:\s+(?:-[uC]\s+\S+|-\S+))*\s+"),
     re.compile(r"^\s*(?:\S*/)?(?:nice|ionice|nohup|time|command|exec|xargs|eval)\b\s*(?:-\S+(?:\s+\d+)?\s+)*"),
-    re.compile(r"^\s*(?:\S*/)?timeout(?:\s+(?:-[sk]\s+\S+|-(?![sk]\s+\S)\S+))*\s+[\d.]+[smhd]?\s+"),
+    re.compile(r"^\s*(?:\S*/)?timeout(?:\s+(?:-[sk]\s+\S+|-(?:[^sk\s]\S*|[sk]\S+)))*\s+[\d.]+[smhd]?\s+"),
     re.compile(r"^\s*[\"']+"),
     re.compile(r"^(\s*)(?:[^\s/'\"]*/)+(?=\S)"),
 )
