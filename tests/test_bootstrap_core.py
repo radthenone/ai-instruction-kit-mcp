@@ -129,9 +129,11 @@ class TestDryRun(_BootstrapTestCase, unittest.TestCase):
                 [rel for rel in changed if rel.startswith((".claude/skills/relative", ".claude/skills/absolute"))]
             )
 
-    @unittest.skipUnless(os.name == "nt", "junction istnieje tylko na Windows")
     def test_dry_run_keeps_dangling_skill_junction(self) -> None:
         """Wiszący junction (instalatory skilli na Windows) też nie wywraca planu (#847)."""
+        # ``sys.platform`` zamiast dekoratora: tylko tak ``ty`` na Linuksie widzi, że ``_winapi`` jest windowsowe.
+        if sys.platform != "win32":
+            self.skipTest("junction istnieje tylko na Windows")
         import _winapi
 
         with tempfile.TemporaryDirectory() as tmp:

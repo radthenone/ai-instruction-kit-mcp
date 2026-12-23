@@ -107,7 +107,7 @@ class NightTestCase(unittest.TestCase):
         # Pamięć limitów (#840) nie może trafić do prawdziwego ~/.cache.
         os.environ["XDG_CACHE_HOME"] = str(self.root / "xdg")
 
-    def plan(self, gh: FakeGh, numbers: list[int] | None, **kwargs) -> dict:
+    def plan(self, gh: night.GhRun, numbers: list[int] | None, **kwargs) -> dict:
         return night.build_plan(
             self.ws, numbers, host=kwargs.pop("host", "local"), gh_run=gh, design_spec=kwargs.pop("spec", lambda *_: None), **kwargs
         )

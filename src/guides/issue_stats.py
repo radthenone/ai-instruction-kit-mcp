@@ -1072,13 +1072,11 @@ def build_wave_plan(
             if not changed:
                 return pool_candidates
 
-    parents = {i.number for i in candidates if i.parent_skip_reason}
+    parents = {i.number: reason for i in candidates if (reason := i.parent_skip_reason)}
     if parents:
-        for issue in candidates:
-            if issue.number in parents:
-                excluded.append(issue)
-                reasons[issue.number] = issue.parent_skip_reason
-        candidates = propagate_excluded([i for i in candidates if i.number not in parents], parents)
+        excluded += [i for i in candidates if i.number in parents]
+        reasons.update(parents)
+        candidates = propagate_excluded([i for i in candidates if i.number not in parents], set(parents))
 
     if host_key == "vps":
         kept: list[IssueInfo] = []
