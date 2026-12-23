@@ -20,6 +20,31 @@ Od pomysłu do karty issue. Agent ocenia pomysł na tle repo, przygotowuje kart�
 | `--no-assign` | nie przypisuje issue do nikogo |
 | `--parent #N` | podpina issue pod issue nadrzędne |
 
+## `create-prompt`
+
+Od dużego pomysłu do działającego wykonania. Pomysł na jedną małą zmianę zostaw dla `create-task`.
+
+```text
+/kit-ai:create-prompt "gra logiczna na telefon, 30 poziomów"
+/kit-ai:create-prompt --dry-run "sklep z rezerwacją stolików"
+/kit-ai:create-prompt --help
+```
+
+| Flaga | Efekt |
+|---|---|
+| `--dry-run` | grilluje i pokazuje kartę; niczego nie zapisuje i nie uruchamia |
+| `--help` | wypisuje pomoc |
+
+1. **Czytanie:** Profil, overlay, `CONTEXT.md`, ADR-y, roadmapa i kod.
+2. **Ocena:** werdykt jak w `create-task`, z dowodem z repo.
+3. **Grillowanie:** jedno pytanie naraz, z opcjami, rekomendacją i miejscem na własną odpowiedź. Ostatnie słowo masz ty. W projekcie z pustym Profilem agent ustala też stack.
+4. **Karta:** zmiany w dokumentach, zwykle 3–5 kamieni milowych i gotowy prompt wykonawczy.
+5. **Zapis:** dokumenty (Profil, `.ai/project.md`, `CONTEXT.md`, ADR, `docs/roadmap.md`, `docs/prompts/`) idą PR-em do bazy, potem powstaje issue na każdy kamień.
+6. **Wykonanie:** w T3 Code nowy wątek z `issue-run`, poza T3 gotowa komenda do wklejenia.
+
+!!! warning "Akceptacja karty obejmuje merge"
+    Sesje ticketów startują z bazy na `origin`, więc agent merguje PR z dokumentami przed wykonaniem. Bez twojej akceptacji karty nic nie zapisuje.
+
 ## `create-skill`
 
 Pomysł na skill, czyli wiedzę, którą model ładuje **sam**, gdy opis pasuje do sytuacji. Komenda rozstrzyga, czy to skill, czy agent. Jeśli agent, odsyła do `create-task`. Potem zakłada kartę issue z nazwą, opisem i kryterium odpalenia. **Nie pisze pliku `SKILL.md`.**

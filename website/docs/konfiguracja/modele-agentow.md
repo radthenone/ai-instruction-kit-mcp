@@ -9,7 +9,7 @@ Każdy agent kita ma w szablonie klasę modelu (`model-tier`): `tiny`, `light`, 
 | `tiny` | opcjonalna: najtańsze procedury; bez wpisu w `targets:` działa jak `light` |
 | `light` | tanie, mechaniczne procedury: `git-*`, `pr-stats`, `cleanup` |
 | `standard` | większość pracy: `create-task`, `kit-project-*`, `teacher-*`, `subagent-*`; tanie review `review-bugbot`, `review-edge` |
-| `heavy` | mocne review: `review-backend`, `review-frontend`, `review-security`, `open-code-review-delegate` |
+| `heavy` | planowanie dużego pomysłu `create-prompt`; mocne review: `review-backend`, `review-frontend`, `review-security`, `open-code-review-delegate` |
 | `ultra` | opcjonalna: najmocniejsze review, np. `review-security`; bez wpisu w `targets:` działa jak `heavy` |
 
 Szablony kita używają trzech środkowych klas. Do `tiny` i `ultra` przypisujesz agentów sam w bloku `agents:`. Profil z trzema klasami działa bez zmian.
