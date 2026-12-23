@@ -9,7 +9,7 @@ from typing import Any, Mapping, Sequence
 
 import yaml
 
-from guides.clients import expand_clients, format_clients_arg, normalize_client_id, parse_clients, parse_codegraph_clients
+from guides.clients import active_client_id, expand_clients, format_clients_arg, parse_clients, parse_codegraph_clients
 from guides.manifest import BundleRule, Manifest, Mappings, load_manifest
 from guides.host_profile import VPS_LIGHTWEIGHT_MODULE, detect_host_profile
 from guides.integrations import parse_integrations
@@ -386,12 +386,8 @@ def _demote_headings(text: str) -> str:
 
 
 _CLIENT_COMMAND_FORMS: dict[str, tuple[str, str]] = {
-    "cursor": ("`/<komenda>`", "—"),
     "claude": ("`/kit-ai:<komenda>`", "—"),
     "codex": ("`$kit-ai:<komenda>`", "w T3: `/skill:kit-ai:<komenda>`"),
-    "vscode": ("`/<komenda>`", "odłożony (#522)"),
-    "kiro": ("`/<komenda>`", "—"),
-    "kilo": ("`/<komenda>`", "—"),
     "antigravity": ("`/kit-ai:<komenda>`", "w T3: `/skill:kit-ai:<komenda>`"),
     "opencode": ("`/kit-ai/<komenda>`", "—"),
 }
@@ -474,8 +470,7 @@ def render_project_brief(
         bundle_names: Nazwy bundle'i z manifestu.
         module_ids: Włączone moduły (bez modułu hosta).
         codegraph_content: Treść modułu ``core:tooling-codegraph`` albo ``None``;
-            trafia do briefu tylko, gdy ``clients:`` obejmuje ``claude``
-            (Cursor ma własną regułę ``.cursor/rules/codegraph.mdc``).
+            trafia do briefu tylko, gdy ``clients:`` obejmuje ``claude``.
         integrations: Znane integracje z Profilu; ``coderabbit`` dodaje regułę
             wyzwalacza review bota dla PR-ów spoza ``git-end`` (#578).
         paths_line: Gotowa linia ścieżek projektu (#777); pusta = brak linii w briefie.
@@ -518,7 +513,7 @@ def render_project_brief(
     canonical_client: str | None = None
     if client:
         try:
-            canonical_client = normalize_client_id(client)
+            canonical_client = active_client_id(client)
         except ValueError:
             canonical_client = None
 

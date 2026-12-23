@@ -43,7 +43,7 @@ Poza projektem, w katalogu cache:
 
 ## Które klienty są zweryfikowane na żywo?
 
-Formaty VS Code, Kilo, Antigravity i opencode oparte są na dokumentacji z sierpnia 2026. Nie były testowane na żywych instalacjach. Format Kiro też nie jest zweryfikowany. Zob. [Klienci AI](../konfiguracja/klienci.md).
+Formaty Antigravity i opencode oparte są na dokumentacji z sierpnia 2026. Zob. [Klienci AI](../konfiguracja/klienci.md).
 
 ## Czy kit wymaga GitHuba?
 
@@ -61,6 +61,5 @@ To nie są błędy. Sprawdź obejście:
 |---|---|
 | `--tag` / facety wariantów (zaprojektowane, nie w CLI) | różnice trzymaj w `.ai/project.md`, dopóki wariant nie wróci w 2–3 projektach |
 | `--profile`, `--preset`, `--codegen` (usunięte) | Profil zawsze w `.ai/project.profile.yaml`, migracja przez `kit-ai reload` |
-| `/compact` poza Cursorem | Claude Code ma wbudowane `/compact`, kit go nie nadpisuje |
 | auto-instalacja Superpowers i Autopilot | wymaga interaktywnego kroku w kliencie. `--with-plugins` wypisze komendy |
 | hook `pre-push` | guardy są w hookach klientów. Istniejący `git-hooks/pre-push` zostaje nietknięty |

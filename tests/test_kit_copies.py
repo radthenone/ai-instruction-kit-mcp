@@ -26,13 +26,9 @@ NOT_KIT_COPIES = frozenset(
         ".claude/settings.json",
         ".claude/settings.local.json",
         ".codex/config.toml",
-        ".cursor/mcp.json",
         ".gitattributes",
         ".gitignore",
-        ".kilocode/mcp.json",
-        ".kiro/settings/mcp.json",
         ".mcp.json",
-        ".vscode/mcp.json",
         "CLAUDE.md",
         "docs/agents/domain.md",
         "docs/agents/issue-tracker.md",
@@ -111,11 +107,11 @@ class TestCurrentHashes(unittest.TestCase):
 
     def test_directory_entry_expands_to_its_files(self) -> None:
         """Wpis katalogu (``cp -R`` w bootstrapie) daje hashe wszystkich plików pod nim."""
-        self._write(".cursor/skills/a/SKILL.md", "a\n")
-        self._write(".cursor/skills/b/SKILL.md", "b\n")
-        hashes = kit_copies.current_hashes(self.root, [".cursor/skills"])
+        self._write(".codex/skills/a/SKILL.md", "a\n")
+        self._write(".codex/skills/b/SKILL.md", "b\n")
+        hashes = kit_copies.current_hashes(self.root, [".codex/skills"])
         self.assertEqual(
-            sorted(hashes), [".cursor/skills/a/SKILL.md", ".cursor/skills/b/SKILL.md"]
+            sorted(hashes), [".codex/skills/a/SKILL.md", ".codex/skills/b/SKILL.md"]
         )
 
     def test_missing_entries_are_skipped(self) -> None:

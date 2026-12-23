@@ -172,10 +172,10 @@ class CreateTaskRetroMarkerTests(unittest.TestCase):
 class RetroSkillDegradationTests(unittest.TestCase):
     def test_degraded_clients_get_one_complete_file(self) -> None:
         """Klient bez natywnych skilli dostaje komendę `/kit-retro` jako jeden kompletny plik."""
-        for client, fmt in DEGRADED_CLIENTS.items():
+        for client in DEGRADED_CLIENTS:
             with self.subTest(client=client), tempfile.TemporaryDirectory() as tmp:
                 dest = Path(tmp)
-                install_degraded(SKILL_DIR, dest, fmt)
+                install_degraded(SKILL_DIR, dest, client)
                 written = sorted(dest.iterdir())
                 self.assertEqual(len(written), 1)
                 content = written[0].read_text(encoding="utf-8")

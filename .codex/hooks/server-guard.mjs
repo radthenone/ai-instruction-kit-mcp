@@ -28,8 +28,8 @@
  * `GUARD_PLATFORM`, `GUARD_CPU_COUNT`, `GUARD_MEM_BYTES`, `GUARD_SWAP_BYTES`,
  * `GUARD_VIRT`, `GUARD_HAS_DESKTOP` (1/0), `GUARD_IS_CI` (1/0), `GUARD_IS_WSL` (1/0).
  *
- * Kontrakt: Claude Code (`hookSpecificOutput.permissionDecision`). Cursor/OpenCode
- * przez `invoke-hook.js --to cursor|opencode`. Narzędzia Playwright MCP
+ * Kontrakt: Claude Code (`hookSpecificOutput.permissionDecision`). Pozostali klienci
+ * przez `invoke-hook.js --to <klient>`. Narzędzia Playwright MCP
  * (`mcp__plugin_playwright_*`, `mcp__playwright_*`) → deny, gdy guard aktywny.
  */
 import { spawnSync } from "node:child_process";
@@ -103,7 +103,7 @@ const EMBEDDED_DEFAULTS = [
   {"id": "pytest-xdist", "kind": "deny", "pattern": "^\\s*pytest(?=\\s|$).*\\s(?:-n(?:=?[a-zA-Z0-9]+)?|--numprocesses(?:=\\S+)?)(?=\\s|$)", "reason": "xdist mnoży procesy na słabym CPU — użyj `pytest` bez `-n`"}
 ];
 
-// `mcp__plugin_playwright_…`/`mcp__playwright__…` (Claude) i `mcp_playwright_…` (VS Code).
+// `mcp__plugin_playwright_…`/`mcp__playwright__…` (Claude).
 const PLAYWRIGHT_TOOL = /^mcp_+(plugin_)?playwright/;
 
 // Test parzystości porównuje wbudowaną kopię z `DEFAULTS` w Pythonie.
@@ -191,7 +191,7 @@ const NPX_ARG = new Set(["-p", "--package"]);
 // Launchery i `rtk` nie dostają skrótu „--help przed podkomendą” (jak `_HELP_EXEMPT`).
 const HELP_EXEMPT = new Set(["npx", "bunx", "uvx", "pnpx", "rtk"]);
 const PYTHON = /^python(?:\d+(?:\.\d+)?)?$/;
-// `rtk` to globalna wtyczka przepisująca komendę (opencode/Claude/Codex/Cursor):
+// `rtk` to globalna wtyczka przepisująca komendę (opencode/Claude/Codex):
 // `bun install` → `rtk bun install`, `next build` → `rtk next`. Traktujemy go jak
 // launcher, bo przepisana komenda nie zawiera już słów, na których stoją reguły.
 const RTK_LAUNCHER = new Set(["proxy", "err", "test", "summary", "run"]);
@@ -612,7 +612,7 @@ if (hit) {
 }
 abstainOrAllow(toolName);
 
-// Bash: jawne allow jak pozostałe guardy kita (ADR 0006; adapter Cursor/OpenCode
+// Bash: jawne allow jak pozostałe guardy kita (ADR 0006; adapter OpenCode
 // wymaga decyzji). Inne narzędzia (Playwright MCP w Claude): bez decyzji — jawne
 // `allow` zatwierdzałoby narzędzie z pominięciem pytania o zgodę.
 function abstainOrAllow(name) {

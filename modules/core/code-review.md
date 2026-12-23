@@ -8,9 +8,9 @@ Warstwowy pipeline review: szybkie bramki deterministyczne lokalnie, AI przed pu
 
 ```text
 1. pre-commit     → ruff, eslint (format + oczywiste błędy)
-2. lokalny AI     → @KIT_CMD_PREFIX@review-bugbot lub @KIT_CMD_PREFIX@review-security w Cursor
+2. lokalny AI     → @KIT_CMD_PREFIX@review-bugbot lub @KIT_CMD_PREFIX@review-security
 3. commit + push
-4. PR             → Bugbot na GitHub (automatycznie lub cursor review)
+4. PR             → Bugbot na GitHub (opcjonalna usługa zewnętrzna)
 5. CI             → testy, typy, api-contract
 6. merge          → branch protection + (opcjonalnie) review człowieka
 ```
@@ -19,13 +19,12 @@ Nie zastępuj testów review AI. AI łapie logikę i kontekst; CI łapie regresj
 
 ## Lokalnie — przed commitem i pushem
 
-### Komendy Cursor (3.7+)
+### Komendy
 
 | Skill | Kiedy |
 |-------|-------|
 | `@KIT_CMD_PREFIX@review-bugbot` | Domyślnie — bugi, logika, jakość |
 | `@KIT_CMD_PREFIX@review-security` | Auth, płatności, uprawnienia, sekrety |
-| `/review` | Wybór między Bugbot a Security |
 
 **Zakres diffu:**
 
@@ -38,14 +37,16 @@ Nie zastępuj testów review AI. AI łapie logikę i kontekst; CI łapie regresj
 
 W projekcie skopiuj z instruction-kit (albo użyj `scripts/bootstrap-project.sh`):
 
-- `.cursor/hooks.json`
-- `.cursor/hooks/git-guard.mjs`
-- `.cursor/hooks/sensitive-files-guard.mjs`
-- `.cursor/hooks/invoke-hook.js`
+- `.claude/settings.json` (rejestracja hooków)
+- `.claude/hooks/git-guard.mjs`
+- `.claude/hooks/sensitive-files-guard.mjs`
+
+Pozostali klienci dostają te same guardy w `.codex/hooks/`, `.agents/hooks/` i `.opencode/hooks/`
+przez adapter `invoke-hook.js`.
 
 | Guard | Zachowanie |
 |-------|------------|
-| `git-guard.mjs` | **deny** force i zwykły push na main/master/dev, `reset --hard`, `clean -f`, `branch -D`, `checkout .`; wszystko inne **allow**. `failClosed: true` |
+| `git-guard.mjs` | **deny** force i zwykły push na main/master/dev, `reset --hard`, `clean -f`, `branch -D`, `checkout .`; wszystko inne **allow** |
 | `sensitive-files-guard.mjs` | **deny** odczyt/zapis `.env*`, kluczy, `.netrc`; **deny** ręczna edycja lockfile |
 
 Guard nigdy nie odpowiada `ask` (ADR 0006) — w auto mode `ask` blokuje jak prompt.
@@ -71,7 +72,9 @@ Guard nigdy nie odpowiada `ask` (ADR 0006) — w auto mode `ask` blokuje jak pro
 
 **Codegen:** gdy overlay/`--codegen` = `orval` → po zmianie API regeneruj klienta; przy `manual`/`none` nie wymagaj Orval.
 
-## GitHub — Bugbot
+## GitHub — Bugbot (opcjonalnie)
+
+Płatna usługa Cursora działająca na PR niezależnie od klienta; kit jej nie konfiguruje.
 
 ### Setup (jednorazowo)
 
@@ -99,11 +102,12 @@ Aby blokować merge przy findings — włącz fail-on-unresolved w ustawieniach 
 
 Bugbot może spawnować Cloud Agent i pushować fix na branch lub nowy branch. Konfiguracja w Bugbot dashboard.
 
-## Reguły review — `.cursor/BUGBOT.md`
+## Reguły review — `BUGBOT.md`
 
-Bugbot ładuje reguły w kolejności: Team Rules → repo rules → `.cursor/BUGBOT.md` (root + nested przy changed files) → User Rules.
+`@KIT_CMD_PREFIX@review-bugbot` czyta `BUGBOT.md` w root repo. Usługa Bugbot na GitHubie szuka reguł w
+`.cursor/BUGBOT.md`; kit tej kopii nie instaluje, więc przy tej usłudze utrzymuj ją sam.
 
-Szablon dla projektów: `templates/cursor/BUGBOT.md`.
+Szablon dla projektów: `templates/BUGBOT.md`.
 
 Przykłady reguł (dashboard lub BUGBOT.md):
 
@@ -118,7 +122,7 @@ Uczenie inline: `@cursor remember [fakt]` w komentarzu PR.
 
 | Źródło | Co dostajesz |
 |--------|--------------|
-| Cursor po `@KIT_CMD_PREFIX@review-bugbot` / stack | Tabela: Severity, Location, Finding, Fix |
+| Klient po `@KIT_CMD_PREFIX@review-bugbot` / stack | Tabela: Severity, Location, Finding, Fix |
 | GitHub PR | Komentarze inline + check status |
 | Bugbot dashboard | Analytics, acceptance rate, rule performance |
 | Bugbot API (Enterprise) | `POST /bugbot/review` + `GET /analytics/team/bugbot-reviews` |
@@ -129,7 +133,7 @@ Uczenie inline: `@cursor remember [fakt]` w komentarzu PR.
 
 W `arch:ci-cd` masz joby lint/test/typecheck. Bugbot **uzupełnia** CI, nie go zastępuje.
 
-**Git flow:** kit `@KIT_CMD_PREFIX@git-start` → [worktree?] → review → `@KIT_CMD_PREFIX@git-end` | finishing → **Autopilot** → merge. Branch: `feat/<N>-<slug>`. Reguła: `.cursor/rules/git-branch-pr.mdc`.
+**Git flow:** kit `@KIT_CMD_PREFIX@git-start` → [worktree?] → review → `@KIT_CMD_PREFIX@git-end` | finishing → **Autopilot** → merge. Branch: `feat/<N>-<slug>`. Reguły: `AGENTS.md`.
 
 Rekomendowany branch protection:
 
@@ -155,8 +159,7 @@ Wymagane checks:
 ## Pliki do skopiowania z instruction-kit
 
 ```text
-templates/cursor/BUGBOT.md
-templates/cursor/hooks.json
+templates/BUGBOT.md
 templates/shared/guards/git-guard.mjs
 templates/shared/guards/sensitive-files-guard.mjs
 templates/shared/guards/invoke-hook.js
@@ -166,11 +169,10 @@ scripts/bootstrap-project.sh
 W projekcie docelowym:
 
 ```text
-.cursor/BUGBOT.md
-.cursor/hooks.json
-.cursor/hooks/git-guard.mjs
-.cursor/hooks/sensitive-files-guard.mjs
-.cursor/hooks/invoke-hook.js
+BUGBOT.md
+.claude/settings.json
+.claude/hooks/git-guard.mjs
+.claude/hooks/sensitive-files-guard.mjs
 ```
 
 ## Powiązane

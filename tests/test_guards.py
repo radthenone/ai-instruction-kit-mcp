@@ -442,7 +442,7 @@ class GitGuardTest(unittest.TestCase):
             with self.subTest(command=command):
                 self.assertEqual(out.get("permissionDecision"), expected, out.get("permissionDecisionReason"))
 
-    def test_cursor_shape_and_empty(self) -> None:
+    def test_top_level_command_and_empty(self) -> None:
         out_deny, out_allow = run_guard_batch(
             GUARDS / "git-guard.mjs",
             [({"command": "git reset --hard"}, None, None), ({}, None, None)],
@@ -898,8 +898,8 @@ class SensitiveFilesGuardTest(unittest.TestCase):
         out = run_guard("sensitive-files-guard.mjs", {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": "x.ipynb"}})
         self.assertEqual(out["permissionDecision"], "allow")
 
-    def test_cursor_before_read_file_shape(self) -> None:
-        # Cursor beforeReadFile: file_path + content, bez tool_name → traktuj jak Read.
+    def test_file_path_without_tool_name_is_a_read(self) -> None:
+        # file_path + content, bez tool_name → traktuj jak Read.
         out_lock, out_env = run_guard_batch(
             GUARDS / "sensitive-files-guard.mjs",
             [({"file_path": "uv.lock", "content": ""}, None, None), ({"file_path": ".env", "content": ""}, None, None)],
@@ -924,28 +924,8 @@ class SensitiveFilesGuardTest(unittest.TestCase):
         for out in results:
             self.assertEqual(out["permissionDecision"], "allow")
 
-    def test_copilot_string_input_still_denies_read(self) -> None:
-        # Adapter Copilota daje string jako command i file_path naraz — plik nie może zniknąć.
-        proc = subprocess.run(
-            [NODE or "node", str(GUARDS / "invoke-hook.js"), "sensitive-files-guard.mjs", "--to", "copilot"],
-            input=json.dumps({"tool_name": "view", "tool_input": ".env"}),
-            capture_output=True, text=True, encoding="utf-8", check=False,
-        )
-        self.assertIn("deny", proc.stdout)
-
-    def test_copilot_bare_string_is_command_for_bash_not_path(self) -> None:
-        # Nie-JSON toolArgs dla bash to komenda — `cat yarn.lock` nie jest zapisem lockfile.
-        for tool_args, expected in (("cat config/yarn.lock", "allow"), ("ls config/.env", "allow"), ("cat .env", "deny")):
-            with self.subTest(tool_args=tool_args):
-                proc = subprocess.run(
-                    [NODE or "node", str(GUARDS / "invoke-hook.js"), "sensitive-files-guard.mjs", "--to", "copilot"],
-                    input=json.dumps({"toolName": "bash", "toolArgs": tool_args}),
-                    capture_output=True, text=True, encoding="utf-8", check=False,
-                )
-                self.assertEqual("deny" in proc.stdout, expected == "deny", proc.stdout)
-
-    def test_cursor_before_shell_execution_shape(self) -> None:
-        # Cursor beforeShellExecution: `.command` bez tool_name.
+    def test_top_level_command_shape(self) -> None:
+        # `.command` na wierzchu, bez tool_name.
         out = run_guard("sensitive-files-guard.mjs", {"command": "cat .env"})
         self.assertEqual(out.get("permissionDecision"), "deny")
         out = run_guard("sensitive-files-guard.mjs", {"command": "cat README.md"})
@@ -973,7 +953,7 @@ class KitDoctorReminderTest(unittest.TestCase):
             self.assertEqual(out, {})
 
     def test_uses_payload_cwd_without_claude_project_dir(self) -> None:
-        """Codex i Copilot nie ustawiają CLAUDE_PROJECT_DIR — katalog z `cwd` wejścia."""
+        """Codex nie ustawia CLAUDE_PROJECT_DIR — katalog z `cwd` wejścia."""
         with tempfile.TemporaryDirectory() as tmp:
             (Path(tmp) / ".ai").mkdir()
             (Path(tmp) / ".ai" / ".kit-doctor.json").write_text("{}", encoding="utf-8")
@@ -986,7 +966,6 @@ class KitDoctorReminderTest(unittest.TestCase):
         for rel in (
             "claude/settings.json",
             "codex/hooks.json",
-            "vscode/github/hooks/kit-guards.json",
         ):
             with self.subTest(rel=rel):
                 hooks = json.loads((templates / rel).read_text(encoding="utf-8"))["hooks"]

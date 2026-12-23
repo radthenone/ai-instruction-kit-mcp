@@ -78,12 +78,8 @@ SERVER_NAME = "kit-ai-mcp"
 
 # Gdzie Bootstrap kładzie konfigurację MCP każdego klienta.
 CLIENT_MCP_FILES: dict[str, str] = {
-    "cursor": ".cursor/mcp.json",
     "claude": ".mcp.json",
     "codex": ".codex/config.toml",
-    "vscode": ".vscode/mcp.json",
-    "kiro": ".kiro/settings/mcp.json",
-    "kilo": ".kilocode/mcp.json",
     "antigravity": ".agents/mcp_config.json",
     "opencode": "opencode.json",
 }
@@ -92,12 +88,8 @@ CLIENT_MCP_FILES: dict[str, str] = {
 # w .gitignore, więc świeży klon i worktree go nie mają). Ścieżki jak w
 # `prune_tier_agents` w bootstrap-project.sh.
 CLIENT_KIT_MARKERS: dict[str, str] = {
-    "cursor": ".cursor/agents/git-start.md",
     "claude": ".claude/agents/git-start.md",
     "codex": ".codex/skills/git-start/SKILL.md",
-    "vscode": ".github/prompts/git-start.prompt.md",
-    "kiro": ".kiro/agents/git-start.md",
-    "kilo": ".kilocode/workflows/git-start.md",
     "antigravity": ".agents/hooks/invoke-hook.js",
     "opencode": ".opencode/commands/kit-ai/git-start.md",
 }

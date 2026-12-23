@@ -69,7 +69,7 @@ w diffie to `medium` (Procedura pkt 3) — tu brak testu jest faktem, nie domys�
 
 ## Procedura
 
-1. Przeczytaj diff: `git diff <base>...HEAD` (baza z `git-branch-pr.md`/`git-branch-pr.mdc`)
+1. Przeczytaj diff: `git diff <base>...HEAD` (baza z `.ai/project.md`, linia `base:`)
    oraz `git diff HEAD`.
 2. Przejdź checklistę po zmienionych liniach; przy każdym findingu wskaż `path:line`.
 3. Sprawdź, czy zmiana ma test na publicznym seamie (np. próba dostępu do cudzego

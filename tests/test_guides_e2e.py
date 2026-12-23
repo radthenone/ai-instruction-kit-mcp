@@ -45,18 +45,13 @@ BRIEF_ISSUE = "#307 — brief projektu nie jest jeszcze wpisywany do AGENTS.md"
 # Kanał konfiguracji MCP per klient: plik + ścieżka do wpisu serwera.
 _JSON_MCP_CONFIGS: dict[str, tuple[str, tuple[str, ...]]] = {
     "claude": (".mcp.json", ("mcpServers",)),
-    "cursor": (".cursor/mcp.json", ("mcpServers",)),
-    "vscode": (".vscode/mcp.json", ("servers",)),
     "antigravity": (".agents/mcp_config.json", ("mcpServers",)),
-    "kiro": (".kiro/settings/mcp.json", ("mcpServers",)),
-    "kilo": (".kilocode/mcp.json", ("mcpServers",)),
 }
 
 # Hooki kontekstu instalowane per klient (guardy PreToolUse nie są tu przedmiotem testu).
 _CONTEXT_HOOKS: dict[str, tuple[str, ...]] = {
     "claude": (".claude/hooks/language-reminder.mjs", ".claude/hooks/kit-doctor-reminder.mjs"),
     "codex": (".codex/hooks/kit-doctor-reminder.mjs",),
-    "vscode": (".github/hooks/kit-doctor-reminder.mjs",),
 }
 
 _BACKEND_MARKERS = {"fastapi": "FastAPI", "django": "Django + DRF", "flask": "Flask"}
@@ -628,9 +623,6 @@ class TestInstructionChannels(unittest.TestCase):
 
     _ENTRY_POINTS: dict[str, str] = {
         "claude": "CLAUDE.md",
-        "cursor": ".cursor/rules/use-guides.mdc",
-        "vscode": ".github/copilot-instructions.md",
-        "kiro": ".kiro/steering/instruction-kit.md",
     }
 
     def test_every_client_has_a_path_to_agents_md(self) -> None:
@@ -712,7 +704,7 @@ class TestContextHooks(unittest.TestCase):
             self.skipTest("brak node w PATH")
 
     def test_expected_context_hooks_are_installed(self) -> None:
-        """Claude ma hook języka (każdy język), Claude/Codex/VSCode hook doctora."""
+        """Claude ma hook języka (każdy język), Claude i Codex hook doctora."""
         for item in _WORKSPACES.values():
             with self.subTest(case=item.case.name):
                 for client, hooks in _CONTEXT_HOOKS.items():
@@ -720,7 +712,7 @@ class TestContextHooks(unittest.TestCase):
                         self.assertTrue((item.root / rel).is_file(), rel)
 
                 # Klienci bez hooków kontekstu nie dostają obcych plików.
-                # Katalogi klientów są różne (.agents/, .kilocode/, .kiro/, .opencode/…) — szukaj w całym drzewie.
+                # Katalogi klientów są różne (.agents/, .opencode/…) — szukaj w całym drzewie.
                 known = {rel for hooks in _CONTEXT_HOOKS.values() for rel in hooks}
                 stray = sorted(
                     rel

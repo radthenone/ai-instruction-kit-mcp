@@ -22,7 +22,7 @@ Repo-first **nie oznacza** odpowiadania wyłącznie z pamięci modelu. Gdy temat
 
 ## Dokumentacja bibliotek (Context7)
 
-Do oficjalnych docs vendorów używaj **Context7** (`npx ctx7 setup --cursor`) — nie duplikuj dokumentacji Django/Expo w instruction-kit.
+Do oficjalnych docs vendorów używaj **Context7** (`npx ctx7 setup`) — nie duplikuj dokumentacji Django/Expo w instruction-kit.
 
 Przykład: „use context7 — Django 5.2 middleware”.
 
@@ -34,18 +34,18 @@ Instruction-kit dostarcza **Waszą** architekturę (moduły + MCP `kit-ai-mcp`).
 
 | Warstwa | Narzędzie | Montaż | Odpowiada za |
 |---------|-----------|--------|----------------|
-| Fundament | ten kit (`kit-ai-mcp`, `@KIT_CMD_PREFIX@review-*`) | `.cursor/mcp.json`, agents z bootstrap | stack, overlay, review przed push |
-| Proces | [mattpocock/skills](https://github.com/mattpocock/skills) | `npx skills@latest add mattpocock/skills` (+ Cursor) | `/grill-me`, `/tdd`, PRD |
-| Meta | superpowers, caveman, … | user / plugin Cursor | brainstorm, debug, finishing |
+| Fundament | ten kit (`kit-ai-mcp`, `@KIT_CMD_PREFIX@review-*`) | konfiguracja MCP klienta, agents z bootstrap | stack, overlay, review przed push |
+| Proces | [mattpocock/skills](https://github.com/mattpocock/skills) | `npx skills@latest add mattpocock/skills` | `/grill-me`, `/tdd`, PRD |
+| Meta | superpowers, caveman, … | user / plugin | brainstorm, debug, finishing |
 
-W projekcie trzymaj cienkie `.cursor/agents` z kita. Matt możesz mieć per-repo lub globalnie. Superpowers trzymaj user-level.
+W projekcie trzymaj cienkich agentów z kita. Matt możesz mieć per-repo lub globalnie. Superpowers trzymaj user-level.
 
-### Instalacja Matt (Cursor)
+### Instalacja Matt
 
 ```bash
 cd <repo-aplikacji>
 npx skills@latest add mattpocock/skills
-# zaznacz Cursor + setup-matt-pocock-skills
+# zaznacz swojego klienta + setup-matt-pocock-skills
 # potem w czacie: /setup-matt-pocock-skills
 ```
 

@@ -11,7 +11,7 @@ Język odpowiedzi, prompt dla subagenta i hand-back: z MCP `get_language` (Profi
 
 ## Reguły wspólne (obowiązkowe)
 
-Przestrzegaj `AGENTS.md` oraz reguł git/review (`.cursor/rules/` lub `templates/shared/rules/`):
+Przestrzegaj `AGENTS.md` oraz reguł git/review:
 
 - brak commit/push na `main` / `master` / `dev` — tylko merge przez PR;
 - kolejność: branch **przed** pracą → commit → review → **push** → **potem** PR → CI green → merge;

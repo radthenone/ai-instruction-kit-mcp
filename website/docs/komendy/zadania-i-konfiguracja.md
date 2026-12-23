@@ -40,7 +40,7 @@ Skille kita leżą w `templates/shared/skills/<nazwa>/SKILL.md`. Piszesz je wed�
 | Co zawiera | wiedzę: `SKILL.md`, opcjonalnie `scripts/` i `references/` | procedurę |
 | U klientów bez natywnych skilli | zostaje komenda, która gubi wszystko poza `SKILL.md` | bez zmian |
 
-Skill, którego sens leży w `scripts/`, u pięciu z ośmiu klientów będzie tylko wydmuszką. Wtedy to prawdopodobnie powinien być agent.
+Skill, którego sens leży w `scripts/`, w OpenCode będzie tylko wydmuszką. Wtedy to prawdopodobnie powinien być agent.
 
 ## `kit-project-begin`
 

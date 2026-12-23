@@ -45,8 +45,8 @@ class TestDryRun(_BootstrapTestCase, unittest.TestCase):
         """Sprzątanie klientów spoza --clients też widać w planie, zanim skasuje."""
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
-            (workspace / ".cursor" / "hooks").mkdir(parents=True)
-            (workspace / ".cursor" / "mcp.json").write_text("{}\n", encoding="utf-8")
+            (workspace / ".agents").mkdir(parents=True)
+            (workspace / ".agents" / "mcp_config.json").write_text("{}\n", encoding="utf-8")
 
             before = _snapshot(workspace)
             plan = plan_bootstrap(
@@ -55,7 +55,41 @@ class TestDryRun(_BootstrapTestCase, unittest.TestCase):
                 clients="claude",
             )
             self.assertEqual(_snapshot(workspace), before)
-            self.assertIn(".cursor/mcp.json", plan.deleted)
+            self.assertIn(".agents/mcp_config.json", plan.deleted)
+
+    def test_retired_client_files_are_left_alone(self) -> None:
+        """Wycofani klienci (#699): katalogi zostają nietknięte, także przy liście samych wycofanych."""
+        retired = {
+            ".cursor/mcp.json": "{}\n",
+            ".cursor/agents/git-start.md": "kopia kita\n",
+            ".vscode/settings.json": "{}\n",
+            ".vscode/mcp.json": "{}\n",
+            ".kiro/agents/git-start.md": "kopia kita\n",
+            ".kilocode/workflows/git-start.md": "kopia kita\n",
+            ".github/prompts/git-start.prompt.md": "kopia kita\n",
+        }
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            for rel, text in retired.items():
+                path = workspace / rel
+                path.parent.mkdir(parents=True, exist_ok=True)
+                path.write_text(text, encoding="utf-8", newline="\n")
+
+            for clients in ("claude,codex,vscode,opencode", "cursor,kiro"):
+                with self.subTest(clients=clients):
+                    run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients=clients)
+                    for rel, text in retired.items():
+                        self.assertEqual((workspace / rel).read_text(encoding="utf-8"), text, rel)
+                    # Lista samych wycofanych nie odznacza aktywnych klientów.
+                    for rel in (
+                        ".mcp.json",
+                        ".codex/config.toml",
+                        "AGENTS.md",
+                        ".ai/headless.mjs",
+                        ".claude/agents/headless.md",
+                        ".codex/skills/headless/SKILL.md",
+                    ):
+                        self.assertTrue((workspace / rel).is_file(), rel)
 
     def test_dry_run_skips_headless_runs(self) -> None:
         """Logi i worktree runów /headless (#183) nie są kopiowane do sandboxu planu."""
@@ -111,11 +145,7 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
     # `--kit-root`, absolutny `--workspace`) — po jednym na klienta.
     MCP_CONFIGS = (
         ".mcp.json",
-        ".cursor/mcp.json",
-        ".vscode/mcp.json",
         ".codex/config.toml",
-        ".kiro/settings/mcp.json",
-        ".kilocode/mcp.json",
         ".agents/mcp_config.json",
         "opencode.json",
     )
@@ -174,14 +204,13 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
             run_bootstrap(
                 target=workspace,
                 kit_root=KIT_ROOT,
-                clients="claude,codex,vscode,opencode",
+                clients="claude,codex,opencode",
                 from_src=str(KIT_ROOT),
             )
 
             for rel in (
                 ".mcp.json",
                 ".codex/config.toml",
-                ".vscode/mcp.json",
                 "opencode.json",
             ):
                 with self.subTest(config=rel):
@@ -301,8 +330,6 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
                 ".claude/settings.json",
                 ".claude/hooks/git-guard.mjs",
                 ".codex/skills/skill-authoring/SKILL.md",
-                ".cursor/hooks.json",
-                ".github/copilot-instructions.md",
                 ".agents/hooks/git-guard.mjs",
                 ".agents/hooks.json",
             ):
@@ -322,7 +349,7 @@ class TestRealRun(_BootstrapTestCase, unittest.TestCase):
             self._git(workspace, "add", ".mcp.json", ".vscode/mcp.json")
             self._git(workspace, "commit", "-q", "-m", "old bootstrap")
 
-            out = run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,vscode")
+            out = run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
 
             self.assertIn(" rm --cached .mcp.json .vscode/mcp.json", out)
             self.assertEqual(

@@ -16,7 +16,7 @@ Nie odpalaj całego wachlarza. Minimalny stack wystarcza i jest szybszy.
 
 ## Opisy
 
-- **`review-bugbot`**: manualny odpowiednik Cursor BugBota. Stosuje reguły z `BUGBOT.md` do bieżącego diffa. Przydatny, gdy nie masz natywnego BugBota (Claude, Codex, inne klienty). Szuka problemów blokujących i bezpieczeństwa.
+- **`review-bugbot`**: stosuje reguły z `BUGBOT.md` do bieżącego diffa. Szuka problemów blokujących i bezpieczeństwa.
 - **`review-backend`**: konwencje backendu z Tieru `backend`: endpointy, kontrakt API, ACL, zadania w tle, migracje.
 - **`review-frontend`**: kod klienta web i mobile, generowany klient API, typy TypeScript.
 - **`review-ui`**: ekrany, formularze, flow użytkownika, komponenty wspólne.

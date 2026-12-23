@@ -3,7 +3,7 @@
 
 name: ai-instruction-kit-mcp
 language: pl
-clients: claude,codex,opencode,vscode,antigravity
+clients: claude,codex,opencode,antigravity
 
 backend: none
 web: none
@@ -172,7 +172,6 @@ council:
 worktree:
   copy:
     - .mcp.json
-    - .vscode/mcp.json
     - .codex/config.toml
     - .agents/mcp_config.json
     - .agents/hooks.json

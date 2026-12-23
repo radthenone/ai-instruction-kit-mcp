@@ -3,7 +3,7 @@ Issue i PR z kita dostają etykietę i tablicę dopasowane do repo (#91).
 
 `/git-start` i `/git-end` wołały `gh issue create` / `gh pr create` bez sprawdzenia
 etykiet i GitHub Projects, więc issue lądowały bez `type: *` i poza tablicą repo.
-Kroki są w samych agentach, nie w `git-branch-pr.mdc` — ta reguła trafia tylko do Cursora.
+Kroki są w samych agentach, bo tylko one trafiają do każdego klienta.
 """
 
 from __future__ import annotations

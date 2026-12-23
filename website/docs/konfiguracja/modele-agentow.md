@@ -82,7 +82,7 @@ Klasa agenta review wybiera też jego model w `/issue-run`: plan daje każdemu a
 | Claude Code (`issue-stats` i `pr-stats` jako skille) | tak | `.claude/skills/kit-ai/skills/<agent>/SKILL.md` | `context: fork`: osobny kontekst na modelu z Profilu, wynik wraca do rozmowy |
 | Claude Code (pozostałe skille pluginu) | nie (celowo) | `.claude/skills/kit-ai/skills/<agent>/SKILL.md` | działa w sesji głównej; dziedziczy jej `model` i `effort` (bez `model:`, `effort:`, `disallowedTools:`) |
 | opencode | tak | `.opencode/commands/kit-ai/<agent>.md` | `provider/model`, a przy `variant` sufiks `#<variant>` |
-| Cursor, Codex, VS Code, Kiro, Kilo, Antigravity | nie | pole pomijane | |
+| Codex, Antigravity | nie | pole pomijane | |
 
 Claude przyjmuje alias wyprowadzany z id modelu. Nieznane id oznacza model sesji. Opcje dostawcy: `effort` (Claude), `variant` (opencode), `thought_level` (Antigravity), `reasoningEffort` (Codex). Dla agentów z `readonly: true` kopia w `.claude/agents/<agent>.md` dostaje także `disallowedTools: Write, Edit, MultiEdit, NotebookEdit`.
 

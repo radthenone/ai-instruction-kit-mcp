@@ -116,10 +116,10 @@ class TestServerInstructions(unittest.TestCase):
                 resolved_claude = server._get_resolved()
                 self.assertIn("### CodeGraph", resolved_claude.project_brief)
 
-                # Dla klienta cursor sekcji nie ma
-                server._client = "cursor"
-                resolved_cursor = server._get_resolved()
-                self.assertNotIn("CodeGraph", resolved_cursor.project_brief)
+                # Dla klienta codex sekcji nie ma
+                server._client = "codex"
+                resolved_codex = server._get_resolved()
+                self.assertNotIn("CodeGraph", resolved_codex.project_brief)
 
                 # Bez klienta sekcji nie ma
                 server._client = None

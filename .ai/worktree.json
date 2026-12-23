@@ -1,7 +1,6 @@
 {
   "copy": [
     ".mcp.json",
-    ".vscode/mcp.json",
     ".codex/config.toml",
     ".agents/mcp_config.json",
     ".agents/hooks.json",

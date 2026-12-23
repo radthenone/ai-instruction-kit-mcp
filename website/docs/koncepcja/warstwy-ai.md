@@ -7,7 +7,7 @@ Każde narzędzie w tym systemie ma jedną rolę. Gdy warstwy się mieszają, ag
 | **1. Fundament** | kit: MCP, `git-*`, `review-*` | `.mcp.json`, `.ai/`, agenci | stack, konwencja gita, Managed Worktree, review |
 | **2. Proces** | mattpocock/skills | skille | `/grill-me`, `/tdd`: *jak* budować feature |
 | **3. Meta / izolacja** | Superpowers | plugin, skille | worktree, brainstorm, debug, finishing branch |
-| **4. PR → green** | Autopilot | skill w Cursorze | pętla CI i komentarzy na istniejącym PR |
+| **4. PR → green** | Autopilot | skill | pętla CI i komentarzy na istniejącym PR |
 
 **Kit jest prawdą o stacku, nazwach branchy i metodzie Managed Worktree.** Matt jest procesem feature. Superpowers jest sesją i finiszem. Autopilot dociąga PR.
 
@@ -18,15 +18,14 @@ Gdy źródła się różnią, wygrywa wyższy wpis (ta sama kolejność co w `AG
 1. polecenie użytkownika,
 2. `.ai/project.md` (overlay projektu),
 3. bundle MCP (`get_bundle`, `get_overlay`),
-4. `git-*`, `review-*`, `git-branch-pr`,
+4. `git-*`, `review-*`,
 5. `BUGBOT.md` (reguły review, blok `project:rules`),
 6. `docs/adr/` (decyzje architektoniczne wiążące dla zmian),
 7. `CONTEXT.md` (słownik domeny),
 8. Matt (`/grill-me`, `/tdd`),
 9. Superpowers (worktree, finishing, debug),
 10. Autopilot (po otwarciu PR),
-11. reguły Cursor (bootstrap `use-guides.mdc`),
-12. `AGENTS.md` w repo (lokalny bootstrap, ostatnia instancja).
+11. `AGENTS.md` w repo (lokalny bootstrap, ostatnia instancja).
 
 ## Konflikt TDD
 

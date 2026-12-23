@@ -10,7 +10,7 @@ ai-instruction-kit-mcp/
 ├── modules/             treść instrukcji, Markdown (Module ID → plik)
 ├── templates/           szablony klientów i wspólne źródło
 │   ├── shared/          kanon: agents, skills, guards, rules
-│   └── claude/, cursor/, codex/, vscode/, kiro/, kilo/, antigravity/, opencode/
+│   └── claude/, codex/, antigravity/, opencode/
 ├── manifest.yaml        rejestr modułów, Tierów, bundli i mapowań
 ├── scripts/             bootstrap i renderery
 ├── tests/               unittest i suity powłoki

@@ -29,9 +29,8 @@ templates/shared/skills/<nazwa>/
 skilli — nie pole `name:` z frontmatter. Trzymaj oba zgodne, żeby skill nazywał
 się tak samo wszędzie.
 
-Nazwa nie może kolidować z agentem z `templates/shared/agents/` — u czterech z pięciu
-docelowych klientów (`codex`, `vscode`, `antigravity`, `opencode`) oraz u `kiro` i `kilo`
-(łącznie u sześciu z ośmiu wspieranych) obie rzeczy lądują w tym samym katalogu komend
+Nazwa nie może kolidować z agentem z `templates/shared/agents/` — u trzech z czterech
+klientów (`codex`, `antigravity`, `opencode`) obie rzeczy lądują w tym samym katalogu komend
 i druga nadpisze pierwszą.
 
 ## Frontmatter
@@ -58,8 +57,7 @@ użytkownik nie użyje słowa »migracja«."
 
 `disable-model-invocation: true` wyłącza automatyczne odpalanie i zostawia tylko
 wywołanie ręczne. Ustaw to wyłącznie wtedy, gdy skill jest związany z jednym
-klientem albo jego przypadkowe odpalenie byłoby szkodliwe — jak
-`templates/cursor/skills/compact/`, który dotyczy tylko Cursora.
+klientem albo jego przypadkowe odpalenie byłoby szkodliwe.
 
 ## Trzy poziomy ładowania
 
@@ -124,23 +122,18 @@ projektu. Skill opisany zdaniem musi dać się z tego zdania w całości przewid
 
 ## Co się stanie z twoim skillem u innych klientów
 
-`scripts/install_shared_skills.py` rozkłada `templates/shared/skills/` na ośmiu
-wspieranych klientów (w tym pięciu docelowych: `claude`, `codex`, `vscode`, `antigravity`, `opencode` —
-trzej z nich czytają skille natywnie, dwaj przez degradację):
+`scripts/install_shared_skills.py` rozkłada `templates/shared/skills/` na czterech
+klientów (trzej czytają skille natywnie, `opencode` przez degradację):
 
 | Klient | Gdzie ląduje | Jak działa |
 | --- | --- | --- |
 | claude | `.claude/skills/` | natywnie, z zasobami |
 | codex | `.codex/skills/` | natywnie, z zasobami |
 | antigravity | `.agents/skills/` | natywnie, z zasobami |
-| vscode | `.github/prompts/` | degradacja: komenda `/nazwa` |
 | opencode | `.opencode/commands/kit-ai/` | degradacja: komenda `/kit-ai/nazwa` |
-| cursor (wspierany) | `.cursor/skills/` | natywnie, z zasobami |
-| kiro (wspierany) | `.kiro/agents/` | degradacja: komenda `/nazwa` |
-| kilo (wspierany) | `.kilocode/workflows/` | degradacja: komenda `/nazwa` |
 
 Degradacja ma dwa skutki, z którymi trzeba pisać: skill przestaje odpalać się sam
-(ktoś musi wpisać `/nazwa`) i **gubi wszystko poza `SKILL.md`** — komenda to jeden
+(ktoś musi wpisać `/kit-ai/nazwa`) i **gubi wszystko poza `SKILL.md`** — komenda to jeden
 plik. Skill, którego sens leży w `scripts/`, będzie u klientów bez natywnych skilli wydmuszką.
 Jeśli tak wychodzi, przemyśl, czy to nie powinien być agent.
 

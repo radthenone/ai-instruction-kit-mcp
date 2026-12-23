@@ -9,7 +9,7 @@ Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od j
 
 ## Reguły wspólne
 
-Przestrzegaj `.cursor/rules/git-branch-pr.mdc`. Chronione: `main` / `master` / `dev`. Kolejność: **push → potem PR**.
+Przestrzegaj `AGENTS.md`. Chronione: `main` / `master` / `dev`. Kolejność: **push → potem PR**.
 
 # /kit-ai/git-end — push + Pull Request
 

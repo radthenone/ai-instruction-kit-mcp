@@ -182,7 +182,7 @@ class CodexBootstrapGuardsTest(unittest.TestCase):
         self.assertIn("invoke-hook.js", commands)
 
     def test_codex_hooks_json_uses_claude_schema(self) -> None:
-        # Codex czyta hooks.json w kontrakcie Claude Code; `failClosed` to klucz Cursora.
+        # Codex czyta hooks.json w kontrakcie Claude Code; `failClosed` nie należy do tego kontraktu.
         workspace = self._install("codex")
         hooks_json = (workspace / ".codex" / "hooks.json").read_text(encoding="utf-8")
         self.assertNotIn("failClosed", hooks_json)

@@ -17,7 +17,7 @@ cd /m/projects/moja-appka        # repo aplikacji; na Linux: ~/projects/moja-app
 kit-ai install
 ```
 
-Potem w kliencie AI uruchom `/kit-ai:kit-project-begin` (Claude Code; w OpenCode `/kit-ai/kit-project-begin`, w VS Code `/kit-project-begin`). Trzy kroki cyklu życia: [Szybki start](start/szybki-start.md).
+Potem w kliencie AI uruchom `/kit-ai:kit-project-begin` (Claude Code; w OpenCode `/kit-ai/kit-project-begin`). Trzy kroki cyklu życia: [Szybki start](start/szybki-start.md).
 
 ## Mapa dokumentacji
 
@@ -32,6 +32,6 @@ Potem w kliencie AI uruchom `/kit-ai:kit-project-begin` (Claude Code; w OpenCode
 
 ## Co dostajesz
 
-- **`kit-ai install`** wpisuje serwer MCP i instrukcje do konfiguracji wybranych klientów (Claude, Codex, VS Code, Cursor, Kiro, Kilo, Antigravity, OpenCode).
+- **`kit-ai install`** wpisuje serwer MCP i instrukcje do konfiguracji wybranych klientów (Claude, Codex, Antigravity, OpenCode).
 - **`kit-ai-mcp`** to serwer MCP. Agent pobiera z niego moduły (`get_bundle`) i nadpisania tylko dla tego repo (`get_overlay`).
 - **Procedury** `git-start`, `git-commit`, `git-end`, `review-*` prowadzą branch, commit, review i PR według jednej metody.

@@ -62,7 +62,6 @@ Wspólna detekcja hosta `vps` albo `local` dla hooków JS. Używa jej server-gua
 
 ## Hooki poza Claude
 
-- **Copilot**: `rtk-rewrite.json` przepisuje komendy na `rtk …`. `kit-guards.json` uruchamia git-guard, server-guard i sensitive-files-guard.
 - **Antigravity**: `.agents/hooks.json` z nazwanym hookiem `kit-guards`. Plik jest wspólny z użytkownikiem, więc kit scala tylko swój klucz.
 - **Codex**: `.codex/hooks.json`. Bootstrap nadpisuje ten plik, więc własne wpisy dopisz po każdym reloadzie.
 - **OpenCode**: plugin `.opencode/plugins/kit-guards.js`. Awaria guarda albo timeout 10 sekund oznacza `deny`.

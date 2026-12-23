@@ -22,16 +22,12 @@ _OVERWRITTEN_GLOBS: tuple[str, ...] = (
     "templates/codex/config.toml",
     "templates/codex/hooks.json",
     "templates/antigravity/hooks.json",
-    "templates/cursor/hooks.json",
     "templates/opencode/opencode.json",
     "templates/opencode/commands/kit-ai/*.md",
     "templates/opencode/plugins/*.js",
-    "templates/vscode/github/copilot-instructions.md",
-    "templates/vscode/github/hooks/*.json",
-    "templates/cursor/rules/*.mdc",
     # BUGBOT.md jest renderowany na nowo przy każdym reloadzie, ale blok
     # `project:rules` przechodzi bez zmian — stąd „nadpisywany”, nie „ręczny”.
-    "templates/cursor/BUGBOT.md",
+    "templates/BUGBOT.md",
     "scripts/bootstrap-project.sh",
     "scripts/bugbot_md.py",
     "scripts/migrate_paths.py",
@@ -270,7 +266,7 @@ def check_kit_updates(kit_root: Path, workspace_root: Path) -> str:
             "(dry run najpierw) — język i klienci biorą się z Profilu. "
             "**Nadpisze** `.claude/agents/`, `.claude/skills/kit-ai/`, "
             "`.claude/commands/` (stare pliki usuwane po nazwie, także zmienione), "
-            "`.claude/hooks/`, `.codex/skills/`, `.github/prompts/`, `.github/hooks/`, "
+            "`.claude/hooks/`, `.codex/skills/`, "
             "`mcp.json` — jeśli je ręcznie edytowałeś, zrób `git diff` najpierw."
         )
     if manual:

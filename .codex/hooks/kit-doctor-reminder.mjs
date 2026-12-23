@@ -7,7 +7,7 @@
  * sesję (SessionStart) jedną linię kontekstu z poleceniem trybu C. Bez pliku — cisza.
  *
  * Katalog projektu: `CLAUDE_PROJECT_DIR` (Claude Code), potem `cwd` z wejścia hooka
- * (Codex, Copilot), na końcu katalog procesu. Format wyjścia jak w Claude Code.
+ * (Codex), na końcu katalog procesu. Format wyjścia jak w Claude Code.
  */
 import { existsSync, readFileSync } from "node:fs";
 import { join } from "node:path";

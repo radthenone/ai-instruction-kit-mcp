@@ -23,14 +23,12 @@ zgadywać. Krytyczny finding bez pewności ma być oznaczony jako pytanie.
 
 **To nie jest jeden z siedmiu. To ten, który idzie zawsze.**
 
-Manualny odpowiednik Cursor BugBota — natywny BugBot to usługa chmurowa Cursora,
-czyta `BUGBOT.md` sam przy PR i nie działa poza Cursorem. Ta komenda robi to
-samo ręcznie, w Claude Code / Codex / gdziekolwiek.
+Stosuje reguły z `BUGBOT.md` ręcznie do lokalnego diffa, w każdym kliencie kita.
 
 **Fokus:** blokujące bugi, sekrety, bezpieczeństwo, oczywiste dziury.
 **Inny format:** `Blocking? | Location | Finding | Reguła`.
 
-Szuka pliku reguł w kolejności: `BUGBOT.md` w root → `.cursor/BUGBOT.md` → brak
+Szuka pliku reguł w kolejności: `BUGBOT.md` w root → brak
 pliku, wtedy tylko reguły ogólne z `AGENTS.md`. **W tym repo `BUGBOT.md` jest
 w roocie** — 2.8K.
 

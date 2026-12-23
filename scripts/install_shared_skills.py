@@ -10,14 +10,13 @@ Użycie:
 (`RENAMED_SKILLS`) — lista plików kita do prune zna już tylko nowe nazwy. Z ROOT
 (workspace) nic nie kasuje, gdy DEST_DIR po rozwiązaniu dowiązań leży poza ROOT.
 
-Cztery klienty czytają skille natywnie (`<nazwa>/SKILL.md` w katalogu skilli) —
+Trzy klienty czytają skille natywnie (`<nazwa>/SKILL.md` w katalogu skilli) —
 dla nich instalacja to kopia całego katalogu razem z `scripts/`, `references/`
-i `assets/`. Reszta nie ma formatu skilla, więc skill degraduje się do komendy
-`/nazwa` w formacie danego klienta: nadal jest dostępny, ale trzeba go wywołać
+i `assets/`. OpenCode dostaje skill zdegradowany do komendy: nadal jest dostępny, ale trzeba go wywołać
 ręcznie zamiast liczyć na to, że model sam go załaduje z `description`.
 
 Zasoby obok SKILL.md przy degradacji przepadają — komenda to jeden plik. Skrypt
-mówi o tym głośno, bo skill, który w połowie klientów gubi swoje `scripts/`,
+mówi o tym głośno, bo skill, który u części klientów gubi swoje `scripts/`,
 jest gorszy niż skill, którego tam po prostu nie ma.
 """
 
@@ -30,7 +29,7 @@ from pathlib import Path
 
 from command_prefix import filter_client_blocks, read_values, resolve, skill_prefix_for
 from frontmatter import parse_frontmatter
-from render_agent_commands import DEST_SUFFIX, RENDERERS
+from render_agent_commands import RENDERERS
 
 MANIFEST = Path(__file__).resolve().parents[1] / "manifest.yaml"
 
@@ -40,17 +39,11 @@ IO_REPARSE_TAG_MOUNT_POINT = 0xA0000003
 
 # Klienci z natywnym katalogiem skilli. Dokąd dokładnie trafiają, decyduje
 # bootstrap — tutaj liczy się tylko to, że dostają katalog, a nie jeden plik.
-NATIVE_CLIENTS = {"claude", "cursor", "antigravity", "codex"}
+NATIVE_CLIENTS = {"claude", "antigravity", "codex"}
 
-# Klient bez natywnych skilli → format renderera z render_agent_commands.
-# `kiro` czyta surowe pliki agentów, więc nie ma dla niego renderera — kopiujemy
-# SKILL.md bez zmian, tak samo jak robi to copy_shared_agents().
-DEGRADED_CLIENTS = {
-    "vscode": "vscode",
-    "kilo": "kilo",
-    "opencode": "opencode",
-    "kiro": None,
-}
+# Klienci, u których skill staje się komendą (renderer o tej samej nazwie
+# w render_agent_commands).
+DEGRADED_CLIENTS = {"opencode"}
 
 # Katalogi, które skill może mieć obok SKILL.md (kolejność jak w dokumentacji).
 BUNDLED_DIRS = ("scripts", "references", "assets")
@@ -131,31 +124,24 @@ def install_native(skill_dir: Path, dest_dir: Path, client: str = "shared") -> N
                 p.write_text(resolved, encoding="utf-8", newline="\n")
 
 
-def install_degraded(skill_dir: Path, dest_dir: Path, fmt: str | None, client: str = "shared") -> None:
+def install_degraded(skill_dir: Path, dest_dir: Path, client: str) -> None:
     src = skill_dir / "SKILL.md"
     raw = src.read_text(encoding="utf-8")
-    target = client if client != "shared" else (fmt or "shared")
-    text = _resolve_for_client(raw, target)
+    text = _resolve_for_client(raw, client)
     dropped = [name for name in BUNDLED_DIRS if (skill_dir / name).is_dir()]
     if dropped:
         print(
             f"UWAGA: skill {skill_dir.name} traci {', '.join(dropped)} — "
-            f"{fmt or 'kiro'} instaluje skille jako komendę, czyli jeden plik",
+            f"{client} instaluje skille jako komendę, czyli jeden plik",
             file=sys.stderr,
         )
-
-    if fmt is None:
-        # kiro: surowa kopia, nazwa pliku od skilla (SKILL.md wszędzie ta sama).
-        (dest_dir / f"{skill_dir.name}.md").write_text(text, encoding="utf-8", newline="\n")
-        return
 
     meta, body = parse_frontmatter(text)
     # `name` z frontmatter bywa inne niż katalog; komendę nazywa katalog, bo to on
     # jest jedyną nazwą widoczną we wszystkich klientach naraz.
     meta = {**meta, "name": skill_dir.name}
-    out = RENDERERS[fmt](meta, body)
-    suffix = DEST_SUFFIX.get(fmt, ".md")
-    (dest_dir / f"{skill_dir.name}{suffix}").write_text(out, encoding="utf-8", newline="\n")
+    out = RENDERERS[client](meta, body)
+    (dest_dir / f"{skill_dir.name}.md").write_text(out, encoding="utf-8", newline="\n")
 
 
 def remove_renamed(skill_name: str, dest_dir: Path, suffix: str | None) -> None:
@@ -199,10 +185,7 @@ def remove_renamed(skill_name: str, dest_dir: Path, suffix: str | None) -> None:
 
 def _renamed_suffix(client: str) -> str | None:
     """Rozszerzenie komendy klienta bez natywnych skilli; ``None`` dla natywnego."""
-    if client in NATIVE_CLIENTS:
-        return None
-    fmt = DEGRADED_CLIENTS[client]
-    return DEST_SUFFIX.get(fmt, ".md") if fmt else ".md"
+    return None if client in NATIVE_CLIENTS else ".md"
 
 
 def main(argv: list[str]) -> int:
@@ -237,7 +220,7 @@ def main(argv: list[str]) -> int:
         if client in NATIVE_CLIENTS:
             install_native(skill_dir, dest_dir, client)
         else:
-            install_degraded(skill_dir, dest_dir, DEGRADED_CLIENTS[client], client)
+            install_degraded(skill_dir, dest_dir, client)
         remove_renamed(skill_dir.name, dest_dir, _renamed_suffix(client))
     return 0
 

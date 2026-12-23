@@ -7,7 +7,7 @@ license = { text = "MIT" }
 authors = [
     { name = "radthenone" },
 ]
-keywords = ["mcp", "ai", "instructions", "claude-code", "codex", "cursor"]
+keywords = ["mcp", "ai", "instructions", "claude-code", "codex", "antigravity", "opencode"]
 classifiers = [
     "Development Status :: 3 - Alpha",
     "License :: OSI Approved :: MIT License",

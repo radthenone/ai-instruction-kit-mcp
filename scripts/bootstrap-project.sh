@@ -3,15 +3,15 @@
 #
 # Użycie:
 #   ./scripts/bootstrap-project.sh /sciezka/do/projektu [--from PATH|URL]
-#   ./scripts/bootstrap-project.sh ../app --clients cursor
+#   ./scripts/bootstrap-project.sh ../app --clients claude
 #   ./scripts/bootstrap-project.sh ../app --clients all
 #
 # Profil z Tierami (`.ai/project.profile.yaml`) zapisywany, gdy go brak — jedyne
 # miejsce konfiguracji (ADR-0007). Na co dzień: `kit-ai install` / `kit-ai reload`.
 # Domyślni klienci: all.
 # Agenci: templates/shared/agents → natywne ścieżki klienta.
-# Skille: templates/shared/skills → katalog skilli klienta (claude/cursor/antigravity)
-#         albo komenda /nazwa u pozostałych (patrz scripts/install_shared_skills.py).
+# Skille: templates/shared/skills → katalog skilli klienta (claude/codex/antigravity)
+#         albo komenda /nazwa w OpenCode (patrz scripts/install_shared_skills.py).
 
 set -euo pipefail
 # Windows: bez tego Pythony piszą stdout w cp1250 (reguły briefu mają znaki spoza niego).
@@ -23,27 +23,28 @@ Użycie: bootstrap-project.sh TARGET_DIR [opcje]
 
 Opcje:
   --language LANG     Język prozy instrukcji: pl|en (domyślnie: pl). Tytuły issue/PR zawsze EN
-  --clients LIST      all | cursor | claude | codex | vscode | kiro | kilo | antigravity | opencode
-                      (lista po przecinku; alias: copilot→vscode). Domyślnie: all
+  --clients LIST      all | claude | codex | antigravity | opencode (lista po przecinku).
+                      Domyślnie: all. Wycofani klienci (cursor, vscode, kiro, kilo)
+                      są pomijani z ostrzeżeniem, a ich pliki w repo zostają
   --from SOURCE       Źródło uvx: ścieżka lokalna lub git+https://… (domyślnie: placeholder GitHub)
   --with-overlay      Skopiuj templates/project.md → .ai/project.md (jeśli brak)
   --skip-agents       Nie kopiuj agentów (/kit-ai:git-*, /kit-ai:review-*, /kit-ai:subagent-*) ani skilli
                       z templates/shared/skills/
   --with-plugins      Best-effort doinstaluj zewnętrzne pluginy (mattpocock skills i open-code-review przez npx;
-                      Superpowers/Autopilot tylko instrukcja — to marketplace pluginów Claude/Cursor,
+                      Superpowers tylko instrukcja — to marketplace pluginów Claude,
                       nie da się zainstalować z skryptu). Wymaga npx w PATH (Node.js)
   --keep-unselected-clients
                       Nie usuwaj plików klientów spoza --clients (domyślnie: sprzątane —
-                      declarative sync, np. --clients claude usuwa .cursor/.codex/… kitowe pliki)
+                      declarative sync, np. --clients claude usuwa kitowe pliki .codex/.opencode/…)
   --remove            Usuń z TARGET pliki kita wszystkich klientów, wpisy kita w .gitignore
                       i .claude/settings.json, Profil i stamp. Zostają .ai/project.md,
                       pliki użytkownika oraz AGENTS.md / BUGBOT.md / .gitattributes,
                       jeśli różnią się od szablonu kita
   -h, --help          Ta pomoc
 
-Przykład (tylko Cursor):
+Przykład (tylko Claude Code):
   ./scripts/bootstrap-project.sh ../moj-projekt \
-    --clients cursor \
+    --clients claude \
     --from /m/projects/ai-instruction-kit-mcp \
     --with-overlay
 
@@ -204,7 +205,7 @@ done < <(echo "$CLIENTS_PARSE" | tail -n +2)
 
 client_enabled() {
   local want="$1" c
-  for c in "${CLIENTS_LIST[@]}"; do
+  for c in ${CLIENTS_LIST[@]+"${CLIENTS_LIST[@]}"}; do
     [[ "$c" == "$want" ]] && return 0
   done
   return 1
@@ -261,12 +262,8 @@ kit_rm() {
 client_present() {
   local rel
   case "$1" in
-    cursor) set -- .cursor ;;
     claude) set -- .claude .mcp.json ;;
     codex) set -- .codex ;;
-    vscode) set -- .vscode .github ;;
-    kiro) set -- .kiro ;;
-    kilo) set -- .kilocode ;;
     antigravity) set -- .agents ;;
     opencode) set -- .opencode opencode.json ;;
   esac
@@ -322,22 +319,14 @@ prune_client() {
   files="$(kit_files "$id")"
   while IFS= read -r rel; do
     [[ -n "$rel" ]] || continue
-    # .cursor/BUGBOT.md bootstrap nadpisuje tylko nietknięty — dostosowany zostaje i tu.
-    if [[ "$rel" == ".cursor/BUGBOT.md" ]] && ! bugbot_pristine "$TARGET/$rel"; then
-      continue
-    fi
     kit_rm "$rel"
   done <<< "$files"
   # Kitowe skille spod nazw sprzed zmiany (#422) — lista wyżej zna tylko nowe nazwy.
   # Mapa katalogów 1:1 z wywołaniami copy_shared_skills.
   local skills_dir=""
   case "$id" in
-    cursor) skills_dir=".cursor/skills" ;;
     claude) skills_dir=".claude/skills" ;;
     codex) skills_dir=".codex/skills" ;;
-    vscode) skills_dir=".github/prompts" ;;
-    kiro) skills_dir=".kiro/agents" ;;
-    kilo) skills_dir=".kilocode/workflows" ;;
     antigravity) skills_dir=".agents/skills" ;;
     opencode) skills_dir=".opencode/commands/kit-ai" ;;
   esac
@@ -347,7 +336,7 @@ prune_client() {
   fi
   # Pozostałości starszych wersji kita, których dzisiejsza instalacja już nie kładzie.
   case "$id" in
-    cursor|claude)
+    claude)
       for name in gate-push.sh gate-destructive.sh gate-file-writes.mjs; do
         kit_rm ".$id/hooks/$name"
       done
@@ -387,9 +376,20 @@ prune_client() {
   fi
 }
 
+# Klienci wycofani z kita (#699): ich plików nie kasujemy, bo to katalogi użytkownika
+# i nie wiemy, czy z nich korzysta. Znacznik = agent, którego kładł tylko kit.
+warn_retired_clients() {
+  local rel
+  for rel in .cursor/agents/git-start.md .github/prompts/git-start.prompt.md \
+    .kiro/agents/git-start.md .kilocode/workflows/git-start.md; do
+    [[ -f "$TARGET/$rel" ]] || continue
+    echo "  ! $(dirname "$rel")/ ma pliki kita wycofanego klienta — kit ich już nie odświeża ani nie usuwa; zbędne skasuj ręcznie" >&2
+  done
+}
+
 prune_unselected_clients() {
   local id
-  for id in cursor claude codex vscode kiro kilo antigravity opencode; do
+  for id in claude codex antigravity opencode; do
     if ! client_enabled "$id"; then
       prune_client "$id"
     fi
@@ -445,6 +445,8 @@ GITIGNORE_END="# <<< instruction-kit <<<"
 # stamp zapisuje `kit_from`. Zacommitowane z jednej maszyny psują serwer MCP na każdej
 # innej, więc idą do .gitignore (sekcja kita) i są sprawdzane w indeksie po instalacji.
 # Ścieżki względem $TARGET, w składni .gitignore (wiodący `/` = tylko root repo).
+# Konfigi klientów wycofanych (#699) zostają: kit już ich nie tworzy, ale stare kopie
+# nadal mają ścieżki tej maszyny i nie mogą wypaść spod .gitignore.
 MACHINE_FILES=(
   "/.mcp.json"
   "/.cursor/mcp.json"
@@ -461,11 +463,10 @@ MACHINE_FILES=(
 sync_gitignore_section() {
   local target_file="$TARGET/.gitignore"
   local template="$KIT_ROOT/templates/gitignore-kit.txt"
-  local cursor_skills="$KIT_ROOT/templates/cursor/skills"
   [[ -f "$template" ]] || return 0
 
   KIT_ROOT="$KIT_ROOT" BEGIN_MARK="$GITIGNORE_BEGIN" END_MARK="$GITIGNORE_END" \
-  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" CURSOR_SKILLS="$cursor_skills" \
+  SHARED_SKILLS="$SHARED_SKILLS" SHARED_AGENTS="$SHARED_AGENTS" \
   MACHINE_FILES="$(printf '%s\n' "${MACHINE_FILES[@]#/}")" \
   TEMPLATE="$template" DEST="$target_file" "$PYTHON_BIN" - <<'PY'
 import os
@@ -482,7 +483,6 @@ action = sync_gitignore_file(
     template_path=Path(os.environ["TEMPLATE"]),
     shared_skills_dir=os.environ["SHARED_SKILLS"],
     shared_agents_dir=os.environ["SHARED_AGENTS"],
-    cursor_skills_dir=os.environ["CURSOR_SKILLS"],
     machine_files=os.environ["MACHINE_FILES"].splitlines(),
     begin=os.environ["BEGIN_MARK"],
     end=os.environ["END_MARK"],
@@ -536,7 +536,7 @@ PY
 stage_shared_agents() {
   local dest="$1"
   KIT_ROOT="$KIT_ROOT" SRC="$SHARED_AGENTS" DEST="$dest" TIERS="$PROFILE_TIERS" HEADLESS="$HEADLESS" \
-    CLIENTS="${CLIENTS_LIST[*]}" "$PYTHON_BIN" - <<'PY'
+    CLIENTS="${CLIENTS_LIST[*]-}" "$PYTHON_BIN" - <<'PY'
 import os
 import sys
 from pathlib import Path
@@ -567,7 +567,7 @@ PY
 # znika; bez `claude` znika razem z resztą plików claude (nie przy --keep-unselected-clients).
 DESIGN_HANDOFF=docs/agents/design-handoff.md
 install_design_handoff() {
-  if [[ " ${CLIENTS_LIST[*]} " == *" claude "* ]]; then
+  if [[ " ${CLIENTS_LIST[*]-} " == *" claude "* ]]; then
     if [[ " $PROFILE_TIERS " == *" client "* ]]; then
       mkdir -p "$TARGET/docs/agents"
       # Cel claude (#658): plik tylko dla Claude, komendy z prefiksem /kit-ai:, nie neutralne /.
@@ -588,7 +588,7 @@ HEADLESS_EXECUTORS="claude opencode antigravity"
 
 headless_enabled() {
   local c n=0
-  for c in "${CLIENTS_LIST[@]}"; do
+  for c in ${CLIENTS_LIST[@]+"${CLIENTS_LIST[@]}"}; do
     [[ " $HEADLESS_EXECUTORS " == *" $c "* ]] && n=$((n + 1))
   done
   [[ "$n" -ge 2 && "$SKIP_AGENTS" -eq 0 ]]
@@ -610,19 +610,17 @@ install_integrations() {
 
 install_headless() {
   local c rel
+  # Pusta lista (sami wycofani klienci) nie wyłącza headless zainstalowanego wcześniej.
+  [[ "${#CLIENTS_LIST[@]}" -gt 0 ]] || return 0
   if [[ "$HEADLESS" != "1" ]]; then
     kit_rm .ai/headless.mjs
     return 0
   fi
   copy_prefixed shared "$KIT_ROOT/templates/shared/headless/headless.mjs" "$TARGET/.ai/headless.mjs"
-  for c in "${CLIENTS_LIST[@]}"; do
+  for c in ${CLIENTS_LIST[@]+"${CLIENTS_LIST[@]}"}; do
     case "$c" in
-      cursor) set -- .cursor/agents/headless.md ;;
       claude) set -- .claude/agents/headless.md .claude/skills/kit-ai/skills/headless/SKILL.md ;;
       codex) set -- .codex/skills/headless/SKILL.md ;;
-      vscode) set -- .github/prompts/headless.prompt.md ;;
-      kiro) set -- .kiro/agents/headless.md ;;
-      kilo) set -- .kilocode/workflows/headless.md ;;
       antigravity) set -- .agents/skills/headless/SKILL.md ;;
       opencode) set -- .opencode/commands/kit-ai/headless.md ;;
     esac
@@ -751,8 +749,6 @@ prune_tier_agents() {
   local name
   for name in $SKIPPED_AGENTS $RETIRED_AGENTS; do
     rm -f "$TARGET/.claude/agents/$name.md" \
-      "$TARGET/.cursor/agents/$name.md" "$TARGET/.kiro/agents/$name.md" \
-      "$TARGET/.github/prompts/$name.prompt.md" "$TARGET/.kilocode/workflows/$name.md" \
       "$TARGET/.agents/workflows/$name.md" "$TARGET/.opencode/commands/kit-ai/$name.md"
     prune_kit_skill_dir "$TARGET/.claude/skills/kit-ai/skills/$name" 1
     rm -rf "${TARGET:?}/.codex/skills/$name" "${TARGET:?}/.agents/skills/$name"
@@ -766,10 +762,10 @@ prune_tier_agents() {
 # gdy migracja jest niepewna, plik zostaje, a reload wypisuje jedną linię z trybem naprawy (#266).
 # Na stdout: komunikat migracji albo ostrzeżenie (ścieżka „utworzono” należy do bash).
 copy_bugbot_md() {
-  local src="$KIT_ROOT/templates/cursor/BUGBOT.md" script="$KIT_ROOT/scripts/bugbot_md.py"
+  local src="$KIT_ROOT/templates/BUGBOT.md" script="$KIT_ROOT/scripts/bugbot_md.py"
   SRC="$src" \
     DEST="$1" \
-    LABEL="${2:-BUGBOT.md}" \
+    LABEL="BUGBOT.md" \
     TIERS="$PROFILE_TIERS" \
     KIT_ROOT="$KIT_ROOT" \
     PROFILE="$TARGET/.ai/project.profile.yaml" \
@@ -914,9 +910,7 @@ install_matt_contract() {
 }
 
 # BUGBOT.md w root — niezależnie od --clients, bo /kit-ai:review-bugbot (manualny odpowiednik)
-# ma działać dla WSZYSTKICH klientów (Claude, Codex, VS Code…), nie tylko Cursor.
-# .cursor/BUGBOT.md (install_cursor) zostaje osobno — to dla natywnej usługi Cursor
-# BugBot, która czyta z tamtej ścieżki; ta funkcja to nie duplikat, to inny konsument.
+# ma działać dla wszystkich klientów.
 install_bugbot_md_once() {
   local existed=0
   [[ -f "$TARGET/BUGBOT.md" ]] && existed=1
@@ -948,42 +942,16 @@ install_guards() {
     "$WORKSPACE_PATH" "$dest" "$TARGET/.ai/project.profile.yaml" || echo "  ! server-guard.json nie wyrenderowany — guard działa na wbudowanej liście kita" >&2
 }
 
-install_cursor() {
-  mkdir -p "$TARGET/.cursor/hooks" "$TARGET/.cursor/rules" "$TARGET/.ai"
-  fill_mcp "$KIT_ROOT/templates/cursor/mcp.json" "$TARGET/.cursor/mcp.json"
-  echo "  + .cursor/mcp.json"
-
-  cp "$KIT_ROOT/templates/cursor/hooks.json" "$TARGET/.cursor/hooks.json"
-  install_guards "$TARGET/.cursor/hooks" cursor
-  echo "  + .cursor/hooks.json (node invoke-hook → guardy .mjs)"
-
-  copy_prefixed cursor "$KIT_ROOT/templates/cursor/rules/use-guides.mdc" "$TARGET/.cursor/rules/use-guides.mdc"
-  copy_prefixed cursor "$KIT_ROOT/templates/cursor/rules/code-review.mdc" "$TARGET/.cursor/rules/code-review.mdc"
-  copy_prefixed cursor "$KIT_ROOT/templates/cursor/rules/git-branch-pr.mdc" "$TARGET/.cursor/rules/git-branch-pr.mdc"
-  copy_bugbot_md "$TARGET/.cursor/BUGBOT.md" ".cursor/BUGBOT.md"
-
-  copy_shared_agents "$TARGET/.cursor/agents" cursor
-
-  if [[ -d "$KIT_ROOT/templates/cursor/skills" ]]; then
-    mkdir -p "$TARGET/.cursor/skills"
-    cp -R "$KIT_ROOT/templates/cursor/skills/." "$TARGET/.cursor/skills/"
-    echo "  + .cursor/skills/ (Cursor-only, np. /compact)"
-  fi
-
-  copy_shared_skills cursor "$TARGET/.cursor/skills"
-}
-
 install_claude() {
   fill_mcp "$KIT_ROOT/templates/claude/mcp.json" "$TARGET/.mcp.json"
   echo "  + .mcp.json (Claude Code)"
 
   install_guards "$TARGET/.claude/hooks" claude
-  # Tylko Claude Code: Cursor nie ma narzedzia Bash w tym sensie (bash-guard),
-  # nie zwraca kontekstu z afterFileEdit (linters-guard) ani nie ma SessionStart.
+  # Tylko Claude Code.
   copy_prefixed claude "$SHARED_GUARDS/bash-guard.mjs" "$TARGET/.claude/hooks/bash-guard.mjs"
   copy_prefixed claude "$SHARED_GUARDS/linters-guard.mjs" "$TARGET/.claude/hooks/linters-guard.mjs"
   copy_prefixed claude "$SHARED_GUARDS/rtk-check.mjs" "$TARGET/.claude/hooks/rtk-check.mjs"
-  # Przypomnienie o otwartej partii doctora (#269) — SessionStart, też Codex i Copilot.
+  # Przypomnienie o otwartej partii doctora (#269) — SessionStart, też Codex.
   copy_prefixed claude "$SHARED_GUARDS/kit-doctor-reminder.mjs" "$TARGET/.claude/hooks/kit-doctor-reminder.mjs"
   # Skaner sesji po jej zakończeniu (#371): SessionEnd, tylko Claude Code.
   copy_prefixed claude "$SHARED_GUARDS/retro-session-end.mjs" "$TARGET/.claude/hooks/retro-session-end.mjs"
@@ -1079,57 +1047,6 @@ render_agent_commands() {
   echo "  + $dest_dir ($fmt slash commands)"
 }
 
-install_vscode() {
-  mkdir -p "$TARGET/.vscode" "$TARGET/.github"
-  fill_mcp "$KIT_ROOT/templates/vscode/mcp.json" "$TARGET/.vscode/mcp.json"
-  echo "  + .vscode/mcp.json"
-  if [[ -f "$KIT_ROOT/templates/vscode/github/copilot-instructions.md" ]]; then
-    copy_prefixed vscode "$KIT_ROOT/templates/vscode/github/copilot-instructions.md" \
-      "$TARGET/.github/copilot-instructions.md"
-    echo "  + .github/copilot-instructions.md"
-  fi
-  # Guardy kita przed każdym narzędziem Copilota (VS Code Local i Copilot CLI czytają
-  # `.github/hooks/*.json`): PreToolUse woła invoke-hook.js --to copilot, deny działa
-  # jak w Claude Code. bash-guard/linters-guard/rtk-check zostają wyłącznie dla Claude
-  # Code — Copilot ma jedno narzędzie powłoki, więc nie ma czego rozdzielać.
-  install_guards "$TARGET/.github/hooks" vscode
-  copy_prefixed vscode "$SHARED_GUARDS/kit-doctor-reminder.mjs" "$TARGET/.github/hooks/kit-doctor-reminder.mjs"
-  cp "$KIT_ROOT/templates/vscode/github/hooks/kit-guards.json" \
-    "$TARGET/.github/hooks/kit-guards.json"
-  echo "  + .github/hooks/ + .github/hooks/kit-guards.json (guardy kita PreToolUse, przypomnienie doctora SessionStart)"
-  # rtk dla Copilota istnieje tylko per-repo (`rtk init --copilot` nie ma trybu globalnego),
-  # a bootstrap nadpisuje copilot-instructions.md — więc hook idzie z kita, nie z `rtk init`.
-  # No-op bez `rtk` w PATH: hook nie odpali, Copilot przepuszcza komendę bez zmian.
-  if [[ -f "$KIT_ROOT/templates/vscode/github/hooks/rtk-rewrite.json" ]]; then
-    mkdir -p "$TARGET/.github/hooks"
-    cp "$KIT_ROOT/templates/vscode/github/hooks/rtk-rewrite.json" \
-      "$TARGET/.github/hooks/rtk-rewrite.json"
-    echo "  + .github/hooks/rtk-rewrite.json (rtk hook copilot)"
-  fi
-  render_agent_commands vscode "$TARGET/.github/prompts"
-  copy_shared_skills vscode "$TARGET/.github/prompts"
-}
-
-install_kiro() {
-  mkdir -p "$TARGET/.kiro/settings" "$TARGET/.kiro/steering"
-  fill_mcp "$KIT_ROOT/templates/kiro/settings/mcp.json" "$TARGET/.kiro/settings/mcp.json"
-  echo "  + .kiro/settings/mcp.json"
-  if [[ -f "$KIT_ROOT/templates/kiro/steering/instruction-kit.md" ]]; then
-    copy_prefixed kiro "$KIT_ROOT/templates/kiro/steering/instruction-kit.md" \
-      "$TARGET/.kiro/steering/instruction-kit.md"
-  fi
-  copy_shared_agents "$TARGET/.kiro/agents" kiro
-  copy_shared_skills kiro "$TARGET/.kiro/agents"
-}
-
-install_kilo() {
-  mkdir -p "$TARGET/.kilocode"
-  fill_mcp "$KIT_ROOT/templates/kilo/mcp.json" "$TARGET/.kilocode/mcp.json"
-  echo "  + .kilocode/mcp.json"
-  render_agent_commands kilo "$TARGET/.kilocode/workflows"
-  copy_shared_skills kilo "$TARGET/.kilocode/workflows"
-}
-
 install_antigravity() {
   mkdir -p "$TARGET/.agents"
   fill_mcp "$KIT_ROOT/templates/antigravity/mcp_config.json" "$TARGET/.agents/mcp_config.json"
@@ -1221,7 +1138,6 @@ install_plugins() {
   -> Superpowers (Claude Code plugin marketplace) — bez CLI, ręcznie w Claude Code:
        /plugin marketplace add obra/superpowers-marketplace
        /plugin install superpowers@superpowers-marketplace
-  -> Autopilot (Cursor) — ręcznie w Cursor: Settings → Extensions/Skills → Autopilot.
   -> open-code-review: CLI `ocr` (domyślny review nocy /open-code-review-delegate, provider LLM tylko dla trybu natywnego /open-code-review), ręcznie:
        npm install -g @alibaba-group/open-code-review
        ocr config provider      # opcjonalnie, tylko dla trybu natywnego
@@ -1266,9 +1182,10 @@ remove_kit() {
   # plik utworzony przez kit znów był identyczny z szablonem. Przed prune_client,
   # żeby porównanie z renderem widziało repo (ziarna, źródła indeksu) jak przy reloadzie.
   "$PYTHON_BIN" "$KIT_ROOT/scripts/matt_contract.py" "$TARGET" "$KIT_ROOT" --remove
-  for id in cursor claude codex vscode kiro kilo antigravity opencode; do
+  for id in claude codex antigravity opencode; do
     prune_client "$id"
   done
+  warn_retired_clients
   # Pliki tworzone raz: tylko gdy identyczne z szablonem — zmienione należą do użytkownika.
   # AGENTS.md niesie brief z Profilu (#307), więc nie `cmp`: nietknięty = render szablonu
   # z dowolną treścią bloku `kit:brief` (ta sama reguła co BUGBOT.md).
@@ -1359,21 +1276,24 @@ render_project_brief > "$BRIEF_FILE" || { echo "  ! brief nie wyrenderowany" >&2
 render_brief_rules > "$BRIEF_RULES_FILE" || { echo "  ! reguły briefu nie wyrenderowane" >&2; : > "$BRIEF_RULES_FILE"; }
 install_agenty_md_once
 install_bugbot_md_once
-prune_tier_agents
 
+warn_retired_clients
+if [[ "${#CLIENTS_LIST[@]}" -eq 0 ]]; then
+  # Lista samych wycofanych klientów to nie prośba o usunięcie pozostałych.
+  PRUNE_CLIENTS=0
+  echo "  ! --clients nie zawiera żadnego aktywnego klienta — instaluję tylko pliki wspólne" >&2
+else
+  prune_tier_agents
+fi
 if [[ "$PRUNE_CLIENTS" -eq 1 ]]; then
   prune_unselected_clients
   echo "  (sprzątnięto kitowe pliki klientów spoza --clients ${CLIENTS_ARG}; wyłącz: --keep-unselected-clients)"
 fi
 
-for c in "${CLIENTS_LIST[@]}"; do
+for c in ${CLIENTS_LIST[@]+"${CLIENTS_LIST[@]}"}; do
   case "$c" in
-    cursor) install_cursor ;;
     claude) install_claude ;;
     codex) install_codex ;;
-    vscode) install_vscode ;;
-    kiro) install_kiro ;;
-    kilo) install_kilo ;;
     antigravity) install_antigravity ;;
     opencode) install_opencode ;;
     *)
@@ -1483,7 +1403,4 @@ echo ""
 echo "Gotowe. Zrestartuj IDE w $TARGET."
 echo "Clients: ${CLIENTS_ARG}"
 echo "Slash: /kit-ai:git-start, /kit-ai:git-check, /kit-ai:git-commit, /kit-ai:git-end, /kit-ai:review-*, /kit-ai:subagent-*, /kit-ai:teacher-*"
-if client_enabled cursor; then
-  echo "Slash (Cursor): /compact (= Summarize; nie dla Claude/Codex)"
-fi
 echo "MCP: --language ${LANGUAGE} --clients ${CLIENTS_ARG} --workspace …"

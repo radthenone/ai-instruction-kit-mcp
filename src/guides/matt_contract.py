@@ -257,7 +257,7 @@ def coding_standards(workspace: Path) -> str:
     # Kanoniczna kolejność precedencji źródeł (#705) — zgodna z listą w
     # templates/AGENTS.md i modules/core/repo-first.md; tu tylko pozycje
     # istniejące w repo (warstwy procesowe: git-*/review-*, Matt,
-    # Superpowers, Autopilot, reguły Cursor żyją poza indeksem plików).
+    # Superpowers, Autopilot żyją poza indeksem plików).
     sources: list[tuple[str, str]] = [("Polecenie użytkownika", "bezpośrednie polecenie człowieka")]
     if (workspace / ".ai" / "project.md").is_file():
         sources.append(

@@ -83,7 +83,7 @@ printf '%s' '{"tool_input":{"command":"git reset --hard HEAD"}}' \
 4. Sprawdź, co wchodzi do repo, a co zostaje lokalnie:
 
 ```bash title="Git Bash · bash"
-git status --short -uall .claude .codex .github/prompts
+git status --short -uall .claude .codex
 ```
 
 Zewnętrzny review `/open-code-review-delegate` (opcjonalnie, potrzebny w domyślnym `issue-run` przy plikach wykonywalnych; tryb natywny `/open-code-review` jako opcja z providerem): zob. [Narzędzia zewnętrzne](narzedzia-zewnetrzne.md).

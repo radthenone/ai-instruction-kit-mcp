@@ -33,13 +33,9 @@ NOT_KIT_COPIES = frozenset(
         ".claude/settings.json",
         ".claude/settings.local.json",
         ".codex/config.toml",
-        ".cursor/mcp.json",
         ".gitattributes",
         ".gitignore",
-        ".kilocode/mcp.json",
-        ".kiro/settings/mcp.json",
         ".mcp.json",
-        ".vscode/mcp.json",
         "CLAUDE.md",
         # Kontrakt Matta: matt_contract zakłada je tylko przy braku, potem są własnością projektu.
         "docs/agents/domain.md",

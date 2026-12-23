@@ -83,12 +83,8 @@ class TestDesignLinkAgent(_BootstrapTestCase, unittest.TestCase):
 
     AGENT = "design-link"
     CLIENT_PATH_TEMPLATES = {
-        "cursor": ".cursor/agents/{}.md",
         "claude": ".claude/agents/{}.md",
         "codex": ".codex/skills/{}/SKILL.md",
-        "vscode": ".github/prompts/{}.prompt.md",
-        "kiro": ".kiro/agents/{}.md",
-        "kilo": ".kilocode/workflows/{}.md",
         "antigravity": ".agents/skills/{}/SKILL.md",
         "opencode": ".opencode/commands/kit-ai/{}.md",
     }
@@ -233,7 +229,6 @@ class TestHeadlessAgent(_BootstrapTestCase, unittest.TestCase):
         "claude": (".claude/agents/headless.md", ".claude/skills/kit-ai/skills/headless/SKILL.md"),
         "opencode": (".opencode/commands/kit-ai/headless.md",),
         "codex": (".codex/skills/headless/SKILL.md",),
-        "cursor": (".cursor/agents/headless.md",),
     }
 
     def _install(self, workspace: Path, clients: str) -> None:
@@ -243,7 +238,7 @@ class TestHeadlessAgent(_BootstrapTestCase, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
             workspace.mkdir()
-            self._install(workspace, "claude,opencode,codex,cursor")
+            self._install(workspace, "claude,opencode,codex")
             sys.path.insert(0, str(KIT_ROOT / "scripts"))
             from command_prefix import read_values, resolve
             sigil, namespace, name_prefix = read_values(KIT_ROOT / "manifest.yaml", "shared")
@@ -268,7 +263,7 @@ class TestHeadlessAgent(_BootstrapTestCase, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
             workspace.mkdir()
-            self._install(workspace, "claude,codex,cursor")
+            self._install(workspace, "claude,codex")
             self.assertFalse((workspace / ".ai/headless.mjs").exists())
             self.assertFalse((workspace / ".claude/agents/headless.md").exists())
             self.assertFalse((workspace / ".codex/skills/headless").exists())

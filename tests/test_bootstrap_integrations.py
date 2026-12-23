@@ -166,7 +166,7 @@ class TestOpencodeGuards(_BootstrapTestCase, unittest.TestCase):
 
 
 class TestServerGuardInstall(_BootstrapTestCase, unittest.TestCase):
-    """Server-guard i jego JSON trafiają do hooków claude, cursor i opencode (#194)."""
+    """Server-guard i jego JSON trafiają do hooków claude, codex i opencode (#194)."""
 
     def test_guard_wired_and_config_rendered_for_each_client(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -178,8 +178,8 @@ class TestServerGuardInstall(_BootstrapTestCase, unittest.TestCase):
             (workspace / "Taskfile.yml").write_text(
                 "version: '3'\ntasks:\n  up:\n    cmds:\n      - docker compose up -d\n", encoding="utf-8"
             )
-            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,cursor,opencode")
-            for hooks in (".claude/hooks", ".cursor/hooks", ".opencode/hooks"):
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex,opencode")
+            for hooks in (".claude/hooks", ".codex/hooks", ".opencode/hooks"):
                 with self.subTest(hooks=hooks):
                     self.assertEqual(
                         (workspace / hooks / "server-guard.mjs").read_bytes(),
@@ -193,7 +193,7 @@ class TestServerGuardInstall(_BootstrapTestCase, unittest.TestCase):
             bash = next(e for e in pre if e["matcher"] == "Bash")
             self.assertTrue(any("server-guard.mjs" in h["command"] for h in bash["hooks"]))
             self.assertTrue(any("playwright" in e["matcher"] and "server-guard.mjs" in e["hooks"][0]["command"] for e in pre))
-            self.assertIn("server-guard.mjs", (workspace / ".cursor/hooks.json").read_text(encoding="utf-8"))
+            self.assertIn("server-guard.mjs", (workspace / ".codex/hooks.json").read_text(encoding="utf-8"))
             self.assertIn("server-guard.mjs", (workspace / ".opencode/plugins/kit-guards.js").read_text(encoding="utf-8"))
 
 
@@ -204,7 +204,7 @@ class TestSensitiveGuardBashWiring(_BootstrapTestCase, unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             workspace = Path(tmp) / "app"
             workspace.mkdir()
-            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex,cursor,vscode")
+            run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude,codex")
 
             settings = json.loads((workspace / ".claude/settings.json").read_text(encoding="utf-8"))
             bash = next(e for e in settings["hooks"]["PreToolUse"] if "Bash" in e["matcher"].split("|"))
@@ -216,21 +216,6 @@ class TestSensitiveGuardBashWiring(_BootstrapTestCase, unittest.TestCase):
             bash = next(e for e in codex["hooks"]["PreToolUse"] if "Bash" in e["matcher"].split("|"))
             self.assertTrue(
                 any("sensitive-files-guard.mjs" in h["command"] for h in bash["hooks"]), bash
-            )
-
-            cursor = json.loads((workspace / ".cursor/hooks.json").read_text(encoding="utf-8"))
-            shell_guards = [h["command"] for h in cursor["hooks"]["beforeShellExecution"]]
-            self.assertTrue(
-                any("sensitive-files-guard.mjs" in c for c in shell_guards), shell_guards
-            )
-
-            # VS Code: hooki PreToolUse bez matchera widzą wszystkie narzędzia, także Bash.
-            copilot = json.loads(
-                (workspace / ".github/hooks/kit-guards.json").read_text(encoding="utf-8")
-            )
-            self.assertTrue(
-                any("sensitive-files-guard.mjs" in e["command"] for e in copilot["hooks"]["PreToolUse"]),
-                copilot,
             )
 
 

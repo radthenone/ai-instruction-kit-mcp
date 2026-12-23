@@ -45,7 +45,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Project Block**: chroniona sekcja plików regułami projektu, np. `project:rules` w `BUGBOT.md`. Przechodzi przez każdy bootstrap bez zmian.
 - **Uncertain Migration**: migracja pliku bez Project Block, której kit nie stosuje sam, tylko proponuje.
 - **Bootstrap**: zapis plików kita do Workspace zgodnie z Profilem. Powtarzalny, nigdy nie rusza Overlay.
-- **Client**: narzędzie AI, które korzysta z kita: Cursor, Claude Code, Codex, VS Code, Kiro, Kilo, Antigravity, OpenCode.
+- **Client**: narzędzie AI, które korzysta z kita: Claude Code, Codex, Antigravity, OpenCode.
 - **Guard**: skrypt hooka, który odmawia albo zgłasza akcję agenta. Zawsze `allow` albo `deny`.
 - **Lock-only Form**: komenda menedżera paczek, która zmienia tylko lockfile i nic nie instaluje.
 - **Bootstrap Stamp**: zapis, z którego commita kita powstały skopiowane pliki (`.ai/.kit-bootstrap.json`).

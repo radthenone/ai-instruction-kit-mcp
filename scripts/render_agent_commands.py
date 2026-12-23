@@ -5,7 +5,7 @@ Renderuj templates/shared/agents/*.md do natywnego formatu slash-command klienta
 Użycie:
     render_agent_commands.py FORMAT SRC_DIR DEST_DIR
 
-FORMAT: vscode | kilo | opencode (zarazem nazwa celu w command_prefixes, #525)
+FORMAT: opencode (zarazem nazwa celu w command_prefixes, #525)
         | claude (plugin skills-dir ``kit-ai``, #526)
 """
 
@@ -21,22 +21,6 @@ from frontmatter import parse_frontmatter
 MANIFEST = Path(__file__).resolve().parents[1] / "manifest.yaml"
 ARGUMENTS_LINE = "Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS\n\n"
 PLUGIN = {"name": "kit-ai", "description": "Komendy instruction-kit jako /kit-ai:<nazwa>."}
-
-
-def render_vscode(meta: dict[str, str], body: str) -> str:
-    # GitHub Copilot prompt file: .github/prompts/<name>.prompt.md, wywołanie /<name>.
-    description = meta.get("description", "").replace('"', "'")
-    front = f'---\nmode: "agent"\ndescription: "{description}"\n---\n\n'
-    return front + body
-
-
-def render_kilo(meta: dict[str, str], body: str) -> str:
-    # Kilo Code workflow: .kilocode/workflows/<name>.md, wywołanie /<name>, $ARGUMENTS wspierane.
-    title = meta.get("name", "")
-    description = meta.get("description", "")
-    header = f"# {title}\n\n{description}\n\n"
-    header += "Argumenty użytkownika (surowy tekst po komendzie): $ARGUMENTS\n\n"
-    return header + body
 
 
 def render_opencode(meta: dict[str, str], body: str) -> str:
@@ -72,15 +56,8 @@ def render_claude(meta: dict[str, str], body: str) -> str:
 
 
 RENDERERS = {
-    "vscode": render_vscode,
-    "kilo": render_kilo,
     "opencode": render_opencode,
     "claude": render_claude,
-}
-
-# GitHub Copilot rozpoznaje tylko *.prompt.md; reszta zostaje przy *.md.
-DEST_SUFFIX = {
-    "vscode": ".prompt.md",
 }
 
 
@@ -100,7 +77,6 @@ def main(argv: list[str]) -> int:
         return 1
 
     dest_dir.mkdir(parents=True, exist_ok=True)
-    suffix = DEST_SUFFIX.get(fmt)
     if fmt == "claude":
         (dest_dir / ".claude-plugin").mkdir(parents=True, exist_ok=True)
         (dest_dir / ".claude-plugin" / "plugin.json").write_text(
@@ -110,7 +86,7 @@ def main(argv: list[str]) -> int:
         if fmt == "claude":
             dest = dest_dir / "skills" / src.stem / "SKILL.md"
         else:
-            dest = dest_dir / (src.stem + suffix if suffix else src.name)
+            dest = dest_dir / src.name
         text = filter_client_blocks(
             resolve(
                 src.read_text(encoding="utf-8"),

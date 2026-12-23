@@ -27,9 +27,6 @@ INDEPENDENCE = "niezależnie od języka wejścia"
 INSTRUCTION_SOURCES = (
     KIT_ROOT / "AGENTS.md",
     TEMPLATES / "AGENTS.md",
-    TEMPLATES / "shared" / "rules" / "use-guides.md",
-    TEMPLATES / "cursor" / "rules" / "use-guides.mdc",
-    TEMPLATES / "kiro" / "steering" / "instruction-kit.md",
 )
 
 # Orkiestratory, które odpalają subagentów: prompt dla subagenta idzie w języku z get_language.
@@ -56,8 +53,6 @@ PLAIN_ROLES = (
 # Render: plik, który klient czyta jako instrukcje, i czy ma w nim być reguła wprost.
 RENDER_RULE_FILES = {
     "AGENTS.md": True,
-    ".cursor/rules/use-guides.mdc": True,
-    ".kiro/steering/instruction-kit.md": True,
 }
 
 HOOK_COMMAND = "language-reminder.mjs"

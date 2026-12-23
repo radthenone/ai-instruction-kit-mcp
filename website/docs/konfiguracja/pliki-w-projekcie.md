@@ -5,10 +5,10 @@ Bootstrap zapisuje do repo aplikacji pliki zgodne z Profilem. Część z nich po
 ## Co bootstrap zapisuje
 
 - konfigurację MCP każdego wybranego klienta,
-- agentów i komendy klienta (`.claude/agents/`, `.claude/skills/kit-ai/`, `.cursor/agents/`, `.github/prompts/`, `.opencode/commands/kit-ai/`, …),
+- agentów i komendy klienta (`.claude/agents/`, `.claude/skills/kit-ai/`, `.opencode/commands/kit-ai/`, …),
 - skille (`.claude/skills/`, `.codex/skills/`, `.agents/skills/`),
 - hooki guardów klienta,
-- `BUGBOT.md` (oraz `.cursor/BUGBOT.md` dla Cursora),
+- `BUGBOT.md`,
 - `AGENTS.md` (renderowany z szablonu; sekcja „Wygląd (UI)” tylko przy `.ai/design.json`),
 - `.ai/project.profile.yaml` (Profil) i `.ai/project.md` (Overlay, tylko gdy go brak),
 - `.ai/.kit-bootstrap.json` (stamp z commitem kita).
@@ -44,8 +44,7 @@ Zasada: **konfiguracja AI jest częścią repo.** Hooki bezpieczeństwa, agenci 
 |---|---|
 | `.claude/{agents,commands,hooks,skills}/`, `.claude/settings.json` | `.claude/settings.local.json` (uprawnienia na maszynie) |
 | `.codex/skills/` | `.codex/config.toml` (MCP) i reszta `.codex/` (stan sesji) |
-| `.github/prompts/`, `.github/copilot-instructions.md`, `.github/hooks/` | `.vscode/mcp.json` (MCP) |
-| `AGENTS.md`, `BUGBOT.md`, `.ai/project.md` | `.mcp.json`, `.cursor/mcp.json`, `.kiro/settings/mcp.json`, `.kilocode/mcp.json`, `.agents/mcp_config.json`, `opencode.json` (MCP), `.ai/.kit-bootstrap.json` (stamp) |
+| `AGENTS.md`, `BUGBOT.md`, `.ai/project.md` | `.mcp.json`, `.agents/mcp_config.json`, `opencode.json` (MCP), `.ai/.kit-bootstrap.json` (stamp) |
 | | `.agents/skills/`, `skills-lock.json` (skille z `npx skills`, globalne) |
 
 Konfiguracje MCP i stamp są **per maszyna**. Przy lokalnym klonie kita bootstrap wpisuje do nich absolutną ścieżkę klona. Plik zacommitowany z Windowsa (`M:/projects/…`) na Linuksie daje `CONNECTION_CLOSED` bez czytelnego powodu. Każda maszyna uruchamia `kit-ai reload` u siebie.

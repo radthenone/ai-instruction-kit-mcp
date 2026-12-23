@@ -37,7 +37,7 @@ Narzędzie MCP `check_kit_status` porównuje commit kita zapisany przy bootstrap
 | Co | Przy `kit-ai reload` |
 |---|---|
 | agenci, komendy, skille, hooki klientów | **zawsze nadpisane** świeżą kopią. Traktuj jak wygenerowany kod |
-| konfiguracje MCP (`.mcp.json`, `.codex/config.toml`, …) | scalane: podmieniany jest tylko wpis kita, Twoje serwery zostają. Wyjątek: pliku, którego nie da się sparsować (np. JSON z komentarzami w `.vscode/mcp.json`), kit nie scala. Oryginał trafia do `<plik>.bak`, a aktywny plik dostaje szablon kita, więc Twoje serwery przenieś z `.bak` ręcznie |
+| konfiguracje MCP (`.mcp.json`, `.codex/config.toml`, …) | scalane: podmieniany jest tylko wpis kita, Twoje serwery zostają. Wyjątek: pliku, którego nie da się sparsować (np. JSON z komentarzami w `.mcp.json`), kit nie scala. Oryginał trafia do `<plik>.bak`, a aktywny plik dostaje szablon kita, więc Twoje serwery przenieś z `.bak` ręcznie |
 | `BUGBOT.md` | renderowany z szablonu. Blok `<!-- project:rules -->` przechodzi bez zmian |
 | `AGENTS.md` | renderowany z szablonu. Blok `<!-- project:agents -->` przechodzi bez zmian |
 | `.ai/project.md` | kopiowany **tylko gdy go brak**. Zmiany kita w tym pliku przenosisz ręcznie |
@@ -45,7 +45,7 @@ Narzędzie MCP `check_kit_status` porównuje commit kita zapisany przy bootstrap
 
 ## Gdy masz pracę w toku
 
-Bootstrap nadpisuje `.claude/{agents,commands,hooks}/`, `.codex/`, `.github/prompts/`, `copilot-instructions.md` i pliki MCP. Jeśli edytowałeś je ręcznie, najpierw sprawdź `git diff`.
+Bootstrap nadpisuje `.claude/{agents,commands,hooks}/`, `.codex/` i pliki MCP. Jeśli edytowałeś je ręcznie, najpierw sprawdź `git diff`.
 
 Plan bez zapisu (dry run) z poziomu agenta:
 

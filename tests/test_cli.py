@@ -207,7 +207,7 @@ class TestReloadCommitHint(_BootstrapTestCase):
     def test_reload_lists_pruned_tracked_files(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             app = Path(tmp) / "app"
-            self.assertEqual(_quiet_main("install", str(app), "--clients", "claude,cursor")[0], 0)
+            self.assertEqual(_quiet_main("install", str(app), "--clients", "claude,codex")[0], 0)
             _git(app, "init", "-q")
             _git(app, "config", "user.email", "test@test.local")
             _git(app, "config", "user.name", "test")
@@ -215,13 +215,13 @@ class TestReloadCommitHint(_BootstrapTestCase):
             _git(app, "commit", "-q", "-m", "init")
             profile = app / ".ai" / "project.profile.yaml"
             text = profile.read_text(encoding="utf-8")
-            self.assertIn("clients: cursor,claude", text)
-            profile.write_text(text.replace("clients: cursor,claude", "clients: claude"), encoding="utf-8")
+            self.assertIn("clients: claude,codex", text)
+            profile.write_text(text.replace("clients: claude,codex", "clients: claude"), encoding="utf-8")
 
             code, out = _quiet_main("reload", str(app))
 
             self.assertEqual(code, 0, out)
-            self.assertIn(".cursor/", self._hint_section(out))
+            self.assertIn(".codex/", self._hint_section(out))
 
     def test_dry_run_prints_no_hint(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -326,7 +326,7 @@ class TestPruneAndRemove(_BootstrapTestCase):
             _write_user_files(app)
             profile = app / ".ai" / "project.profile.yaml"
             profile.write_text(
-                profile.read_text(encoding="utf-8").replace("clients: all", "clients: kiro"),
+                profile.read_text(encoding="utf-8").replace("clients: all", "clients: antigravity"),
                 encoding="utf-8",
             )
 
@@ -346,13 +346,10 @@ class TestPruneAndRemove(_BootstrapTestCase):
                 "opencode.json",
                 ".codex/skills/git-start",
                 ".codex/config.toml",
-                ".github/prompts/git-start.prompt.md",
-                ".cursor/agents/git-start.md",
-                ".cursor/mcp.json",
                 ".mcp.json",
             ):
                 self.assertFalse((app / rel).exists(), rel)
-            self.assertTrue((app / ".kiro" / "agents" / "git-start.md").is_file())
+            self.assertTrue((app / ".agents" / "skills" / "git-start" / "SKILL.md").is_file())
 
     def test_remove_leaves_only_user_content(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

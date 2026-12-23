@@ -4,7 +4,7 @@
 #   albo: git config core.hooksPath git-hooks
 #
 # Hook nie uruchamia AI. AI review ręcznie w kliencie IDE (claude, codex,
-# vscode, antigravity, opencode): /kit-ai:review-bugbot — mapowanie komend
+# antigravity, opencode): /kit-ai:review-bugbot — mapowanie komend
 # per klient w AGENTS.md (sekcja „Mapowanie komend kita”).
 
 set -euo pipefail
@@ -43,7 +43,6 @@ echo "────────────────────────�
 echo "  Przed pushem uruchom AI review w swoim kliencie IDE:"
 echo "  claude/antigravity: /kit-ai:review-bugbot"
 echo "  codex:              \$kit-ai:review-bugbot"
-echo "  vscode:             /review-bugbot"
 echo "  opencode:           /kit-ai/review-bugbot"
 echo "  (auth/płatności: review-security w tym samym kliencie)"
 echo "────────────────────────────────────────────────────────"

@@ -21,11 +21,7 @@ import process from "node:process";
 
 const DEFAULT_MACHINE_FILES = [
   ".mcp.json",
-  ".cursor/mcp.json",
-  ".vscode/mcp.json",
   ".codex/config.toml",
-  ".kiro/settings/mcp.json",
-  ".kilocode/mcp.json",
   ".agents/mcp_config.json",
   "opencode.json",
   ".ai/.kit-bootstrap.json",
@@ -48,10 +44,7 @@ const LOCKFILES = [
 ];
 
 const GUARD_LOCATIONS = [
-  ".cursor/hooks/server-guard.mjs",
   ".claude/hooks/server-guard.mjs",
-  ".vscode/.github/hooks/server-guard.mjs",
-  ".github/hooks/server-guard.mjs",
   ".agents/hooks/server-guard.mjs",
   ".codex/hooks/server-guard.mjs",
 ];

@@ -549,7 +549,7 @@ Hooki: `.claude/hooks/gate-push.sh` i `.claude/hooks/gate-destructive.sh`.
 def _kit_with_history(tmp: str) -> Path:
     """Kit z gitem: stare wersje szablonów, potem aktualne (historia jak w `bugbot_md`)."""
     kit = Path(tmp) / "kit"
-    bugbot = _write(kit / "templates" / "cursor" / "BUGBOT.md", OLD_BUGBOT)
+    bugbot = _write(kit / "templates" / "BUGBOT.md", OLD_BUGBOT)
     agents = _write(kit / "templates" / "AGENTS.md", OLD_AGENTS)
 
     def git(*args: str) -> None:
@@ -779,7 +779,7 @@ class TestUncertainMigration(unittest.TestCase):
         """Kit bez gita (koło): brak propozycji — zostaje linia reloadu (`bugbot_md`)."""
         with tempfile.TemporaryDirectory() as tmp:
             kit = Path(tmp) / "kit"
-            _write(kit / "templates" / "cursor" / "BUGBOT.md", "# Bugbot\n\n<!-- project:rules -->\n<!-- /project:rules -->\n")
+            _write(kit / "templates" / "BUGBOT.md", "# Bugbot\n\n<!-- project:rules -->\n<!-- /project:rules -->\n")
             _write(kit / "templates" / "AGENTS.md", "# AGENTS.md\n")
             workspace = _workspace(tmp)
             _write(workspace / "BUGBOT.md", OLD_BUGBOT.replace("# Bugbot", "# Bugbot (nasz)"))
@@ -851,7 +851,7 @@ class TestUncertainMigration(unittest.TestCase):
             kinds = [w.kind for w in run_doctor(workspace, KIT_ROOT, clients="claude").warnings]
 
             self.assertIn("stale-path", kinds)
-            if read_template_history(KIT_ROOT, "templates/cursor/BUGBOT.md"):
+            if read_template_history(KIT_ROOT, "templates/BUGBOT.md"):
                 self.assertIn("uncertain-migration", kinds)
 
     def test_agents_over_limit_proposes_full_list(self) -> None:
@@ -870,7 +870,7 @@ class TestUncertainMigration(unittest.TestCase):
 class TestBugbotPathKeys(unittest.TestCase):
     """#266: reguła szablonu na ścieżce domyślnej, której nie ma — `missing-path-key`."""
 
-    TEMPLATE = (KIT_ROOT / "templates" / "cursor" / "BUGBOT.md").read_text(encoding="utf-8")
+    TEMPLATE = (KIT_ROOT / "templates" / "BUGBOT.md").read_text(encoding="utf-8")
 
     def test_missing_key_with_absent_default_warns_with_detected_value(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

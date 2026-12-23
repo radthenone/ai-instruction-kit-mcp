@@ -41,7 +41,7 @@ import { constants, homedir } from "node:os"
 import { basename, delimiter, dirname, isAbsolute, join, resolve } from "node:path"
 import { fileURLToPath } from "node:url"
 
-const KNOWN_CLIENTS = ["cursor", "claude", "codex", "vscode", "kiro", "kilo", "antigravity", "opencode"]
+const KNOWN_CLIENTS = ["claude", "codex", "antigravity", "opencode"]
 const FLAGS = ["--model", "--timeout", "--heartbeat", "--ctx"]
 const DEFAULT_TIMEOUT_MIN = 60
 const DEFAULT_HEARTBEAT_MIN = 10
@@ -387,7 +387,7 @@ function profileClients() {
   const match = /^clients:[ \t]*([^#\n]*)((?:\n[ \t]+-[^\n]*)*)/m.exec(text)
   const raw = match ? `${match[1]},${match[2].replace(/^[ \t]+-/gm, ",")}` : ""
   const list = raw.split(/[,\n]/).map((c) => c.replace(/[[\]'"\s]/g, "").toLowerCase()).filter(Boolean)
-  return list.includes("all") ? KNOWN_CLIENTS : list.map((c) => (c === "copilot" ? "vscode" : c))
+  return list.includes("all") ? KNOWN_CLIENTS : list
 }
 
 // Język tematu commitów z Profilu (`language:`); bez klucza albo pliku — `pl`, jak w bootstrapie kita (#398).

@@ -23,9 +23,9 @@ from guides.cli import (
 )
 from guides.cli import reload_workspace as reload_workspace_files
 from guides.clients import (
+    active_client_id,
     expand_clients,
     format_clients_arg,
-    normalize_client_id,
     parse_clients,
 )
 from guides.council import load_council
@@ -539,8 +539,7 @@ def bootstrap_workspace(
     a nie nazwy narzędzi MCP, więc ta domyślka jest tu jedyną bramką.
 
     Args:
-        clients: ``--clients``: all | cursor | claude | codex | vscode | kiro | kilo |
-            antigravity | opencode (po przecinku). Domyślnie: wartość startowa serwera.
+        clients: ``--clients``: all | claude | codex | antigravity | opencode (po przecinku). Domyślnie: wartość startowa serwera.
         language: Język prozy ``pl``/``en``. Domyślnie: język bieżącego profilu.
         with_overlay: Skopiuj szablon ``.ai/project.md``, jeśli repo go nie ma.
         keep_unselected_clients: Nie usuwaj kitowych plików klientów spoza ``clients``.
@@ -648,7 +647,7 @@ def get_clients() -> str:
         "# Clients (MCP metadata)",
         "",
         f"- Flag `--clients`: `{flag}`",
-        f"- Expanded: {', '.join(f'`{c}`' for c in expanded)}",
+        f"- Expanded: {', '.join(f'`{c}`' for c in expanded) or '_none_'}",
         client_line,
         "",
         "Bundle content is identical for every client. "
@@ -738,8 +737,8 @@ def main(argv: list[str] | None = None) -> None:
         required=False,
         default=None,
         help=(
-            "Metadane klientów AI: all | cursor | claude | codex | vscode | kiro | kilo | "
-            "antigravity | opencode (lista po przecinku; alias copilot→vscode). Nie zmienia bundle."
+            "Metadane klientów AI: all | claude | codex | antigravity | opencode "
+            "(lista po przecinku). Nie zmienia bundle."
         ),
     )
     parser.add_argument(
@@ -747,8 +746,8 @@ def main(argv: list[str] | None = None) -> None:
         required=False,
         default=None,
         help=(
-            "Identyfikator klienta AI tego serwera MCP: cursor | claude | codex | vscode | "
-            "kiro | kilo | antigravity | opencode. Służy do celowanego deliverowania instrukcji (np. codegraph)."
+            "Identyfikator klienta AI tego serwera MCP: claude | codex | "
+            "antigravity | opencode. Służy do celowanego deliverowania instrukcji (np. codegraph)."
         ),
     )
     args = parser.parse_args(argv)
@@ -780,7 +779,7 @@ def main(argv: list[str] | None = None) -> None:
     client_raw = args.client if args.client is not None else os.environ.get("GUIDES_CLIENT")
     if client_raw:
         try:
-            _client = normalize_client_id(client_raw)
+            _client = active_client_id(client_raw)
         except ValueError as exc:
             parser.error(f"--client: {exc}")
 

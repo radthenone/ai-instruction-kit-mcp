@@ -74,7 +74,7 @@ PATHS_MIGRATION = (
 # spoza Profilu), której użytkownik nie naprawi — doctor pilnuje jego reguł.
 KIT_TEMPLATES: dict[str, str] = {
     "AGENTS.md": "templates/AGENTS.md",
-    "BUGBOT.md": "templates/cursor/BUGBOT.md",
+    "BUGBOT.md": "templates/BUGBOT.md",
 }
 # Blok projektu pliku reguł z szablonu (``project:rules`` / ``project:agents``, #277).
 PROJECT_BLOCKS: dict[str, str] = {"AGENTS.md": "agents", "BUGBOT.md": "rules"}
@@ -182,7 +182,8 @@ SEARCH_SKIP_DIRS = frozenset(
 )
 
 # Katalogi konfiguracji klientów. Ścieżkę klienta spoza ``clients:`` pomijamy —
-# AGENTS.md opisuje wszystkie warstwy, ale w repo istnieją tylko wybrane.
+# AGENTS.md opisuje wszystkie warstwy, ale w repo istnieją tylko wybrane. Katalogi klientów
+# wycofanych (#699) zostają na liście, bo reguły projektów wciąż je wymieniają.
 CLIENT_DIRS: dict[str, str] = {
     ".cursor": "cursor",
     ".claude": "claude",
@@ -197,7 +198,6 @@ CLIENT_DIRS: dict[str, str] = {
 # Gdzie bootstrap kładzie agentów, komendy i skille u klienta. Nazwa komendy to
 # nazwa pliku (bez ``.md`` / ``.prompt``) albo katalogu skilla.
 COMMAND_SURFACES: dict[str, tuple[str, ...]] = {
-    "cursor": (".cursor/agents/*.md", ".cursor/skills/*/SKILL.md"),
     "claude": (
         ".claude/agents/*.md",
         ".claude/commands/*.md",
@@ -205,9 +205,6 @@ COMMAND_SURFACES: dict[str, tuple[str, ...]] = {
         ".claude/skills/kit-ai/skills/*/SKILL.md",
     ),
     "codex": (".codex/skills/*/SKILL.md",),
-    "vscode": (".github/prompts/*.prompt.md",),
-    "kiro": (".kiro/agents/*.md",),
-    "kilo": (".kilocode/workflows/*.md",),
     "antigravity": (".agents/skills/*/SKILL.md",),
     "opencode": (".opencode/commands/kit-ai/*.md", ".opencode/command/*.md"),
 }
@@ -411,7 +408,7 @@ def _read(path: Path) -> str:
 
 def _read_template(path: Path) -> str:
     """Treść szablonu z podstawionymi placeholderami prefiksu (#525, #530)."""
-    # shortcut: domyślny sigil "/" i pusty namespace dla cursor/shared; docelowo czytać z manifestu command_prefixes["cursor"] (#525, #530)
+    # shortcut: domyślny sigil "/" i pusty namespace dla shared; docelowo czytać z manifestu command_prefixes["shared"] (#525, #530)
     return _read(path).replace("@KIT_CMD_PREFIX@", "/").replace("@KIT_NAME_PREFIX@", "")
 
 
@@ -573,7 +570,6 @@ def _command_names(workspace: Path, clients: set[str], *, is_kit: bool) -> set[s
         patterns += [
             "templates/shared/agents/*.md",
             "templates/shared/skills/*/SKILL.md",
-            "templates/cursor/skills/*/SKILL.md",
             "templates/opencode/commands/kit-ai/*.md",
         ]
     names = {
