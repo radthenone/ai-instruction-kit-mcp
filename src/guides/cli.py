@@ -662,6 +662,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 review=args.review,
                 host=host,
                 local_env=args.local_env,
+                agy=args.agy,
             )
         else:
             if args.pauses < 0:
@@ -673,6 +674,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 hours=args.hours or None,
                 max_pauses=args.pauses,
                 local_env=args.local_env,
+                agy=args.agy,
                 client=args.client,
                 impl=args.impl,
                 review=args.review,
@@ -772,6 +774,11 @@ def main(argv: list[str] | None = None) -> int:
         night_parser.add_argument(
             "--review", action="append", help="Nadpisanie review (powtarzalne): jak --impl albo [N=]none"
         )
+        night_parser.add_argument(
+            "--agy",
+            action="store_true",
+            help="Implementacja ticketów S/M na targets.antigravity.<tier>, zwykły łańcuch zostaje zapasem (--impl wygrywa)",
+        )
         night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
         night_parser.add_argument(
             "--local-env",
@@ -802,7 +809,7 @@ def main(argv: list[str] | None = None) -> int:
             night_parser.add_argument("--role", choices=("implement", "review"), default="implement", help="Który target zawiódł")
             night_parser.add_argument("--agent", help="Agent review, którego target zawiódł (przy kilku agentach review)")
             night_parser.add_argument("--reason", choices=tuple(FAILURE_REASONS), default="limit", help="Powód porażki wykonawcy (domyślnie: limit)")
-            night_parser.add_argument("--reset", help="Godzina resetu z komunikatu limitu (ISO, np. 2026-12-21T03:00:00Z)")
+            night_parser.add_argument("--reset", help="Reset z komunikatu limitu: ISO (2026-12-21T03:00:00Z) albo czas (4h5m19s)")
         if name == "brief":
             night_parser.add_argument("number", nargs="?", help="Ticket (#N albo N); bez numeru dla tick, watchdog i group")
             night_parser.add_argument("--role", choices=BRIEF_ROLES, required=True, help="Rola delegacji albo zadania T3")
