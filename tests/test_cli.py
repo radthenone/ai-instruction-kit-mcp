@@ -19,6 +19,7 @@ from _shell import posix_path, resolve_bash
 from test_bootstrap import KIT_ROOT, _BootstrapTestCase, _snapshot
 
 from guides import cli, get_version, server
+from guides.kit_env import server_args
 
 
 def _quiet_main(*argv: str) -> tuple[int, str]:
@@ -48,7 +49,7 @@ class TestInstall(_BootstrapTestCase):
             mcp = (app / ".mcp.json").read_text(encoding="utf-8")
             self.assertNotIn("--codegen", mcp)
             self.assertNotIn("--preset", mcp)
-            self.assertIn('"run", "--project"', mcp)
+            self.assertIn('"run", "--no-sync"', mcp)
 
             self.assertIn('"mcpServers"', out)
             self.assertIn("claude: .mcp.json", out)
@@ -502,7 +503,8 @@ class TestHelpers(unittest.TestCase):
             cli.KitSource("/kit", is_clone=True), language="pl", clients="all", workspace=workspace
         )
         self.assertEqual(clone["command"], "uv")
-        self.assertEqual(clone["args"][:3], ["run", "--project", "/kit"])
+        self.assertEqual(clone["args"][:7], server_args("/kit"))
+        self.assertNotIn("guides-mcp", clone["args"])
         remote = cli.mcp_server_entry(
             cli.KitSource("git+https://x/kit.git@v1", is_clone=False),
             language="pl",

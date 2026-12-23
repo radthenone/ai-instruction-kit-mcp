@@ -89,7 +89,10 @@ Intro (stara wersja szablonu).
         # Globalny config opencode z tej maszyny nie może przeciekać do wyniku (#167).
         config_home = tempfile.TemporaryDirectory()
         self.addCleanup(config_home.cleanup)
-        patcher = mock.patch.dict(os.environ, {"XDG_CONFIG_HOME": config_home.name})
+        # `install`/`reload` w testach nie instalują zależności w `.venv` kita (#853).
+        patcher = mock.patch.dict(
+            os.environ, {"XDG_CONFIG_HOME": config_home.name, "UV_NO_SYNC": "1"}
+        )
         patcher.start()
         self.addCleanup(patcher.stop)
 
@@ -285,14 +288,14 @@ class TestCodexTomlMergeUnit(unittest.TestCase):
     def test_codex_toml_keeps_user_tables(self) -> None:
         """Własne pola i tabele użytkownika zostają, wpis kita jest podmieniany."""
         base = self._base_toml()
-        stale = base.replace('"guides-mcp"', '"stale"')
+        stale = base.replace('"python"', '"stale"')
         mine = '# mój serwer\n[mcp_servers.mine]\ncommand = "x"\n'
         old_text = 'model = "o3"\n\n' + stale + "\n" + mine
 
         merged = merge_toml_config(old_text, base)
         self.assertIn('model = "o3"', merged)
         self.assertIn(mine, merged)
-        self.assertIn('"guides-mcp"', merged)
+        self.assertIn('"python"', merged)
         self.assertNotIn('"stale"', merged)
         self.assertEqual(merged.count("[mcp_servers.kit-ai-mcp]"), 1)
 
@@ -639,7 +642,7 @@ class TestOpencodeDefaultModelUnit(unittest.TestCase):
             self._global(home, "opencode.json", '{"model": "opencode/muse-spark"}')
 
             inherit_opencode_model(dest, config_dir=home / "opencode")
-            self.assertIn('"run", "--project"', dest.read_text(encoding="utf-8"))
+            self.assertIn('"run", "--no-sync"', dest.read_text(encoding="utf-8"))
 
     def test_last_global_file_wins_like_opencode(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

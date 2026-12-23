@@ -14,6 +14,29 @@ kit-ai install
 
 Wymagania są takie same: `uv`, `git`, `bash`, `node`, `python3`.
 
+## Aktualizacja lokalnego klonu
+
+Start serwera MCP z klonu niczego nie instaluje ani nie buduje, a `kit-ai reload` na VPS pomija zależności. Instalacje wykonuje właściciel, w zwykłym terminalu: server guard blokuje agentom `uv sync` i `uv tool install`.
+
+`kit-ai` musi pochodzić **z tego klonu**, a nie z `uv tool install git+https://…` jak w sekcji [Instalacja](#instalacja). Wersja z gita nie widzi klonu i jej `reload` przepisze konfigurację MCP na `uvx --from git+https://…`, które pobiera pakiet z sieci.
+
+Krok właściciela, tylko w świeżym klonie i po zmianie zależności (`pyproject.toml` albo `uv.lock`). Najpierw zamknij sesje klientów AI:
+
+```bash title="bash (VPS, właściciel)"
+git -C <klon> pull
+uv sync --project <klon> --frozen --no-dev --inexact --no-install-project
+uv tool install --force --editable <klon>
+```
+
+Każda aktualizacja:
+
+```bash title="bash (VPS)"
+git -C <klon> pull
+kit-ai reload                   # w każdym projekcie
+```
+
+Potem zrestartuj klienta. `--no-install-project` pomija budowanie pakietu kita w `.venv` klonu; `uv tool install --editable` buduje narzędzie w osobnym środowisku, dlatego to krok właściciela. Bez zależności serwer kończy pracę z tą komendą na stderr.
+
 ## Profil hosta
 
 VPS wykrywany jest automatycznie: Linux, bez CI, bez WSL, z małymi zasobami. Sprawdź `kit-ai host`, który wypisze `vps` albo `local`.
