@@ -45,8 +45,18 @@ Zanim o coś zapytasz, przeczytaj: `.ai/project.profile.yaml`, overlay (`get_ove
 workflow CI oraz issue (`gh issue list --state all --search "…"`). Brak pliku to nie błąd.
 Nie pytaj o nic, co wynika z repo.
 
+**Wznowienie:** jeśli istnieje `docs/prompts/` z tym pomysłem, gałąź `docs/<slug>`, PR z dokumentami
+albo issue z linkiem do promptu, nie zaczynaj od nowa: dokończ od pierwszego brakującego punktu kroków 5–6
+(np. po odblokowanym merge: issue z roadmapy, potem wykonanie). Najpierw pokaż stan i diff PR i weź nowe `t`;
+z `--dry-run` niczego nie kończysz.
+
 Ustal też, czego brakuje do wykonania: remote na GitHubie, gałąź bazowa na `origin`, zalogowany `gh`.
-Brak trafia na kartę jako punkt do zgody; repo na GitHubie nie zakładasz bez niej.
+Brak trafia na kartę jako punkt do zgody; repo na GitHubie nie zakładasz bez niej. Widoczność repo pokaż na karcie, nowe domyślnie private.
+
+**Puste repo** (bez remote, pierwszego commita albo bazy na `origin`): na karcie jest osobny punkt
+„utworzenie bazy” z gotowymi komendami (`git commit --allow-empty`, pierwszy push `<BASE>`). Push na
+`main` / `master` / `dev` wykonuje użytkownik, nie ty i bez obchodzenia `git-guard`. Do kroku 5 przechodzisz,
+gdy `git ls-remote --heads origin <BASE>` zwraca gałąź.
 
 ## Krok 2 — Ocena
 
@@ -72,7 +82,8 @@ ale ich zapisy „od razu” (słownik, ADR) odkładasz do kroku 5. Bez nich dzi
 
 **Pusty Profil** (wszystkie Tiery `none`, bez decyzji w overlayu): ustal też stack pytaniami
 z `kit-project-begin` (MCP `list_questions`). Stack spoza katalogu kita → Tier zostaje `none`,
-a fakty (silnik, wersja, komendy, struktura) idą do overlayu.
+a fakty (silnik, wersja, komendy, struktura) idą do overlayu. `list_questions` ukrywa pytania zależne od
+Tierów (codegen, warianty, ścieżki), dopóki Tiery mają `none`: pokaż je na karcie jako założenia.
 
 **Instalacje i pobieranie** (silnik, SDK, assety): pytasz o zgodę przed każdym. Zgody i odmowy wpisz na kartę
 i do promptu wykonawczego, bo sesje ticketów nie mogą pytać.
@@ -86,36 +97,53 @@ Jedna karta, w tej kolejności:
 3. **Kamienie milowe**, zwykle 3–5. Kamień to pionowy kawałek, który da się uruchomić i sprawdzić
    (w grze: zagrać), a nie warstwa („baza danych”, „UI”). Każdy ma tytuł EN, efekt dla użytkownika,
    kryteria akceptacji, `size:` i zależności. Drobiazgi łącz: każde issue kosztuje osobną sesję, review,
-   CI i merge. Kryterium wymagające urządzenia albo człowieka zapisz linią `Ręcznie:`.
+   CI i merge. Kryterium wymagające urządzenia albo człowieka zapisz linią `Ręcznie:`; pracę, której agent
+   na tym hoście nie wykona, wydziel do osobnego issue `needs-local` jak w `create-task`.
    Repo bez CI: pierwszy kamień dodaje CI, jeśli stack na to pozwala.
 4. **Prompt wykonawczy**: gotowa treść w kształcie z kroku 5.
-5. **Co się stanie po akceptacji**: PR z dokumentami **zostanie zmergowany do bazy**, powstanie N issue
-   i wystartuje issue-run. Osobno wymień instalacje i założenia.
+5. **Co się stanie po akceptacji**: PR z dokumentami **zostanie zmergowany do bazy bez osobnego review**
+   (akceptacja karty to „skip review” dla `git-end` tylko dla tego PR i tylko bez ścieżek chronionych),
+   powstanie N issue i wystartuje issue-run, który **sam merguje kod do `<BASE>`** (podaj nazwę gałęzi; domyślnie do 8 h i 3 pauz; wznowienie: ponowne wywołanie). Osobno wymień instalacje i założenia.
 
 Zakończ: `[t] zapisz i uruchom   [a] anuluj   albo napisz, co zmienić`. Zmianę zweryfikuj z repo i pokaż
-kartę ponownie. Bez wyraźnego `t` nic nie zapisujesz.
+kartę ponownie. Bez wyraźnego `t` od człowieka w tym wątku nic nie zapisujesz.
 
 ## Krok 5 — Zapis
 
 Kolejność jest wiążąca: sesje ticketów startują z `origin/<BASE>`, więc dokumenty muszą tam być przed issue-run.
 
-1. **Branch** `docs/<slug>` ze świeżego `origin/<BASE>` (`<BASE>` z overlayu). Niezacommitowanych zmian
-   użytkownika nie ruszasz: wtedy Managed Worktree (`node .ai/worktree.mjs add`).
+1. **Branch** `docs/<slug>` ze świeżego `origin/<BASE>` (`<BASE>` z overlayu): `git fetch origin`, potem
+   `git branch --no-track docs/<slug> origin/<BASE>` (sam `worktree.mjs add` wziąłby HEAD głównego checkoutu).
+   Niezacommitowanych zmian użytkownika nie ruszasz: wtedy Managed Worktree
+   (`node .ai/worktree.mjs add <ścieżka> docs/<slug>`), inaczej `git switch docs/<slug>`.
 2. **Dokumenty** z karty, tylko te, które mają treść:
-   - Profil i `.ai/project.md` według `kit-project-edit` (pusty Profil: `kit-project-begin`), z reloadem kita;
+   - Profil i `.ai/project.md` według `kit-project-edit` (pusty Profil: `kit-project-begin`). Reload rób
+     z CLI: `kit-ai reload <katalog, w którym piszesz>`, nie MCP `reload_workspace` (nie ma ścieżki i może
+     zapisać do głównego checkoutu). Po zapisie Tierów wywołaj `list_questions` ponownie; gdy nowe pytanie
+     podważa założenie z karty, zapytaj i popraw dokumenty przed PR;
    - `CONTEXT.md`: pojęcia domeny, bez decyzji technicznych;
    - `docs/adr/NNNN-<slug>.md`: jeden na decyzję trudną do cofnięcia, numeracja i format jak w repo;
-   - `docs/roadmap.md`: kamienie w kolejności, z efektem i stanem;
+   - `docs/roadmap.md`: kamienie w kolejności, z efektem, stanem, kryteriami akceptacji, `size:`
+     i zależnościami (z tego zakładasz issue, także po przerwaniu);
    - `docs/prompts/NNN-<slug>.md`: prompt wykonawczy, kolejny wolny numer.
-3. **PR do bazy** przez `git-commit` i `git-end` (bez issue, więc bez `Closes`). Poczekaj na zielone CI,
-   a w repo bez CI uruchom lokalne bramki. Potem `gh pr merge <PR> --merge --match-head-commit <sha>`.
-   Akceptacja karty obejmuje ten merge i żaden inny. Czerwone CI naprawiasz. Merge zablokowany (wymagane
-   review, konflikt) → podaj link i powód i zatrzymaj się, zanim założysz issue.
+3. **PR do bazy** przez `git-commit` i `git-end` (bez issue, więc bez `Closes`). `git-commit` zostawia
+   Kit Copies poza commitem, więc zacommituj je z jego listy osobnym commitem `chore: sync kit files`
+   w tym samym PR, przed `git-end`; potem `git status --porcelain` ma być pusty. Poczekaj na zielone CI;
+   w T3 po `git-end` wywołaj `watch_pull_request`, zakończ turę i po obudzeniu wróć tutaj do merge.
+   W repo bez CI uruchom lokalne bramki. Czerwone CI: najwyżej 2 rundy poprawek, tylko w plikach tego PR.
+   Przed merge `kit-ai gates --base <BASE> --format json`: przy `auto_merge: false` z powodu brakującego review
+   (tryb `review`, np. Profil na ścieżce chronionej) uruchom `review-security` i popraw znaleziska; przy
+   `protected_mode: human` zostaw PR człowiekowi. „Brak bramek dla zmienionych ścieżek” w repo bez CI to nie
+   zieleń: uruchom testy z overlayu, a gdy ich nie ma, wymagaj jawnej zgody z karty, inaczej zostaw PR człowiekowi.
+   Potem `gh pr merge <PR> --merge --match-head-commit <sha>`. Akceptacja karty obejmuje ten merge i żaden
+   inny. Merge zablokowany (wymagane review, konflikt) → podaj link i powód i zatrzymaj się, zanim założysz issue.
 4. **Issue** na każdy kamień, w kolejności zależności: `gh issue create` z body `## Cel`, `## Zakres`
    (link do promptu i roadmapy) i `## Kryteria akceptacji` (sprawdzalne punkty i linie `Ręcznie:`).
-   Etykiety: `ready-for-agent`, `size: S|M|L` i pozostałe osie według `create-task`; brakującą etykietę kita
+   Stan według reguły Gotowość z `create-task` (auth, ACL, płatności, migracje → `ready-for-human`, chyba że
+   karta miała osobną jawną zgodę na ten kamień; inaczej `ready-for-agent`), do tego `size: S|M|L` i pozostałe osie; brakującą etykietę kita
    zakłada `kit-ai labels --apply`. Numer bierz tylko z wyjścia `create`; zależności ustaw przez `blocked_by`
-   jak w `create-task`.
+   jak w `create-task`. W body powtórz zgody i odmowy instalacji. W promptach i issue żadnych sekretów ani
+   danych osobowych.
 
 Błąd w połowie: nie zaczynaj od nowa. Powiedz, co już istnieje (PR, numery issue), i dokończ brakujące.
 
@@ -128,23 +156,28 @@ Czytaj najpierw: `.ai/project.md`, `CONTEXT.md`, `docs/roadmap.md`, <ADR-y>
 Kamienie: <kolejność i efekt każdego>
 Zasady: <decyzje z grillowania, poza zakresem>
 Zgody: <co wolno zainstalować lub pobrać; reszta → needs-human>
-Merge: <po zielonym CI | merge po zielonych lokalnych bramkach>
+Merge: <po zielonym CI | merge po zielonych lokalnych bramkach tylko dopóki repo nie ma CI, potem po zielonym CI>
 Raport końcowy: wypisz wszystkie linie `Ręcznie:` jako listę do sprawdzenia przez człowieka, z krokami
 ```
 
 ## Krok 6 — Wykonanie
 
-Treść uruchomienia, z numerami w kolejności kamieni:
+Treść uruchomienia, z numerami kamieni `ready-for-agent` w ich kolejności (`ready-for-human` wypisz osobno):
 
 ```text
 /issue-run #<A> #<B> #<C>
-Kontekst i zgody: docs/prompts/NNN-<slug>.md. <W repo bez CI: merge po zielonych lokalnych bramkach.>
+Kontekst i zgody: docs/prompts/NNN-<slug>.md. <W repo bez CI: merge po zielonych lokalnych bramkach tylko
+dopóki repo nie ma CI; od kamienia, który je dodaje, po zielonym CI.>
 W raporcie końcowym wypisz, co sprawdzić ręcznie.
 ```
 
+`issue-run` wymaga czystego checkoutu na starcie (inaczej halt).
+
 - **W T3** (`T3CODE_THREAD_ID` ustawione i jest narzędzie `t3_thread_launch`): uruchom nowy wątek z tą treścią
-  w katalogu projektu i podaj jego link. Nie czekaj na wynik i nie odpytuj wątku.
-- **Poza T3** albo gdy uruchomienie wątku się nie uda: wypisz tę treść do wklejenia w nowej sesji.
+  w nowym worktree z `origin/<BASE>` (czysty także przy brudnym checkoutcie użytkownika) i podaj jego link. Nie czekaj na wynik i nie odpytuj wątku.
+- **Poza T3** albo gdy uruchomienie wątku się nie uda: wypisz tę treść do wklejenia w nowej sesji. Przy
+  brudnym `git status --porcelain` poproś o uprzątnięcie albo wskaż czysty worktree
+  (`node .ai/worktree.mjs add <ścieżka> --detach origin/<BASE>`).
 
 Odpowiedź końcowa: link do PR-a z dokumentami, numery i tytuły issue, link do wątku albo komenda oraz lista
 `Ręcznie:`, którą użytkownik sprawdzi po zakończeniu.
