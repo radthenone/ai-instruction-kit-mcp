@@ -23,10 +23,11 @@ To repo jest nowe i prawie puste. Zainstaluj w nim ai-instruction-kit.
 2. Jeśli nie ma komendy kit-ai:
    uv tool install git+https://github.com/radthenone/ai-instruction-kit-mcp
 3. kit-ai install --language pl --clients claude,codex,opencode,antigravity
-   (kit już zainstalowany: kit-ai reload)
+   a zaraz po nim: kit-ai reload
+   (kit już zainstalowany: samo kit-ai reload)
 4. kit-ai labels --apply
-5. Zacommituj pliki kita przeznaczone do repo i wypchnij na domyślną gałąź.
-   Jeśli guard to zablokuje, nie obchodź go, tylko napisz do mnie.
+5. Zacommituj pliki kita przeznaczone do repo. Nie wypychaj: pierwszy push na
+   domyślną gałąź robię ja. Podaj mi komendę i poczekaj, aż potwierdzę.
 6. Uruchom nowy wątek T3 w tym projekcie (kit ładuje się przy starcie sesji).
    Niech sprawdzi check_kit_status i kit-ai doctor. Podaj mi link.
 
@@ -37,13 +38,15 @@ Język i klientów w kroku 3 zmień, jeśli chcesz inne.
 
 ## Czego się spodziewać
 
-**Push na `main` / `master` / `dev` blokuje `git-guard`.** Guard instaluje się razem z kitem, więc w kroku 5 agent może dostać odmowę i oddać Ci push. Wykonaj go sam w terminalu:
+**Pierwszy push należy do Ciebie.** Push na `main` / `master` / `dev` blokuje `git-guard`, ale w sesji, która dopiero instaluje kit, hooki mogą jeszcze nie działać. Dlatego prompt zabrania agentowi pushować. Po kroku 5 wykonaj push sam w terminalu i potwierdź:
 
 ```bash title="Git Bash · bash"
 git push -u origin main        # albo master: nazwa Twojej gałęzi
 ```
 
-**`kit-ai doctor` w świeżym repo zgłasza ostrzeżenia.** Dotyczą ścieżek z szablonu `.ai/project.md` (`Taskfile.yml`, `backend/…`, `frontend/…`), których jeszcze nie ma. To nie jest błąd instalacji: znikają, gdy overlay opisze prawdziwy projekt.
+**`kit-ai reload` zaraz po `install` jest potrzebny.** Sam `install` zostawia w `AGENTS.md` brief niezgodny z Profilem i overlayem (`doctor` to zgłasza); `reload` go odświeża, zanim pliki trafią do commita.
+
+**`kit-ai doctor` w świeżym repo zgłasza 5 ostrzeżeń.** Dotyczą ścieżek z szablonu `.ai/project.md` (`Taskfile.yml`, `backend/…`, `frontend/…`), których jeszcze nie ma. To nie jest błąd instalacji: znikają, gdy overlay opisze prawdziwy projekt.
 
 **Pliki maszynowe zostają poza commitem.** `.mcp.json`, `.codex/config.toml`, `opencode.json` i podobne są w sekcji kita w `.gitignore`. Po klonie na innym komputerze uruchom `kit-ai reload`.
 
