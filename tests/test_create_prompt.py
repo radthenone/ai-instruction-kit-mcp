@@ -111,6 +111,25 @@ class TestCreatePromptCard(unittest.TestCase):
         self.assertLess(section.index("kit-ai gates"), section.index("gh pr merge"))
         self.assertIn("od człowieka", _section(self.text, "Krok 4"))
 
+    def test_docs_reviews_follow_required_reviews_before_git_end(self) -> None:
+        section = _section(self.text, "Krok 5")
+        for needle in (
+            "required_reviews",
+            "uruchom każde wymienione review",
+            "review done",
+            "headRefOid",
+            "--match-head-commit",
+        ):
+            self.assertIn(needle, section)
+        self.assertNotIn("`auto_merge: false` z powodu brakującego review", section)
+        self.assertLess(section.index("required_reviews"), section.index("review done"))
+
+    def test_execution_needs_agent_milestones_and_real_checks(self) -> None:
+        execution = _section(self.text, "Krok 6")
+        self.assertIn("nie uruchamiaj `issue-run`", execution)
+        self.assertIn("Pusta lista `checks`", execution)
+        self.assertIn("needs-human bez merge", execution)
+
 
 class TestCreatePromptRegistration(unittest.TestCase):
     def test_brief_and_hook_list_command(self) -> None:
