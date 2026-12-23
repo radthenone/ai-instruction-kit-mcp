@@ -514,3 +514,21 @@ class TestCopyPairs(unittest.TestCase):
             self.assertEqual((Path(tmp) / "out" / "b.md").read_bytes(), b"/kit-ai:b")
             with contextlib.redirect_stderr(io.StringIO()):
                 self.assertEqual(main(base + pairs[:3]), 1)
+
+
+class TestAgentLoops(unittest.TestCase):
+    """Pętle po agentach w bootstrapie nie płacą za start procesu ``basename`` (#852)."""
+
+    AGENT_SOURCES = ("$ALL_AGENTS", "$SHARED_AGENTS", "$dest_dir/skills")
+    LOOP = re.compile(r"^( *)for \w+ in ([^\n]*); do\n(.*?)^\1done", re.MULTILINE | re.DOTALL)
+
+    def test_loops_over_agents_do_not_spawn_basename(self) -> None:
+        script = (SCRIPTS / "bootstrap-project.sh").read_text(encoding="utf-8")
+        bodies = {
+            source: [body for _, items, body in self.LOOP.findall(script) if source in items]
+            for source in self.AGENT_SOURCES
+        }
+        for source, found in bodies.items():
+            with self.subTest(source=source):
+                self.assertTrue(found, "nie znaleziono pętli — zaktualizuj AGENT_SOURCES")
+                self.assertEqual([body for body in found if "basename" in body], [])
