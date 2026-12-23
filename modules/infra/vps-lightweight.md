@@ -76,8 +76,10 @@ Profilu. Nową wersję guarda wdrażasz w projekcie przez aktualizację klona ki
 
 - Nagłówek CTX składa `kit-ai night-ctx` (BASE, `Host:` z `kit-ai host`, bramki szybkie,
   język, linia-znacznik generatora). Nie ustalasz `Host` z bundle'a.
-- Stan nocy trzyma `state.json` w katalogu CTX (zapis przez `kit-ai run set`). Noc zatrzymuje
-  `kit-ai run tick`: `halt: …` (minął sufit nocy albo wyczerpane pauzy) lub `koniec`.
+- Stan nocy trzyma `state.json` w katalogu CTX. Zapisują go tylko komendy kita
+  (`kit-ai run start|next|set|limit|brief|tick|watchdog`, `kit-ai gates --ctx`), nie edytujesz go ręcznie.
+  `halt: …` zgłaszają `tick` (sufit nocy, wyczerpane pauzy), `limit` (wyczerpane pauzy) i `watchdog`
+  (orkiestrator nie wstaje); `koniec` z `tick` znaczy, że noc już się skończyła.
 - CTX (`context.md`, `state.json`) i logi pracy w tle w `~/.cache/issue-run-<repo>-<data>/`, nigdy
   w `/tmp` (restart kontenera kasuje `/tmp`). Commit po każdym zielonym kroku —
   restart nie gubi pracy.

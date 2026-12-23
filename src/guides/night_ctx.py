@@ -2,8 +2,7 @@
 
 Orkiestrator nie wnioskuje już ``Host`` z treści bundla: uruchamia ``kit-ai night-ctx``
 i wkleja wynik bez zmian. Ten sam moduł liczy BASE wspólną regułą bazy, bramki szybkie
-z overlayu albo CI i język z Profilu. Watchdog nocy porównuje ``host=`` ze znacznika
-z bieżącym ``kit-ai host``.
+z overlayu albo CI i język z Profilu.
 """
 
 from __future__ import annotations
@@ -62,7 +61,7 @@ GateRule = tuple[list[str], str, str | None]
 
 
 def marker(host: str) -> str:
-    """Linia-znacznik generatora nagłówka (watchdog czyta z niej ``host=``)."""
+    """Linia-znacznik generatora nagłówka (wersja i ``host=``, dla którego powstał)."""
     return f"<!-- kit-ai night-ctx {NIGHT_CTX_VERSION} host={host} -->"
 
 

@@ -510,9 +510,7 @@ def sync_agents(text: str, template: dict[str, str]) -> tuple[str, list[str]]:
 
 def resolve_target(entry: dict, targets: dict[str, dict[str, dict]]) -> dict:
     """
-    Wpis `target` (Clean Slate, council) → obiekt `{providerInstanceId, model, options}`.
-
-    Bez wywołań w kodzie produkcyjnym do czasu #546 (Clean Slate) i #545 (council).
+    Wpis `target` (council) → obiekt `{providerInstanceId, model, options}`.
 
     Args:
         entry: Ref ``{"target": "<klient>.<tier>"}`` z opcjonalnym ``model`` / ``options``
