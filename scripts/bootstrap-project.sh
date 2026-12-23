@@ -1039,7 +1039,7 @@ render_agent_commands() {
     local orphan_dir orphan_name
     for orphan_dir in "$dest_dir/skills"/*; do
       [[ -d "$orphan_dir" ]] || continue
-      orphan_name="$(basename "$orphan_dir")"
+      orphan_name="${orphan_dir##*/}"
       if [[ ! -f "$ALL_AGENTS/$orphan_name.md" ]]; then
         prune_kit_skill_dir "$orphan_dir"
       fi
