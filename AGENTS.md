@@ -11,7 +11,7 @@
 - **Profil:** `ai-instruction-kit-mcp` — `.ai/project.profile.yaml`
 - **Tiery:** backend=`none` web=`none` mobile=`none`
 - **Codegen:** `none` (efektywny; para backend + klient: nie)
-- **Klienci:** `claude,codex,vscode,antigravity,opencode` → `claude`, `codex`, `vscode`, `antigravity`, `opencode`
+- **Klienci:** `claude,codex,antigravity,opencode` → `claude`, `codex`, `antigravity`, `opencode`
 - **Overlay:** `.ai/project.md` przez `get_overlay` — pierwszeństwo przed bundlami.
 - **Komendy:** Testy lokalne i dla review: `uv run --no-sync python scripts/test_changed.py` + konkretne moduły `uv run python -m unittest discover -s tests -p "test_<moduł>.py"`; Szybko: `uv run python -m unittest tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat`; Pełna suita: **NIE uruchamiać `unittest discover -s tests` lokalnie ani podczas review** (trwa ~15–20 min przez suity bash — pełną suitę weryfikuje wyłącznie CI na PR).
 - **Bundle:** `backend`, `frontend`, `architecture`, `infra`, `devops`, `payments`, `full`
@@ -25,7 +25,6 @@ Komendy kita w tym pliku i `BUGBOT.md` mają nazwy neutralne (np. `git-start`). 
 |---|---|---|
 | `claude` | `/kit-ai:<komenda>` | — |
 | `codex` | `$kit-ai:<komenda>` | w T3: `/skill:kit-ai:<komenda>` |
-| `vscode` | `/<komenda>` | odłożony (#522) |
 | `antigravity` | `/kit-ai:<komenda>` | w T3: `/skill:kit-ai:<komenda>` |
 | `opencode` | `/kit-ai/<komenda>` | — |
 <!-- /kit:brief -->
@@ -45,10 +44,10 @@ Komendy kita w tym pliku i `BUGBOT.md` mają nazwy neutralne (np. `git-start`). 
 
 | Warstwa | Co | Gdzie | Po co |
 |---------|-----|------|--------|
-| **1. Fundament** | instruction-kit MCP + `git-*` + `review-*` | `.cursor/mcp.json`, `.ai/`, agents | Stack, konwencja gita, Managed Worktree, review |
+| **1. Fundament** | instruction-kit MCP + `git-*` + `review-*` | konfiguracja MCP klienta, `.ai/`, agents | Stack, konwencja gita, Managed Worktree, review |
 | **2. Proces** | mattpocock | skills | `/grill-me`, `/tdd` — *jak* budować feature |
 | **3. Meta / izolacja** | Superpowers | plugin / skills | worktree, brainstorm, debug, **finishing** branch |
-| **4. PR → green** | Autopilot (Cursor) | skill Autopilot | pętla CI + komentarze na istniejącym PR |
+| **4. PR → green** | Autopilot | skill Autopilot | pętla CI + komentarze na istniejącym PR |
 
 Kit = prawda o stacku, nazwach branchy **i** metodzie Managed Worktree. Matt = proces feature. Superpowers = sesja / decyzja o worktree / finisz. Autopilot = dociąganie PR. **Nie** zamieniaj kita na Matta/Superpowers.
 
@@ -69,21 +68,20 @@ Profil (Tiery backend/web/mobile + `codegen:`) w `.ai/project.profile.yaml`; ove
 1. Polecenie użytkownika  
 2. `.ai/project.md` (overlay projektu)  
 3. Bundle MCP (`get_bundle`, `get_overlay`)  
-4. `git-*` / `review-*` / `git-branch-pr`  
+4. `git-*` / `review-*`  
 5. `BUGBOT.md` (reguły review, blok `project:rules`)  
 6. `docs/adr/` (decyzje architektoniczne wiążące dla zmian)  
 7. `CONTEXT.md` (słownik domeny)  
 8. Matt (`/grill-me`, `/tdd`)  
 9. Superpowers (worktree, finishing, debug…)  
 10. Autopilot (po otwarciu PR)  
-11. Reguły Cursor (bootstrap `use-guides.mdc`)  
-12. `AGENTS.md` (ten plik — lokalny bootstrap, ostatnia instancja)  
+11. `AGENTS.md` (ten plik — lokalny bootstrap, ostatnia instancja)  
 
 Konflikt TDD: Matt `/tdd` *albo* Superpowers TDD — nie oba. Domyślnie Matt na nowe feature’e.
 
 ## Branch / PR / Superpowers / Autopilot
 
-Pełna reguła: `.cursor/rules/git-branch-pr.mdc`.
+Nazwa brancha: `<typ>/<N>-<slug>` z issue, `<typ>/<slug>` bez. Typy: `feat`, `fix`, `hotfix`, `docs`, `chore`, `refactor`, `test`, `ci`, `perf`, `style`, `build`, `release`.
 
 ```text
 [/grill-me gdy scope niejasny] → git-start → [worktree?] → kod [+/tdd]
@@ -137,19 +135,18 @@ Wyjście (odpowiedzi, statusy, prompty dla subagentów, hand-backi) idzie w jęz
 
 | Prefiks | Przykłady | Źródło |
 |---------|-----------|--------|
-| `compact` | **Cursor only** — alias Summarize; nie Claude/Codex | kit → `.cursor/skills/compact/` |
 | `kit-project-begin` | Po `kit-ai install`: pytania o projekt → Profil + `.ai/project.md` → reload | kit |
 | `kit-project-edit` | Jedna zmiana konfiguracji albo odstępstwo od modułu w `.ai/project.md` | kit |
 | `design-link` | Jeden przebieg: artefakty designu → `.ai/design.json` i linki zwrotne do repo (wymaga klienta Claude z MCP artefaktów) | kit |
 | `design-audit` | Porównanie kodu z artefaktami designu → trzy listy z akcjami i raport `docs/design/audit.md` (wymaga klienta Claude z MCP artefaktów; bez niego tylko kod i spece) | kit |
 | `design-spec` | `design-spec <N>`: plansza i widok z `.ai/design.json` → spec `docs/design/<N>.md` zwykłym PR-em, po merge'u issue na `ready-for-agent` (wymaga klienta Claude z MCP artefaktów) | kit |
 | `git-*` | `git-start`, `git-check`, `git-commit`, `git-end` | kit |
-| `review-*` | `review-backend`, `review-bugbot` | kit + Cursor |
+| `review-*` | `review-backend`, `review-bugbot` | kit |
 | `subagent-*` | `subagent-backend` | kit |
 | `teacher-*` | `teacher-backend`, `teacher-frontend`, `teacher-architecture` | kit |
 | `issue-run` | `issue-run #A #B` — praca na liście issue w nocy albo w dzień (`night-run` = alias) | kit |
 | `/grill-me`, `/tdd`, … | proces | mattpocock |
-| Superpowers / Autopilot | worktree, finishing, CI loop | plugin / skills Cursor |
+| Superpowers / Autopilot | worktree, finishing, CI loop | plugin / skills |
 
 ## Code review
 
@@ -167,7 +164,6 @@ Bootstrap: `scripts/bootstrap-project.sh`.
 - **`create-skill`** — to samo dla skilli: najpierw rozstrzyga, czy pomysł to skill czy agent (wtedy odsyła do `create-task`), potem karta i issue. Nie pisze `SKILL.md`.  
 - **`teacher-agent`** — nauka o samym narzędziu: skille, worktree, delegacja, autonomia (`/goal` vs `/loop`), prompty. Meta, nie stack — pytania o Django/React odsyła do pozostałych `teacher-*`.  
 Bez pary backend + klient (web/mobile) efektywny codegen to zawsze `none`. Review FE/BE honorują tę wartość.
-| `/compact` | **Cursor only** — alias Summarize; nie Claude/Codex | kit → `.cursor/skills/compact/` |
 | `create-task` | `create-task "…"`; flagi: `create-task --help` | kit |
 | `create-skill` | `create-skill "…"`; flagi: `create-skill --help` | kit |
 | `teacher-*` | `teacher-backend`, `teacher-frontend`, `teacher-architecture`, `teacher-agent` | kit |
@@ -188,7 +184,7 @@ w runtime: deny kontenery, instalacja paczek, buildy, e2e, `pytest -n`; wrappery
 `task`/`bun|npm|pnpm|yarn` renderowane przy `reload`), tylko Claude: `bash-guard.mjs` (Windows: Git Bash,
 nie pwsh/cmd), `linters-guard.mjs` (format+lint po edycji, wynik do modelu),
 `rtk-check.mjs` (SessionStart: przypomnienie o `rtk init -g`).
-Polityka mówi kontraktem Claude Code; `invoke-hook.js --to cursor` tłumaczy dla Cursora.
+Polityka mówi kontraktem Claude Code; `invoke-hook.js --to <klient>` tłumaczy dla pozostałych.
 Budżet kart issue-run (`LIMITS` w `tests/test_issue_run_templates.py`, #799): PR zmieniający taką kartę podaje
 w body rozmiar przed i po; limit karty podnosisz tylko z uzasadnieniem w PR. Treść, którą da się policzyć,
 idzie do `kit-ai run` (np. `kit-ai run brief`), rzadkie ścieżki do `templates/shared/issue-run/reference.md`.

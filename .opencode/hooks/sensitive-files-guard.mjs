@@ -35,9 +35,8 @@
  * natywna permission klienta (cwd + additionalDirectories), nie ten Guard.
  *
  * Kontrakt: Claude Code (`tool_name`, `tool_input.file_path|notebook_path`,
- * `tool_input.command`). Cursor przez invoke-hook.js --to cursor --tool Read|Write:
- * adapter dopisuje `tool_name`, bo `beforeReadFile` podaje tylko `file_path` +
- * `content`, a `beforeShellExecution` tylko `command`.
+ * `tool_input.command`). Pozostali klienci przez
+ * `invoke-hook.js --to <klient>`, który sprowadza ich payload do tego kształtu.
  */
 import { readFileSync } from "node:fs";
 import { basename } from "node:path";
@@ -203,8 +202,8 @@ function shellSecretRead(command) {
   return "";
 }
 
-// Cursor `beforeShellExecution` nie ma tool_name — sam `command` wystarcza. Brak trafienia
-// nie kończy sprawy: adapter Copilota daje string jako `command` i `file_path` naraz.
+// Sam `command` wystarcza, także bez tool_name. Brak trafienia nie kończy sprawy:
+// payload może nieść `command` i `file_path` naraz.
 if (command.trim()) {
   const hit = shellSecretRead(command);
   if (hit) {
@@ -214,7 +213,7 @@ if (command.trim()) {
 
 if (!file) emit("allow", "sensitive-files-guard: brak ścieżki");
 
-// Read = odczyt. Cursor `beforeReadFile` nie ma tool_name, ale niesie `content`.
+// Read = odczyt. Payload bez tool_name, ale z `content`, to też odczyt.
 const toolName = String(payload.tool_name || "");
 const isRead = toolName === "Read" || (!toolName && "content" in payload);
 

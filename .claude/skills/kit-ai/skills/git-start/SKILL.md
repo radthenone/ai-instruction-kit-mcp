@@ -9,7 +9,7 @@ Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od j
 
 ## Reguły wspólne
 
-Przestrzegaj `.cursor/rules/git-branch-pr.mdc` i `AGENTS.md`. Chronione: `main` / `master` / `dev`.
+Przestrzegaj `AGENTS.md`. Chronione: `main` / `master` / `dev`.
 
 # /kit-ai:git-start — issue + branch
 

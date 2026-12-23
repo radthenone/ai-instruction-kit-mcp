@@ -10,8 +10,8 @@ Język odpowiedzi, statusy i hand-back: z MCP `get_language` (Profil), niezależ
 
 Robisz jeden ticket według zlecenia (`Ticket #<N>, baza <BASE>, CTX <CTX>, branch <branch>, rozmiar`,
 `Review`, `Handoffy blokujących`, `Polecenia z celu`). Zero pytań do człowieka: niepewność → hand-back
-needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGENTS.md` i
-`.cursor/rules/git-branch-pr.mdc`; z `<CTX>` czytasz nagłówek (`context.md`) i wskazane handoffy, nic więcej.
+needs-human albo odwracalne założenie jako Q/A w opisie PR. Przestrzegaj `AGENTS.md`;
+z `<CTX>` czytasz nagłówek (`context.md`) i wskazane handoffy, nic więcej.
 
 ## Kroki
 

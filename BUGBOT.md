@@ -1,7 +1,7 @@
 # Bugbot — reguły projektu
 
 Sekcje Tierów (backend, web/mobile) Bootstrap zostawia tylko dla Tierów wybranych w `.ai/project.profile.yaml`.
-Stack każdego Tieru: MCP `get_bundle`. Ścieżki: `paths:` w `.ai/project.profile.yaml`, taski: `.ai/project.md`. Bugbot ładuje ten plik przy review PR.
+Stack każdego Tieru: MCP `get_bundle`. Ścieżki: `paths:` w `.ai/project.profile.yaml`, taski: `.ai/project.md`. Plik czyta `review-bugbot`.
 
 ## Reguły projektu
 
@@ -42,4 +42,4 @@ When suggesting fixes, prefer `task <namespace>:<nazwa>` from `.ai/project.md` o
 
 ## Lokalny workflow
 
-Przed pushem developer powinien uruchomić `review-bugbot` w Cursor (przypomina o tym `git-end`). Guard `git-guard.mjs` blokuje push bezpośrednio na main/master/dev.
+Przed pushem developer powinien uruchomić `review-bugbot` (przypomina o tym `git-end`). Guard `git-guard.mjs` blokuje push bezpośrednio na main/master/dev.

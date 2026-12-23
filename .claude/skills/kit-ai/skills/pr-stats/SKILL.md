@@ -13,7 +13,7 @@ Język odpowiedzi i hand-backu: z MCP `get_language` (Profil), niezależnie od j
 
 ## Reguły wspólne
 
-Przestrzegaj `.cursor/rules/git-branch-pr.mdc` i `AGENTS.md`.
+Przestrzegaj `AGENTS.md`.
 
 # /kit-ai:pr-stats — inspekcja otwartych Pull Requestów
 
