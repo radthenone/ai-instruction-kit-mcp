@@ -59,7 +59,7 @@ Zanim cokolwiek powiesz, czytaj. Nie pytaj o nic, czego możesz dowiedzieć się
 | Co | Po co | Komenda |
 | --- | --- | --- |
 | Istniejące skille | Czy to już jest; jak wyglądają sąsiedzi | `ls templates/shared/skills/` |
-| Agenci | Kolizja nazw — u 4 z 5 docelowych klientów (6 z 8 wspieranych) lądują w tym samym katalogu | `ls templates/shared/agents/` |
+| Agenci | Kolizja nazw — u większości klientów lądują w tym samym katalogu | `ls templates/shared/agents/` |
 | Konwencje repo | Czy pomysł nie łamie ustalonych zasad | `cat AGENTS.md` |
 | Istniejące issue | Czy to już zgłoszone | `gh issue list --state all --search "<słowa>" --limit 20` |
 | Etykiety | Żeby nie wymyślać nieistniejących | `gh label list --limit 50` |
