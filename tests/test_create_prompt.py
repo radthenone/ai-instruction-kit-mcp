@@ -139,7 +139,8 @@ class TestCreatePromptRegistration(unittest.TestCase):
         }
         profile = (KIT_ROOT / ".ai" / "project.profile.yaml").read_text(encoding="utf-8")
         match = re.search(r"^clients:\s*([^#\n]+)", profile, re.MULTILINE)
-        self.assertIsNotNone(match, "brak `clients:` w Profilu")
+        if match is None:
+            self.fail("brak `clients:` w Profilu")
         for client in re.findall(r"[a-z]+", match.group(1)):
             for rel in copies[client]:
                 with self.subTest(file=rel):
