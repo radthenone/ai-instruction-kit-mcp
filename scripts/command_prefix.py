@@ -7,7 +7,7 @@ bez PyYAML, bo bootstrap działa też na czystym python3. Zgodność z ``load_ma
 pilnuje tests/test_command_prefix.py.
 
 Użycie:
-    command_prefix.py copy MANIFEST TARGET SRC DEST
+    command_prefix.py copy MANIFEST TARGET SRC DEST [SRC DEST ...]
 """
 
 from __future__ import annotations
@@ -181,16 +181,17 @@ def main(argv: list[str]) -> int:
     Punkt wejścia CLI.
 
     Args:
-        argv: Argumenty z sys.argv: program, ``copy``, MANIFEST, TARGET, SRC, DEST.
+        argv: Argumenty z sys.argv: program, ``copy``, MANIFEST, TARGET i pary SRC DEST.
 
     Returns:
         int: Kod wyjścia.
     """
-    if len(argv) != 6 or argv[1] != "copy":
+    if len(argv) < 6 or len(argv) % 2 or argv[1] != "copy":
         print(__doc__, file=sys.stderr)
         return 1
     try:
-        copy_template(Path(argv[2]), argv[3], Path(argv[4]), Path(argv[5]))
+        for src, dest in zip(argv[4::2], argv[5::2]):
+            copy_template(Path(argv[2]), argv[3], Path(src), Path(dest))
     except ValueError as exc:
         print(f"command_prefix: {exc}", file=sys.stderr)
         return 1

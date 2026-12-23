@@ -8,7 +8,9 @@ Seam 1: bootstrap w tymczasowym workspace nie zostawia nierozwiązanego
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import shutil
@@ -493,3 +495,22 @@ class TestDesignCardsClaudePrefix(unittest.TestCase):
                     for command in commands:
                         self.assertIn(command, text)
                     self.assertEqual(self.BARE_KIT.findall(text), [])
+
+
+class TestCopyPairs(unittest.TestCase):
+    """Jedno wywołanie ``copy`` obsługuje wiele par SRC DEST (#852)."""
+
+    def test_main_copies_every_pair_and_rejects_odd_argument_list(self) -> None:
+        main = _load_script("command_prefix").main
+        base = ["command_prefix.py", "copy", str(KIT_ROOT / "manifest.yaml"), "claude"]
+        with tempfile.TemporaryDirectory() as tmp:
+            pairs = []
+            for name in ("a", "b"):
+                src = Path(tmp) / f"{name}.md"
+                src.write_bytes(b"@KIT_CMD_PREFIX@" + name.encode())
+                pairs += [str(src), str(Path(tmp) / "out" / f"{name}.md")]
+            self.assertEqual(main(base + pairs), 0)
+            self.assertEqual((Path(tmp) / "out" / "a.md").read_bytes(), b"/kit-ai:a")
+            self.assertEqual((Path(tmp) / "out" / "b.md").read_bytes(), b"/kit-ai:b")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(base + pairs[:3]), 1)

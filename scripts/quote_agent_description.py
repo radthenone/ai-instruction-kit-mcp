@@ -3,7 +3,7 @@
 Przygotuj frontmatter kopii agenta Claude Code (`.claude/agents/*.md`).
 
 Użycie:
-    quote_agent_description.py FILE
+    quote_agent_description.py FILE [FILE ...]
 
 1. Cytuje ``description:`` skalarem JSON, bo " #" albo ": " YAML czyta jako
    komentarz albo błąd (#547).
@@ -89,19 +89,19 @@ def normalize_skill(text: str) -> str:
 
 def main(argv: list[str]) -> int:
     """
-    Punkt wejścia CLI: normalizuje frontmatter agenta Claude Code w pliku na miejscu.
+    Punkt wejścia CLI: normalizuje frontmatter agentów Claude Code w plikach na miejscu.
 
     Args:
-        argv: Argumenty z sys.argv: program i FILE.
+        argv: Argumenty z sys.argv: program i pliki.
 
     Returns:
         int: Kod wyjścia.
     """
-    if len(argv) != 2:
+    if len(argv) < 2:
         print(__doc__, file=sys.stderr)
         return 1
-    path = Path(argv[1])
-    path.write_text(normalize_claude_agent(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
+    for path in map(Path, argv[1:]):
+        path.write_text(normalize_claude_agent(path.read_text(encoding="utf-8")), encoding="utf-8", newline="\n")
     return 0
 
 
