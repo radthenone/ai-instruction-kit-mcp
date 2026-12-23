@@ -9,6 +9,7 @@ nav = [
   { "Start" = [
     "index.md",
     "start/szybki-start.md",
+    "start/nowe-repo.md",
     "start/instalacja.md",
     "start/pierwsza-konfiguracja.md",
     "start/aktualizacja.md",
