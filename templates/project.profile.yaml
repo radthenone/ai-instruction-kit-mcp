@@ -80,6 +80,10 @@ integrations: []
 # sizes:
 #   L: { implement: heavy, review: ultra, reviews: [review-bugbot, review-edge, review-security] }
 
+# Fale równoległe w @KIT_CMD_PREFIX@issue-run (#788, tylko T3 Code): liczba sesji ticketów naraz, też sufit dla
+# `równolegle: <k>`. Brak = tickety po kolei. Noc jest krótsza, ale limit subskrypcji kończy się szybciej.
+# parallel: 2
+
 # Ścieżki chronione i bramki po ścieżkach dla `kit-ai gates` i @KIT_CMD_PREFIX@issue-run (#776).
 # Brak `merge.protected` = lista domyślna (auth, acl, permissions, payments, stripe, migrations,
 # .github/workflows, .env*); wpis zastępuje ją w całości. protected_mode: review (domyślnie) —

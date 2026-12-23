@@ -25,9 +25,10 @@ LIMITS = {
     AGENTS / "night-run.md": 1_000,
     CARDS / "t3.md": 8_000,
     # Czytany tylko w danej sytuacji, nie w każdej turze (#799).
-    CARDS / "reference.md": 5_000,
+    # §9 (#788) trzyma w jednym miejscu prozę fal wspólną dla issue-run i wave-run.
+    CARDS / "reference.md": 7_000,
 }
-RETIRED = ("Clean Slate", "clean-slate", "watchdog.sh", "CronCreate", "coderabbit-rundy", "## Stan", "--parallel")
+RETIRED = ("Clean Slate", "clean-slate", "watchdog.sh", "CronCreate", "coderabbit-rundy", "## Stan")
 
 
 def _read(path: Path) -> str:
@@ -51,7 +52,7 @@ class IssueRunTemplatesTest(unittest.TestCase):
         self.assertTrue(paths)
         for path in paths:
             text = _read(path)
-            for needle in ("kit-ai night ", "--parallel"):
+            for needle in ("kit-ai night ",):
                 with self.subTest(path=path.relative_to(ROOT).as_posix(), needle=needle):
                     self.assertNotIn(needle, text)
 
@@ -113,6 +114,16 @@ class IssueRunTemplatesTest(unittest.TestCase):
         self.assertIn("`kit-ai host`; wynik `vps` → hand-back needs-human", _read(AGENTS / "issue-run-ticket.md"))
         section = _read(CARDS / "reference.md").split("## 8.")[1]
         for needle in ("t3_environment_links", "--local-env", "progress=<id ostatniego wywołania narzędzia>", "git switch --detach origin/<branch>"):
+            self.assertIn(needle, section)
+
+    def test_parallel_mode_has_one_shared_description(self) -> None:
+        for path in (AGENTS / "issue-run.md", AGENTS / "wave-run.md", CARDS / "t3.md"):
+            with self.subTest(path=path.name):
+                self.assertIn("--parallel", _read(path))
+                self.assertIn("`.ai/issue-run-reference.md` §9", _read(path))
+        self.assertIn("poza T3 noc\nidzie szeregowo z linią `Tryb:`", _read(AGENTS / "issue-run.md"))
+        section = _read(CARDS / "reference.md").split("## 9.")[1]
+        for needle in ("kit-ai run next", "CONFLICTING", "t3_thread_send", "no_merge=1", "unwatch_pull_request"):
             self.assertIn(needle, section)
 
     def test_night_run_is_alias(self) -> None:

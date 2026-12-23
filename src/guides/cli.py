@@ -50,6 +50,7 @@ from guides.issue_run import (
     build_plan,
     gates_for,
     limit,
+    next_step,
     read_state,
     render_gates,
     render_report,
@@ -58,6 +59,7 @@ from guides.issue_run import (
     start_night,
     tick,
     watchdog,
+    wave_view,
 )
 from guides.night_ctx import render_night_ctx
 from guides.pr_stats import run_pr_stats
@@ -640,7 +642,7 @@ def _issue_numbers(raw: list[str]) -> list[int]:
 
 
 def _run_command(args: argparse.Namespace, workspace: Path) -> int:
-    """Obsługa `kit-ai run <plan|start|show|set|limit|brief|tick|watchdog|report>`."""
+    """Obsługa `kit-ai run <plan|start|show|next|set|limit|brief|tick|watchdog|report>`."""
     command = args.run_command
     if command in ("plan", "start"):
         numbers = _issue_numbers(args.numbers) or None
@@ -655,6 +657,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 host=host,
                 local_env=args.local_env,
                 agy=args.agy,
+                parallel=args.parallel,
             )
         else:
             if args.pauses < 0:
@@ -665,6 +668,8 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 suffix=args.suffix,
                 hours=args.hours or None,
                 max_pauses=args.pauses,
+                parallel=args.parallel,
+                sessions=args.sessions,
                 local_env=args.local_env,
                 agy=args.agy,
                 client=args.client,
@@ -676,7 +681,12 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
         return 0
     ctx = to_path(args.ctx)
     if command == "show":
-        print(json.dumps(read_state(ctx), ensure_ascii=False, indent=2))
+        state = read_state(ctx)
+        if state.get("parallel"):
+            state["next"] = wave_view(state)
+        print(json.dumps(state, ensure_ascii=False, indent=2))
+    elif command == "next":
+        print(json.dumps(next_step(ctx), ensure_ascii=False, indent=2))
     elif command == "set":
         pairs = list(args.pairs)
         number = _issue_numbers([pairs.pop(0)])[0] if pairs and re.fullmatch(r"#?\d+", pairs[0]) else None
@@ -748,7 +758,7 @@ def main(argv: list[str] | None = None) -> int:
 
     night = sub.add_parser(
         "run",
-        help="Kroki procedury issue-run: plan, start, show, set, limit, brief, tick, watchdog, report",
+        help="Kroki procedury issue-run: plan, start, show, next, set, limit, brief, tick, watchdog, report",
     )
     night_sub = night.add_subparsers(dest="run_command", required=True)
     for name, help_text in (
@@ -771,6 +781,11 @@ def main(argv: list[str] | None = None) -> int:
             action="store_true",
             help="Implementacja ticketów S/M na targets.antigravity.<tier>, zwykły łańcuch zostaje zapasem (--impl wygrywa)",
         )
+        night_parser.add_argument(
+            "--parallel",
+            action="store_true",
+            help="Fale równoległe jak w `kit-ai issue waves` (start: tylko T3, poza T3 noc szeregowa)",
+        )
         night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
         night_parser.add_argument(
             "--local-env",
@@ -782,8 +797,15 @@ def main(argv: list[str] | None = None) -> int:
             night_parser.add_argument("--ctx", dest="suffix", help="Sufiks katalogu równoległej nocy (np. b)")
             night_parser.add_argument("--hours", type=float, default=8.0, help="Sufit nocy w godzinach; 0 = bez sufitu")
             night_parser.add_argument("--pauses", type=int, default=3, help="Pauzy po limicie providera na noc (domyślnie: 3)")
+            night_parser.add_argument(
+                "--sessions",
+                type=int,
+                metavar="K",
+                help="Sesje ticketów naraz, włącza --parallel (domyślnie 2; `parallel:` z Profilu to wartość domyślna i sufit)",
+            )
     for name, help_text in (
         ("show", "Stan nocy (state.json)"),
+        ("next", "Noc --parallel: fala, tickety do startu w limicie sesji, PR do merge, pominięcia"),
         ("set", "Ustaw pola: [#N] klucz=wartość … (now, null, rounds+=1)"),
         ("limit", "Porażka wykonawcy ticketu: następny wpis łańcucha, pauza do resetu, needs-human albo halt"),
         ("brief", "Pola delegate_task / Agent / schedule_task dla roli: zlecenie, target, clientRequestId"),

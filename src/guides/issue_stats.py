@@ -279,6 +279,7 @@ class IssueInfo:
     state: str = "open"
     merged_pr: bool = False  # Czy powiązane PR zmergowane na dev?
     closed_deps: set[int] = field(default_factory=set)  # Zależności zamknięte na GitHubie, już nie blokują.
+    linked_deps: set[int] = field(default_factory=set)  # Relacja ``blocked_by`` z API GitHuba, poza body (#788).
     repo_files: RepoFiles | None = field(default=None, repr=False, compare=False)
 
     @property
@@ -364,10 +365,8 @@ class IssueInfo:
     @property
     def dependencies(self) -> list[int]:
         """Numery innych issues, od których to issue zależy (bez zamkniętych, ``closed_deps``)."""
-        if not self.body:
-            return []
-        deps: list[int] = []
-        for line in self.body.splitlines():
+        deps = sorted(self.linked_deps - self.closed_deps - {self.number})
+        for line in (self.body or "").splitlines():
             for match in _DEP_RE.finditer(line):
                 try:
                     num = int(match.group(1))
