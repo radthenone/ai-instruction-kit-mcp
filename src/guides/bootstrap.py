@@ -22,6 +22,7 @@ from pathlib import Path
 from typing import Any
 
 from guides import __version__
+from guides.kit_env import server_args
 from guides.kit_status import installed_kit_commit
 
 logger = logging.getLogger(__name__)
@@ -424,9 +425,11 @@ def render_mcp_template(
 
     if Path(from_src).is_dir():
         text = text.replace('"uvx"', '"uv"', 1)
+        args = [f'"{arg}"' for arg in server_args(from_src)]
+        uv_args, launch = ", ".join(args[:-2]), ", ".join(args[-2:])
         text = re.sub(
-            r'"--from",(\s*)"' + re.escape(from_src) + r'"',
-            lambda m: f'"run", "--project",{m.group(1)}"{from_src}"',
+            r'"--from",\s*"' + re.escape(from_src) + r'",(\s*)"guides-mcp"',
+            lambda m: f"{uv_args},{m.group(1)}{launch}",
             text,
             count=1,
         )

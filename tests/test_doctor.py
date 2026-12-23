@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 import io
 import json
+import os
 import subprocess
 import tempfile
 import unittest
@@ -1441,6 +1442,7 @@ class TestMcpReload(unittest.TestCase):
             with (
                 mock.patch.object(server, "_workspace_root", workspace),
                 mock.patch.object(server, "_kit_root", KIT_ROOT),
+                mock.patch.dict(os.environ, {"UV_NO_SYNC": "1"}),
             ):
                 out = server.reload_workspace(dry_run=False)
 

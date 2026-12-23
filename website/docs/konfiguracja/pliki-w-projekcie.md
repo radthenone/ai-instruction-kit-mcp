@@ -25,6 +25,12 @@ Treści modułów kit nie kopiuje. Czyta je serwer MCP.
   --clients claude --language pl
 ```
 
+Skrypt zapisuje konfigurację, ale nie instaluje zależności klonu (robią to dopiero `kit-ai install` i `reload`). W świeżym klonie i po zmianie `uv.lock` uruchom też, na VPS jako właściciel:
+
+```bash title="Git Bash · bash"
+uv sync --project /m/projects/ai-instruction-kit-mcp --frozen --no-dev --inexact --no-install-project
+```
+
 | Flaga | Efekt |
 |---|---|
 | `--clients LISTA` | klienci, domyślnie `all` |

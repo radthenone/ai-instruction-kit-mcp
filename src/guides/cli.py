@@ -40,6 +40,7 @@ from guides.clients import (
 from guides.doctor import run_doctor
 from guides.host_profile import get_host_profile
 from guides.issue_stats import run_issue_stats, run_issue_waves
+from guides.kit_env import server_args, sync_dependencies
 from guides.kit_status import STAMP_REL_PATH, _git, check_kit_updates, direct_url_info
 from guides.labels import LabelsError, ensure_labels
 from guides.manifest import find_kit_root, load_manifest
@@ -122,7 +123,7 @@ def kit_source(kit_root: Path) -> KitSource:
     """
     Ustal źródło kita dla konfiguracji klienta.
 
-    Klon (katalog z ``.git``) → ``uv run --project <klon>``. Pakiet z koła → URL gita
+    Klon (katalog z ``.git``) → ``uv run --no-sync --project <klon>``. Pakiet z koła → URL gita
     z metadanych instalacji (``direct_url.json``) z przypiętym ref-em, a gdy ich brak —
     domyślne repo kita.
 
@@ -162,7 +163,7 @@ def mcp_server_entry(source: KitSource, *, language: str, clients: str, workspac
     """
     tail = ["--language", language, "--clients", clients]
     if source.is_clone:
-        args = ["run", "--project", source.value, "guides-mcp", *tail, "--kit-root", source.value]
+        args = [*server_args(source.value), *tail, "--kit-root", source.value]
         command = "uv"
     else:
         args = ["--from", source.value, "guides-mcp", *tail]
@@ -340,8 +341,14 @@ def reload_workspace(
     before = _dirty_kit_files(workspace)
     if settings.migrated:
         write_profile(workspace, kit_root, language=settings.language, clients=settings.clients)
-    output = run_bootstrap(target=workspace, **kwargs)
+    output = _with_dependencies(run_bootstrap(target=workspace, **kwargs), kit_root)
     return settings, output, _commit_hint(workspace, before)
+
+
+def _with_dependencies(output: str, kit_root: Path) -> str:
+    """Dograj zależności klonu (start serwera ich nie instaluje, #853) i dopisz komunikat."""
+    note = sync_dependencies(kit_root) if kit_source(kit_root).is_clone else ""
+    return f"{output.rstrip()}\n\n{note}" if note else output
 
 
 def _dirty_kit_files(workspace: Path) -> dict[str, bytes | None] | None:
@@ -411,7 +418,7 @@ def install_workspace(
         )
     workspace.mkdir(parents=True, exist_ok=True)
     write_profile(workspace, kit_root, language=language, clients=clients)
-    return run_bootstrap(
+    output = run_bootstrap(
         target=workspace,
         kit_root=kit_root,
         clients=clients,
@@ -419,6 +426,7 @@ def install_workspace(
         from_src=kit_source(kit_root).value,
         with_overlay=True,
     )
+    return _with_dependencies(output, kit_root)
 
 
 def remove_workspace(workspace: Path, kit_root: Path, *, dry_run: bool = False) -> BootstrapPlan | str:
