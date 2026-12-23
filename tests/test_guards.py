@@ -14,6 +14,7 @@ import json
 import os
 import shutil
 import subprocess
+import sys
 import tempfile
 import unittest
 from pathlib import Path
@@ -1454,6 +1455,26 @@ class ServerGuardTest(unittest.TestCase):
             with self.subTest(command=command):
                 denied, _, _ = check_command(command, [dict(r) for r in DEFAULTS])
                 self.assertEqual("deny" if denied else "allow", expected)
+
+    def test_repeated_value_flags_do_not_backtrack_exponentially(self) -> None:
+        # CodeQL js/redos, py/redos: flaga z wartością nie może pasować też jako flaga bez wartości.
+        src = str(Path(__file__).resolve().parents[1] / "src")
+        script = (
+            "import sys; from guides.server_guard import DEFAULTS, check_command; "
+            "check_command(sys.argv[1], [dict(r) for r in DEFAULTS])"
+        )
+        for command in ("timeout " + "-k -! " * 40, "yarn " + "--cwd=! " * 40 + "x"):
+            with self.subTest(command=command[:20]):
+                subprocess.run(
+                    [sys.executable, "-c", script, command], check=True, timeout=20,
+                    env={**os.environ, "PYTHONPATH": src},
+                )
+                subprocess.run(
+                    [NODE or "node", str(GUARDS / "server-guard.mjs")],
+                    input=json.dumps({"tool_name": "Bash", "tool_input": {"command": command}}),
+                    capture_output=True, text=True, encoding="utf-8", check=True, timeout=20,
+                    env={**os.environ, **VPS},
+                )
 
     def test_rtk_install_names_kit_rule(self) -> None:
         # Powód musi wskazywać regułę kita, nie tylko „wrapper”.
