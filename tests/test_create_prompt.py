@@ -72,6 +72,45 @@ class TestCreatePromptCard(unittest.TestCase):
         ):
             self.assertIn(needle, section)
 
+    def test_empty_repo_base_is_created_by_user(self) -> None:
+        section = _section(self.text, "Krok 1")
+        for needle in ("utworzenie bazy", "git ls-remote --heads origin", "wykonuje użytkownik"):
+            self.assertIn(needle, section)
+
+    def test_docs_branch_is_isolated_and_leaves_checkout_clean(self) -> None:
+        section = _section(self.text, "Krok 5")
+        for needle in (
+            "git branch --no-track docs/<slug> origin/<BASE>",
+            "kit-ai reload <",
+            "chore: sync kit files",
+            "git status --porcelain",
+            "watch_pull_request",
+        ):
+            self.assertIn(needle, section)
+        self.assertIn("skip review", _section(self.text, "Krok 4"))
+
+    def test_resume_and_clean_start_of_execution(self) -> None:
+        self.assertIn("Wznowienie", _section(self.text, "Krok 1"))
+        self.assertIn("zależnościami", _section(self.text, "Krok 5"))
+        self.assertIn("list_questions", _section(self.text, "Krok 5"))
+        execution = _section(self.text, "Krok 6")
+        self.assertIn("nowym worktree z `origin/<BASE>`", execution)
+        self.assertIn("dopóki repo nie ma CI", execution)
+
+    def test_docs_merge_respects_gates_and_readiness(self) -> None:
+        section = _section(self.text, "Krok 5")
+        for needle in (
+            "kit-ai gates --base <BASE> --format json",
+            "protected_mode: human",
+            "review-security",
+            "Brak bramek dla zmienionych ścieżek",
+            "ready-for-human",
+            "żadnych sekretów",
+        ):
+            self.assertIn(needle, section)
+        self.assertLess(section.index("kit-ai gates"), section.index("gh pr merge"))
+        self.assertIn("od człowieka", _section(self.text, "Krok 4"))
+
 
 class TestCreatePromptRegistration(unittest.TestCase):
     def test_brief_and_hook_list_command(self) -> None:
@@ -89,15 +128,22 @@ class TestCreatePromptRegistration(unittest.TestCase):
 
     def test_copy_exists_for_each_profile_client(self) -> None:
         """Treść kopii pilnuje `test_generated_artifacts`; tu tylko komplet klientów z Profilu."""
-        for rel in (
-            ".claude/agents/create-prompt.md",
-            ".claude/skills/kit-ai/skills/create-prompt/SKILL.md",
-            ".codex/skills/create-prompt/SKILL.md",
-            ".agents/skills/create-prompt/SKILL.md",
-            ".opencode/commands/kit-ai/create-prompt.md",
-        ):
-            with self.subTest(file=rel):
-                self.assertTrue((KIT_ROOT / rel).is_file())
+        copies = {
+            "claude": (
+                ".claude/agents/create-prompt.md",
+                ".claude/skills/kit-ai/skills/create-prompt/SKILL.md",
+            ),
+            "codex": (".codex/skills/create-prompt/SKILL.md",),
+            "antigravity": (".agents/skills/create-prompt/SKILL.md",),
+            "opencode": (".opencode/commands/kit-ai/create-prompt.md",),
+        }
+        profile = (KIT_ROOT / ".ai" / "project.profile.yaml").read_text(encoding="utf-8")
+        match = re.search(r"^clients:\s*([^#\n]+)", profile, re.MULTILINE)
+        self.assertIsNotNone(match, "brak `clients:` w Profilu")
+        for client in re.findall(r"[a-z]+", match.group(1)):
+            for rel in copies[client]:
+                with self.subTest(file=rel):
+                    self.assertTrue((KIT_ROOT / rel).is_file())
 
     def test_heavy_tier_in_template_and_repo_profile(self) -> None:
         self.assertEqual(template_tiers(CARD.parent)["create-prompt"], "heavy")
