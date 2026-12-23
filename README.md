@@ -45,7 +45,7 @@ Jedyne źródło wersji pakietu to `version` w [`pyproject.toml`](pyproject.toml
 (tag `vX.Y.Z` musi się z nią zgadzać — sprawdza to workflow `release.yml`).
 Publikacji na PyPI nie ma; instalacja zostaje przez `uv tool install git+…`.
 
-Pozostałe komendy CLI: `kit-ai remove [--dry-run]`, `kit-ai labels [--apply]`, `kit-ai host`, `kit-ai night-ctx`, `kit-ai run plan|start|show|set|limit|brief|tick|watchdog|report`, `kit-ai gates [--run]`, `kit-ai retro scan|report`, `kit-ai issue stats`, `kit-ai pr stats`.
+Pozostałe komendy CLI: `kit-ai remove [--dry-run]`, `kit-ai labels [--apply]`, `kit-ai host`, `kit-ai night-ctx`, `kit-ai run plan|start|show|next|set|limit|brief|tick|watchdog|report`, `kit-ai gates [--run]`, `kit-ai retro scan|report`, `kit-ai issue stats`, `kit-ai issue waves`, `kit-ai pr stats`.
 
 ## Mapa dokumentacji
 

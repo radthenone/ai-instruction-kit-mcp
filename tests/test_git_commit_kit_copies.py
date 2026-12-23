@@ -9,6 +9,8 @@ import tempfile
 import unittest
 from pathlib import Path
 
+from _shell import resolve_bash
+
 KIT_ROOT = Path(__file__).resolve().parents[1]
 TEMPLATE = KIT_ROOT / "templates" / "shared" / "agents" / "git-commit.md"
 SECTION_HEADING = "### 0a. Kit Copy poza commitem"
@@ -100,7 +102,7 @@ def _run_snippet(cwd: Path) -> subprocess.CompletedProcess[str]:
         subprocess.CompletedProcess[str]: Kod wyjścia, stdout i stderr.
     """
     return subprocess.run(
-        ["bash", "-c", _snippet()],
+        [resolve_bash() or "bash", "-c", _snippet()],
         cwd=cwd,
         capture_output=True,
         text=True,

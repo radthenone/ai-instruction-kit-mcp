@@ -217,6 +217,8 @@ class TestTestChangedContract(unittest.TestCase):
             cwd=str(KIT_ROOT),
             capture_output=True,
             text=True,
+            # test_changed.py przełącza swoje wyjście na UTF-8; bez tego Windows czyta cp1250.
+            encoding="utf-8",
             check=False,
         )
         self.assertEqual(proc.returncode, 0)
