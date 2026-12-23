@@ -55,7 +55,7 @@ Pozostałe komendy CLI: `kit-ai remove [--dry-run]`, `kit-ai labels [--apply]`, 
 | [Koncepcja](website/docs/koncepcja/) | jak działa kit, warstwy AI, przepływ zmiany, Managed Worktree, glosariusz, ADR-y |
 | [Konfiguracja](website/docs/konfiguracja/) | Profil, Tiery i stacki, overlay, moduły i bundle, sloty, klienci, język i codegen, modele agentów, pliki w projekcie |
 | [Hosty](website/docs/hosty/) | profil hosta `local` / `vps`, Windows, Linux VPS, server guard |
-| [Komendy](website/docs/komendy/) | `git-*`, `review-*`, `create-task`, `kit-project-*`, `night-run`, `headless`, `teacher-*` |
+| [Komendy](website/docs/komendy/) | `git-*`, `review-*`, `create-task`, `create-prompt`, `kit-project-*`, `night-run`, `headless`, `teacher-*` |
 | [MCP](website/docs/mcp/) | narzędzia serwera, argumenty i zmienne środowiskowe |
 | [Guardy](website/docs/guardy/) | git-guard, sensitive-files-guard, server-guard i adaptery klientów |
 | [Diagnostyka](website/docs/diagnostyka/) | doctor, retro, rozwiązywanie problemów, FAQ |

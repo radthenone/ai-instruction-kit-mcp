@@ -192,7 +192,7 @@ class TestKitBrief(unittest.TestCase):
         from guides.bugbot_md import render as render_bugbot
 
         bare_re = re.compile(
-            r"(?<![A-Za-z0-9_.\-/])/(?:git-|review-|create-task|create-skill|"
+            r"(?<![A-Za-z0-9_.\-/])/(?:git-|review-|create-task|create-skill|create-prompt|"
             r"kit-project-|teacher-|subagent-|night-run|issue-run|wave-run|headless|cleanup|issue-stats|pr-stats|compact)"
         )
 

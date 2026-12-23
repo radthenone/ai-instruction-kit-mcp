@@ -54,7 +54,8 @@ Wynik pokazuje bazę, kolejność po `blocked_by`, rozmiar każdego issue (z ety
 1. **Grill pomysłu**, gdy zakres jest niejasny: `/grill-me`, albo `/grill-with-docs`, gdy pytania dotyczą istniejących ADR i glosariusza. Oczywistą poprawkę możesz od razu opisać w karcie.
 2. **Karta albo podział:**
    - jedna zmiana: `/kit-ai:create-task "<opis>"`;
-   - większa funkcja: `/to-spec`, potem `/to-tickets`. Każdy ticket dostaje relację `blocked_by`, a kontrakt API idzie pierwszy.
+   - większa funkcja: `/to-spec`, potem `/to-tickets`. Każdy ticket dostaje relację `blocked_by`, a kontrakt API idzie pierwszy;
+   - cała aplikacja albo duży pomysł: `/kit-ai:create-prompt "<opis>"` grilluje, zapisuje dokumenty, zakłada issue na kamienie milowe i uruchamia `issue-run`.
 3. **Gotowość:** każde issue ma kryteria, `size:` i stan `ready-for-agent`. Niejasne issue oznaczasz `needs-info`, a issue tylko dla człowieka `ready-for-human`.
 
 Rozmiar dobierasz po ryzyku, nie po liczbie linii. Auth, ACL, płatności, migracje i bezpieczeństwo to zawsze `L`. Docs, chore i testy z jednym albo dwoma kryteriami to `S`.

@@ -114,7 +114,7 @@ class TestDefaultModelTiers(unittest.TestCase):
     """Domyślne model tiers z templates (#516, #775): `review-*` heavy poza bugbot/edge, `night-run` standard."""
 
     def test_sync_on_empty_profile_writes_default_tiers(self) -> None:
-        """Sync na pustym Profilu: heavy dla `review-*`, standard dla tanich review (bugbot, edge) i `night-run`."""
+        """Sync na pustym Profilu: heavy dla `review-*` i `create-prompt`, standard dla tanich review (bugbot, edge) i `night-run`."""
         with tempfile.TemporaryDirectory() as tmp:
             profile = Path(tmp) / "project.profile.yaml"
             profile.write_text("", encoding="utf-8")
@@ -126,6 +126,7 @@ class TestDefaultModelTiers(unittest.TestCase):
         self.assertEqual(
             heavy,
             {
+                "create-prompt",
                 "review-architecture",
                 "review-backend",
                 "review-frontend",
