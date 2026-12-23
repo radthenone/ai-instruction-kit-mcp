@@ -14,6 +14,7 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 /kit-ai:issue-run #696 #699 #727 #699 implementacja: target claude.heavy #727 review: target codex.heavy
 /kit-ai:issue-run #150 #151 #151 implementacja: target claude:claude-opus-5-6@medium
 /kit-ai:issue-run #150 #151 --agy                  # S/M najpierw na Antigravity, Claude jako zapas
+/kit-ai:issue-run --parallel #150 #151 #152 równolegle: 3   # niezależne tickety naraz (T3 Code)
 /kit-ai:issue-run #150 #151 ctx: b                 # druga, równoległa noc w tym samym repo
 /kit-ai:issue-run #150 godzin: 4                   # sufit 4 h zamiast 8 h
 ```
@@ -25,6 +26,8 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 | `review: target <ref>` / `review: none` | model każdego agenta review albo brak review, dla wszystkich ticketów (`--review <ref>`) |
 | `#N implementacja: …` / `#N review: …` | nadpisanie tylko dla ticketu N (`--impl N=<ref>`, `--review N=none`); wygrywa z globalnym |
 | `--agy` | implementacja ticketów `S` i `M` najpierw na `targets.antigravity.<tier>`; `L` i review bez zmian |
+| `--parallel` | niezależne tickety naraz, falami; tylko T3 Code, domyślnie wyłączone (zob. [Fale równoległe](#fale-rownolegle)) |
+| `równolegle: <k>` | ile sesji ticketów naraz przy `--parallel` (`--sessions <k>`, domyślnie 2) |
 | `ctx: <sufiks>` | osobny katalog i stan dla równoległej nocy |
 | `godzin: <H>` / `bez-limitu: on` | sufit nocy (domyślnie 8 h) |
 | `pauzy: <N>` | ile pauz po limicie providera zniesie noc (domyślnie 3, `--pauses`) |
@@ -37,6 +40,18 @@ Walidacja na starcie: nieznany ref daje `implement.error` albo `reviews[].error`
 Z `--agy` ticket `S` albo `M` startuje na `targets.antigravity.<tier>` (tier z rozmiaru). Zapasem są kolejne wpisy tego tieru, a za nimi cały łańcuch, który ticket miałby bez flagi. Dokłada go kod, więc w Profilu nie powtarzasz wpisów Claude. `implementacja:` wygrywa z `--agy`, a brak `targets.antigravity.<tier>` to `implement.error` w planie. Gdy Antigravity nie ma w `orchestrator_capabilities`, ticket przechodzi na Claude.
 
 Wolny tekst celu ma pierwszeństwo przed procedurą, np. `#155 bez PDF`.
+
+## Fale równoległe {#fale-rownolegle}
+
+Domyślnie tickety idą po kolei. Z `--parallel` noc dzieli je na fale tym samym kodem co `kit-ai issue waves`: w jednej fali są tickety bez wzajemnych zależności i bez wspólnych ścieżek w `## Zakres`, a ticket bez ścieżek dostaje osobną falę. Tickety wykluczone z planu fal trafiają do raportu z powodem.
+
+- Naraz pracuje najwyżej `k` sesji (domyślnie 2). Większa fala startuje partiami.
+- Merge jest szeregowy: jeden PR naraz, w kolejności planu, po dociągnięciu bazy i nowym CI.
+- Następna fala rusza dopiero, gdy każdy ticket poprzedniej jest zmergowany, pominięty albo `needs-human`. Ticket zależny od niezmergowanego jest pomijany z notą `czeka na #N`.
+- Pauza po limicie providera wstrzymuje starty w całej nocy i liczy się raz, nawet gdy zatrzymała kilka sesji.
+- Fale i kolejka wynikają ze `state.json`, więc po restarcie noc idzie dalej z tego samego miejsca. Bieżący krok pokazuje `kit-ai run next --ctx <katalog>`, a podgląd bez zmian w stanie `kit-ai run show`.
+
+Noc trwa krócej, ale nie zużywa mniej tokenów: kilka sesji naraz szybciej wyczerpuje limit subskrypcji. Aby włączyć tryb na stałe, ustaw w Profilu `parallel: <k>`; ta liczba jest też sufitem dla `równolegle:`. Poza T3 Code noc idzie po kolei, a raport ma linię `Tryb: --parallel niedostępny poza T3 — szeregowo`.
 
 ## Rozmiar ticketu
 

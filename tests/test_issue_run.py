@@ -63,6 +63,7 @@ class FakeGh:
     def __init__(self, issues: list[dict], blockers: dict[int, list[tuple[int, str]]] | None = None) -> None:
         self.issues = {item["number"]: item for item in issues}
         self.blockers = blockers or {}
+        self.merged: set[int] = set()
 
     def __call__(self, argv: list[str], cwd: Path) -> str:
         if argv[1:3] == ["issue", "view"]:
@@ -71,6 +72,9 @@ class FakeGh:
             return json.dumps(
                 [i for i in self.issues.values() if any(lbl["name"] == "ready-for-agent" for lbl in i["labels"])]
             )
+        if argv[1:3] == ["pr", "list"]:
+            num = int(argv[argv.index("--search") + 1].lstrip("#"))
+            return json.dumps([{"baseRefName": "dev", "headRefName": f"feat/{num}-x"}] if num in self.merged else [])
         if argv[1] == "api":
             num = int(argv[2].split("/")[4])
             return json.dumps([{"number": n, "state": s} for n, s in self.blockers.get(num, [])])
@@ -1542,6 +1546,235 @@ class AgyTest(NightTestCase):
                 ):
                     cli.main(["run", command, "#1", *flags, "--path", str(self.ws)])
                 self.assertIs(call.call_args.kwargs["agy"], expected)
+
+
+def _scoped(number: int, *paths: str) -> dict:
+    """Issue ze ścieżkami w ``## Zakres``; bez ścieżek plan fal daje osobną falę."""
+    return _issue(number, labels=["size: S"], body="## Zakres\n\n" + "\n".join(f"- `{path}`" for path in paths))
+
+
+class ParallelTest(NightTestCase):
+    """Fale równoległe ``issue-run --parallel`` (#788)."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        os.environ["T3CODE_THREAD_ID"] = "t-1"
+        # Fale: 1: #1 #2 #3, 2: #4 (zależy od #1) i #5 (wspólny plik z #2).
+        self.gh = FakeGh(
+            [_scoped(n, f"src/{path}.py") for n, path in ((1, "a"), (2, "b"), (3, "c"), (4, "d"), (5, "b"))],
+            {4: [(1, "open")]},
+        )
+
+    def night(self, gh: FakeGh | None = None, numbers: tuple[int, ...] = (1, 2, 3, 4, 5), parallel: bool = True, **kwargs) -> Path:
+        # Bez sufitu: `next` porównuje go z prawdziwym zegarem.
+        kwargs.setdefault("hours", None)
+        result = night.start_night(
+            self.ws,
+            list(numbers),
+            root=self.root / "cache",
+            clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
+            header_fn=lambda _ws: "",
+            plan_fn=lambda _ws, nums, **kw: self.plan(gh or self.gh, nums, **kw),
+            lean=False,
+            parallel=parallel,
+            **kwargs,
+        )
+        return Path(result["ctx"])
+
+    def status(self, ctx: Path, **statuses: str) -> None:
+        for key, value in statuses.items():
+            night.set_fields(ctx, int(key[1:]), [f"status={value}"])
+
+    def test_waves_follow_issue_waves_order(self) -> None:
+        from guides.issue_stats import build_wave_plan
+
+        state = night.read_state(self.night())
+        issues = [IssueInfo(i["number"], "", [], i["body"]) for i in self.gh.issues.values()]
+        issues[3].linked_deps = {1}
+        expected = build_wave_plan(issues, host="local", workspace=self.ws, numbers=[1, 2, 3, 4, 5])
+        self.assertEqual(state["parallel"], {"limit": 2, "waves": [wave.numbers for wave in expected.waves]})
+        self.assertEqual(state["parallel"]["waves"], [[1, 2, 3], [4, 5]])
+        self.assertEqual(state["tickets"]["4"]["blocked_by"], [1])
+
+    def test_excluded_from_waves_are_skipped_with_reason(self) -> None:
+        gh = FakeGh([_scoped(1, "src/a.py"), _scoped(2, "src/b.py"), _scoped(3, "src/c.py")], {2: [(3, "open")], 3: [(2, "open")]})
+        state = night.read_state(self.night(gh, (1, 2, 3)))
+        self.assertEqual(state["parallel"]["waves"], [[1]])
+        self.assertEqual({item["number"] for item in state["skipped"]}, {2, 3})
+        for item in state["skipped"]:
+            self.assertIn("cykl", item["reason"].lower())
+        self.assertEqual(list(state["tickets"]), ["1"])
+
+    def test_dependency_named_only_in_body_splits_waves_and_skips(self) -> None:
+        first, second = _scoped(1, "src/a.py"), _scoped(2, "src/b.py")
+        second["body"] += "\n\nblocked by #1\n"
+        ctx = self.night(FakeGh([first, second]), (1, 2))
+        self.assertEqual(night.read_state(ctx)["parallel"]["waves"], [[1], [2]])
+        self.status(ctx, n1="needs-human")
+        self.assertEqual(night.next_step(ctx)["skipped"], {2: "czeka na #1"})
+
+    def test_next_respects_session_limit_and_merge_order(self) -> None:
+        ctx = self.night()
+        self.assertEqual(night.next_step(ctx)["start"], [1, 2])
+        self.status(ctx, n1="working", n2="working")
+        self.assertEqual(night.next_step(ctx)["start"], [])
+        self.status(ctx, n2="pr")
+        view = night.next_step(ctx)
+        self.assertEqual((view["start"], view["merge"], view["queue"]), ([3], None, [2]))
+        self.status(ctx, n1="pr")
+        self.assertEqual(night.next_step(ctx)["merge"], 1)
+        self.status(ctx, n1="needs-human")
+        self.assertEqual(night.next_step(ctx)["merge"], 2)
+
+    def test_next_wave_waits_for_empty_queue(self) -> None:
+        ctx = self.night()
+        self.status(ctx, n1="merged", n2="merged", n3="pr")
+        view = night.next_step(ctx)
+        self.assertEqual((view["wave"], view["start"], view["merge"]), (1, [], 3))
+        self.status(ctx, n3="merged")
+        view = night.next_step(ctx)
+        self.assertEqual((view["wave"], view["start"]), (2, [4, 5]))
+        self.status(ctx, n4="merged", n5="merged")
+        self.assertTrue(night.next_step(ctx)["done"])
+
+    def test_needs_human_blocker_skips_dependent_only(self) -> None:
+        ctx = self.night()
+        self.status(ctx, n1="needs-human", n2="working", n3="pending")
+        view = night.next_step(ctx)
+        self.assertEqual((view["wave"], view["start"], view["skipped"]), (1, [3], {4: "czeka na #1"}))
+        ticket = night.read_state(ctx)["tickets"]["4"]
+        self.assertEqual((ticket["status"], ticket["note"]), ("skipped", "czeka na #1"))
+        self.status(ctx, n2="merged", n3="merged")
+        self.assertEqual(night.next_step(ctx)["start"], [5])
+
+    def test_no_merge_pr_releases_queue_and_skips_dependents(self) -> None:
+        ctx = self.night()
+        self.status(ctx, n2="merged", n3="merged")
+        night.set_fields(ctx, 1, ["status=pr", "no_merge=1"])
+        view = night.next_step(ctx)
+        self.assertEqual((view["wave"], view["merge"], view["start"], list(view["skipped"])), (2, None, [5], [4]))
+
+    def test_restart_restores_wave_and_queue(self) -> None:
+        ctx = self.night()
+        self.status(ctx, n1="working", n2="pr", n3="pr")
+        before = night.next_step(ctx)
+        self.assertEqual(self.night(parallel=False), ctx)
+        self.assertEqual(night.wave_view(night.read_state(ctx)), before)
+        self.assertEqual((before["wave"], before["queue"]), (1, [2, 3]))
+
+    def test_pause_stops_starts_and_counts_once_per_wave(self) -> None:
+        ctx = self.night()
+        self.status(ctx, n1="working", n2="working")
+        for number in (1, 2):
+            night.limit(ctx, number, reset="2026-12-20T23:00:00Z", clock=lambda: datetime(2026, 12, 20, 22, 10, tzinfo=UTC))
+        state = night.read_state(ctx)
+        self.assertEqual([state["tickets"][n]["status"] for n in "12"], ["paused", "paused"])
+        self.assertEqual(state["pauses"], 1)
+        view = night.next_step(ctx)
+        self.assertEqual((view["paused"], view["start"]), (True, []))
+
+    def test_overlapping_pauses_still_reach_the_night_limit(self) -> None:
+        ctx = self.night()
+        self.status(ctx, n1="working", n2="working")
+        now = datetime(2026, 12, 20, 22, 0, tzinfo=UTC)
+        verdicts = []
+        for turn in range(8):
+            number = turn % 2 + 1
+            self.status(ctx, **{f"n{number}": "working"})
+            at = now + timedelta(minutes=20 * turn)
+            verdicts.append(night.limit(ctx, number, clock=lambda at=at: at)["verdict"])
+        self.assertEqual(verdicts, ["paused"] * 6 + ["halt"] * 2)
+
+    def test_paused_ticket_does_not_hold_ready_pr(self) -> None:
+        ctx = self.night()
+        self.status(ctx, n1="paused", n2="pr", n3="working")
+        view = night.next_step(ctx)
+        self.assertEqual((view["wave"], view["merge"], view["start"]), (1, 2, []))
+
+    def test_deadline_stops_starts(self) -> None:
+        state = night.read_state(self.night(hours=8))
+        before, after = (datetime(2026, 12, 21, hour, 0, tzinfo=UTC) for hour in (5, 7))
+        self.assertEqual(night.wave_view(state, now=before)["start"], [1, 2])
+        view = night.wave_view(state, now=after)
+        self.assertEqual(view["start"], [])
+        self.assertIn("sufit nocy", view["stopped"])
+
+    def test_no_merge_can_be_taken_back(self) -> None:
+        ctx = self.night()
+        night.set_fields(ctx, 1, ["status=pr", "no_merge=1"])
+        night.set_fields(ctx, 1, ["no_merge=0"])
+        self.assertEqual(night.next_step(ctx)["merge"], 1)
+
+    def test_issue_with_merged_pr_is_excluded(self) -> None:
+        self.gh.merged = {3}
+        state = night.read_state(self.night())
+        self.assertEqual(state["parallel"]["waves"], [[1, 2], [4, 5]])
+        self.assertEqual([item["number"] for item in state["skipped"]], [3])
+
+    def test_resume_outside_t3_turns_serial(self) -> None:
+        ctx = self.night()
+        del os.environ["T3CODE_THREAD_ID"]
+        self.assertEqual(self.night(), ctx)
+        self.assertIsNone(night.read_state(ctx)["parallel"])
+
+    def test_stuck_is_counted_per_wave_ticket(self) -> None:
+        ctx = self.night()
+        self.status(ctx, n1="working", n2="working")
+        for _ in range(night.STUCK_TICKS):
+            night.tick(ctx, clock=lambda: datetime(2026, 12, 20, 22, 10, tzinfo=UTC))
+        verdicts = night.tick(ctx, clock=lambda: datetime(2026, 12, 20, 22, 10, tzinfo=UTC))
+        self.assertEqual([verdict.split(" (")[0] for verdict in verdicts], ["stuck #1", "stuck #2"])
+        self.assertIn("kit-ai run next", night.brief(ctx, None, "tick", workspace=self.ws)["prompt"])
+
+    def test_default_is_serial(self) -> None:
+        ctx = self.night(parallel=False)
+        self.assertNotIn("parallel", night.read_state(ctx))
+        self.assertIn("Tryb: szeregowy\n", night.render_report(ctx, projects_root=self.root))
+        self.assertNotIn("run next", night.brief(ctx, None, "tick", workspace=self.ws)["prompt"])
+        with self.assertRaisesRegex(ValueError, "noc szeregowa"):
+            night.next_step(ctx)
+
+    def test_outside_t3_degrades_to_serial_with_report_line(self) -> None:
+        del os.environ["T3CODE_THREAD_ID"]
+        ctx = self.night()
+        self.assertIsNone(night.read_state(ctx)["parallel"])
+        self.assertIn(
+            "Tryb: --parallel niedostępny poza T3 — szeregowo\n", night.render_report(ctx, projects_root=self.root)
+        )
+
+    def test_report_lists_waves(self) -> None:
+        report = night.render_report(self.night(), projects_root=self.root)
+        self.assertIn("Tryb: --parallel (fale: 1: #1 #2 #3; 2: #4 #5) · Sesje naraz: 2\n", report)
+
+    def test_profile_enables_and_caps_sessions(self) -> None:
+        profile = self.ws / ".ai" / "project.profile.yaml"
+        profile.write_text(PROFILE + "parallel: 3\n", encoding="utf-8")
+        for suffix, sessions, expected in (("a", None, 3), ("b", 2, 2), ("c", 9, 3)):
+            with self.subTest(sessions=sessions):
+                ctx = self.night(parallel=False, sessions=sessions, suffix=suffix)
+                self.assertEqual(night.read_state(ctx)["parallel"]["limit"], expected)
+                night.set_fields(ctx, None, ["finished=now"])
+
+    def test_invalid_session_limits_are_rejected(self) -> None:
+        for raw in (0, True, "dwa"):
+            with self.subTest(raw=raw), self.assertRaisesRegex(ValueError, "parallel:"):
+                night.parallel_ceiling({"parallel": raw})
+        with self.assertRaisesRegex(ValueError, "--sessions"):
+            self.night(sessions=0)
+
+    def test_cli_next_show_and_flags(self) -> None:
+        from guides import cli
+
+        ctx = self.night()
+        for command in ("next", "show"):
+            with self.subTest(command=command), mock.patch("builtins.print") as printed:
+                cli.main(["run", command, "--ctx", str(ctx)])
+            data = json.loads(printed.call_args.args[0])
+            self.assertEqual((data if command == "next" else data["next"])["start"], [1, 2])
+        self.assertNotIn("next", night.read_state(ctx))
+        with mock.patch.object(cli, "start_night", return_value={}) as call, mock.patch("builtins.print"):
+            cli.main(["run", "start", "--parallel", "#1", "#2", "--sessions", "3", "--path", str(self.ws)])
+        self.assertEqual((call.call_args.kwargs["parallel"], call.call_args.kwargs["sessions"]), (True, 3))
 
 
 if __name__ == "__main__":

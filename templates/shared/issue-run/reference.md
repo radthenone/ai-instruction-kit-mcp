@@ -82,3 +82,24 @@ PR dotykał `templates/` albo `src/guides/`: po merge przy czystym drzewie `git 
 - **Bramki:** worktree jest na innym hoście, branch na origin: `git fetch origin`, `git switch --detach origin/<branch>`
   w czystym checkoucie orkiestratora, `kit-ai gates …`, potem powrót na bazę (Start nocy krok 4).
 - **Sprzątanie** (karta §5): kroki 1 i 4; worktree i branch na drugim hoście → wpis w raporcie.
+
+## 9. Fale równoległe (`--parallel`, @KIT_CMD_PREFIX@wave-run)
+
+Fale, limit sesji, kolejkę merge i pominięcia liczy `kit-ai run` ze `state.json`. `parallel: <k>` w Profilu włącza tryb
+bez flagi i jest sufitem `k`. `state.parallel` puste (poza T3) → zwykły łańcuch po kolei.
+
+- **`kit-ai run next --ctx <CTX>`** po starcie, wznowieniu i ticku oraz po każdej zmianie stanu ticketu:
+  - `start` → dla każdego numeru sesja ticketu (procedura, krok 1), wszystkie w jednej turze. Handoffy tylko od
+    zmergowanych blokujących.
+  - `merge` → jedyny PR, który teraz obserwujesz i mergujesz. `null` przy niepustym `queue` → czekasz na wcześniejszy ticket.
+  - `skipped` → zależne od niezmergowanego ticketu, już zapisane w stanie.
+  - `paused` → żadnej nowej sesji w całej nocy do `resume #N`; pracujące sesje kończą swoje, a `merge` działa dalej.
+  - `stopped` → powód końca nocy (halt albo sufit): żadnych startów, dalej jak przy `halt`.
+  - `done` → koniec nocy. Nic do zrobienia → kończysz turę.
+- **Kolejka merge:** hand-back z PR → `link_pull_request` i `status=pr`; `watch_pull_request` tylko dla `merge`. Przed merge
+  `git fetch origin`: `origin/<BASE>` nie jest przodkiem head PR albo `mergeable` = `CONFLICTING` → `status=fixing` i
+  `t3_thread_send` do sesji ticketu („zmerguj `origin/<BASE>`, rozwiąż konflikty, push”), po pushu `status=pr`, nowe CI
+  i bramki od nowa. Trzeci re-sync tego samego PR się nie udał → needs-human. Merge wg karty §4a.
+- **„bez merge”:** `no_merge=1` dopiero, gdy PR jest w `merge`, ma zielone CI i przeszedł bramki. Wtedy nie trzyma
+  kolejki, a tickety zależne od niego są pomijane.
+- needs-human jednego ticketu nie zatrzymuje fali: `unwatch_pull_request` dla jego PR i `next`.

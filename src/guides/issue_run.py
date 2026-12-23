@@ -29,7 +29,7 @@ import yaml
 
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
 from guides.host_profile import VPS_PROFILE, get_host_profile
-from guides.issue_stats import SIZE_PREFIX, SIZES, GhRun, IssueInfo, _gh_run
+from guides.issue_stats import SIZE_PREFIX, SIZES, GhRun, IssueInfo, _gh_run, build_wave_plan, detect_merged_issues
 from guides.manifest import CMD_PLACEHOLDER, load_manifest
 from guides.night_ctx import (
     base_branch,
@@ -116,6 +116,8 @@ DEAD_THREAD = ("interrupted", "failed", "error")
 _TICK_FIELDS = ("idle_ticks", "fingerprint")
 # Limit providera przy wyczerpanym zapasie: pauza do resetu (+5 min), bez godziny resetu +30 min (#778).
 DEFAULT_MAX_PAUSES = 3
+# Sesje ticketów naraz w trybie ``--parallel`` bez ``--sessions`` i bez ``parallel:`` w Profilu (#788).
+DEFAULT_SESSIONS = 2
 PAUSE_MARGIN = timedelta(minutes=5)
 PAUSE_NO_RESET = timedelta(minutes=30)
 # Dalszy reset to błąd odczytu: w trwałej pamięci limitów wyłączyłby providera na wiele nocy (#840).
@@ -472,6 +474,7 @@ def build_plan(
     busy: dict[int, str] | None = None,
     local_env: str | None = None,
     agy: bool = False,
+    parallel: bool = False,
 ) -> dict[str, Any]:
     """Plan nocy: baza, host, tickety w kolejności i pominięcia z powodem.
 
@@ -490,6 +493,8 @@ def build_plan(
             tickety ``needs-local`` zamiast je pomijać (pole ``env`` ticketu); na ``local`` bez znaczenia.
         agy: Implementacja S/M najpierw na ``targets.antigravity.<tier>``, a łańcuch bez flagi zostaje
             zapasem (#840); ``impl`` wygrywa, L i review bez zmian.
+        parallel: Podział na fale jak w ``kit-ai issue waves`` (#788): pole ``waves``, tickety w kolejności
+            fal, a wykluczone z planu fal trafiają do ``skipped`` z powodem.
 
     Returns:
         dict: Plan gotowy do JSON; ``implement`` i każdy wpis ``reviews`` (``{agent, ref, source, target,
@@ -539,6 +544,10 @@ def build_plan(
             candidates.append(issue)
     blockers = {issue.number: _blockers(workspace, issue, gh_run) for issue in candidates}
     taken = _order(candidates, blockers, listed, skipped)
+    waves: list[list[int]] = []
+    if parallel and taken:
+        detect_merged_issues(taken, workspace, gh_run)
+        waves, taken = _waves(workspace, taken, blockers, skipped, host="local" if local_env else host)
     tickets = []
     for issue in taken:
         size, source = size_of(issue, protected)
@@ -577,7 +586,10 @@ def build_plan(
             "branch": branch_name(issue),
             "implement": implement,
             "reviews": reviews,
-            "blocked_by": sorted(num for num in blockers[issue.number] if num in listed),
+            # Przy ``parallel`` zależność z samego body też rozdziela fale, więc musi też pomijać zależne.
+            "blocked_by": sorted(
+                num for num in {*blockers[issue.number], *(issue.dependencies if parallel else ())} if num in listed
+            ),
         }
         if local_env and host == "vps" and issue.needs_local:
             ticket["env"] = local_env
@@ -603,7 +615,40 @@ def build_plan(
         "tickets": tickets,
         "skipped": skipped,
         "warnings": warnings,
+        **({"waves": waves} if parallel else {}),
     }
+
+
+def _waves(
+    workspace: Path,
+    taken: list[IssueInfo],
+    blockers: dict[int, dict[int, str]],
+    skipped: list[dict[str, Any]],
+    *,
+    host: str,
+) -> tuple[list[list[int]], list[IssueInfo]]:
+    """Podział ticketów nocy na fale przez ``build_wave_plan``, ten sam kod co ``kit-ai issue waves``.
+
+    Args:
+        workspace: Repo aplikacji.
+        taken: Tickety nocy po ``_order``.
+        blockers: Relacje ``blocked_by`` z GitHuba na ticket.
+        skipped: Pominięte; dopisywane są wykluczone z planu fal.
+        host: ``vps`` wyklucza tickety tylko lokalne. Ze środowiskiem ``local_env`` wołający podaje
+            ``local``, bo noc wykonuje wtedy także te tickety.
+
+    Returns:
+        tuple: Numery ticketów per fala i tickety w kolejności fal.
+    """
+    for issue in taken:
+        issue.linked_deps = set(blockers[issue.number])
+    plan = build_wave_plan(taken, host=host, workspace=workspace, numbers=[issue.number for issue in taken])
+    skipped += [
+        {"number": issue.number, "title": issue.title, "reason": plan.excluded_reasons[issue.number]}
+        for issue in plan.excluded
+    ]
+    waves = [wave.issues for wave in plan.waves]
+    return [[issue.number for issue in wave] for wave in waves], [issue for wave in waves for issue in wave]
 
 
 def _skip_reason(
@@ -943,6 +988,8 @@ def start_night(
     plan_fn: Callable[..., dict[str, Any]] = build_plan,
     header_fn: Callable[[Path], str] = render_night_ctx,
     lean: bool | None = None,
+    parallel: bool = False,
+    sessions: int | None = None,
     **plan_kwargs: Any,
 ) -> dict[str, Any]:
     """Start albo wznowienie nocy.
@@ -964,14 +1011,20 @@ def start_night(
         header_fn: Nagłówek ``night-ctx`` (testy).
         lean: Dopisać chudy zestaw MCP (``apply_lean_settings``); ``None`` = tylko w T3
             (``T3CODE_THREAD_ID``), gdzie każda tura i delegacja to nowy proces Claude Code.
+        parallel: Fale równoległe (#788). Włącza je też ``parallel:`` w Profilu albo ``sessions``. Poza T3
+            noc idzie szeregowo z linią w raporcie. Wznowiona noc zachowuje swój tryb, ale wznowiona
+            poza T3 przechodzi na szeregowy.
+        sessions: Limit sesji ticketów naraz; ``parallel:`` z Profilu jest jego sufitem.
         **plan_kwargs: Parametry dla ``build_plan``.
 
     Returns:
         dict: ``{"ctx", "resumed", "state"}``.
 
     Raises:
-        ValueError: Trwa noc z tym samym sufiksem, a ``numbers`` różnią się od jej ticketów.
+        ValueError: Trwa noc z tym samym sufiksem, a ``numbers`` różnią się od jej ticketów, albo zły limit sesji.
     """
+    if sessions is not None and sessions < 1:
+        raise ValueError("--sessions: oczekiwano liczby ≥ 1")
     root = root or cache_root()
     root.mkdir(parents=True, exist_ok=True)
     repo = repo_name(workspace)
@@ -987,7 +1040,11 @@ def start_night(
                     f"równoległa noc → `ctx: <sufiks>`; zakończenie tamtej → "
                     f"`kit-ai run set --ctx {ctx} finished=now`; wznowienie → bez numerów"
                 )
-            if _add_session(state, os.environ.get(SESSION_ENV)):
+            changed = _add_session(state, os.environ.get(SESSION_ENV))
+            if state.get("parallel") and not os.environ.get("T3CODE_THREAD_ID"):
+                state["parallel"] = None
+                changed = True
+            if changed:
                 write_state(ctx, state)
             return {"ctx": str(ctx), "resumed": True, "state": state}
     busy = {
@@ -1005,6 +1062,11 @@ def start_night(
             ctx = root / f"{name}-{letter}"
             if not (ctx / STATE_FILE).exists():
                 break
+    ceiling = parallel_ceiling(_load_profile(workspace)[0])
+    wanted = parallel or sessions is not None or ceiling is not None
+    in_t3 = bool(os.environ.get("T3CODE_THREAD_ID"))
+    if wanted and in_t3:
+        plan_kwargs["parallel"] = True
     plan = plan_fn(workspace, numbers, busy=busy, **plan_kwargs)
     # Katalog dopiero po planie: błąd startu nie zostawia pustej nocy.
     ctx.mkdir(parents=True, exist_ok=True)
@@ -1028,12 +1090,134 @@ def start_night(
         "skipped": plan["skipped"],
         "tickets": tickets,
     }
+    if wanted:
+        asked = sessions or ceiling or DEFAULT_SESSIONS
+        state["parallel"] = {"limit": min(asked, ceiling or asked), "waves": plan["waves"]} if in_t3 else None
     _add_session(state, os.environ.get(SESSION_ENV))
-    if bool(os.environ.get("T3CODE_THREAD_ID")) if lean is None else lean:
+    if in_t3 if lean is None else lean:
         state["lean"] = apply_lean_settings(workspace)
     (ctx / "context.md").write_text(header_fn(workspace) + "\n", encoding="utf-8", newline="\n")
     write_state(ctx, state)
     return {"ctx": str(ctx), "resumed": False, "state": state}
+
+
+def parallel_ceiling(profile: dict[str, Any]) -> int | None:
+    """Pole ``parallel:`` Profilu: włącza fale równoległe i ogranicza liczbę sesji naraz (#788).
+
+    Args:
+        profile: Wczytany Profil.
+
+    Returns:
+        int | None: Limit sesji albo ``None`` (domyślnie noc szeregowa).
+
+    Raises:
+        ValueError: Wartość inna niż liczba całkowita ≥ 1.
+    """
+    raw = profile.get("parallel")
+    if raw is None:
+        return None
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw < 1:
+        raise ValueError(f"parallel: oczekiwano liczby sesji ≥ 1, jest {raw!r}")
+    return raw
+
+
+def wave_view(state: dict[str, Any], *, now: datetime | None = None) -> dict[str, Any]:
+    """Bieżąca fala, tickety do startu i kolejka merge wyliczone ze statusów ticketów (#788).
+
+    Nic nie zapisuje: fala i kolejka wynikają ze ``state.json``, więc po restarcie są te same.
+
+    Args:
+        state: Stan nocy z ``parallel``.
+        now: Bieżący czas (testy); po suficie nocy nic już nie startuje.
+
+    Returns:
+        dict: ``wave`` (od 1; ``None`` po ostatniej), ``waves``, ``start`` (w limicie sesji, puste w pauzie
+            i przy ``stopped``), ``merge`` (PR do merge teraz), ``queue`` (PR-y fali w kolejności planu),
+            ``skipped`` (``{numer: nota}`` zależnych od niezmergowanego blokującego), ``paused``,
+            ``stopped`` (powód halt albo minięty sufit, inaczej ``None``) i ``done``.
+
+    Raises:
+        ValueError: Noc szeregowa.
+    """
+    parallel = state.get("parallel")
+    if not parallel:
+        raise ValueError("noc szeregowa: `kit-ai run next` działa tylko w trybie --parallel")
+    tickets = {int(num): ticket for num, ticket in state["tickets"].items()}
+    waves = parallel["waves"]
+    skipped: dict[int, str] = {}
+
+    def closed(num: int) -> bool:
+        ticket = tickets[num]
+        # „bez merge”: PR zostaje otwarty i nie blokuje kolejki.
+        held = ticket["status"] == "pr" and ticket.get("no_merge")
+        return num in skipped or ticket["status"] in DONE_STATUSES or bool(held)
+
+    # Kolejność fal: blokujący jest zawsze wcześniej, więc jedno przejście niesie pominięcie dalej.
+    for num in (num for wave in waves for num in wave):
+        if tickets[num]["status"] != "pending":
+            continue
+        for blocker in tickets[num].get("blocked_by") or []:
+            if blocker in tickets and closed(blocker) and tickets[blocker]["status"] != "merged":
+                skipped[num] = f"czeka na #{blocker}"
+                break
+    paused = any(ticket["status"] == "paused" for ticket in tickets.values())
+    view = {"wave": None, "waves": len(waves), "start": [], "merge": None, "queue": [], "skipped": skipped}
+    view["paused"] = paused
+    deadline = state.get("deadline")
+    late = f"sufit nocy minął {deadline}" if deadline and (now or _now()) >= _parse_iso(deadline) else None
+    view["stopped"] = state.get("halt") or late
+    index = next((i for i, wave in enumerate(waves) if not all(closed(num) for num in wave)), None)
+    if index is None:
+        return {**view, "done": True}
+    left = [num for num in waves[index] if not closed(num)]
+    busy = sum(ticket["status"] in (*ACTIVE_STATUSES, "review") for ticket in tickets.values())
+    stopped = paused or view["stopped"] or state.get("finished")
+    pending = [num for num in left if tickets[num]["status"] == "pending"]
+    queue = [num for num in left if tickets[num]["status"] == "pr"]
+    # Ticket w pauzie po limicie nie trzyma gotowych PR-ów fali: są od niego niezależne.
+    first = next((num for num in left if tickets[num]["status"] != "paused"), None)
+    return {
+        **view,
+        "wave": index + 1,
+        "start": [] if stopped else pending[: max(parallel["limit"] - busy, 0)],
+        # Kolejność planu: PR czeka na wcześniejszy ticket fali, który jeszcze pracuje.
+        "merge": first if first in queue else None,
+        "queue": queue,
+        "done": False,
+    }
+
+
+def next_step(ctx: Path) -> dict[str, Any]:
+    """Następny krok nocy ``--parallel``: ``wave_view`` z zapisem pominięć w stanie.
+
+    Args:
+        ctx: Katalog nocy.
+
+    Returns:
+        dict: Wynik ``wave_view``; ``skipped`` to pominięcia z tego wywołania.
+
+    Raises:
+        ValueError: Noc szeregowa.
+    """
+    state = read_state(ctx)
+    view = wave_view(state)
+    for num, note in view["skipped"].items():
+        state["tickets"][str(num)].update(status="skipped", note=note)
+    if view["skipped"]:
+        write_state(ctx, state)
+    return view
+
+
+def _mode(state: dict[str, Any]) -> str:
+    """Linia ``Tryb:`` raportu."""
+    if "parallel" not in state:
+        return "Tryb: szeregowy"
+    if not state["parallel"]:
+        return "Tryb: --parallel niedostępny poza T3 — szeregowo"
+    waves = "; ".join(
+        f"{index}: {' '.join(f'#{num}' for num in wave)}" for index, wave in enumerate(state["parallel"]["waves"], 1)
+    )
+    return f"Tryb: --parallel (fale: {waves or 'brak'}) · Sesje naraz: {state['parallel']['limit']}"
 
 
 def _sessions(record: dict[str, Any]) -> list[str]:
@@ -1056,7 +1240,7 @@ def _coerce(key: str, raw: str, clock: Clock) -> Any:
         return _iso(clock())
     if raw in ("null", "none", ""):
         return None
-    if key in ("rounds", "idle_ticks", "pauses", "max_pauses") and raw.lstrip("-").isdigit():
+    if key in ("rounds", "idle_ticks", "pauses", "max_pauses", "no_merge") and raw.lstrip("-").isdigit():
         return int(raw)
     return raw
 
@@ -1302,8 +1486,16 @@ def _pause(
     if ticket.get("status") != "paused":
         ticket["paused_from"] = ticket.get("status")
     until = _iso(ends[index])
+    # Fala na tym samym limicie to jedna pauza nocy, nie po jednej na sesję (#788). Kolejna pauza ticketu,
+    # który pauzował już tyle razy co noc, liczy się zawsze: pauzy na zakładkę nie omijają ``max_pauses``.
+    shared = (
+        state.get("parallel")
+        and int(ticket.get("pauses") or 0) < int(state.get("pauses") or 0)
+        and any(other is not ticket and other.get("status") == "paused" for other in state["tickets"].values())
+    )
     ticket.update(status="paused", until=until, idle_ticks=0, pauses=int(ticket.get("pauses") or 0) + 1)
-    state["pauses"] = int(state.get("pauses") or 0) + 1
+    if not shared:
+        state["pauses"] = int(state.get("pauses") or 0) + 1
     write_state(ctx, state)
     halt = _pause_halt(state)
     return {"verdict": "halt", "reason": halt} if halt else {"verdict": "paused", "until": until}
@@ -1512,6 +1704,11 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
         # Postęp na innym hoście widać tylko w wątku dziecka: bez zapisu `progress` tick anulowałby żywą sesję (#727).
         remote = ", ".join(f"#{num}" for num, ticket in state["tickets"].items() if ticket.get("env"))
         before = f"Najpierw postęp aktywnych ticketów z `env` ({remote}) wg `.ai/issue-run-reference.md` §8. " if remote else ""
+        after = (
+            f" Potem, poza `halt` i `koniec`, `kit-ai run next --ctx {ctx}` (`.ai/issue-run-reference.md` §9)."
+            if state.get("parallel")
+            else ""
+        )
         return {
             "title": f"issue-run tick {name}",
             "clientRequestId": f"{name}-tick",
@@ -1520,7 +1717,7 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
             "prompt": (
                 f"{before}Tick nocy: uruchom `kit-ai run tick --ctx {ctx}` i postępuj wg `{night}`: `ok` → jedna linia, "
                 "bez narzędzi; `resume #N (<stan>)` → wznów ticket (karta T3 §2); `stuck #N` → szturchnij sesję; "
-                f"`cancel #N` → `task_cancel`, potem `kit-ai run limit --ctx {ctx} #N --reason stuck` (zapas albo needs-human); `halt` → koniec nocy; `koniec` → usuń ten tick."
+                f"`cancel #N` → `task_cancel`, potem `kit-ai run limit --ctx {ctx} #N --reason stuck` (zapas albo needs-human); `halt` → koniec nocy; `koniec` → usuń ten tick.{after}"
             ),
         }
     thread = os.environ.get("T3CODE_THREAD_ID", "").strip()
@@ -1892,6 +2089,7 @@ def render_report(ctx: Path, *, projects_root: Path | None = None) -> str:
         f"Start: {state['started']} · Koniec: {end} · Sufit: {state.get('deadline') or 'brak'}"
         + f" · Pauzy: {state.get('pauses') or 0}/{state.get('max_pauses', DEFAULT_MAX_PAUSES)}"
         + (f" · Halt: {state['halt']}" if state.get("halt") else ""),
+        _mode(state),
         *cost_lines,
         *(f"{key} pominięty: limit do {_short_time(until, state['started'])}" for key, until in skips.items()),
         f"Katalog: `{ctx}`",

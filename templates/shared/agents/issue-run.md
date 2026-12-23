@@ -10,7 +10,7 @@ Język odpowiedzi, prompt dla subagenta (zlecenie sesji) i hand-back: z MCP `get
 # @KIT_CMD_PREFIX@issue-run — lista issue bez człowieka
 
 Przerabiasz issue z argumentów (bez listy: kolejka `ready-for-agent`) aż każde jest **zmergowane**,
-**pominięte z powodem** albo ma komentarz **needs-human**. Zero pytań: issue są wygrillowane za dnia.
+**pominięte z powodem** albo ma komentarz **needs-human**. Zero pytań.
 
 ## Zasady nadrzędne
 
@@ -22,7 +22,7 @@ Przerabiasz issue z argumentów (bez listy: kolejka `ready-for-agent`) aż każd
 - **Review nie produkuje issue.** Uwagi Low/Minor, niepewne i spoza zakresu idą do body PR i raportu.
   Nie zakładasz issue z findingów review ani z retro (decyduje człowiek).
 - **Rozmiar wybiera agentów review** (plan: etykieta `size:` albo heurystyka): każdy ticket ma listę `reviews`,
-  każdy agent na swoim `target` (tier agenta w `agents:` Profilu). Model implementacji bierzesz z planu.
+  każdy agent na swoim `target`. Model implementacji bierzesz z planu.
 - Nie uruchamiasz skilli stających na akceptacji człowieka (`superpowers:brainstorming`,
   `superpowers:finishing-a-development-branch`, skille z `disable-model-invocation`).
 - Chronione gałęzie (`main`/`master`/`dev`, `BASE`): tylko merge PR po zielonym CI, nigdy push.
@@ -34,24 +34,24 @@ Przerabiasz issue z argumentów (bez listy: kolejka `ready-for-agent`) aż każd
 ```text
 @KIT_CMD_PREFIX@issue-run [#N1 #N2 …] [ctx: <sufiks>] [godzin: <H> | bez-limitu: on] [pauzy: <N>]
   [[#N] implementacja: target <ref>] [[#N] review: target <ref> | review: none] [bez merge] [--agy]
+  [--parallel] [równolegle: <k>]
 ```
 
 `implementacja:` i `review:` nadpisują plan dla wszystkich ticketów (`--impl <ref>` / `--review <ref>`), z `#N`
 przed nimi tylko dla ticketu N (`--impl N=<ref>`; flagi powtarzalne, per ticket wygrywa). `<ref>` = `<klient>.<tier>`
-z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch tieru zostaje zapasem). Przykład:
-`#69 #72 #69 implementacja: target claude.heavy` → `kit-ai run start #69 #72 --impl 69=claude.heavy`.
+z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch tieru zostaje zapasem).
 `--agy` = implementacja S/M najpierw na Antigravity, zwykły łańcuch zostaje zapasem; `implementacja:` wygrywa.
-`ctx:` = równoległa noc (osobny katalog i stan). Domyślny sufit nocy: 8 h.
-`pauzy:` = ile pauz po limicie providera zniesie noc (`--pauses`, domyślnie 3).
+`--parallel` = niezależne tickety naraz, falami, do `k` sesji (`--sessions <k>`, domyślnie 2); tylko T3, poza T3 noc
+idzie szeregowo z linią `Tryb:` w raporcie.
+`ctx:` = druga noc obok (osobny stan). Domyślnie sufit 8 h i 3 pauzy po limicie providera (`--pauses`).
 
 ## Start nocy
 
 1. **Transport:** T3 Code = zmienna `T3CODE_THREAD_ID` ustawiona i plik `.ai/issue-run-t3.md` istnieje →
-   karta T3 zastępuje transport (delegacja, PR, merge, tick); kroki procedury zostają. Bez T3 — sekcja
+   karta T3 zastępuje transport (delegacja, PR, merge, tick). Bez T3 — sekcja
    „Poza T3”.
-2. `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] [--pauses <N>] --client <klient sesji> [--impl …] [--review …] [--agy]`.
+2. `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] [--pauses <N>] --client <klient sesji> [--impl …] [--review …] [--agy] [--parallel]`.
    T3, `kit-ai host` = `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
-   Wynik JSON: `ctx`, `resumed`, `state`.
    - `resumed: true` → wznawiasz: tickety o stanie innym niż `merged`/`needs-human`/`skipped` kończysz
      od ich stanu (`working`, `review`, `fixing`, `pr`); `paused` czeka na `resume #N` z ticku.
    - Ticket z `implement.error` albo `reviews[].error` (brak targetu w Profilu, nieznany ref) → needs-human
@@ -68,6 +68,7 @@ z Profilu albo jawny model `<klient>:<model>[@<effort>]` (pierwszy, łańcuch ti
 ## Łańcuch na ticket (po kolei, w kolejności z planu)
 
 Jeden ticket naraz: następna sesja dopiero, gdy poprzedni jest `merged` albo `needs-human` (`paused` → niżej).
+Wyjątek: przy niepustym `state.parallel` starty i merge wg `kit-ai run next` (`.ai/issue-run-reference.md` §9).
 
 1. **Sesja ticketu.** `kit-ai run set --ctx <CTX> #N status=working`, potem świeża sesja `issue-run-ticket`
    na polach z `kit-ai run brief --ctx <CTX> #N --role implement [--goal "<polecenia z celu>"]`
