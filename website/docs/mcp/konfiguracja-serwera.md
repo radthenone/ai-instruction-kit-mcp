@@ -29,7 +29,7 @@ Kolejność: najpierw `--from` i nazwa pakietu `guides-mcp`, potem flagi.
 |---|---|---|
 | `--from SOURCE` | przy `uvx` | źródło kita: `git+https://…@ref`. Przy lokalnym klonie bootstrap generuje `uv run --project` |
 | `--language pl\|en` | nie | język prozy. Domyślnie `language:` z Profilu, potem `pl` |
-| `--clients LISTA` | nie | metadane klientów: `all`, `cursor`, `claude`, `codex`, `vscode`, `kiro`, `kilo`, `antigravity`, `opencode`. Nie zmienia treści bundli |
+| `--clients LISTA` | nie | metadane klientów: `all`, `claude`, `codex`, `antigravity`, `opencode`. Wycofani klienci (`vscode`, `kiro`, `kilo`, `cursor`) są pomijani z ostrzeżeniem. Nie zmienia treści bundli |
 | `--kit-root PATH` | nie | klon kita, z którego serwer czyta manifest i moduły. Bootstrap dodaje go sam przy lokalnym źródle |
 | `--workspace PATH` | zalecana | root aplikacji. Stąd Profil i Overlay. Ścieżka absolutna albo zmienna klienta |
 | `--overlay PATH` | nie | dodatkowy plik Markdown, można podać wielokrotnie. Rzadko potrzebne |

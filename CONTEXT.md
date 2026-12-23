@@ -141,7 +141,7 @@ Writing Kit files into a Workspace as its Profile dictates: client configuration
 _Avoid_: setup, deploy
 
 **Client**:
-An AI coding tool that consumes the Kit — Cursor, Claude Code, Codex, VS Code, Kiro, Kilo, Antigravity, opencode. Determines only where Bootstrap writes files; never changes Bundle content.
+An AI coding tool that consumes the Kit — Claude Code, Codex, Antigravity, opencode. Determines only where Bootstrap writes files; never changes Bundle content.
 _Avoid_: IDE, editor, agent, tool
 
 **Guard**:

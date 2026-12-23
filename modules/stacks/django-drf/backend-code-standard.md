@@ -3,8 +3,8 @@
 ## Cel dokumentu
 
 Ten dokument jest **jednym wspólnym standardem** generowania kodu backendu dla
-wszystkich agentów AI pracujących w projektach opartych o ten kit: Cursor, Codex,
-GitHub Copilot, Claude, Antigravity i inne klienty.
+wszystkich agentów AI pracujących w projektach opartych o ten kit: Claude, Codex,
+Antigravity i OpenCode.
 
 Cel jest praktyczny: kod backendu ma być spójny, czytelny, bezpieczny i zgodny
 z idiomami **Django i Django REST Framework**. Agenci nie mają wymyślać
@@ -12,8 +12,7 @@ równoległych warstw (service, selector, utils) tam, gdzie DRF i Django już da
 gotowy mechanizm.
 
 Dokument jest neutralny względem narzędzia. Pozostałe pliki agentowe
-(`AGENTS.md`, `.github/copilot-instructions.md`, `.github/instructions/*`,
-`.cursor/rules/*`) odsyłają tutaj zamiast duplikować te zasady.
+(`AGENTS.md`, `CLAUDE.md`) odsyłają tutaj zamiast duplikować te zasady.
 
 **Ważne:** istniejący kod w repo może nie odzwierciedlać jeszcze tego standardu.
 Przy nowych zmianach i refaktorach **stosuj ten dokument**, a nie „jak jest w

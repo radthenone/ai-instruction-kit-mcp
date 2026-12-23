@@ -19,15 +19,14 @@ Stosuj instrukcje w tej kolejności:
 1. Bezpośrednie polecenie użytkownika.
 2. Overlay projektu (`.ai/project.md`) — unikalne dla tego repo.
 3. Bundle z instruction-kit (MCP `kit-ai-mcp`: `get_bundle`, `get_overlay`).
-4. Procedury kita: `git-*` / `review-*` / `git-branch-pr`.
+4. Procedury kita: `git-*` / `review-*`.
 5. `BUGBOT.md` (reguły review, blok `project:rules`).
 6. `docs/adr/` (decyzje architektoniczne wiążące dla zmian).
 7. `CONTEXT.md` (słownik domeny).
 8. Matt (`/grill-me`, `/tdd`).
 9. Superpowers (worktree, finishing, debug…).
 10. Autopilot (po otwarciu PR).
-11. Reguły Cursor (bootstrap `use-guides.mdc`).
-12. Lokalny `AGENTS.md` (cienki bootstrap — ostatnia instancja).
+11. Lokalny `AGENTS.md` (cienki bootstrap — ostatnia instancja).
 
 Ta kolejność jest kanoniczna dla repo: tę samą kolejność warstw niosą
 `templates/AGENTS.md` i generowany `AGENTS.md`. Indeks `CODING_STANDARDS.md`
@@ -77,7 +76,7 @@ jedno porównanie commitów, nie czytanie treści modułów, nie polling w trakc
 - Wynik "ZMIENIŁ SIĘ" (+ lista plików) → **poinformuj usera** jednym zdaniem i zapytaj czy
   odpalić `bootstrap-project.sh` ponownie (te same flagi co poprzednio, patrz
   `.ai/.kit-bootstrap.json`). **Nie** odpalaj bootstrapa sam bez zgody — nadpisuje
-  `.claude/agents/`, `.cursor/agents/`, `.claude/skills/kit-ai/`, `mcp.json`, co może
+  `.claude/agents/`, `.claude/skills/kit-ai/`, `mcp.json`, co może
   skasować lokalne ręczne edycje tych plików. Stare płaskie `.claude/commands/<nazwa>.md`
   z poprzednich wersji kita są usuwane po nazwie, także gdy użytkownik je ręcznie zmienił. Komendy `/kit-ai:*` wymagają uruchomienia Claude Code z korzenia repozytorium, bo plugin projektu nie jest szukany w katalogach nadrzędnych; od v2.1.246 można przenieść sesję poleceniem `/cd`, a plugin ładuje się dopiero po zaufaniu folderowi (https://code.claude.com/docs/en/plugins/loading).
 

@@ -137,7 +137,7 @@ sam. To cała różnica między „ocenia pomysł" a „udaje, że ocenia".
 
 | Co | Po co | Komenda |
 | --- | --- | --- |
-| Istniejące skille | Czy to już jest; jak wyglądają sąsiedzi | `ls templates/shared/skills/ templates/cursor/skills/` |
+| Istniejące skille | Czy to już jest; jak wyglądają sąsiedzi | `ls templates/shared/skills/` |
 | Agenci | Kolizja nazw — u części klientów lądują w tym samym katalogu | `ls templates/shared/agents/` |
 | Konwencje kita | Czy pomysł nie łamie ustalonych zasad | `cat AGENTS.md` |
 | Istniejące issue | Czy to już zgłoszone | `gh issue list --state all --search "<słowa>" --limit 20` |
@@ -452,7 +452,7 @@ FAZY 1?"
 ## Etykiety
 
 Agent wybiera **jedną** istniejącą etykietę — tę, która odpowiada typowi
-Conventional z `.cursor/rules/git-branch-pr.mdc`, żeby `@KIT_CMD_PREFIX@git-start` →
+Conventional z `AGENTS.md`, żeby `@KIT_CMD_PREFIX@git-start` →
 `@KIT_CMD_PREFIX@git-commit` → `@KIT_CMD_PREFIX@git-end` się nie rozjechało.
 
 ```text

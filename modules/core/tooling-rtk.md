@@ -42,10 +42,8 @@ Gdy hook jest, **nie dopisuj prefiksu sam** — hook na komendzie już zaczynaj�
 | Klient | Zakres | Jak włączyć (raz, per maszyna) |
 |--------|--------|--------------------------------|
 | Claude Code | globalny | `rtk init -g --auto-patch` → `rtk hook claude` w `~/.claude/settings.json` |
-| Cursor | globalny | `rtk init -g --agent cursor` → `rtk hook cursor` w `~/.cursor/hooks.json` |
 | OpenCode | globalny | `rtk init -g --opencode` → plugin `~/.config/opencode/plugins/rtk.ts` |
 | Codex | globalny | ręcznie `~/.codex/hooks.json` (niżej) + trust w `/hooks` w TUI Codexa |
-| GitHub Copilot | **tylko per-repo** | bootstrap kita kopiuje `.github/hooks/rtk-rewrite.json` (`rtk hook copilot`) |
 
 Codex nie ma `rtk hook codex`, ale jego kontrakt `PreToolUse` (`permissionDecision` +
 `updatedInput`) jest identyczny z Claude, więc `rtk hook claude` działa bez zmian:
@@ -68,9 +66,7 @@ Codex nie ma `rtk hook codex`, ale jego kontrakt `PreToolUse` (`permissionDecisi
 Codex wymaga zaufania hookowi przed pierwszym uruchomieniem (`/hooks` w TUI, trust jest
 per hash definicji). Bez trustu hook jest pomijany, komendy idą bez `rtk`.
 
-Copilot: `rtk init --copilot` pisze tylko per-repo i dopisuje sekcję do
-`.github/copilot-instructions.md`, którą bootstrap kita nadpisuje — dlatego hook Copilota
-idzie z szablonu kita, nie z `rtk init`. Nie dokładaj `.codex/hooks.json` do projektu, gdy
+Nie dokładaj `.codex/hooks.json` do projektu, gdy
 masz global: Codex zmergowałby oba i wymagał trustu w każdym repo.
 
 Zasada ogólna (nie zależy od presetu/domeny) — dotyczy każdego projektu bootstrapowanego

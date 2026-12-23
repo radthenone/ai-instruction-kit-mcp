@@ -18,7 +18,7 @@ advisory jest ujawniane publicznie z numerem CVE, jeśli dotyczy.
 
 To repo jest serwerem MCP i CLI, które **instalują pliki instrukcji/hooków do innych
 projektów** (`kit-ai install` / `reload`) i odczytują je na żywo przez MCP.
-Guardy w `templates/shared/guards/` są hookami klienta AI (Claude Code / Cursor /
+Guardy w `templates/shared/guards/` są hookami klienta AI (Claude Code / Codex /
 OpenCode itd.), a nie sandboxem ani kontrolą dostępu serwera:
 
 | Guard | Co blokuje | Czego nie gwarantuje |

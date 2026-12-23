@@ -152,11 +152,11 @@ Pełny workflow: moduł `core:code-review` (bundle `devops` lub `architecture`).
 
 Skrót:
 
-1. Lokalnie przed pushem: `@KIT_CMD_PREFIX@review-bugbot` w Cursor (`@KIT_CMD_PREFIX@git-end` przypomina; `git-guard.mjs` blokuje push na main/master/dev).
-2. Po pushu: Bugbot na PR (automatycznie lub `cursor review` w komentarzu).
-3. Reguły zespołowe: `.cursor/BUGBOT.md` + dashboard Bugbota.
+1. Lokalnie przed pushem: `@KIT_CMD_PREFIX@review-bugbot` (`@KIT_CMD_PREFIX@git-end` przypomina; `git-guard.mjs` blokuje push na main/master/dev).
+2. Po pushu: opcjonalnie usługa Bugbot na PR.
+3. Reguły zespołowe: `BUGBOT.md` w root.
 
-Szablony plików: `templates/cursor/` w instruction-kit.
+Szablon pliku: `templates/BUGBOT.md` w instruction-kit.
 
 ## Powiązane
 

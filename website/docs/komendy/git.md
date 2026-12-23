@@ -70,6 +70,6 @@ Gdy drzewo jest brudne, najpierw uruchom `git-commit`.
 
 ## Co dalej
 
-Po PR możesz uruchomić Autopilot (w Cursorze). Dociąga CI i komentarze do zielonego stanu, bez auto-merge. Alternatywą dla `git-end` jest Superpowers `finishing-a-development-branch`. Wybierz jedno z dwóch.
+Po PR możesz uruchomić Autopilot. Dociąga CI i komentarze do zielonego stanu, bez auto-merge. Alternatywą dla `git-end` jest Superpowers `finishing-a-development-branch`. Wybierz jedno z dwóch.
 
 Zob. też [Przepływ zmiany](../koncepcja/przeplyw-zmiany.md).
