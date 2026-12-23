@@ -13,6 +13,8 @@ Dwie inne przyczyny przy lokalnym klonie kita (szczegóły są w logu MCP klient
 - `failed to remove file … guides-mcp.exe` (os error 32): konfiguracja ma starą komendę `uv run --project … guides-mcp`, która przy starcie przeinstalowuje pakiet trzymany przez inną sesję. Uruchom `kit-ai reload` w projekcie.
 - `brak albo zła wersja zależności kita`: klon nie ma `.venv` albo zmienił się `uv.lock`. Uruchom `kit-ai reload`, a na VPS komendę z komunikatu. Zob. [Aktualizacja](../start/aktualizacja.md#lokalny-klon-kita).
 
+W obu przypadkach `kit-ai` musi być zainstalowane z klonu (`uv tool install --force --editable <klon>`). Wersja z `git+https://…` przepisze konfigurację na zdalne `uvx`.
+
 ## Komendy `/kit-ai:*` nie działają albo nie widać ich w menu
 
 Przyczyna: klient nie wystartował po bootstrapie. MCP i komendy ładują się przy starcie.

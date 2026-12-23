@@ -60,12 +60,22 @@ Serwer MCP ze **zdalnego** źródła (`git+https://…`) czyta moduły z kopii w
 
 Start serwera niczego nie instaluje i nie używa pliku `guides-mcp.exe`, więc działa także wtedy, gdy inna sesja trzyma ten plik. Zależności klonu dogrywają `kit-ai install` i `kit-ai reload`.
 
+`kit-ai` musi być zainstalowane **z tego klonu**:
+
+```bash title="Git Bash · bash"
+uv tool install --force --editable <klon>
+```
+
+`kit-ai` zainstalowane przez `uv tool install git+https://…` nie widzi klonu: jego `reload` przepisze konfigurację MCP na `uvx --from git+https://…` i nie dogra zależności klonu.
+
 Aktualizacja na PC (Windows, macOS, Linux):
 
 ```bash title="Git Bash · bash"
 git -C <klon> pull
 kit-ai reload                   # w każdym projekcie: konfiguracja MCP i zależności klonu
 ```
+
+Gdy `git pull` zmienił zależności (`pyproject.toml` albo `uv.lock`), przed `reload` zamknij sesje klientów AI i ponów `uv tool install --force --editable <klon>`. Narzędzie ma własne środowisko, którego `reload` nie aktualizuje.
 
 Potem zrestartuj klienta. Jeśli `reload` ostrzeże, że nie zainstalował zależności, zamknij sesje klientów AI i uruchom komendę z ostrzeżenia.
 

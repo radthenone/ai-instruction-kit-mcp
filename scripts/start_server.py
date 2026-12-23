@@ -34,7 +34,9 @@ def main() -> int:
             f"kit-ai-mcp: brak albo zła wersja zależności kita ({exc}).\n"
             "Start serwera niczego nie instaluje. Uruchom w terminalu:\n"
             f"  {sync_command(KIT_ROOT)}\n"
-            "i zrestartuj klienta. Poza VPS to samo robi `kit-ai reload`.",
+            "i zrestartuj klienta. Poza VPS to samo robi `kit-ai reload`, ale tylko gdy `kit-ai`\n"
+            f'pochodzi z tego klonu: uv tool install --force --editable "{KIT_ROOT.as_posix()}"\n'
+            "(`kit-ai` z `git+https://…` przepisze konfigurację na zdalne `uvx`).",
             file=sys.stderr,
         )
         return 1

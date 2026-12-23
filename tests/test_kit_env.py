@@ -140,6 +140,7 @@ class TestLauncher(unittest.TestCase):
         self.assertEqual(result.returncode, 1, result.stderr)
         self.assertEqual(result.stdout, "")
         self.assertIn(kit_env.sync_command(KIT_ROOT), result.stderr)
+        self.assertIn(f'uv tool install --force --editable "{KIT_ROOT.as_posix()}"', result.stderr)
         self.assertNotIn("Traceback", result.stderr)
 
     def test_starts_while_another_process_holds_the_stale_executable(self) -> None:
