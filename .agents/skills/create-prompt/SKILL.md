@@ -145,7 +145,7 @@ Kolejność jest wiążąca: sesje ticketów startują z `origin/<BASE>`, więc 
      („Brak bramek dla zmienionych ścieżek”) w repo bez CI to nie zieleń: uruchom testy z overlayu, a gdy ich nie ma,
      wymagaj jawnej zgody z karty, inaczej zostaw PR człowiekowi.
    - **Merge:** `gh pr merge <PR> --merge --match-head-commit <sha>` z SHA, na którym przeszły bramki. Inny
-     SHA → ponów bramki (przy wznowieniu także pokaż diff i weź nowe `t`). Akceptacja karty obejmuje ten merge
+     SHA → ponów bramki z `--run` (sam JSON nie uruchamia testów; przy wznowieniu także pokaż diff i weź nowe `t`). Akceptacja karty obejmuje ten merge
      i żaden inny. Merge zablokowany (wymagane review, konflikt) → podaj link i powód i zatrzymaj się, zanim
      założysz issue.
 4. **Issue** na każdy kamień, w kolejności zależności: `gh issue create` z body `## Cel`, `## Zakres`
