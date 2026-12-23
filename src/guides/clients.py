@@ -136,7 +136,7 @@ def expand_clients(clients: list[str]) -> list[str]:
 
 def format_clients_arg(clients: list[str]) -> str:
     """
-    Sformatuj listę do zapisu w mcp.json (``all`` ``claude,codex`` albo ``none``).
+    Sformatuj listę do zapisu w mcp.json (``all``, ``claude,codex`` albo ``none``).
 
     Args:
         clients: Wynik ``parse_clients`` (przed expand).

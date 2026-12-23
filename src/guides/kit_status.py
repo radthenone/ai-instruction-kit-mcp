@@ -266,7 +266,7 @@ def check_kit_updates(kit_root: Path, workspace_root: Path) -> str:
             "(dry run najpierw) — język i klienci biorą się z Profilu. "
             "**Nadpisze** `.claude/agents/`, `.claude/skills/kit-ai/`, "
             "`.claude/commands/` (stare pliki usuwane po nazwie, także zmienione), "
-            "`.claude/hooks/`, `.codex/skills/`, `.github/prompts/`, `.github/hooks/`, "
+            "`.claude/hooks/`, `.codex/skills/`, "
             "`mcp.json` — jeśli je ręcznie edytowałeś, zrób `git diff` najpierw."
         )
     if manual:

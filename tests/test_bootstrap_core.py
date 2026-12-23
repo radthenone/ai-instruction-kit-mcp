@@ -75,13 +75,20 @@ class TestDryRun(_BootstrapTestCase, unittest.TestCase):
                 path.parent.mkdir(parents=True, exist_ok=True)
                 path.write_text(text, encoding="utf-8", newline="\n")
 
-            for clients in ("claude,codex,vscode", "cursor,kiro"):
+            for clients in ("claude,codex,vscode,opencode", "cursor,kiro"):
                 with self.subTest(clients=clients):
                     run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients=clients)
                     for rel, text in retired.items():
                         self.assertEqual((workspace / rel).read_text(encoding="utf-8"), text, rel)
                     # Lista samych wycofanych nie odznacza aktywnych klientów.
-                    for rel in (".mcp.json", ".codex/config.toml", "AGENTS.md"):
+                    for rel in (
+                        ".mcp.json",
+                        ".codex/config.toml",
+                        "AGENTS.md",
+                        ".ai/headless.mjs",
+                        ".claude/agents/headless.md",
+                        ".codex/skills/headless/SKILL.md",
+                    ):
                         self.assertTrue((workspace / rel).is_file(), rel)
 
     def test_dry_run_skips_headless_runs(self) -> None:

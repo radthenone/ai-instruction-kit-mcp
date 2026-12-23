@@ -407,7 +407,7 @@ jeden plik:
 ```text
 > wywal SKILL.md do minimum, reszta pojdzie do references/
 
-Wtedy skill nie przezyje degradacji. U 5 z 8 klientow instaluje sie
+Wtedy skill nie przezyje degradacji. W OpenCode instaluje sie
 jako pojedyncza komenda i references/ nie jedzie razem z nim. SKILL.md
 musi byc kompletny sam w sobie; references/ to przyklady i szczegoly,
 nie tresc glowna.

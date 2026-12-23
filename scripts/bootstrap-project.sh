@@ -610,6 +610,8 @@ install_integrations() {
 
 install_headless() {
   local c rel
+  # Pusta lista (sami wycofani klienci) nie wyłącza headless zainstalowanego wcześniej.
+  [[ "${#CLIENTS_LIST[@]}" -gt 0 ]] || return 0
   if [[ "$HEADLESS" != "1" ]]; then
     kit_rm .ai/headless.mjs
     return 0
@@ -1274,13 +1276,14 @@ render_project_brief > "$BRIEF_FILE" || { echo "  ! brief nie wyrenderowany" >&2
 render_brief_rules > "$BRIEF_RULES_FILE" || { echo "  ! reguły briefu nie wyrenderowane" >&2; : > "$BRIEF_RULES_FILE"; }
 install_agenty_md_once
 install_bugbot_md_once
-prune_tier_agents
 
 warn_retired_clients
 if [[ "${#CLIENTS_LIST[@]}" -eq 0 ]]; then
   # Lista samych wycofanych klientów to nie prośba o usunięcie pozostałych.
   PRUNE_CLIENTS=0
   echo "  ! --clients nie zawiera żadnego aktywnego klienta — instaluję tylko pliki wspólne" >&2
+else
+  prune_tier_agents
 fi
 if [[ "$PRUNE_CLIENTS" -eq 1 ]]; then
   prune_unselected_clients
