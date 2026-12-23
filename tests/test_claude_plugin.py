@@ -128,7 +128,7 @@ class TestClaudePluginSkills(unittest.TestCase):
         module = _load_script("render_agent_commands")
         agents = KIT_ROOT / "templates" / "shared" / "agents"
         with tempfile.TemporaryDirectory() as tmp:
-            for fmt in ("claude", "opencode", "vscode", "kilo"):
+            for fmt in ("claude", "opencode"):
                 self.assertEqual(module.main(["render", fmt, str(agents), str(Path(tmp) / fmt)]), 0)
             forked = {
                 path.parent.name
@@ -136,9 +136,8 @@ class TestClaudePluginSkills(unittest.TestCase):
                 if "\ncontext: fork\nbackground: false\n" in path.read_text(encoding="utf-8").split("---")[1]
             }
             self.assertEqual(forked, {"issue-stats", "pr-stats"})
-            for fmt in ("opencode", "vscode", "kilo"):
-                for path in (Path(tmp) / fmt).rglob("*.md"):
-                    self.assertNotIn("context: fork", path.read_text(encoding="utf-8"), path)
+            for path in (Path(tmp) / "opencode").rglob("*.md"):
+                self.assertNotIn("context: fork", path.read_text(encoding="utf-8"), path)
 
     def test_parse_frontmatter_folds_multiline_description(self) -> None:
         module = _load_script("render_agent_commands")

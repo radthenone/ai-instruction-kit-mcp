@@ -104,7 +104,7 @@ class TestRender(unittest.TestCase):
         self.assertIsNone(extract_rules(text))
 
 
-KIT_TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "cursor" / "BUGBOT.md"
+KIT_TEMPLATE = Path(__file__).resolve().parents[1] / "templates" / "BUGBOT.md"
 
 
 class TestRenderPaths(unittest.TestCase):
@@ -479,11 +479,13 @@ class TestMigration(unittest.TestCase):
 
 class TestHistory(unittest.TestCase):
     def test_reads_versions_from_git_newest_first(self) -> None:
+        """Historia obejmuje też wersje spod ścieżki szablonu sprzed #699."""
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "kit"
-            (root / "templates" / "cursor").mkdir(parents=True)
-            path = root / "templates" / "cursor" / "BUGBOT.md"
-            path.write_text(OLD_TEMPLATE, encoding="utf-8", newline="\n")
+            path = root / "templates" / "BUGBOT.md"
+            old_path = root / "templates" / "cursor" / "BUGBOT.md"
+            old_path.parent.mkdir(parents=True)
+            old_path.write_text(OLD_TEMPLATE, encoding="utf-8", newline="\n")
 
             def git(*args: str) -> None:
                 subprocess.run(
@@ -499,6 +501,7 @@ class TestHistory(unittest.TestCase):
                 git("config", "user.name", "test")
                 git("add", ".")
                 git("commit", "-q", "-m", "old")
+                git("mv", "templates/cursor/BUGBOT.md", "templates/BUGBOT.md")
                 path.write_text(CURRENT_TEMPLATE, encoding="utf-8", newline="\n")
                 git("commit", "-q", "-am", "current")
             except (OSError, subprocess.CalledProcessError):
@@ -515,11 +518,11 @@ class TestHistory(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             repo = Path(tmp) / "app"
             kit = repo / ".venv" / "guides" / "_data"
-            (kit / "templates" / "cursor").mkdir(parents=True)
+            (kit / "templates").mkdir(parents=True)
             # Ten sam rel_path w obu miejscach: `git show sha:<rel>` trafiłby w plik repo.
             for root in (repo, kit):
-                (root / "templates" / "cursor").mkdir(parents=True, exist_ok=True)
-                (root / "templates" / "cursor" / "BUGBOT.md").write_text(
+                (root / "templates").mkdir(parents=True, exist_ok=True)
+                (root / "templates" / "BUGBOT.md").write_text(
                     OLD_TEMPLATE, encoding="utf-8", newline="\n"
                 )
             try:

@@ -45,15 +45,8 @@ KIT_SURFACE: tuple[str, ...] = (
     ".claude",
     ".coderabbit.yaml",
     ".codex",
-    ".cursor",
-    ".github/copilot-instructions.md",
-    ".github/hooks",
-    ".github/prompts",
-    ".kilocode",
-    ".kiro",
     ".mcp.json",
     ".opencode",
-    ".vscode",
     ".gitattributes",
     ".gitignore",
     "AGENTS.md",
@@ -586,7 +579,6 @@ def render_gitignore_section(
     template_text: str,
     shared_skills_dir: Path | str,
     shared_agents_dir: Path | str,
-    cursor_skills_dir: Path | str,
     machine_files: tuple[str, ...] | list[str],
     begin: str = GITIGNORE_BEGIN,
     end: str = GITIGNORE_END,
@@ -599,10 +591,6 @@ def render_gitignore_section(
         skill_allow(".agents/skills", shared_skills_dir, names=agent_names),
     )
     body = body.replace("@KIT_SKILLS_CLAUDE@", skill_allow(".claude/skills", shared_skills_dir))
-    body = body.replace(
-        "@KIT_SKILLS_CURSOR@",
-        skill_allow(".cursor/skills", shared_skills_dir, cursor_skills_dir),
-    )
     rendered_machine = "\n".join(
         f"/{rel}\n/{rel}.bak"
         if rel.endswith((".json", ".toml")) and "kit-bootstrap" not in rel
@@ -636,7 +624,6 @@ def sync_gitignore_file(
     template_path: Path,
     shared_skills_dir: Path | str,
     shared_agents_dir: Path | str,
-    cursor_skills_dir: Path | str,
     machine_files: tuple[str, ...] | list[str],
     begin: str = GITIGNORE_BEGIN,
     end: str = GITIGNORE_END,
@@ -646,7 +633,6 @@ def sync_gitignore_file(
         template_text=template_path.read_text(encoding="utf-8"),
         shared_skills_dir=shared_skills_dir,
         shared_agents_dir=shared_agents_dir,
-        cursor_skills_dir=cursor_skills_dir,
         machine_files=machine_files,
         begin=begin,
         end=end,

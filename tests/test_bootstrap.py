@@ -118,7 +118,7 @@ Intro (stara wersja szablonu).
             self.skipTest("brak gita w środowisku")
         self._git(root, "config", "user.email", "test@test.local")
         self._git(root, "config", "user.name", "test")
-        template = root / "templates" / "cursor" / "BUGBOT.md"
+        template = root / "templates" / "BUGBOT.md"
         template.write_text(self.OLD_TEMPLATE, encoding="utf-8", newline="\n")
         self._git(root, "add", ".")
         self._git(root, "commit", "-q", "-m", "old template")
@@ -154,11 +154,11 @@ class TestJsonConfigMergeUnit(unittest.TestCase):
         mine = {"command": "my-server"}
         cases = {
             "templates/claude/mcp.json": ("mcpServers", {}),
-            "templates/vscode/mcp.json": ("servers", {"inputs": []}),
+            "templates/antigravity/mcp_config.json": ("mcpServers", {"inputs": []}),
         }
         for template_rel, (key, extra) in cases.items():
             with self.subTest(template=template_rel):
-                new_text = self._render(template_rel, "claude,vscode,opencode")
+                new_text = self._render(template_rel, "claude,antigravity,opencode")
                 data = json.loads(new_text)
                 data[key]["mine"] = mine
                 data[key]["kit-ai-mcp"] = {"command": "stale"}
@@ -437,7 +437,6 @@ class TestGitignoreSectionUnit(unittest.TestCase):
                     template_path=KIT_ROOT / "templates" / "gitignore-kit.txt",
                     shared_skills_dir=KIT_ROOT / "templates" / "shared" / "skills",
                     shared_agents_dir=KIT_ROOT / "templates" / "shared" / "agents",
-                    cursor_skills_dir=KIT_ROOT / "templates" / "cursor" / "skills",
                     machine_files=_MACHINE_FILES,
                 )
 
@@ -461,7 +460,6 @@ class TestGitignoreSectionUnit(unittest.TestCase):
             template_text=KIT_SKILLS_TEMPLATE,
             shared_skills_dir=KIT_ROOT / "templates" / "shared" / "skills",
             shared_agents_dir=KIT_ROOT / "templates" / "shared" / "agents",
-            cursor_skills_dir=KIT_ROOT / "templates" / "cursor" / "skills",
             machine_files=_MACHINE_FILES,
         )
 

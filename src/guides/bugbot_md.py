@@ -3,7 +3,7 @@
 Szablon kita odświeża się przy każdym ``kit-ai reload``, ale reguły projektu żyją
 w chronionym bloku ``<!-- project:rules -->`` … ``<!-- /project:rules -->`` i przechodzą
 przez reload bez zmian. Plik dostosowany przed wprowadzeniem bloku jest migrowany:
-znajdujemy w historii ``templates/cursor/BUGBOT.md`` wersję najbliższą plikowi
+znajdujemy w historii ``templates/BUGBOT.md`` wersję najbliższą plikowi
 (najmniejszy diff), a linie dopisane względem niej przenosimy do bloku. Gdy migracja
 nie jest pewna (brak historii — np. instalacja z koła — albo za duży diff), plik
 zostaje bez zmian, a reload wypisuje jedną linię z trybem naprawy (#266).
@@ -27,7 +27,9 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Iterable, Mapping, Sequence
 
-TEMPLATE_REL_PATH = "templates/cursor/BUGBOT.md"
+TEMPLATE_REL_PATH = "templates/BUGBOT.md"
+# Ścieżka szablonu sprzed #699 — historia wersji potrzebna do migracji starych plików.
+LEGACY_TEMPLATE_REL_PATH = "templates/cursor/BUGBOT.md"
 
 # Ile dopisanych linii uznajemy jeszcze za „własne reguły projektu”, a nie za
 # przepisany szablon. Powyżej — migracja niepewna, plik zostaje bez zmian.
@@ -308,7 +310,7 @@ def render(
     Wyrenderuj szablon: wybrane sekcje Tierów + blok reguł projektu.
 
     Args:
-        template: Treść szablonu ``templates/cursor/BUGBOT.md``.
+        template: Treść szablonu ``templates/BUGBOT.md``.
         tiers: Tiery projektu, np. ``"backend"`` albo ``{"backend", "client"}``.
         rules: Treść bloku ``project:rules``; ``None`` zostawia instrukcję z szablonu.
         paths: Ścieżki projektu (``paths:`` Profilu) dla ``{{path:…}}`` (#266).
@@ -320,7 +322,7 @@ def render(
         str: Gotowa treść pliku (LF).
     """
     chosen = set(tiers.split()) if isinstance(tiers, str) else set(tiers)
-    # shortcut: domyślny sigil "/" i pusty namespace dla cursor; docelowo czytać z manifestu command_prefixes["cursor"] (#525, #530)
+    # shortcut: domyślny sigil "/" i pusty namespace dla shared; docelowo czytać z manifestu command_prefixes["shared"] (#525, #530)
     template = template.replace("@KIT_CMD_PREFIX@", "/").replace("@KIT_NAME_PREFIX@", "")
     default_rules = extract_rules(template, block)
     block_rules = default_rules if rules is None else rules
@@ -576,7 +578,7 @@ def sync_file(
         source: Szablon kita.
         tiers: Tiery z Profilu.
         history: Historyczne wersje szablonu (od najnowszej) do migracji.
-        label: Ścieżka pliku w komunikatach reloadu (np. ``.cursor/BUGBOT.md``).
+        label: Ścieżka pliku w komunikatach reloadu (np. ``BUGBOT.md``).
         paths: Ścieżki projektu (``paths:`` Profilu) dla ``{{path:…}}`` (#266).
         block: Nazwa bloku projektu (``rules`` / ``agents``).
         brief: Treść bloku ``kit:brief`` (#307); ``None`` zostawia domyślną szablonu.
@@ -667,17 +669,16 @@ def read_template_history(kit_root: Path, rel_path: str = TEMPLATE_REL_PATH) -> 
     toplevel = _git(kit_root, "rev-parse", "--show-toplevel")
     if not toplevel or Path(toplevel.strip()).resolve() != kit_root.resolve():
         return []
-    commits = _git(kit_root, "log", f"--max-count={HISTORY_LIMIT}", "--format=%H", "--", rel_path)
-    if not commits:
-        return []
+    rel_paths = [rel_path]
+    if rel_path == TEMPLATE_REL_PATH:
+        rel_paths.append(LEGACY_TEMPLATE_REL_PATH)
     versions: list[str] = []
-    for sha in commits.splitlines():
-        sha = sha.strip()
-        if not sha:
-            continue
-        content = _git(kit_root, "show", f"{sha}:{rel_path}")
-        if content is not None and content not in versions:
-            versions.append(content)
+    for path in rel_paths:
+        commits = _git(kit_root, "log", f"--max-count={HISTORY_LIMIT}", "--format=%H", "--", path)
+        for sha in (commits or "").split():
+            content = _git(kit_root, "show", f"{sha}:{path}")
+            if content is not None and content not in versions:
+                versions.append(content)
     return versions
 
 

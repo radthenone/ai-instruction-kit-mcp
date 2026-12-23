@@ -29,8 +29,8 @@ SCRIPTS = KIT_ROOT / "scripts"
 if str(SCRIPTS) not in sys.path:
     # render_agent_commands.py importuje command_prefix; przy uruchomieniu z bash jest to automatyczne.
     sys.path.insert(0, str(SCRIPTS))
-TARGETS = ("claude", "codex", "vscode", "antigravity", "opencode", "shared", "cursor", "kiro", "kilo")
-CLIENTS = "claude,codex,vscode,antigravity,opencode"
+TARGETS = ("claude", "codex", "antigravity", "opencode", "shared")
+CLIENTS = "claude,codex,antigravity,opencode"
 PLACEHOLDERS = (b"@KIT_CMD_PREFIX@", b"@KIT_NAME_PREFIX@")
 
 
@@ -176,7 +176,7 @@ class TestCopyTemplate(unittest.TestCase):
 
 
 class TestRenderAgentCommands(unittest.TestCase):
-    """Renderer formatów vscode/kilo/opencode rozwiązuje placeholdery."""
+    """Renderer formatów claude/opencode rozwiązuje placeholdery."""
 
     def test_rendered_commands_resolve_placeholders(self) -> None:
         module = _load_script("render_agent_commands")
@@ -370,10 +370,7 @@ class TestTargetFilesPlaceholders(unittest.TestCase):
     def test_no_bare_kit_commands_in_client_templates(self) -> None:
         """Każde /<nazwa kita> w szablonach klientów, project.md i profile ma placeholder."""
         template_files = [
-            KIT_ROOT / "templates" / "cursor" / "BUGBOT.md",
-            *(KIT_ROOT / "templates" / "cursor" / "rules").glob("*.mdc"),
-            KIT_ROOT / "templates" / "kiro" / "steering" / "instruction-kit.md",
-            KIT_ROOT / "templates" / "vscode" / "github" / "copilot-instructions.md",
+            KIT_ROOT / "templates" / "BUGBOT.md",
             KIT_ROOT / "templates" / "project.md",
             KIT_ROOT / "templates" / "project.profile.yaml",
         ]
@@ -391,10 +388,7 @@ class TestTargetFilesPlaceholders(unittest.TestCase):
         all_targets = [
             *(KIT_ROOT / "instructions").glob("*.md"),
             *(KIT_ROOT / "modules").rglob("*.md"),
-            KIT_ROOT / "templates" / "cursor" / "BUGBOT.md",
-            *(KIT_ROOT / "templates" / "cursor" / "rules").glob("*.mdc"),
-            KIT_ROOT / "templates" / "kiro" / "steering" / "instruction-kit.md",
-            KIT_ROOT / "templates" / "vscode" / "github" / "copilot-instructions.md",
+            KIT_ROOT / "templates" / "BUGBOT.md",
             KIT_ROOT / "templates" / "project.md",
             KIT_ROOT / "templates" / "project.profile.yaml",
         ]
@@ -432,7 +426,7 @@ class TestTargetFilesPlaceholders(unittest.TestCase):
 
         with tempfile.TemporaryDirectory() as tmp:
             ws = Path(tmp)
-            profile_path = write_profile(ws, KIT_ROOT, language="pl", clients="cursor")
+            profile_path = write_profile(ws, KIT_ROOT, language="pl", clients="claude")
             text = profile_path.read_text(encoding="utf-8")
             self.assertNotIn("@KIT_CMD_PREFIX@", text)
             self.assertNotIn("@KIT_NAME_PREFIX@", text)

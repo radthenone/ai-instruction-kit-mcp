@@ -170,15 +170,6 @@ class TestInstall(unittest.TestCase):
         self.assertIn("codex", NATIVE_CLIENTS)
         self.assertNotIn("codex", DEGRADED_CLIENTS)
 
-    def test_degraded_kiro_copies_raw(self) -> None:
-        """kiro czyta surowe pliki agentów — bez renderera, bajt w bajt."""
-        skill = write_skill(self.src, "s", "name: s\ndescription: x\n")
-        install_degraded(skill, self.dest, None)
-        self.assertEqual(
-            (self.dest / "s.md").read_text(encoding="utf-8"),
-            (skill / "SKILL.md").read_text(encoding="utf-8"),
-        )
-
     def test_degraded_warns_about_dropped_resources(self) -> None:
         """Gubione `scripts/` musi być głośne — inaczej skill cicho staje się wydmuszką."""
         skill = write_skill(self.src, "s", "name: s\ndescription: x\n")
@@ -190,7 +181,7 @@ class TestInstall(unittest.TestCase):
 
         err = io.StringIO()
         with contextlib.redirect_stderr(err):
-            install_degraded(skill, self.dest, "kilo")
+            install_degraded(skill, self.dest, "opencode")
         self.assertIn("scripts", err.getvalue())
 
     def test_every_known_client_has_a_mode(self) -> None:

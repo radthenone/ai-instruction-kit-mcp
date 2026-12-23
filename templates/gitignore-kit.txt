@@ -42,29 +42,6 @@
 !.codex/hooks/**
 !.codex/hooks.json
 
-# --- GitHub Copilot (VS Code) ------------------------------------------------
-# Pliki kita pod .github/ — instrukcje i prompty Copilota, nie stan IDE (MCP Copilota
-# to .vscode/mcp.json, per maszyna — sekcja niżej).
-!.github/copilot-instructions.md
-!.github/prompts/
-!.github/prompts/**
-!.github/hooks/
-!.github/hooks/**
-
-# --- Cursor ------------------------------------------------------------------
-.cursor/*
-!.cursor/hooks.json
-!.cursor/BUGBOT.md
-!.cursor/agents/
-!.cursor/agents/**
-!.cursor/hooks/
-!.cursor/hooks/**
-!.cursor/rules/
-!.cursor/rules/**
-!.cursor/skills/
-.cursor/skills/*
-@KIT_SKILLS_CURSOR@
-
 # --- Per maszyna: konfigi MCP i stamp ----------------------------------------
 # Bootstrap renderuje w nich ścieżkę lokalnego klona kita (`uv run --project`,
 # `--kit-root`) i absolutny `--workspace`. Zacommitowane z jednej maszyny psują serwer
@@ -79,7 +56,7 @@
 # to duplikat, który zaraz rozjedzie się z globalną wersją — trzymaj je globalnie.
 # Wyjątek: agenty i skille kita dla Antigravity (.agents/skills/<nazwa>/). Katalog
 # wykluczamy gwiazdką, nie ukośnikiem: przy `.agents/skills/` git nie wejdzie do środka
-# i negacja niżej nie zadziała (tak samo jak `.cursor/skills/*`).
+# i negacja niżej nie zadziała (tak samo jak `.claude/skills/*`).
 .agents/skills/*
 @KIT_SKILLS_AGENTS@
 skills-lock.json

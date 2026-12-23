@@ -221,7 +221,7 @@ _NPX_ARG = frozenset(("-p", "--package"))
 # Launchery i `rtk` nie dostają skrótu „--help przed podkomendą”: ich pierwszy argument to narzędzie.
 _HELP_EXEMPT = frozenset(("npx", "bunx", "uvx", "pnpx", "rtk"))
 _PYTHON = re.compile(r"python(?:\d+(?:\.\d+)?)?")
-# `rtk` to globalna wtyczka przepisująca komendę (opencode/Claude/Codex/Cursor):
+# `rtk` to globalna wtyczka przepisująca komendę (opencode/Claude/Codex):
 # `bun install` → `rtk bun install`, `next build` → `rtk next`. Traktujemy go jak
 # launcher, bo przepisana komenda nie zawiera już słów, na których stoją reguły.
 _RTK_LAUNCHER = frozenset(("proxy", "err", "test", "summary", "run"))

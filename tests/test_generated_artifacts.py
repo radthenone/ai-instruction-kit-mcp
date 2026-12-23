@@ -35,25 +35,23 @@ from guides.manifest import find_kit_root, load_manifest
 KIT_ROOT = find_kit_root(Path(__file__))
 
 # Katalogi `.claude/`, które bootstrap wypełnia wyłącznie agentami kita — tylko tu
-# nadmiarowy plik dowodzi sieroty. Cursor wypadł w d6117a6, więc `.cursor/` nie ma kopii.
+# nadmiarowy plik dowodzi sieroty.
 DOGFOOD_DIRS = (".claude/agents",)
 PLUGIN_SKILLS_DIR = ".claude/skills/kit-ai/skills"
 
 # Kopia agenta u każdego klienta z Profilu repo, którą trzymamy w gicie. Dawniej test
-# patrzył tylko na `.claude/` i Codex/Copilot/OpenCode rozjeżdżały się po cichu
+# patrzył tylko na `.claude/` i Codex/OpenCode rozjeżdżały się po cichu
 # (night-run bez heartbeatu, brak /headless). Antygravity (`.agents/skills/`) jest w
 # .gitignore — nie ma czego porównywać.
 DOGFOOD_AGENT_PATHS = (
     ".claude/agents/{name}.md",
     ".claude/skills/kit-ai/skills/{name}/SKILL.md",
     ".codex/skills/{name}/SKILL.md",
-    ".github/prompts/{name}.prompt.md",
     ".opencode/commands/kit-ai/{name}.md",
 )
 
-# Skille ze wspólnego źródła sprawdzamy tylko w `.claude/skills/`. Pozostałe dwa
-# natywne katalogi są w .gitignore z dobrego powodu — `.agents/skills/` i
-# `.cursor/skills/*` to miejsca, gdzie lądują też skille instalowane spoza kita
+# Skille ze wspólnego źródła sprawdzamy tylko w `.claude/skills/`. `.agents/skills/`
+# jest w .gitignore z dobrego powodu — lądują tam też skille instalowane spoza kita
 # (npx skills add), więc kopii kitowych po prostu tam nie śledzimy.
 #
 # Odwrotności — testu "katalog bez źródła w shared to sierota" — tu nie ma i mieć
@@ -63,7 +61,7 @@ DOGFOOD_SKILL_DIR = ".claude/skills"
 
 # Guardraile mają jedno źródło (templates/shared/guards) i trafiają do katalogu
 # hooków każdego klienta, który potrafi je egzekwować. Kopia w tym repo musi być
-# identyczna ze źródłem — inaczej Cursor i Claude rozjeżdżają się na polityce,
+# identyczna ze źródłem — inaczej klienci rozjeżdżają się na polityce,
 # co jest dokładnie tą luką, dla której guardraile trafiły do shared.
 GUARD_COPIES: tuple[tuple[str, str], ...] = (
     (".claude/hooks", "git-guard.mjs"),
@@ -77,7 +75,6 @@ GUARD_COPIES: tuple[tuple[str, str], ...] = (
     (".claude/hooks", "subagent-remote-guard.mjs"),
     (".claude/hooks", "read-range-guard.mjs"),
     (".codex/hooks", "kit-doctor-reminder.mjs"),
-    (".github/hooks", "kit-doctor-reminder.mjs"),
 )
 
 
@@ -192,7 +189,7 @@ class TestDogfoodCopies(unittest.TestCase):
                 stale.append(f"{rel_dir}/{name} — brak kopii w repo")
             else:
                 client_raw = rel_dir.strip(".").split("/")[0]
-                client = "vscode" if client_raw == "github" else ("antigravity" if client_raw == "agents" else client_raw)
+                client = "antigravity" if client_raw == "agents" else client_raw
                 sigil, namespace, name_prefix = read_values(manifest, client)
                 expected_text = resolve(source.read_text(encoding="utf-8"), sigil=sigil, namespace=namespace, name_prefix=name_prefix)
                 if in_repo.read_text(encoding="utf-8") != expected_text:
@@ -213,7 +210,7 @@ class TestDogfoodCopies(unittest.TestCase):
         ]
         self.assertEqual(stale, [], msg=f"kopie niezgodne z bootstrapem: {stale}")
 
-    def test_cursor_does_not_get_claude_only_guards(self) -> None:
+    def test_codex_does_not_get_claude_only_guards(self) -> None:
         """bash-guard, linters-guard, rtk-check, subagent-remote-guard i read-range-guard sa tylko dla Claude Code (#63, #403, #785)."""
         for name in (
             "bash-guard.mjs",
@@ -222,7 +219,7 @@ class TestDogfoodCopies(unittest.TestCase):
             "subagent-remote-guard.mjs",
             "read-range-guard.mjs",
         ):
-            self.assertFalse((self.generated / ".cursor/hooks" / name).exists(), name)
+            self.assertFalse((self.generated / ".codex/hooks" / name).exists(), name)
 
     def test_issue_run_lean_settings_copy(self) -> None:
         """Zestaw nocy (#783, #808): kopia w repo == bootstrap, bez blokady serwerów i pluginów, których używa procedura."""
@@ -243,7 +240,7 @@ class TestDogfoodCopies(unittest.TestCase):
 
     def test_no_legacy_guards_left(self) -> None:
         """Guards v1 (gate-*) nie moga wrocic ani do szablonow, ani do kopii w repo."""
-        for rel in (".claude/hooks", ".cursor/hooks", "templates/shared/guards"):
+        for rel in (".claude/hooks", ".codex/hooks", "templates/shared/guards"):
             for name in ("gate-destructive.sh", "gate-push.sh", "gate-file-writes.mjs"):
                 self.assertFalse((KIT_ROOT / rel / name).exists(), f"{rel}/{name}")
                 self.assertFalse((self.generated / rel / name).exists(), f"{rel}/{name}")

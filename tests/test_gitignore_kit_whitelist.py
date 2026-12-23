@@ -19,7 +19,7 @@ from guides.bootstrap import find_bash
 from guides.manifest import find_kit_root
 
 KIT_ROOT = find_kit_root()
-CLIENTS = "claude,codex,vscode,antigravity,opencode"
+CLIENTS = "claude,codex,antigravity,opencode"
 BEGIN = "# >>> instruction-kit >>>"
 END = "# <<< instruction-kit <<<"
 GENERATED_SKILL_DIRS = (".agents/skills", ".codex/skills", ".claude/skills")

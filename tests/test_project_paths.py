@@ -22,7 +22,7 @@ from guides.project_paths import (
 )
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
-KIT_TEMPLATE = KIT_ROOT / "templates" / "cursor" / "BUGBOT.md"
+KIT_TEMPLATE = KIT_ROOT / "templates" / "BUGBOT.md"
 
 PROFILE = "name: app  # nazwa\nbackend: django\nweb: react\nmobile: none\n"
 OVERLAY = """\
