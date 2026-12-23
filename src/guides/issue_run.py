@@ -1745,7 +1745,9 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
         "bindToCurrentThread": False,
         "freshSession": True,
         "prompt": (
-            f"Watchdog nocy: `t3_thread_read(threadId: {thread}, limit: 1)`, potem "
+            f"Watchdog nocy. Najpierw swój wątek do grupy runu: pola z `kit-ai run brief --ctx {ctx} --role group` → "
+            "`t3_thread_group` bez `threadId` (błąd pomijasz). "
+            f"Potem `t3_thread_read(threadId: {thread}, limit: 1)` i "
             f"`kit-ai run watchdog --ctx {ctx} --status <thread.status>`: `ok` → jedna linia; `resume (…)` → "
             f"`t3_thread_send(threadId: {thread}, mode: \"auto\", message: „Wznów noc: `kit-ai run show --ctx {ctx}` "
             f"i kontynuuj wg {night}”)`; `halt`/`koniec` → `delete_scheduled_task` ticku i tego watchdoga."
