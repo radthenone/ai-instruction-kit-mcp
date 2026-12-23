@@ -51,8 +51,9 @@ class IssueRunTemplatesTest(unittest.TestCase):
         paths = [*AGENTS.rglob("*.md"), *(ROOT / "modules").rglob("*.md")]
         self.assertTrue(paths)
         for path in paths:
-            text = _read(path)
-            for needle in ("kit-ai night ",):
+            # Bez łamania wierszy: wycofane zdanie nie może wrócić także zawinięte.
+            text = " ".join(_read(path).split())
+            for needle in ("kit-ai night ", "watchdog kończy noc"):
                 with self.subTest(path=path.relative_to(ROOT).as_posix(), needle=needle):
                     self.assertNotIn(needle, text)
 

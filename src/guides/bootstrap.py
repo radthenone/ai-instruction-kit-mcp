@@ -328,6 +328,9 @@ def render_mcp_template(
     workspace_repl: str = "",
 ) -> str:
     """Podstaw zmienne środowiska i źródła kita w szablonie konfiguracji MCP."""
+    # Ukośniki Windows w łańcuchu JSON/TOML to błędne escape'y; `/` działa też na Windows.
+    from_src = from_src.replace("\\", "/")
+    workspace_repl = workspace_repl.replace("\\", "/")
     text = template_text.replace(
         "git+https://github.com/radthenone/ai-instruction-kit-mcp.git",
         from_src,

@@ -172,7 +172,9 @@ class TestCopyTemplate(unittest.TestCase):
             dest = Path(tmp) / "out" / "dest.sh"
             module.copy_template(KIT_ROOT / "manifest.yaml", "shared", src, dest)
             self.assertEqual(dest.read_text(encoding="utf-8"), "echo /git-start\n")
-            self.assertTrue(dest.stat().st_mode & stat.S_IXUSR)
+            # NTFS nie ma bitu wykonywalności — na Windows chmod go nie ustawia.
+            if os.name != "nt":
+                self.assertTrue(dest.stat().st_mode & stat.S_IXUSR)
 
 
 class TestRenderAgentCommands(unittest.TestCase):
