@@ -7,8 +7,10 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 import uuid
+from collections.abc import Mapping
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any
@@ -106,6 +108,8 @@ class NightTestCase(unittest.TestCase):
         os.environ.pop(night.SESSION_ENV, None)
         # Pamięć limitów (#840) nie może trafić do prawdziwego ~/.cache.
         os.environ["XDG_CACHE_HOME"] = str(self.root / "xdg")
+        # Start z --agy w sesji T3 nie może wołać prawdziwego `t3 usage limits`.
+        os.environ["T3CODE_CLI_PATH"] = str(self.root / "no-t3")
 
     def plan(self, gh: night.GhRun, numbers: list[int] | None, **kwargs) -> dict:
         return night.build_plan(
@@ -1369,6 +1373,16 @@ AGY_PROFILE = (
       options: [{ id: thought_level, value: high }]
 """
 )
+# S na modelu Gemini, M na modelu spoza Gemini: Antigravity liczy ich limity osobno.
+AGY_TWO_FAMILIES = (
+    AGY_PROFILE
+    + """    heavy:
+      providerInstanceId: antigravity
+      model: claude-neon
+sizes:
+  M: { implement: heavy }
+"""
+)
 # Prawdziwe komunikaty Antigravity z T3 (#840).
 AGY_LIMIT: dict[str, Any] = {
     "class": "usage_limit",
@@ -1441,12 +1455,12 @@ class AgyTest(NightTestCase):
         verdict = night.limit(ctx, 1, reset=AGY_LIMIT["resetAt"], clock=lambda: AGY_START)
         self.assertEqual((verdict["verdict"], verdict["target"]["providerInstanceId"]), ("fallback", "claudeAgent"))
         saved = json.loads(night.limits_path().read_text(encoding="utf-8"))
-        self.assertEqual(saved["antigravity"]["until"], "2026-12-16T19:33:28Z")
+        self.assertEqual(saved["antigravity/gemini"]["until"], "2026-12-16T19:33:28Z")
         # Ticket 2 startuje od Claude bez próby, jako zwykła pierwsza sesja.
         out = self.brief(ctx, 2)
         self.assertEqual((out["target"]["providerInstanceId"], out["isolation"]), ("claudeAgent", "worktree"))
         report = night.render_report(ctx, projects_root=self.root / "none")
-        self.assertEqual(report.count("antigravity pominięty: limit do 19:33Z"), 1)
+        self.assertEqual(report.count("antigravity/gemini pominięty: limit do 19:33Z"), 1)
         self.assertIn("--agy", report)
         night.set_fields(ctx, None, ["finished=now"])
         # Następna noc przed resetem omija Antigravity, po resecie wraca do niego sama.
@@ -1466,7 +1480,7 @@ class AgyTest(NightTestCase):
     def test_limit_without_reset_lasts_thirty_minutes(self) -> None:
         ctx = self.agy_night()
         night.limit(ctx, 1, clock=lambda: AGY_START)
-        self.assertEqual(night.active_limits(AGY_START), {"antigravity": AGY_START + timedelta(minutes=30)})
+        self.assertEqual(night.active_limits(AGY_START), {"antigravity/gemini": AGY_START + timedelta(minutes=30)})
         self.assertEqual(night.active_limits(AGY_START + timedelta(minutes=30)), {})
 
     def test_whole_chain_on_limit_pauses_until_earliest_reset(self) -> None:
@@ -1519,7 +1533,7 @@ class AgyTest(NightTestCase):
 
     def test_brief_pauses_ticket_that_has_no_free_provider(self) -> None:
         ctx = self.agy_night()
-        for key, hours in (("antigravity", 3), ("claudeAgent", 2)):
+        for key, hours in (("antigravity/gemini", 3), ("claudeAgent", 2)):
             night.remember_limit(key, AGY_START + timedelta(hours=hours), "test", AGY_START)
         night.set_fields(ctx, 1, ["status=working"])
         self.assertEqual(self.brief(ctx, 1)["verdict"], "paused")
@@ -1547,6 +1561,20 @@ class AgyTest(NightTestCase):
         self.assertEqual(
             night._limit_key({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-6"}), "claudeAgent"
         )
+
+    def test_antigravity_model_families_have_separate_limits(self) -> None:
+        self.profile(AGY_TWO_FAMILIES)
+        for number, model, other, key in (
+            (1, "gemini-helium", "claude-neon", "antigravity/gemini"),
+            (2, "claude-neon", "gemini-helium", "antigravity/3p"),
+        ):
+            with self.subTest(key=key):
+                os.environ["XDG_CACHE_HOME"] = str(self.root / f"xdg-family-{number}")
+                ctx = self.agy_night(root=self.root / f"family-{number}")
+                self.assertEqual(self.brief(ctx, number)["target"]["model"], model)
+                night.limit(ctx, number, reset="1h", clock=lambda: AGY_START)
+                self.assertEqual(list(night.active_limits(AGY_START)), [key])
+                self.assertEqual(self.brief(ctx, 3 - number)["target"]["model"], other)
 
     def test_broken_or_missing_memory_means_no_limits(self) -> None:
         self.assertEqual(night.active_limits(AGY_START), {})
@@ -1581,6 +1609,172 @@ class AgyTest(NightTestCase):
                 ):
                     cli.main(["run", command, "#1", *flags, "--path", str(self.ws)])
                 self.assertIs(call.call_args.kwargs["agy"], expected)
+
+
+def _t3_usage(*accounts: Mapping[str, tuple[float, str | None]], driver: str = "antigravity") -> str:
+    """Raport ``t3 usage limits`` (kształt z ``apps/server/src/cli/usage.ts`` w T3); okno: ``id → (usedPercent, resetsAt)``."""
+    return json.dumps(
+        {
+            "readAt": "2026-12-16T15:28:00.000Z",
+            "cached": True,
+            "accounts": [
+                {
+                    "id": f"account-{index}",
+                    "driver": driver,
+                    "displayName": "Antigravity",
+                    "email": None,
+                    "plan": None,
+                    "sourceLabel": None,
+                    "limits": {
+                        "checkedAt": "2026-12-16T15:27:00.000Z",
+                        "windows": [
+                            {
+                                "id": key,
+                                "kind": "session" if key.endswith("5h") else "weekly",
+                                "label": key,
+                                "usedPercent": used,
+                                "remainingPercent": round(100 - used),
+                                **({"resetsAt": reset} if reset else {}),
+                            }
+                            for key, (used, reset) in windows.items()
+                        ],
+                    },
+                }
+                for index, windows in enumerate(accounts)
+            ],
+            "quotaSources": [],
+            "notices": [],
+        }
+    )
+
+
+class AgyStartCheckTest(NightTestCase):
+    """Limit Antigravity z ``t3 usage limits`` przy starcie nocy z ``--agy`` w T3 (#840)."""
+
+    RESET = "2026-12-16T19:33:28.000Z"
+    LATER = "2026-12-18T06:54:52.000Z"
+
+    def setUp(self) -> None:
+        super().setUp()
+        (self.ws / ".ai" / "project.profile.yaml").write_text(AGY_PROFILE, encoding="utf-8")
+        os.environ["T3CODE_THREAD_ID"] = "t-1"
+
+    def fake_t3(self, output: str, code: int = 0, sleep: float = 0) -> None:
+        """Podstawia CLI T3: zapisuje argumenty do ``calls`` i wypisuje ``output``."""
+        script = self.root / "fake_t3.py"
+        script.write_text(
+            "import sys, time\n"
+            f"open({str(self.root / 'calls')!r}, 'a').write(' '.join(sys.argv[1:]) + '\\n')\n"
+            f"time.sleep({sleep})\n"
+            f"sys.stdout.buffer.write({output.encode()!r})\n"
+            "sys.stdout.flush()\n"
+            f"sys.exit({code})\n",
+            encoding="utf-8",
+        )
+        if sys.platform == "win32":
+            launcher, text = self.root / "t3.cmd", f'@"{sys.executable}" "{script}" %*\n'
+        else:
+            launcher, text = self.root / "t3", f'#!/bin/sh\n"{sys.executable}" "{script}" "$@"\n'
+        launcher.write_text(text, encoding="utf-8")
+        launcher.chmod(0o755)
+        os.environ["T3CODE_CLI_PATH"] = str(launcher)
+
+    def calls(self) -> list[str]:
+        path = self.root / "calls"
+        return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
+
+    def begin(self, name: str = "cache", agy: bool = True) -> dict[str, datetime]:
+        """Nowa noc z czystą pamięcią limitów; zwraca limity zapisane na starcie."""
+        os.environ["XDG_CACHE_HOME"] = str(self.root / f"xdg-{name}")
+        self.ctx = Path(self.start(root=self.root / name, clock=lambda: AGY_START, agy=agy, lean=False)["ctx"])
+        return night.active_limits(AGY_START)
+
+    def test_exhausted_limit_sends_first_ticket_to_claude(self) -> None:
+        self.fake_t3(_t3_usage({"gemini-5h": (100, self.RESET), "gemini-weekly": (57, self.LATER)}))
+        self.assertEqual(self.begin(), {"antigravity/gemini": datetime(2026, 12, 16, 19, 33, 28, tzinfo=UTC)})
+        self.assertEqual(self.calls(), ["usage limits"])
+        out = night.brief(self.ctx, 1, "implement", workspace=self.ws, clock=lambda: AGY_START)
+        self.assertEqual(out["target"]["providerInstanceId"], "claudeAgent")
+        # Wznowienie nocy nie pyta drugi raz.
+        self.start(root=self.root / "cache", clock=lambda: AGY_START, agy=True)
+        self.assertEqual(len(self.calls()), 1)
+
+    def test_only_windows_that_block_the_model_count(self) -> None:
+        early = datetime(2026, 12, 16, 19, 33, 28, tzinfo=UTC)
+        late = datetime(2026, 12, 18, 6, 54, 52, tzinfo=UTC)
+        full, half = {"gemini-5h": (100, self.RESET)}, {"gemini-5h": (50, self.RESET)}
+        cases: dict[str, tuple[str, dict[str, datetime]]] = {
+            "almost": (_t3_usage({"gemini-5h": (99.7, self.RESET)}), {}),
+            "other-family": (_t3_usage({"3p-5h": (100, self.RESET), "gemini-5h": (0, None)}), {}),
+            "both-windows": (_t3_usage({**full, "gemini-weekly": (100, self.LATER)}), {"antigravity/gemini": late}),
+            "already-reset": (_t3_usage({"gemini-5h": (100, "2026-12-16T15:00:00.000Z")}), {}),
+            "no-reset": (_t3_usage({"gemini-5h": (100, None)}), {}),
+            "one-of-two-accounts": (_t3_usage(full, half), {}),
+            "two-accounts": (_t3_usage({"gemini-5h": (100, self.LATER)}, full), {"antigravity/gemini": early}),
+            "other-provider": (_t3_usage(full, driver="codex"), {}),
+        }
+        for name, (output, expected) in cases.items():
+            with self.subTest(name):
+                self.fake_t3(output)
+                self.assertEqual(self.begin(name), expected)
+
+    def test_exhausted_family_does_not_block_ticket_on_other_family(self) -> None:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(AGY_TWO_FAMILIES, encoding="utf-8")
+        early = datetime(2026, 12, 16, 19, 33, 28, tzinfo=UTC)
+        for prefix, key, models in (
+            ("gemini", "antigravity/gemini", ["claude-haiku-5-5", "claude-neon"]),
+            ("3p", "antigravity/3p", ["gemini-helium", "claude-opus-5-5"]),
+        ):
+            with self.subTest(prefix):
+                self.fake_t3(_t3_usage({f"{prefix}-5h": (100, self.RESET)}))
+                self.assertEqual(self.begin(prefix), {key: early})
+                briefs = [night.brief(self.ctx, n, "implement", workspace=self.ws, clock=lambda: AGY_START) for n in (1, 2)]
+                self.assertEqual([out["target"]["model"] for out in briefs], models)
+
+    def test_runs_only_in_t3_with_agy(self) -> None:
+        self.fake_t3(_t3_usage({"gemini-5h": (100, self.RESET)}))
+        self.assertEqual(self.begin("no-flag", agy=False), {})
+        del os.environ["T3CODE_THREAD_ID"]
+        self.assertEqual(self.begin("no-t3"), {})
+        self.assertEqual(self.calls(), [])
+
+    def test_missing_antigravity_target_does_not_break_start(self) -> None:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(PROFILE, encoding="utf-8")
+        self.fake_t3(_t3_usage({"gemini-5h": (100, self.RESET)}))
+        self.assertEqual(self.begin(), {})
+        self.assertIn("targets.antigravity", night.read_state(self.ctx)["tickets"]["1"]["implement"]["error"])
+        self.assertEqual(self.calls(), [])
+
+    def test_failed_check_does_not_break_start(self) -> None:
+        full = _t3_usage({"gemini-5h": (100, self.RESET)})
+        window = '{"accounts": [{"driver": "antigravity", "limits": {"windows": [%s]}}]}'
+        cases = {
+            "old-version": ('Unexpected positional argument: "limits"', 1),
+            "error-with-report": (full, 1),
+            "empty": ("", 0),
+            "text": ("not json", 0),
+            "list": ("[]", 0),
+            "null-accounts": ('{"accounts": null}', 0),
+            "bad-account": ('{"accounts": [5, {"driver": "antigravity", "limits": null}]}', 0),
+            "bad-window": (window % '5, {"id": "gemini-5h", "usedPercent": "x"}', 0),
+            "bad-reset": (_t3_usage({"gemini-5h": (100, "jutro")}), 0),
+            "far-reset": (_t3_usage({"gemini-5h": (100, "2099-01-01T00:00:00.000Z")}), 0),
+        }
+        for name, (output, code) in cases.items():
+            with self.subTest(name):
+                self.fake_t3(output, code)
+                self.assertEqual(self.begin(name), {})
+        self.assertEqual(len(self.calls()), len(cases))
+        with self.subTest("missing-cli"):
+            os.environ["T3CODE_CLI_PATH"] = str(self.root / "no-t3")
+            self.assertEqual(self.begin("missing-cli"), {})
+
+    def test_hanging_cli_is_abandoned_after_timeout(self) -> None:
+        self.fake_t3(_t3_usage({"gemini-5h": (100, self.RESET)}), sleep=6)
+        began = time.monotonic()
+        with mock.patch.object(night, "USAGE_TIMEOUT", 1):
+            self.assertEqual(self.begin(), {})
+        self.assertLess(time.monotonic() - began, 5)
 
 
 def _scoped(number: int, *paths: str) -> dict:
