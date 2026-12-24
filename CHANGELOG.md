@@ -16,6 +16,15 @@ Wersja w tagu `vX.Y.Z` musi zgadzać się z polem `version` w `pyproject.toml`
 - Workflow `release.yml`: tag `v*` buduje koło i tworzy GitHub Release
   (bez publikacji na PyPI; instalacja: `uv tool install git+…@vX.Y.Z`).
 
+### Naprawione
+
+- Watchdog nocy `issue-run` w T3 dołącza swój wątek do grupy runu (wcześniej
+  zostawał poza grupą orkiestratora i sesji ticketów).
+- Start serwera MCP z lokalnego klonu nie instaluje pakietu, więc nie pada na
+  `guides-mcp.exe` trzymanym przez inną sesję (os error 32). Zależności klonu
+  dogrywają `kit-ai install` i `kit-ai reload` (poza VPS). Istniejące projekty:
+  uruchom `kit-ai reload` i zrestartuj klienta (#853).
+
 ## [0.1.0]
 
 Pierwsze wydanie serwera MCP `kit-ai-mcp` i CLI `kit-ai`: modułowe instrukcje

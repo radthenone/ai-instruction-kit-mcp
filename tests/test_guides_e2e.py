@@ -36,6 +36,7 @@ from mcp.types import CallToolResult, TextContent
 
 from guides.bootstrap import find_bash, run_bootstrap
 from guides.clients import KNOWN_CLIENTS
+from guides.kit_env import server_args
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 BRIEF_SENTINEL = "E2E-BRIEF-SENTINEL-306"
@@ -424,7 +425,7 @@ class TestGeneratedClientConfigs(unittest.TestCase):
             for client in KNOWN_CLIENTS:
                 with self.subTest(case=item.case.name, client=client):
                     expected = [
-                        "guides-mcp",
+                        *server_args(KIT_ROOT.as_posix()),
                         "--language",
                         item.case.language,
                         "--clients",
@@ -438,9 +439,7 @@ class TestGeneratedClientConfigs(unittest.TestCase):
                     ]
                     argv = _client_argv(item.root, client)
                     self.assertEqual(argv[0], "uv", argv)
-                    self.assertEqual(argv[1:3], ["run", "--project"], argv)
-                    self.assertEqual(argv[3], KIT_ROOT.as_posix(), argv)
-                    self.assertEqual(argv[4:], expected, argv)
+                    self.assertEqual(argv[1:], expected, argv)
 
     def test_server_starts_from_each_client_command_line(self) -> None:
         """Handshake + ``get_language`` z argv każdego klienta (nie tylko Claude)."""

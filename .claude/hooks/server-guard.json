@@ -191,7 +191,7 @@
     {
       "id": "yarn-bare",
       "kind": "deny",
-      "pattern": "^\\s*yarn(?=(?:\\s+(?:--cwd(?:=|\\s+)\\S+|-\\S+))*\\s*$)(?!.*\\s(?:-v|--version|-h|--help)(?=\\s|$))",
+      "pattern": "^\\s*yarn(?=(?:\\s+(?:--cwd(?:=|\\s+)\\S+|-(?!-cwd(?:=|\\s+)\\S)\\S+))*\\s*$)(?!.*\\s(?:-v|--version|-h|--help)(?=\\s|$))",
       "reason": "goły `yarn` instaluje zależności — instalacja tylko na PC albo w CI"
     },
     {

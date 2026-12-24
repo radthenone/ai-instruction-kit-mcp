@@ -8,7 +8,9 @@ Seam 1: bootstrap w tymczasowym workspace nie zostawia nierozwiązanego
 
 from __future__ import annotations
 
+import contextlib
 import importlib.util
+import io
 import os
 import re
 import shutil
@@ -243,7 +245,7 @@ class TestTemplatesSharedPlaceholders(unittest.TestCase):
         "teacher-architecture", "teacher-backend", "teacher-frontend", "teacher-agent",
         "subagent-backend", "subagent-frontend",
         "night-run-ticket", "night-run", "wave-run",
-        "create-skill", "create-task",
+        "create-prompt", "create-skill", "create-task",
         "skill-authoring",
         "git-check", "git-commit", "git-end", "git-pr", "git-start",
         "issue-stats", "pr-stats", "kit-retro",
@@ -493,3 +495,40 @@ class TestDesignCardsClaudePrefix(unittest.TestCase):
                     for command in commands:
                         self.assertIn(command, text)
                     self.assertEqual(self.BARE_KIT.findall(text), [])
+
+
+class TestCopyPairs(unittest.TestCase):
+    """Jedno wywołanie ``copy`` obsługuje wiele par SRC DEST (#852)."""
+
+    def test_main_copies_every_pair_and_rejects_odd_argument_list(self) -> None:
+        main = _load_script("command_prefix").main
+        base = ["command_prefix.py", "copy", str(KIT_ROOT / "manifest.yaml"), "claude"]
+        with tempfile.TemporaryDirectory() as tmp:
+            pairs = []
+            for name in ("a", "b"):
+                src = Path(tmp) / f"{name}.md"
+                src.write_bytes(b"@KIT_CMD_PREFIX@" + name.encode())
+                pairs += [str(src), str(Path(tmp) / "out" / f"{name}.md")]
+            self.assertEqual(main(base + pairs), 0)
+            self.assertEqual((Path(tmp) / "out" / "a.md").read_bytes(), b"/kit-ai:a")
+            self.assertEqual((Path(tmp) / "out" / "b.md").read_bytes(), b"/kit-ai:b")
+            with contextlib.redirect_stderr(io.StringIO()):
+                self.assertEqual(main(base + pairs[:3]), 1)
+
+
+class TestAgentLoops(unittest.TestCase):
+    """Pętle po agentach w bootstrapie nie płacą za start procesu ``basename`` (#852)."""
+
+    AGENT_SOURCES = ("$ALL_AGENTS", "$SHARED_AGENTS", "$dest_dir/skills")
+    LOOP = re.compile(r"^( *)for \w+ in ([^\n]*); do\n(.*?)^\1done", re.MULTILINE | re.DOTALL)
+
+    def test_loops_over_agents_do_not_spawn_basename(self) -> None:
+        script = (SCRIPTS / "bootstrap-project.sh").read_text(encoding="utf-8")
+        bodies = {
+            source: [body for _, items, body in self.LOOP.findall(script) if source in items]
+            for source in self.AGENT_SOURCES
+        }
+        for source, found in bodies.items():
+            with self.subTest(source=source):
+                self.assertTrue(found, "nie znaleziono pętli — zaktualizuj AGENT_SOURCES")
+                self.assertEqual([body for body in found if "basename" in body], [])

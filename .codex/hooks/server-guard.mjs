@@ -74,7 +74,7 @@ const EMBEDDED_DEFAULTS = [
   {"id": "pnpm-pkg", "kind": "deny", "pattern": "^\\s*pnpm\\s+(?:install|i|add|update|up|upgrade|remove|rm)(?=\\s|$)", "reason": "instalacja paczek na serwerze — tylko `pnpm install --lockfile-only --ignore-scripts`, inaczej zależności zmieniają się na PC albo w CI"},
   {"id": "pnpm-install-lock-only", "kind": "allow", "pattern": "^\\s*pnpm\\s+(?:install|i)(?=\\s|$)(?!.*[`$\\\\{])(?!.*\\s[\"']+-)(?!.*\\s-[^\\s=]*[\"'])(?!.*\"[^\"]*\\s[^\"]*\")(?!.*'[^']*\\s[^']*')(?!.*\\s--no-(?:lockfile-only|ignore-scripts)(?=[\\s=]|$))(?!.*\\s--(?:lockfile-only|ignore-scripts)=(?![\"']?true[\"']?(?=\\s|$)))(?=(?:\\s+(?!--(?:\\s|$))(?!#)\\S+)*?\\s+--lockfile-only(?=\\s|$))(?=(?:\\s+(?!--(?:\\s|$))(?!#)\\S+)*?\\s+--ignore-scripts(?:=[\"']?true[\"']?)?(?=\\s|$))", "reason": "aktualizacja tylko `pnpm-lock.yaml` — bez instalacji i bez skryptów"},
   {"id": "yarn-pkg", "kind": "deny", "pattern": "^\\s*yarn\\s+(?:global\\s+add|install|add|update|up|upgrade|remove)(?=\\s|$)", "reason": "instalacja paczek na serwerze — Yarn nie ma trybu „tylko lockfile” bez skryptów, więc zależności zmieniają się na PC albo w CI"},
-  {"id": "yarn-bare", "kind": "deny", "pattern": "^\\s*yarn(?=(?:\\s+(?:--cwd(?:=|\\s+)\\S+|-\\S+))*\\s*$)(?!.*\\s(?:-v|--version|-h|--help)(?=\\s|$))", "reason": "goły `yarn` instaluje zależności — instalacja tylko na PC albo w CI"},
+  {"id": "yarn-bare", "kind": "deny", "pattern": "^\\s*yarn(?=(?:\\s+(?:--cwd(?:=|\\s+)\\S+|-(?!-cwd(?:=|\\s+)\\S)\\S+))*\\s*$)(?!.*\\s(?:-v|--version|-h|--help)(?=\\s|$))", "reason": "goły `yarn` instaluje zależności — instalacja tylko na PC albo w CI"},
   {"id": "shadcn", "kind": "deny", "pattern": "^\\s*shadcn(?:@\\S+)?\\s+(?:init|add)(?=\\s|$)", "reason": "`shadcn init|add` instaluje paczki sam — instalacja tylko na PC albo w CI"},
   {"id": "expo-install", "kind": "deny", "pattern": "^\\s*expo(?:@\\S+)?\\s+install(?=\\s|$)", "reason": "`expo install` zmienia zależności — instalacja tylko na PC albo w CI"},
   {"id": "cargo-install", "kind": "deny", "pattern": "^\\s*cargo\\s+install(?=\\s|$)", "reason": "instalacja na serwerze — zależności zmieniają się na PC albo w CI"},
@@ -169,7 +169,7 @@ const PREFIXES = [
   [/^\s*(?:\S*\/)?sudo\b\s*(?:(?:-[ugpCDhrtU]\s+\S+|-\S+)\s+)*/, ""],
   [/^\s*(?:\S*\/)?env(?:\s+(?:-[uC]\s+\S+|-\S+))*\s+/, ""],
   [/^\s*(?:\S*\/)?(?:nice|ionice|nohup|time|command|exec|xargs|eval)\b\s*(?:-\S+(?:\s+\d+)?\s+)*/, ""],
-  [/^\s*(?:\S*\/)?timeout(?:\s+(?:-[sk]\s+\S+|-\S+))*\s+[\d.]+[smhd]?\s+/, ""],
+  [/^\s*(?:\S*\/)?timeout(?:\s+(?:-[sk]\s+\S+|-(?:[^sk\s]\S*|[sk]\S+)))*\s+[\d.]+[smhd]?\s+/, ""],
   [/^\s*["']+/, ""],
   [/^(\s*)(?:[^\s/'"]*\/)+(?=\S)/, "$1"],
 ];

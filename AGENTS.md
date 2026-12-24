@@ -33,7 +33,7 @@ Komendy kita w tym pliku i `BUGBOT.md` mają nazwy neutralne (np. `git-start`). 
 ## Klasyfikacja zadań i reguły MCP (#307, #324)
 
 - **Zadanie kodowe:** tworzenie, edycja lub debug plików projektu (kod, testy, konfiguracja); implementacja, testy, refactor, pytanie o zachowanie kodu do zmiany.
-- **Zadanie proceduralne:** każda komenda z procedury kita (`git-*`, `review-*`, `create-task`, `create-skill`, `issue-run`, `headless`, `/tdd`, `kit-project-*`) oraz każda czynność zapisu na GitHub.
+- **Zadanie proceduralne:** każda komenda z procedury kita (`git-*`, `review-*`, `create-task`, `create-skill`, `create-prompt`, `issue-run`, `headless`, `/tdd`, `kit-project-*`) oraz każda czynność zapisu na GitHub.
 - **Wymóg wywołania:** przed pierwszą edycją przy zadaniu kodowym lub proceduralnym wywołaj `get_overlay`, a `get_bundle` gdy brief wskazuje moduł. W wątpliwości wywołaj `get_overlay` (koszt mały, błędny fix bez overlay kosztuje dużo).
 - **Bez wywołań MCP:** pytania o język, bazę lub Tiery (są w briefie), rozmowa, wyjaśnienie, odpowiedź tekstowa bez zmiany plików.
 - **Docstringi:** format repo (Args/Returns, po polsku).
@@ -161,10 +161,12 @@ Bootstrap: `scripts/bootstrap-project.sh`.
 <!-- project:agents -->
 [create-task | create-skill gdy nie ma issue] → [/grill-me gdy scope niejasny] → git-start → [worktree?] → kod [+/tdd]
 - **`create-task`** — pomysł → ocena na tle repo → karta issue → issue po akceptacji. Przed `git-start`; nie zakłada brancha.  
+- **`create-prompt`** — duży pomysł → grillowanie → karta → dokumenty PR-em do bazy, issue na kamienie milowe i start `issue-run`. Mała zmiana to `create-task`.  
 - **`create-skill`** — to samo dla skilli: najpierw rozstrzyga, czy pomysł to skill czy agent (wtedy odsyła do `create-task`), potem karta i issue. Nie pisze `SKILL.md`.  
 - **`teacher-agent`** — nauka o samym narzędziu: skille, worktree, delegacja, autonomia (`/goal` vs `/loop`), prompty. Meta, nie stack — pytania o Django/React odsyła do pozostałych `teacher-*`.  
 Bez pary backend + klient (web/mobile) efektywny codegen to zawsze `none`. Review FE/BE honorują tę wartość.
 | `create-task` | `create-task "…"`; flagi: `create-task --help` | kit |
+| `create-prompt` | `create-prompt "…"`; flagi: `--dry-run`, `--help` | kit |
 | `create-skill` | `create-skill "…"`; flagi: `create-skill --help` | kit |
 | `teacher-*` | `teacher-backend`, `teacher-frontend`, `teacher-architecture`, `teacher-agent` | kit |
 

@@ -47,6 +47,7 @@ Szczegóły: [Review](review.md).
 |---|---|
 | `create-task` | ocena pomysłu i karta issue, bez brancha |
 | `create-skill` | rozstrzyga skill czy agent, potem karta issue |
+| `create-prompt` | duży pomysł: grillowanie, dokumenty w repo, kamienie milowe i start `issue-run` |
 | `kit-project-begin` | pierwsza konfiguracja projektu |
 | `kit-project-edit` | jedna zmiana konfiguracji albo naprawa zgłoszeń doctora |
 

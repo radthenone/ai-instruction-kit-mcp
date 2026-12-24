@@ -67,7 +67,7 @@ skills-lock.json
 !.codex/hooks.json
 
 # --- Per maszyna: konfigi MCP i stamp ----------------------------------------
-# Bootstrap renderuje w nich ścieżkę lokalnego klona kita (`uv run --project`,
+# Bootstrap renderuje w nich ścieżkę lokalnego klona kita (`uv run --no-sync --project`,
 # `--kit-root`) i absolutny `--workspace`. Zacommitowane z jednej maszyny psują serwer
 # MCP na każdej innej (Windows `M:/…` na Linuksie → CONNECTION_CLOSED). Odtwarza je
 # `bootstrap-project.sh` na danej maszynie — nie kopiuj ich z repo.
@@ -102,6 +102,8 @@ skills-lock.json
 .agents/skills/*
 !.agents/skills/cleanup/
 !.agents/skills/cleanup/**
+!.agents/skills/create-prompt/
+!.agents/skills/create-prompt/**
 !.agents/skills/create-skill/
 !.agents/skills/create-skill/**
 !.agents/skills/create-task/

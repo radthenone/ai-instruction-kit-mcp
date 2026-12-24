@@ -279,7 +279,7 @@ client_present() {
 prune_legacy_claude_commands() {
   local name
   for name in "$ALL_AGENTS"/*.md; do
-    kit_rm ".claude/commands/$(basename "$name")"
+    kit_rm ".claude/commands/${name##*/}"
   done
   for name in "${LEGACY_COMMAND_NAMES[@]}"; do
     kit_rm ".claude/commands/${name}.md"
@@ -297,7 +297,7 @@ prune_legacy_opencode_commands() {
     kit_rm ".opencode/command/${name}.md"
   done
   for name in "$ALL_AGENTS"/*.md; do
-    kit_rm ".opencode/command/$(basename "$name")"
+    kit_rm ".opencode/command/${name##*/}"
   done
   for name in "${LEGACY_COMMAND_NAMES[@]}"; do
     kit_rm ".opencode/command/${name}.md"
@@ -343,14 +343,15 @@ prune_client() {
       ;;
     codex)
       for name in "$ALL_AGENTS"/*.md backend-reviewer frontend-reviewer; do
-        kit_rm ".codex/agents/$(basename "$name" .md).toml"
+        name="${name##*/}"
+        kit_rm ".codex/agents/${name%.md}.toml"
       done
       prune_shared_skills "$TARGET/.codex/agents"
       rmdir "$TARGET/.codex" 2>/dev/null || true
       ;;
     antigravity)
       for name in "$ALL_AGENTS"/*.md; do
-        kit_rm ".agents/workflows/$(basename "$name")"
+        kit_rm ".agents/workflows/${name##*/}"
       done
       # `.agents/hooks.json` należy do użytkownika — zdejmujemy tylko klucz kita
       # (`kit-guards`); plik z cudzymi hookami zostaje, pusty znika.
@@ -441,7 +442,7 @@ GITIGNORE_BEGIN="# >>> instruction-kit >>>"
 GITIGNORE_END="# <<< instruction-kit <<<"
 
 # Pliki, które bootstrap renderuje ze ścieżką TEJ maszyny: `fill_mcp` wstawia do konfigów
-# MCP lokalny klon kita (`uv run --project`, `--kit-root`) i absolutny `--workspace`,
+# MCP lokalny klon kita (`uv run --no-sync --project`, `--kit-root`) i absolutny `--workspace`,
 # stamp zapisuje `kit_from`. Zacommitowane z jednej maszyny psują serwer MCP na każdej
 # innej, więc idą do .gitignore (sekcja kita) i są sprawdzane w indeksie po instalacji.
 # Ścieżki względem $TARGET, w składni .gitignore (wiodący `/` = tylko root repo).
@@ -796,17 +797,22 @@ copy_shared_agents() {
     exit 1
   fi
   mkdir -p "$dest_dir"
-  local src dest
+  local src
+  local pairs=() dests=()
   # Agenty tylko dla tego klienta (`clients:` we frontmatter) leżą w `<klient>/` (#659).
   for src in "$SHARED_AGENTS/"*.md "$SHARED_AGENTS/$target/"*.md; do
     [[ -f "$src" ]] || continue
-    dest="$dest_dir/$(basename "$src")"
-    copy_prefixed "$target" "$src" "$dest"
+    dests+=("$dest_dir/${src##*/}")
+    pairs+=("$src" "$dest_dir/${src##*/}")
+  done
+  # Jedno wywołanie na klienta: start procesu w Git Bash jest drogi (#852).
+  if [[ ${#dests[@]} -gt 0 ]]; then
+    copy_prefixed "$target" "${pairs[@]}"
     # Kopie Claude: opis cytowany, bo " #" i ": " w nim ucinają albo psują YAML (#547).
     if [[ "$target" == claude ]]; then
-      "$PYTHON_BIN" "$KIT_ROOT/scripts/quote_agent_description.py" "$dest"
+      "$PYTHON_BIN" "$KIT_ROOT/scripts/quote_agent_description.py" "${dests[@]}"
     fi
-  done
+  fi
   echo "  + $dest_dir (shared agents)"
 }
 
@@ -1033,7 +1039,7 @@ render_agent_commands() {
     local orphan_dir orphan_name
     for orphan_dir in "$dest_dir/skills"/*; do
       [[ -d "$orphan_dir" ]] || continue
-      orphan_name="$(basename "$orphan_dir")"
+      orphan_name="${orphan_dir##*/}"
       if [[ ! -f "$ALL_AGENTS/$orphan_name.md" ]]; then
         prune_kit_skill_dir "$orphan_dir"
       fi
@@ -1064,7 +1070,7 @@ install_antigravity() {
     echo "  + .agents/skills/ (agenty jako skille Antigravity)"
     # Workflow ze starszych wersji kita — po nazwie, cudze zostają.
     for name in "$ALL_AGENTS"/*.md; do
-      kit_rm ".agents/workflows/$(basename "$name")"
+      kit_rm ".agents/workflows/${name##*/}"
     done
   fi
   copy_shared_skills antigravity "$TARGET/.agents/skills"
