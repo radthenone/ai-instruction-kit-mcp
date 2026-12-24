@@ -879,6 +879,64 @@ def remember_limit(key: str, until: datetime, reason: str, now: datetime) -> Non
         os.replace(tmp, path)
 
 
+USAGE_TIMEOUT = 20  # sekundy; `t3 usage limits` czyta tylko pamięć podręczną T3
+
+
+def _t3_usage_accounts() -> list[Any]:
+    """Konta z ``t3 usage limits``; brak CLI, stara wersja, timeout albo nieznane wyjście → pusta lista."""
+    cli = os.environ.get("T3CODE_CLI_PATH") or shutil.which("t3")
+    if not cli:
+        return []
+    try:
+        # Plik zamiast potoku: po timeoucie wnuk (launcher `.cmd` → Electron) trzymałby potok otwarty.
+        with tempfile.TemporaryFile() as out:
+            subprocess.run(
+                [cli, "usage", "limits"],
+                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, timeout=USAGE_TIMEOUT, check=True,
+            )
+            out.seek(0)
+            accounts = json.loads(out.read())["accounts"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, RecursionError):
+        return []
+    return accounts if isinstance(accounts, list) else []
+
+
+def _antigravity_reset(account: dict[str, Any], model: str, now: datetime) -> datetime | None:
+    """Koniec limitu konta dla modelu; ``None`` = konto wolne albo okna nie da się odczytać.
+
+    Antigravity liczy osobno modele Gemini (okna ``gemini-*``) i pozostałe (``3p-*``).
+    """
+    family = "gemini-" if model.startswith("gemini") else "3p-"
+    resets = []
+    try:
+        for window in account["limits"]["windows"]:
+            if window["id"].startswith(family) and window["usedPercent"] >= 100:
+                resets.append(_parse_reset(window["resetsAt"], now))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    until = max(resets, default=now)
+    return until if until > now else None
+
+
+def check_antigravity_limit(targets: Sequence[dict[str, Any]], now: datetime) -> None:
+    """Zapisuje wyczerpany limit Antigravity w pamięci limitów, zanim ruszy pierwszy ticket (#840).
+
+    Raport T3 nie podaje ``providerInstanceId``, więc przy kilku kontach limit obowiązuje dopiero,
+    gdy wyczerpane są wszystkie, i trwa do najwcześniejszego resetu.
+
+    Args:
+        targets: Targety ticketów, które wybrała flaga ``--agy``.
+        now: Bieżący czas.
+    """
+    accounts = [a for a in _t3_usage_accounts() if isinstance(a, dict) and a.get("driver") == "antigravity"]
+    for target in targets:
+        resets = [_antigravity_reset(account, str(target.get("model") or ""), now) for account in accounts]
+        known = [reset for reset in resets if reset]
+        if known and len(known) == len(resets):
+            with contextlib.suppress(OSError):
+                remember_limit(_limit_key(target), min(known), "t3 usage limits", now)
+
+
 # --- chudy zestaw MCP nocy w T3 (#783) ------------------------------------------------
 
 LEAN_SETTINGS = Path(".claude") / "issue-run-settings.json"
@@ -1084,6 +1142,10 @@ def start_night(
     if wanted and in_t3:
         plan_kwargs["parallel"] = True
     plan = plan_fn(workspace, numbers, busy=busy, **plan_kwargs)
+    implements = [ticket["implement"] for ticket in plan["tickets"]]
+    agy_targets = [item["target"] for item in implements if item.get("source") == "--agy" and item.get("target")]
+    if in_t3 and agy_targets:
+        check_antigravity_limit(agy_targets, now)
     # Katalog dopiero po planie: błąd startu nie zostawia pustej nocy.
     ctx.mkdir(parents=True, exist_ok=True)
     tickets = {

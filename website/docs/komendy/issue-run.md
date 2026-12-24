@@ -111,6 +111,8 @@ Limit dotyczy konta, nie sesji. `--reason limit` zapisuje go w `~/.cache/kit-ai/
 - łańcuch z samych wpisów jednego konta (np. Opus, potem Haiku na `claudeAgent`) od razu przechodzi w pauzę, bo drugi model ma ten sam limit;
 - w opencode limit dotyczy dostawcy modelu (`opencode/nvidia`), bo jedna instancja obsługuje wielu dostawców.
 
+Przy starcie nowej nocy w T3 Code z `--agy` kit raz czyta `t3 usage limits` (pamięć podręczna T3, bez uruchamiania modelu). Wyczerpany limit Antigravity trafia do tego samego pliku, więc już pierwszy ticket rusza na następnym wpisie łańcucha. Liczą się tylko okna rodziny modelu z Profilu (Gemini osobno, pozostałe modele osobno), a przy kilku kontach Antigravity wszystkie muszą być wyczerpane. Gdy T3 nie ma tej komendy, nie odpowie w 20 s albo zwróci nieznany format, start idzie dalej bez komunikatu, a limit wykryje pierwsza sesja.
+
 Po godzinie końca provider wraca sam. Ticket, który przejął Claude, zostaje u Claude; wraca do wcześniejszego wpisu tylko wtedy, gdy Claude też trafi na limit, a tamten limit już minął. Reset dalszy niż 31 dni jest odrzucany jako błąd odczytu. Inne powody (`provider`, `no-handback`, `stuck`, `unavailable`) niczego w tym pliku nie zapisują, a brak pliku albo uszkodzony plik oznacza brak limitów.
 
 Raport pokazuje liczbę pauz nocy w nagłówku, a w kolumnie Uwagi pauzy ticketu i łańcuch przejść (`przejścia: opencode/a → nvidia/b (limit); …`).

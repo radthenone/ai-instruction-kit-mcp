@@ -15,6 +15,9 @@ Wersja w tagu `vX.Y.Z` musi zgadzać się z polem `version` w `pyproject.toml`
   `urls`, `classifiers`) — zbudowane koło ma pole `License` w `METADATA`.
 - Workflow `release.yml`: tag `v*` buduje koło i tworzy GitHub Release
   (bez publikacji na PyPI; instalacja: `uv tool install git+…@vX.Y.Z`).
+- `kit-ai run start --agy` w T3 Code raz czyta `t3 usage limits`: wyczerpany
+  limit Antigravity trafia do pamięci limitów, więc już pierwszy ticket rusza
+  na zapasie (#840).
 
 ### Naprawione
 
