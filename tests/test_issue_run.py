@@ -1373,6 +1373,16 @@ AGY_PROFILE = (
       options: [{ id: thought_level, value: high }]
 """
 )
+# S na modelu Gemini, M na modelu spoza Gemini: Antigravity liczy ich limity osobno.
+AGY_TWO_FAMILIES = (
+    AGY_PROFILE
+    + """    heavy:
+      providerInstanceId: antigravity
+      model: claude-neon
+sizes:
+  M: { implement: heavy }
+"""
+)
 # Prawdziwe komunikaty Antigravity z T3 (#840).
 AGY_LIMIT: dict[str, Any] = {
     "class": "usage_limit",
@@ -1445,12 +1455,12 @@ class AgyTest(NightTestCase):
         verdict = night.limit(ctx, 1, reset=AGY_LIMIT["resetAt"], clock=lambda: AGY_START)
         self.assertEqual((verdict["verdict"], verdict["target"]["providerInstanceId"]), ("fallback", "claudeAgent"))
         saved = json.loads(night.limits_path().read_text(encoding="utf-8"))
-        self.assertEqual(saved["antigravity"]["until"], "2026-12-16T19:33:28Z")
+        self.assertEqual(saved["antigravity/gemini"]["until"], "2026-12-16T19:33:28Z")
         # Ticket 2 startuje od Claude bez próby, jako zwykła pierwsza sesja.
         out = self.brief(ctx, 2)
         self.assertEqual((out["target"]["providerInstanceId"], out["isolation"]), ("claudeAgent", "worktree"))
         report = night.render_report(ctx, projects_root=self.root / "none")
-        self.assertEqual(report.count("antigravity pominięty: limit do 19:33Z"), 1)
+        self.assertEqual(report.count("antigravity/gemini pominięty: limit do 19:33Z"), 1)
         self.assertIn("--agy", report)
         night.set_fields(ctx, None, ["finished=now"])
         # Następna noc przed resetem omija Antigravity, po resecie wraca do niego sama.
@@ -1470,7 +1480,7 @@ class AgyTest(NightTestCase):
     def test_limit_without_reset_lasts_thirty_minutes(self) -> None:
         ctx = self.agy_night()
         night.limit(ctx, 1, clock=lambda: AGY_START)
-        self.assertEqual(night.active_limits(AGY_START), {"antigravity": AGY_START + timedelta(minutes=30)})
+        self.assertEqual(night.active_limits(AGY_START), {"antigravity/gemini": AGY_START + timedelta(minutes=30)})
         self.assertEqual(night.active_limits(AGY_START + timedelta(minutes=30)), {})
 
     def test_whole_chain_on_limit_pauses_until_earliest_reset(self) -> None:
@@ -1523,7 +1533,7 @@ class AgyTest(NightTestCase):
 
     def test_brief_pauses_ticket_that_has_no_free_provider(self) -> None:
         ctx = self.agy_night()
-        for key, hours in (("antigravity", 3), ("claudeAgent", 2)):
+        for key, hours in (("antigravity/gemini", 3), ("claudeAgent", 2)):
             night.remember_limit(key, AGY_START + timedelta(hours=hours), "test", AGY_START)
         night.set_fields(ctx, 1, ["status=working"])
         self.assertEqual(self.brief(ctx, 1)["verdict"], "paused")
@@ -1551,6 +1561,20 @@ class AgyTest(NightTestCase):
         self.assertEqual(
             night._limit_key({"providerInstanceId": "claudeAgent", "model": "claude-opus-5-6"}), "claudeAgent"
         )
+
+    def test_antigravity_model_families_have_separate_limits(self) -> None:
+        self.profile(AGY_TWO_FAMILIES)
+        for number, model, other, key in (
+            (1, "gemini-helium", "claude-neon", "antigravity/gemini"),
+            (2, "claude-neon", "gemini-helium", "antigravity/3p"),
+        ):
+            with self.subTest(key=key):
+                os.environ["XDG_CACHE_HOME"] = str(self.root / f"xdg-family-{number}")
+                ctx = self.agy_night(root=self.root / f"family-{number}")
+                self.assertEqual(self.brief(ctx, number)["target"]["model"], model)
+                night.limit(ctx, number, reset="1h", clock=lambda: AGY_START)
+                self.assertEqual(list(night.active_limits(AGY_START)), [key])
+                self.assertEqual(self.brief(ctx, 3 - number)["target"]["model"], other)
 
     def test_broken_or_missing_memory_means_no_limits(self) -> None:
         self.assertEqual(night.active_limits(AGY_START), {})
@@ -1667,7 +1691,7 @@ class AgyStartCheckTest(NightTestCase):
 
     def test_exhausted_limit_sends_first_ticket_to_claude(self) -> None:
         self.fake_t3(_t3_usage({"gemini-5h": (100, self.RESET), "gemini-weekly": (57, self.LATER)}))
-        self.assertEqual(self.begin(), {"antigravity": datetime(2026, 12, 16, 19, 33, 28, tzinfo=UTC)})
+        self.assertEqual(self.begin(), {"antigravity/gemini": datetime(2026, 12, 16, 19, 33, 28, tzinfo=UTC)})
         self.assertEqual(self.calls(), ["usage limits"])
         out = night.brief(self.ctx, 1, "implement", workspace=self.ws, clock=lambda: AGY_START)
         self.assertEqual(out["target"]["providerInstanceId"], "claudeAgent")
@@ -1682,17 +1706,30 @@ class AgyStartCheckTest(NightTestCase):
         cases: dict[str, tuple[str, dict[str, datetime]]] = {
             "almost": (_t3_usage({"gemini-5h": (99.7, self.RESET)}), {}),
             "other-family": (_t3_usage({"3p-5h": (100, self.RESET), "gemini-5h": (0, None)}), {}),
-            "both-windows": (_t3_usage({**full, "gemini-weekly": (100, self.LATER)}), {"antigravity": late}),
+            "both-windows": (_t3_usage({**full, "gemini-weekly": (100, self.LATER)}), {"antigravity/gemini": late}),
             "already-reset": (_t3_usage({"gemini-5h": (100, "2026-12-16T15:00:00.000Z")}), {}),
             "no-reset": (_t3_usage({"gemini-5h": (100, None)}), {}),
             "one-of-two-accounts": (_t3_usage(full, half), {}),
-            "two-accounts": (_t3_usage({"gemini-5h": (100, self.LATER)}, full), {"antigravity": early}),
+            "two-accounts": (_t3_usage({"gemini-5h": (100, self.LATER)}, full), {"antigravity/gemini": early}),
             "other-provider": (_t3_usage(full, driver="codex"), {}),
         }
         for name, (output, expected) in cases.items():
             with self.subTest(name):
                 self.fake_t3(output)
                 self.assertEqual(self.begin(name), expected)
+
+    def test_exhausted_family_does_not_block_ticket_on_other_family(self) -> None:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(AGY_TWO_FAMILIES, encoding="utf-8")
+        early = datetime(2026, 12, 16, 19, 33, 28, tzinfo=UTC)
+        for prefix, key, models in (
+            ("gemini", "antigravity/gemini", ["claude-haiku-5-5", "claude-neon"]),
+            ("3p", "antigravity/3p", ["gemini-helium", "claude-opus-5-5"]),
+        ):
+            with self.subTest(prefix):
+                self.fake_t3(_t3_usage({f"{prefix}-5h": (100, self.RESET)}))
+                self.assertEqual(self.begin(prefix), {key: early})
+                briefs = [night.brief(self.ctx, n, "implement", workspace=self.ws, clock=lambda: AGY_START) for n in (1, 2)]
+                self.assertEqual([out["target"]["model"] for out in briefs], models)
 
     def test_runs_only_in_t3_with_agy(self) -> None:
         self.fake_t3(_t3_usage({"gemini-5h": (100, self.RESET)}))

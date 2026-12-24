@@ -105,11 +105,12 @@ Wynik mówi, co dalej:
 
 ### Pamięć limitów
 
-Limit dotyczy konta, nie sesji. `--reason limit` zapisuje go w `~/.cache/kit-ai/provider-limits.json` (`providerInstanceId`, godzina końca, powód), wspólnym dla wszystkich nocy na tym komputerze. Dopóki limit trwa:
+Limit dotyczy konta, nie sesji. `--reason limit` zapisuje go w `~/.cache/kit-ai/provider-limits.json` (klucz `providerInstanceId`, godzina końca, powód), wspólnym dla wszystkich nocy na tym komputerze. Dopóki limit trwa:
 
-- wpisy tego konta są pomijane bez próby, w tej nocy i w następnych, a raport ma jedną linię, np. `antigravity pominięty: limit do 19:33Z`;
+- wpisy tego konta są pomijane bez próby, w tej nocy i w następnych, a raport ma jedną linię, np. `antigravity/gemini pominięty: limit do 19:33Z`;
 - łańcuch z samych wpisów jednego konta (np. Opus, potem Haiku na `claudeAgent`) od razu przechodzi w pauzę, bo drugi model ma ten sam limit;
-- w opencode limit dotyczy dostawcy modelu (`opencode/nvidia`), bo jedna instancja obsługuje wielu dostawców.
+- w opencode limit dotyczy dostawcy modelu (`opencode/nvidia`), bo jedna instancja obsługuje wielu dostawców;
+- w Antigravity limit dotyczy rodziny modelu: `antigravity/gemini` albo `antigravity/3p` (pozostałe modele). Wyczerpany Gemini nie blokuje ticketu na modelu spoza Gemini i odwrotnie.
 
 Przy starcie nowej nocy w T3 Code z `--agy` kit raz czyta `t3 usage limits` (pamięć podręczna T3, bez uruchamiania modelu). Wyczerpany limit Antigravity trafia do tego samego pliku, więc już pierwszy ticket rusza na następnym wpisie łańcucha. Liczą się tylko okna rodziny modelu z Profilu (Gemini osobno, pozostałe modele osobno), a przy kilku kontach Antigravity wszystkie muszą być wyczerpane. Gdy T3 nie ma tej komendy, nie odpowie w 20 s albo zwróci nieznany format, start idzie dalej bez komunikatu, a limit wykryje pierwsza sesja.
 

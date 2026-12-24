@@ -797,13 +797,22 @@ def limits_path() -> Path:
     return cache_root() / "kit-ai" / "provider-limits.json"
 
 
-def _limit_key(target: dict[str, Any]) -> str:
-    """Konto, którego dotyczy limit: ``providerInstanceId``, a w opencode także dostawca modelu.
+def _antigravity_family(model: str) -> str:
+    """Rodzina modelu z osobnym limitem w Antigravity: ``gemini`` albo ``3p`` (prefiksy okien w T3)."""
+    return "gemini" if model.startswith("gemini") else "3p"
 
-    Jedna instancja opencode obsługuje wielu dostawców (``opencode/a``, ``nvidia/b``) z osobnymi limitami.
+
+def _limit_key(target: dict[str, Any]) -> str:
+    """Zakres limitu: ``providerInstanceId``, w opencode z dostawcą modelu, w Antigravity z rodziną modelu.
+
+    Jedna instancja opencode obsługuje wielu dostawców (``opencode/a``, ``nvidia/b``) z osobnymi limitami,
+    a konto Antigravity ma osobne limity modeli Gemini i pozostałych.
     """
     instance = str(target.get("providerInstanceId") or "")
-    vendor, slash, _ = str(target.get("model") or "").partition("/")
+    model = str(target.get("model") or "")
+    if instance.startswith("antigravity"):
+        return f"{instance}/{_antigravity_family(model)}"
+    vendor, slash, _ = model.partition("/")
     return f"{instance}/{vendor}" if slash and instance.startswith("opencode") else instance
 
 
@@ -902,15 +911,12 @@ def _t3_usage_accounts() -> list[Any]:
 
 
 def _antigravity_reset(account: dict[str, Any], model: str, now: datetime) -> datetime | None:
-    """Koniec limitu konta dla modelu; ``None`` = konto wolne albo okna nie da się odczytać.
-
-    Antigravity liczy osobno modele Gemini (okna ``gemini-*``) i pozostałe (``3p-*``).
-    """
-    family = "gemini-" if model.startswith("gemini") else "3p-"
+    """Koniec limitu konta dla rodziny modelu; ``None`` = konto wolne albo okna nie da się odczytać."""
+    prefix = f"{_antigravity_family(model)}-"
     resets = []
     try:
         for window in account["limits"]["windows"]:
-            if window["id"].startswith(family) and window["usedPercent"] >= 100:
+            if window["id"].startswith(prefix) and window["usedPercent"] >= 100:
                 resets.append(_parse_reset(window["resetsAt"], now))
     except (AttributeError, KeyError, TypeError, ValueError):
         return None
