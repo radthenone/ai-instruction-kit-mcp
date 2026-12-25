@@ -78,6 +78,31 @@ Nie wpisuj tego do repo. Profil w repo jest wspólny dla wszystkich maszyn.
 
 Pełna weryfikacja (kontenery, migracje, integracje, e2e, build) należy do CI. Na VPS przechodzą szybkie bramki: lint, typecheck i testy jednostkowe.
 
+## Sprawdzenie w chmurze: `kit-ai cloud run`
+
+Czego VPS nie uruchomi (kontenery, buildy, testy wymagające instalacji), sprawdzisz w sesji chmury Claude. Komenda czeka na wynik, wypisuje go i kończy się kodem wyjścia:
+
+```bash title="bash (VPS)"
+git push
+kit-ai cloud run -- "uv run python -m unittest tests.test_api" "docker run --rm hello-world"
+kit-ai cloud run --ref <commit> --timeout 45 -- "npm ci && npm run build"
+```
+
+Każde polecenie podaj w osobnym cudzysłowie. Startują po kolei, także po nieudanym poprzednim.
+
+| Kod | Znaczenie |
+|---|---|
+| 0 | wszystkie polecenia przeszły |
+| 1 | któreś nie przeszło albo wynik jest niewiarygodny (np. inny commit) |
+| 2 | przekroczony czas (`--timeout` w minutach, domyślnie 30); komenda podaje adres sesji |
+| 3 | nie dało się wystartować, np. commita nie ma na `origin` albo polecenie jest puste |
+| 130 | przerwane przez Ctrl+C; sesja w chmurze działa dalej, komenda podaje jej adres |
+
+- **Wymagania:** `claude` zalogowany na konto claude.ai z dostępem do sesji w chmurze, GitHub podłączony do repo z prawem push, system z pseudoterminalem (Linux, macOS, WSL).
+- **Commit:** sprawdzany jest commit z `origin` (domyślnie `HEAD`). Niezacommitowane zmiany nie trafiają do chmury.
+- **Koszt:** sesja zużywa limit planu użytkownika. Samo czekanie nie zużywa tokenów.
+- **Widoczność:** wynik (treść poleceń i ostatnie 100 linii każdego z nich) leży na gałęzi `claude/kit-cloud/<id>` do czasu odczytu, potem komenda ją usuwa. W publicznym repo każdy może go w tym czasie przeczytać, więc nie wpisuj sekretów w polecenia i ich nie wypisuj. Po przekroczonym czasie gałąź może pojawić się później; komenda podaje polecenie, którym ją usuniesz.
+
 ## Worktree na VPS
 
 Worktree tworzysz tak samo: `node .ai/worktree.mjs add …`. Pole `setup:` przechodzi przez server guard, więc niebezpieczne komendy są pomijane. Zob. [Managed Worktree](../koncepcja/managed-worktree.md).
