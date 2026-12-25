@@ -49,6 +49,7 @@ integrations:
 | `targets`, `agents` | bloki | modele agentów. Zob. [Modele agentów](modele-agentow.md) |
 | `worktree` | blok | synchronizacja worktree. Zob. [Managed Worktree](../koncepcja/managed-worktree.md) |
 | `server` | blok | konfiguracja server guarda. Zob. [Server guard](../hosty/server-guard.md) |
+| `cloud_check` | `true` \| `false` (domyślnie) | odmowa server guarda podaje, jak uruchomić to samo w chmurze. Zob. [Podpowiedź `cloud_check`](../hosty/server-guard.md#podpowiedz-cloud_check) |
 | `merge` | blok | ścieżki chronione (`protected`, lista globów) i tryb (`protected_mode`: `review` \| `human`) dla `kit-ai gates` i `issue-run`, zob. niżej |
 | `parallel` | liczba ≥ 1 | włącza fale równoległe w `issue-run` i ogranicza liczbę sesji naraz; brak = tickety po kolei. Zob. [`issue-run`](../komendy/issue-run.md#fale-rownolegle) |
 | `gates` | lista `{paths, run, host?}` | bramki po ścieżkach przed pushem (`kit-ai gates --run`), zob. niżej |

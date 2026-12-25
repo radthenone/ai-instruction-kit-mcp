@@ -573,6 +573,9 @@ class ResolvedProfile:
     integrations: tuple[str, ...] = ()
     integration_warnings: tuple[str, ...] = ()
     paths_line: str = ""
+    # Podpowiedź `kit-ai cloud run` w odmowach server guarda (#872). Błędny typ zatrzymuje
+    # reload (`guides.server_guard.parse_cloud_check`), a serwer MCP działa dalej z `False`.
+    cloud_check: bool = False
 
 
 def _project_paths_line(raw: object, overlay_content: str) -> str:
@@ -1355,4 +1358,5 @@ def resolve_profile(
         integrations=tuple(parsed_integrations.integrations),
         integration_warnings=tuple(parsed_integrations.warnings),
         paths_line=paths_line,
+        cloud_check=raw_profile.get("cloud_check") is True,
     )

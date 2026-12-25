@@ -71,6 +71,25 @@ server:
 
 Nie wyłączaj guarda przez `server.guard: off` w Profilu, jeśli repo trafia na VPS. Profil jest commitowany, więc wyłączyłbyś guard także na serwerze.
 
+## Podpowiedź `cloud_check`
+
+```yaml title=".ai/project.profile.yaml"
+cloud_check: true    # domyślnie false
+```
+
+Z tym kluczem odmowa uruchomienia lub budowania kontenera (`run`, `build`, compose `up`, `run`, `build`, `config`), buildu, e2e i `pytest -n` podaje też, jak uruchomić to samo przez [`kit-ai cloud run`](linux-vps.md#sprawdzenie-w-chmurze-kit-ai-cloud-run): najpierw commit i push, potem polecenie. Wynik to tylko sprawdzenie, pliki z chmury nie wracają do repo. Nie wpisuj w poleceniu sekretów.
+
+- **Decyzje się nie zmieniają.** Klucz dopisuje tekst do powodu, nie zmienia allow ani deny.
+- **Bez podpowiedzi** zostają:
+    - instalacja i zmiana zależności, także przeglądarek (`playwright install`, `cypress install`);
+    - komendy na stanie hosta, np. `docker exec`, `docker stop`, `docker compose down`, bo chmura nie widzi jego kontenerów;
+    - buildy i e2e przez launcher, np. `npx next build`, `npx -y playwright test`, `npm exec playwright test`: odmowa mówi wtedy o pobieraniu paczki. Wyjątek to `npx` i `bunx` tuż przed `playwright test` albo `cypress run`;
+    - narzędzia Playwright MCP i `server.deny` projektu.
+- **Wrappery** (`task`, skrypty `package.json`) dostają podpowiedź, gdy odmowa pochodzi z takiej komendy w środku.
+- Klucz stoi na najwyższym poziomie Profilu, nie w `server:`. Po zmianie uruchom `kit-ai reload`. Wartość inna niż `true` albo `false` zatrzymuje reload z błędem.
+
+Włącz go, gdy na hoście działa `kit-ai cloud run`; wymagania są w opisie komendy.
+
 ## Ręczne sprawdzenie
 
 ```bash title="bash"

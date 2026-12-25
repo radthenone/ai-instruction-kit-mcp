@@ -1253,6 +1253,10 @@ if [[ ! -f "$TARGET/.ai/project.profile.yaml" ]]; then
   echo "  + .ai/project.profile.yaml (Tiery: backend/web/mobile = none — wybierz Stacki)"
 fi
 
+# `cloud_check` inny niż bool zatrzymuje reload, zanim cokolwiek zapisze (#872).
+PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_server_guard.py" \
+  --check "$TARGET/.ai/project.profile.yaml"
+
 # Ścieżki projektu żyją w `paths:` Profilu (#777): stara sekcja `## Ścieżki` overlayu
 # przechodzi tam raz, przed renderem `BUGBOT.md`. Niepoprawne `paths:` zatrzymuje reload.
 PROFILE="$TARGET/.ai/project.profile.yaml" OVERLAY="$TARGET/.ai/project.md" \

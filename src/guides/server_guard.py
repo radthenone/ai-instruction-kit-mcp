@@ -183,6 +183,33 @@ DEFAULTS: tuple[dict[str, str], ...] = (
      "reason": "xdist mnoży procesy na słabym CPU — użyj `pytest` bez `-n`"},
 )
 
+# `cloud_check: true` w Profilu (#872): węższe wzorce komend, które da się sprawdzić w chmurze.
+# Każdy jest podzbiorem reguły o tym samym id, więc zmienia powód odmowy, nigdy decyzję.
+# Bez podpowiedzi zostają: instalacja (także przeglądarek) i komendy na stanie hosta
+# (`docker exec`, `stop`, `logs`, …), bo chmura nie widzi jego kontenerów.
+_OPTS = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"  # flagi globalne, także z osobną wartością (`-f a.yml`)
+_COMPOSE = _OPTS + r"\s+(?:up|run|build|config)(?=\s|$)"
+_CONTAINER = (
+    _OPTS + r"\s+(?:(?:container\s+)?run|(?:(?:image|builder|buildx)\s+)?build)(?=\s|$)"
+)
+_CLOUD_PATTERNS = {
+    "docker": r"^\s*docker" + _CONTAINER,
+    "docker-compose": r"^\s*docker" + _OPTS + r"\s+compose" + _COMPOSE,
+    "docker-compose-bin": r"^\s*docker-compose" + _COMPOSE,
+    "podman": r"^\s*podman(?:" + _CONTAINER + "|" + _OPTS + r"\s+compose" + _COMPOSE + ")",
+    "playwright": r"^\s*(?:(?:npx|bunx|yarn\s+dlx|pnpm\s+dlx)\s+)?playwright\s+test(?=\s|$)",
+    "cypress": r"^\s*(?:(?:npx|bunx)\s+)?cypress\s+run(?=\s|$)",
+}
+# Reguły, których każda komenda nadaje się do chmury: buildy, testy mobilne, `pytest -n`.
+_CLOUD_WHOLE = frozenset((
+    "next-build", "expo-build", "eas-build", "vite-build", "nuxt-build", "astro-build",
+    "tsup", "webpack", "cargo-build", "turbo-build", "maestro", "pytest-xdist",
+))
+CLOUD_HINT = (
+    "; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"`"
+    " (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+)
+
 _HEREDOC = re.compile(r"<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
 _SHELL_C = re.compile(
     r"(?:^|\s)(?:\S*/)?(?:bash|sh|zsh|dash)\s+(?:-[a-zA-Z]+\s+)*-[a-zA-Z]*c[a-zA-Z]*\s+"
@@ -730,6 +757,34 @@ def parse_server_section(text: str) -> dict:
     return result
 
 
+_CLOUD_KEY = re.compile(r"""^(?:cloud_check|"cloud_check"|'cloud_check')[ \t]*:(?=\s|$)(.*)$""", re.MULTILINE)
+_YAML_TRUE = frozenset(form for word in ("true", "yes", "on") for form in (word, word.title(), word.upper()))
+_YAML_FALSE = frozenset(form for word in ("false", "no", "off") for form in (word, word.title(), word.upper()))
+
+
+def parse_cloud_check(text: str) -> bool:
+    """Wartość klucza `cloud_check` z treści Profilu (bez PyYAML, te same zapisy bool co YAML 1.1).
+
+    Args:
+        text: Treść `.ai/project.profile.yaml`.
+
+    Returns:
+        bool: `False` także bez klucza.
+
+    Raises:
+        ValueError: Wartość inna niż bool (też pusta i w cudzysłowie).
+    """
+    found = _CLOUD_KEY.findall(text.lstrip("\ufeff").replace("\r\n", "\n"))
+    if not found:
+        return False
+    value = re.sub(r"(^|\s)#.*", "", found[-1]).strip()
+    if value in _YAML_TRUE:
+        return True
+    if value in _YAML_FALSE:
+        return False
+    raise ValueError(f"`cloud_check: {value}` w Profilu: ma być `true` albo `false`")
+
+
 # --- Taskfile / package.json --------------------------------------------------
 
 _TASKFILE_NAMES = ("Taskfile.yml", "Taskfile.yaml", "taskfile.yml", "taskfile.yaml")
@@ -897,21 +952,39 @@ def _turbo_pattern(name: str) -> str:
     return r"^\s*turbo\s+run\s+(?:\S+\s+)*" + re.escape(name) + r"(?=\s|$)"
 
 
+def _kit_rules(cloud_check: bool) -> list[dict[str, str]]:
+    """Lista kita; z `cloud_check` najpierw odmowy z podpowiedzią, dalej pełna lista bez zmian.
+
+    Wygrywa pierwsza pasująca odmowa, więc podpowiedź wyprzedza też launchery (`npx playwright test`).
+    """
+    rules = [dict(r) for r in DEFAULTS]
+    if not cloud_check:
+        return rules
+    hinted = [
+        {**r, "pattern": _CLOUD_PATTERNS.get(r["id"], r["pattern"]), "reason": r["reason"] + CLOUD_HINT}
+        for r in rules if r["id"] in _CLOUD_PATTERNS or r["id"] in _CLOUD_WHOLE
+    ]
+    return hinted + rules
+
+
 def render_config(
     tasks: dict[str, list[str]],
     packages: dict[str, dict[str, str]],
     server: dict,
+    cloud_check: bool = False,
 ) -> dict:
     """Złóż JSON guarda: lista kita + rozwinięte wrappery + sekcja `server` z Profilu.
 
     Wrappery (`task x`, `bun run x`, `turbo run x`, …) to też reguły, więc rozwijanie
     iteruje do stabilizacji: `ci: bun run build` → `turbo run build` → `next build`
     wychodzi z łańcuchem. Odmowa z `uv-run` przegrywa z każdą inną.
+    `cloud_check` (#872) zmienia tylko treść odmów, nigdy decyzję.
     """
     project_deny = [str(x) for x in server.get("deny", []) if str(x).strip()]
     project_allow = [str(x) for x in server.get("allow", []) if str(x).strip()]
 
-    base: list[dict[str, str]] = [dict(r) for r in DEFAULTS]
+    defaults = _kit_rules(cloud_check)
+    base: list[dict[str, str]] = list(defaults)
     for item in project_deny:
         base.append({"id": f"project-deny:{item}", "kind": "deny",
                      "pattern": literal_pattern(item),
@@ -983,7 +1056,7 @@ def render_config(
     return {
         "version": CONFIG_VERSION,
         "guard": server.get("guard", GUARD_AUTO),
-        "defaults": [dict(r) for r in DEFAULTS],
+        "defaults": defaults,
         "project_deny": project_deny,
         "project_allow": project_allow,
         "wrappers": list(wrappers.values()),
@@ -991,18 +1064,31 @@ def render_config(
 
 
 def main(argv: list[str]) -> int:
+    """Render `server-guard.json` albo sama kontrola Profilu (`--check PROFILE`) na starcie reloadu."""
+    if len(argv) == 3 and argv[1] == "--check":
+        try:
+            parse_cloud_check(Path(argv[2]).read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            print(f"{exc} (plik: .ai/project.profile.yaml)", file=sys.stderr)
+            return 1
+        return 0
     if len(argv) != 4:
-        print("Użycie: render_server_guard.py WORKSPACE HOOKS_DIR PROFILE", file=sys.stderr)
+        print(
+            "Użycie: render_server_guard.py WORKSPACE HOOKS_DIR PROFILE | --check PROFILE", file=sys.stderr
+        )
         return 2
     workspace = Path(argv[1])
     hooks_dir = Path(argv[2])
     profile = Path(argv[3])
 
     server = {"guard": GUARD_AUTO, "deny": [], "allow": [], "warnings": []}
+    cloud_check = False
     if profile.is_file():
         try:
-            server = parse_server_section(profile.read_text(encoding="utf-8"))
-        except OSError as exc:
+            text = profile.read_text(encoding="utf-8")
+            server = parse_server_section(text)
+            cloud_check = parse_cloud_check(text)
+        except (OSError, ValueError) as exc:
             warn(f"nie czytam profilu: {exc}")
     for message in server["warnings"]:
         warn(message)
@@ -1018,7 +1104,7 @@ def main(argv: list[str]) -> int:
         warn(f"nie czytam package.json: {exc}")
         packages = {}
 
-    config = render_config(tasks=tasks, packages=packages, server=server)
+    config = render_config(tasks=tasks, packages=packages, server=server, cloud_check=cloud_check)
     hooks_dir.mkdir(parents=True, exist_ok=True)
     (hooks_dir / "server-guard.json").write_text(
         json.dumps(config, indent=2, ensure_ascii=False) + "\n", encoding="utf-8", newline="\n",

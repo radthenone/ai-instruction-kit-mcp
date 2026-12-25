@@ -1856,5 +1856,120 @@ tasks:
         self.assertEqual(out_backend.get("permissionDecision", ""), "deny")
 
 
+@unittest.skipUnless(NODE, "brak node")
+class ServerGuardCloudCheckTest(unittest.TestCase):
+    """`cloud_check` w Profilu dopisuje do odmowy podpowiedź `kit-ai cloud run` (#872)."""
+
+    HINT = "kit-ai cloud run"
+
+    TASKS = {
+        "up": ["docker compose up -d"], "deps": ["uv sync"], "ci": ["task up"], "mixed": ["uv sync && docker compose up"],
+        "down": ["docker compose down"],
+    }
+    PACKAGES = {"package.json": {"build": "next build", "e2e": "playwright test", "fetch": "npm add x",
+                                 "browsers": "playwright install"}}
+
+    def _config(self, cloud_check: bool | None) -> dict:
+        from guides.server_guard import render_config
+
+        extra = {} if cloud_check is None else {"cloud_check": cloud_check}
+        return render_config(
+            tasks=self.TASKS, packages=self.PACKAGES,
+            server={"guard": "auto", "deny": ["make heavy"], "allow": ["docker compose pull"]}, **extra,
+        )
+
+    def _run(self, commands: list[str], config: dict) -> list[dict]:
+        return run_server_guard_batch(
+            [({"tool_name": "Bash", "tool_input": {"command": command}}, VPS) for command in commands], config
+        )
+
+    def test_disabled_config_is_unchanged(self) -> None:
+        from guides.server_guard import DEFAULTS
+
+        config = self._config(False)
+        self.assertEqual(config, self._config(None))
+        self.assertEqual(config["defaults"], [dict(r) for r in DEFAULTS])
+        self.assertNotIn(self.HINT, json.dumps(config))
+
+    def test_hint_only_where_cloud_can_run_the_same_command(self) -> None:
+        hinted = [
+            "docker compose up", "docker run --rm x", "docker-compose up", "podman run x", "docker compose config",
+            "next build", "vite build", "turbo run build", "cargo build", "webpack",
+            "playwright test", "npx playwright test", "bunx cypress run", "maestro test",
+            "uv run --no-sync pytest -n 4", "task up", "task ci", "npm run build", "bun run e2e",
+            "docker build -t x .", "docker buildx build .", "docker compose -f a.yml --profile e2e up -d",
+            "docker --context ci compose run --rm api pytest", "docker compose build", "podman compose up",
+            "docker-compose -f a.yml config", "npx cypress run",
+        ]
+        plain = [
+            "uv sync", "uv run ruff check", "uv add x", "uv lock", "pip install x", "npm install", "npx cowsay",
+            "uvx ruff", "apt install x", "shadcn add button", "expo install x", "task deps", "npm run fetch",
+            "make heavy",
+            # Instalacja przeglądarek zmienia host, a nie wynik sprawdzenia.
+            "npx playwright install", "playwright install", "playwright install --with-deps chromium",
+            "playwright install-deps", "python -m playwright install", "npx cypress install",
+            "uv run --no-sync playwright install", "npm run browsers",
+            # Stan hosta: chmura nie widzi jego kontenerów.
+            "docker exec db psql", "docker exec db docker run x", "docker stop x", "docker rm x",
+            "docker logs -f x", "docker login", "docker push x", "docker system prune", "docker compose down",
+            "docker compose exec api build", "docker compose logs -f", "docker-compose stop", "podman stop x",
+            "task down",
+        ]
+        outs = self._run(hinted + plain, self._config(True))
+        for command, out in zip(hinted + plain, outs, strict=True):
+            with self.subTest(command=command):
+                reason = out.get("permissionDecisionReason", "")
+                self.assertEqual(out.get("permissionDecision", ""), "deny")
+                self.assertEqual(self.HINT in reason, command in hinted, reason)
+
+    def test_hint_says_push_first_and_check_only(self) -> None:
+        reason = self._run(["docker compose up"], self._config(True))[0]["permissionDecisionReason"]
+        self.assertIn("commit i push", reason)
+        self.assertIn("tylko sprawdzenie", reason)
+        self.assertIn("bez sekretów", reason)
+        self.assertIn("[docker", reason)
+
+    def test_decisions_do_not_depend_on_key(self) -> None:
+        commands = [command for command, _ in SERVER_GUARD] + [
+            "task up", "task deps", "task ci", "task mixed", "npm run build", "npm run e2e", "make heavy",
+            "docker compose pull", "npx --no playwright test", "docker logs -f x",
+            "docker exec db psql", "docker logs x", "docker ps", "docker compose down", "docker compose ps",
+            "docker compose -f a.yml up", "docker run --help", "npx playwright install", "playwright install",
+            "npx --no playwright install", "npx cypress install", "npm run browsers", "task down",
+            # Podpowiadana komenda musi przejść przez ten sam guard.
+            'kit-ai cloud run -- "docker compose up"', 'kit-ai cloud run -- "npm ci && npm run build"',
+        ]
+        off = [out.get("permissionDecision", "") for out in self._run(commands, self._config(False))]
+        on = [out.get("permissionDecision", "") for out in self._run(commands, self._config(True))]
+        self.assertEqual(dict(zip(commands, on, strict=True)), dict(zip(commands, off, strict=True)))
+        self.assertEqual(on[-2:], ["allow", "allow"])
+
+
+class CloudCheckKeyTest(unittest.TestCase):
+    """Odczyt `cloud_check` z Profilu (#872)."""
+
+    def test_accepts_the_same_values_as_yaml(self) -> None:
+        import yaml
+
+        from guides.server_guard import parse_cloud_check
+
+        for text in (
+            "name: x\n", "", "# cloud_check: true\n", "server:\n  cloud_check: true\n",
+            "cloud_check: true\n", "cloud_check: false", "cloud_check:   True  # opis\r\nname: x\r\n",
+            "cloud_check: yes\n", "cloud_check: OFF\n", "\ufeffcloud_check: true\n",
+            '"cloud_check": true\n', "cloud_check : on\n",
+        ):
+            with self.subTest(text=text):
+                loaded = yaml.safe_load(text) or {}
+                self.assertIs(parse_cloud_check(text), loaded.get("cloud_check", False))
+
+    def test_rejects_non_bool(self) -> None:
+        from guides.server_guard import parse_cloud_check
+
+        for value in ("maybe", '"true"', "1", "", "null", "[true]", "\n  - true", "true false", "tRuE", "true#x"):
+            with self.subTest(value=value), self.assertRaisesRegex(ValueError, "cloud_check"):
+                parse_cloud_check(f"name: x\ncloud_check: {value}\nlanguage: pl\n")
+
+
 if __name__ == "__main__":
     unittest.main()

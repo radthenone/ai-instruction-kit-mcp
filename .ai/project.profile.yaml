@@ -16,6 +16,9 @@ integrations: [t3code]
 server:
   guard: auto
 
+# Odmowa server guarda podaje, jak sprawdzić to samo przez `kit-ai cloud run` (#872).
+cloud_check: true
+
 overlays:
   - .ai/project.md
 
