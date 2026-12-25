@@ -88,6 +88,8 @@ kit-ai cloud run -- "uv run python -m unittest tests.test_api" "docker run --rm 
 kit-ai cloud run --ref <commit> --timeout 45 -- "npm ci && npm run build"
 ```
 
+Z [`cloud_check: true`](server-guard.md#podpowiedz-cloud_check) w Profilu server guard sam podaje tę komendę w odmowie.
+
 Każde polecenie podaj w osobnym cudzysłowie. Startują po kolei, także po nieudanym poprzednim.
 
 | Kod | Znaczenie |

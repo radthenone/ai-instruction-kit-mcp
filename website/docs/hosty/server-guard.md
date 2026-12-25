@@ -71,6 +71,21 @@ server:
 
 Nie wyłączaj guarda przez `server.guard: off` w Profilu, jeśli repo trafia na VPS. Profil jest commitowany, więc wyłączyłbyś guard także na serwerze.
 
+## Podpowiedź `cloud_check`
+
+```yaml title=".ai/project.profile.yaml"
+cloud_check: true    # domyślnie false
+```
+
+Z tym kluczem odmowa kontenera, buildu, e2e i `pytest -n` podaje też, jak uruchomić to samo przez [`kit-ai cloud run`](linux-vps.md#sprawdzenie-w-chmurze-kit-ai-cloud-run): najpierw commit i push, potem polecenie. Wynik to tylko sprawdzenie, pliki z chmury nie wracają do repo.
+
+- **Decyzje się nie zmieniają.** Klucz dopisuje tekst do powodu, nie zmienia allow ani deny.
+- **Bez podpowiedzi** zostają instalacja i zmiana zależności, `npx` i `bunx` pobierające paczkę (poza `npx playwright` i `npx cypress`), narzędzia Playwright MCP oraz `server.deny` projektu.
+- **Wrappery** (`task`, skrypty `package.json`) dostają podpowiedź, gdy odmowa pochodzi z takiej komendy w środku.
+- Klucz stoi na najwyższym poziomie Profilu, nie w `server:`. Po zmianie uruchom `kit-ai reload`. Wartość inna niż `true` albo `false` zatrzymuje reload z błędem.
+
+Włącz go, gdy na hoście działa `kit-ai cloud run`; wymagania są w opisie komendy.
+
 ## Ręczne sprawdzenie
 
 ```bash title="bash"
