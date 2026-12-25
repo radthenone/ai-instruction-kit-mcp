@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import json
 import os
+import shlex
 import subprocess
 import sys
 import tempfile
@@ -1314,6 +1315,144 @@ class GatesTest(unittest.TestCase):
             "[gw0] [ 20%] PASSED t.py::test_b",
         ]
         self.assertEqual(night.condense_gate_output("\n".join([*noise, *kept]), ok=False).splitlines(), kept)
+
+
+CLOUD_BODY = """## Zakres
+- plik
+
+## Sprawdzenie w chmurze
+
+```bash
+# komentarz
+docker compose up -d db
+npm ci && \\
+  npm run build
+
+echo 'it works'
+```
+
+## Kontekst
+```bash
+echo poza sekcją
+```
+"""
+CLOUD_COMMANDS = ["docker compose up -d db", "npm ci && npm run build", "echo 'it works'"]
+
+
+class CloudCheckTest(NightTestCase):
+    def enable(self, value: str = "true") -> None:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(PROFILE + f"cloud_check: {value}\n", encoding="utf-8")
+
+    def cloud_night(self, body: str = CLOUD_BODY) -> Path:
+        self.enable()
+        gh = FakeGh([_issue(1, labels=["size: S"], body=body), _issue(2)])
+        return Path(
+            self.start(plan_fn=lambda ws, nums, **kw: night.build_plan(
+                ws, nums, host="vps", gh_run=gh, design_spec=lambda *_: None, **kw
+            ))["ctx"]
+        )
+
+    def test_plan_reads_commands_on_vps_with_key(self) -> None:
+        self.enable()
+        gh = FakeGh([_issue(1, body=CLOUD_BODY), _issue(2)])
+        first, second = self.plan(gh, [1, 2], host="vps")["tickets"]
+        self.assertEqual(first["cloud_check"], CLOUD_COMMANDS)
+        self.assertNotIn("cloud_check", second)
+
+    def test_plan_is_unchanged_without_key_section_or_vps(self) -> None:
+        with_section, plain = FakeGh([_issue(1, body=CLOUD_BODY)]), FakeGh([_issue(1)])
+        for value, host in (("true", "local"), ("false", "vps"), (None, "vps"), (None, "local")):
+            with self.subTest(value=value, host=host):
+                if value:
+                    self.enable(value)
+                else:
+                    (self.ws / ".ai" / "project.profile.yaml").write_text(PROFILE, encoding="utf-8")
+                self.assertEqual(self.plan(with_section, [1], host=host), self.plan(plain, [1], host=host))
+        without_key = self.plan(plain, [1], host="vps")
+        self.enable()
+        self.assertEqual(self.plan(plain, [1], host="vps"), without_key)
+
+    def test_heading_inside_code_block_is_not_a_section(self) -> None:
+        self.enable()
+        example = "Przykład:\n````markdown\n## Sprawdzenie w chmurze\n```bash\necho przykład\n```\n````\n"
+        plan = self.plan(FakeGh([_issue(1, body=example)]), [1], host="vps")
+        self.assertNotIn("cloud_check", plan["tickets"][0])
+
+    def test_crlf_body_and_heading_after_section(self) -> None:
+        self.enable()
+        plan = self.plan(FakeGh([_issue(1, body=CLOUD_BODY.replace("\n", "\r\n"))]), [1], host="vps")
+        self.assertEqual(plan["tickets"][0]["cloud_check"], CLOUD_COMMANDS)
+
+    def test_section_without_commands_skips_ticket(self) -> None:
+        self.enable()
+        for body in ("## Sprawdzenie w chmurze\nnpm test\n", "## Sprawdzenie w chmurze\n```bash\n# nic\n```\n"):
+            with self.subTest(body=body):
+                plan = self.plan(FakeGh([_issue(1, body=body)]), [1], host="vps")
+                self.assertEqual(plan["tickets"], [])
+                self.assertIn("Sprawdzenie w chmurze", plan["skipped"][0]["reason"])
+
+    def test_ticket_for_local_environment_has_no_cloud_check(self) -> None:
+        self.enable()
+        gh = FakeGh([_issue(1, labels=["needs-local"], body=CLOUD_BODY)])
+        ticket = self.plan(gh, [1], host="vps", local_env="env-1")["tickets"][0]
+        self.assertEqual(ticket["env"], "env-1")
+        self.assertNotIn("cloud_check", ticket)
+
+    def test_invalid_key_value_fails_plan(self) -> None:
+        self.enable("maybe")
+        with self.assertRaisesRegex(ValueError, "cloud_check"):
+            self.plan(FakeGh([_issue(1)]), [1], host="vps")
+
+    def test_brief_gives_ready_command(self) -> None:
+        ctx = self.cloud_night()
+        task = night.brief(ctx, 1, "implement", workspace=self.ws)["task"]
+        line = next(line for line in task.splitlines() if line.startswith("Sprawdzenie w chmurze"))
+        self.assertIn("`.ai/issue-run-reference.md` §10", line)
+        command = line.split("po pushu: ", 1)[1]
+        words = shlex.split(command.split(" > ")[0])
+        self.assertEqual(words, ["kit-ai", "cloud", "run", "--ref", "HEAD", "--", *CLOUD_COMMANDS])
+        self.assertIn(f"> {ctx}/cloud-1.log 2>&1; echo \"EXIT=$?\" >> {ctx}/cloud-1.log", command)
+        self.assertNotIn("Sprawdzenie w chmurze", night.brief(ctx, 2, "implement", workspace=self.ws)["task"])
+
+    def test_gates_need_green_cloud_log_for_current_head(self) -> None:
+        ctx = self.cloud_night()
+        head, old = "a" * 40, "b" * 40
+        green = "Commit {}: 3/3 poleceń przeszło\nEXIT=0\n"
+        log = ctx / "cloud-1.log"
+
+        def gates(number: int = 1) -> dict:
+            with (
+                mock.patch.object(night, "changed_files", return_value=["README.md"]),
+                mock.patch.object(night, "_head_sha", return_value=head),
+            ):
+                return night.gates_for(self.ws, "dev", ctx=ctx, number=number)
+
+        self.assertFalse(gates()["auto_merge"])
+        self.assertIn("chmur", gates()["auto_merge_reason"])
+        for text in (
+            green.format(old),
+            green.format(head).replace("EXIT=0", "EXIT=1"),
+            green.format(head).replace("EXIT=0", "EXIT=2"),
+            green.format(head).replace("3/3", "1/1"),
+            green.format(head).replace("EXIT=0\n", ""),
+            "EXIT=0\n",
+        ):
+            with self.subTest(text=text):
+                log.write_text(text, encoding="utf-8")
+                self.assertFalse(gates()["auto_merge"])
+        log.write_text(green.format(head), encoding="utf-8")
+        self.assertTrue(gates()["auto_merge"])
+        self.assertTrue(gates(2)["auto_merge"])
+
+    def test_gates_name_both_missing_review_and_cloud(self) -> None:
+        ctx = self.cloud_night()
+        with (
+            mock.patch.object(night, "changed_files", return_value=[".github/workflows/ci.yml"]),
+            mock.patch.object(night, "_head_sha", return_value="a" * 40),
+        ):
+            reason = night.gates_for(self.ws, "dev", ctx=ctx, number=1)["auto_merge_reason"]
+        self.assertIn("brak review: review-security", reason)
+        self.assertIn("chmur", reason)
 
 
 class ProtectedReviewTest(NightTestCase):

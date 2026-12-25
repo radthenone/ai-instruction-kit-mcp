@@ -14,6 +14,7 @@ import json
 import locale
 import os
 import re
+import shlex
 import shutil
 import subprocess
 import sys
@@ -50,6 +51,7 @@ from guides.night_ctx import (
 )
 from guides.resolver import PROFILE_REL_PATH, normalize_language
 from guides.retro import default_projects_root, find_session_files, parse_session
+from guides.server_guard import parse_cloud_check
 from model_tiers import EXTERNAL_REVIEWERS, TIERS, effective_tier, parse_profile, parse_target_chains, resolve_chain
 
 # Rozmiar → tier implementacji i agenci review (#751, #775). Review dostaje każdy rozmiar, a model
@@ -457,6 +459,53 @@ def _tokens_pending(spec: str, workspace: Path, gh_run: GhRun) -> int | None:
     return None
 
 
+_CLOUD_HEADING = re.compile(r"^ {0,3}#{1,6}\s+Sprawdzenie w chmurze\s*:?\s*#*\s*$", re.IGNORECASE)
+_HEADING = re.compile(r"^ {0,3}#{1,6}\s")
+_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+
+
+def cloud_commands(body: str) -> list[str] | None:
+    """Polecenia z bloków kodu sekcji ``## Sprawdzenie w chmurze`` w treści issue (#873).
+
+    Args:
+        body: Treść issue w markdownie.
+
+    Returns:
+        list[str] | None: Każda linia bloku to osobne polecenie, a linia zakończona ``\\`` łączy się
+            z następną; puste linie i komentarze są pominięte. ``None`` bez sekcji; pusta lista, gdy
+            sekcja nie ma poleceń. Nagłówek wewnątrz bloku kodu się nie liczy.
+    """
+    found: list[str] | None = None
+    inside = False
+    fence = pending = ""
+    for line in body.splitlines():
+        mark = _FENCE.match(line)
+        if fence:
+            if mark and mark[1].startswith(fence) and not mark[2].strip():
+                fence = ""
+                if pending and found is not None:
+                    found.append(pending)
+                pending = ""
+            elif inside and found is not None:
+                text = line.strip()
+                if not pending and text.startswith("#"):
+                    continue
+                joined = f"{pending} {text}".strip()
+                if joined.endswith("\\"):
+                    pending = joined[:-1].rstrip()
+                else:
+                    pending = ""
+                    if joined:
+                        found.append(joined)
+        elif mark:
+            fence = mark[1]
+        elif _CLOUD_HEADING.match(line):
+            inside, found = True, found or []
+        elif _HEADING.match(line):
+            inside = False
+    return found
+
+
 def _load_profile(workspace: Path) -> tuple[dict[str, Any], str]:
     path = workspace / PROFILE_REL_PATH
     try:
@@ -508,7 +557,9 @@ def build_plan(
     Returns:
         dict: Plan gotowy do JSON; ``implement`` i każdy wpis ``reviews`` (``{agent, ref, source, target,
             fallback}``, ref z ``sizes.X.review`` albo tieru agenta w ``agents:``, spoza bloku ``heavy``) mają ``source``;
-            ``warnings`` z etykietami ``size:`` spoza S/M/L.
+            ``warnings`` z etykietami ``size:`` spoza S/M/L. Przy ``cloud_check: true`` w Profilu i hoście
+            ``vps`` ticket z sekcją ``## Sprawdzenie w chmurze`` ma ``cloud_check`` (lista poleceń, #873);
+            sekcja bez poleceń trafia do ``skipped``. Ticket z ``env`` działa na ``local``, więc bez tego pola.
 
     Raises:
         ValueError: Błędny Profil albo nadpisanie dla numeru spoza listy nocy.
@@ -523,6 +574,8 @@ def build_plan(
     profile, profile_text = _load_profile(workspace)
     routing = size_routing(profile)
     protected, protected_mode = merge_policy(profile)
+    cloud_enabled = parse_cloud_check(profile_text) and host == VPS_PROFILE
+    cloud: dict[int, list[str]] = {}
     try:
         chains = parse_target_chains(profile_text) if profile_text else {}
         agents = parse_profile(profile_text)[1] if profile_text else None
@@ -547,6 +600,13 @@ def build_plan(
             busy=busy,
             local_env=local_env,
         )
+        if not reason and cloud_enabled and not (local_env and issue.needs_local):
+            commands = cloud_commands(issue.body)
+            if commands:
+                cloud[issue.number] = commands
+            elif commands is not None:
+                # Bez poleceń nie ma czego sprawdzić, a merge bez sprawdzenia byłby cichy.
+                reason = "sekcja „Sprawdzenie w chmurze” bez bloku poleceń"
         if reason:
             skipped.append({"number": issue.number, "title": issue.title, "reason": reason})
         else:
@@ -609,6 +669,8 @@ def build_plan(
         }
         if local_env and host == "vps" and issue.needs_local:
             ticket["env"] = local_env
+        if issue.number in cloud:
+            ticket["cloud_check"] = cloud[issue.number]
         if protected_mode == "review":
             # Ścieżki chronione w diffie dokładają review-security zawsze na ultra (bez wpisu: heavy), także przy `--review` (#776).
             ticket["protected_review"] = {
@@ -1912,6 +1974,12 @@ def brief(
                 f"Krok 1 bez ufania HEAD: w czystym nowym worktree `git switch -c {ticket['branch']} origin/{base}` "
                 "(worktree już stoi na tej nazwie → `-C`; nazwa zajęta gdzie indziej → needs-human)."
             )
+    if ticket.get("cloud_check"):
+        log = shlex.quote(str(_cloud_log(Path(context), number)))
+        lines.append(
+            "Sprawdzenie w chmurze (`.ai/issue-run-reference.md` §10), po pushu: "
+            f"kit-ai cloud run --ref HEAD -- {shlex.join(ticket['cloud_check'])} > {log} 2>&1; echo \"EXIT=$?\" >> {log}"
+        )
     # Pauza przed pierwszą sesją: nie ma brancha, z którego można kontynuować.
     if role == "resume" and (worktree or not fresh):
         lines.append(f"Limit providera minął: kontynuuj z brancha `{ticket['branch']}`.")
@@ -2348,6 +2416,30 @@ def evaluate_gates(
     }
 
 
+def _cloud_log(ctx: Path, number: int) -> Path:
+    """Log ``kit-ai cloud run`` ticketu: zapisuje go sesja ticketu, czyta bramka merge."""
+    return ctx / f"cloud-{number}.log"
+
+
+def _head_sha(workspace: Path) -> str:
+    """Pełny SHA ``HEAD``; błąd gita → ``ValueError`` (bramka nie przepuszcza merge)."""
+    proc = subprocess.run(
+        ["git", "rev-parse", "--verify", "HEAD"], cwd=workspace, capture_output=True, text=True, check=False
+    )
+    if proc.returncode != 0:
+        raise ValueError(f"git rev-parse HEAD: {proc.stderr.strip() or f'kod {proc.returncode}'}")
+    return proc.stdout.strip()
+
+
+def _cloud_passed(log: Path, sha: str, count: int) -> bool:
+    """Czy log ma zielony wynik wszystkich poleceń dla commita ``sha`` i kończy się ``EXIT=0``."""
+    try:
+        lines = [line.strip() for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
+    except OSError:
+        return False
+    return bool(lines) and lines[-1] == "EXIT=0" and f"Commit {sha}: {count}/{count} poleceń przeszło" in lines
+
+
 def gates_for(
     workspace: Path,
     base: str | None = None,
@@ -2367,7 +2459,8 @@ def gates_for(
 
     Returns:
         dict: Wynik ``evaluate_gates``; z nocą ``auto_merge: false``, dopóki ``required_reviews``
-            nie ma w ``reviewed`` ticketu (``kit-ai run brief --role review``).
+            nie ma w ``reviewed`` ticketu (``kit-ai run brief --role review``) albo, przy ``cloud_check``
+            ticketu, ``<ctx>/cloud-<N>.log`` nie ma zielonego wyniku dla bieżącego ``HEAD`` (#873).
 
     Raises:
         ValueError: Nieczytelny Profil, błędny blok, błąd gita albo ticket spoza nocy.
@@ -2399,9 +2492,14 @@ def gates_for(
         ticket["protected"] = ", ".join(result["protected"])
         write_state(ctx, state)
     missing = [name for name in result["required_reviews"] if name not in (ticket.get("reviewed") or [])]
-    if missing and result["auto_merge"]:
+    reasons = ["brak review: " + ", ".join(missing)] if missing else []
+    if commands := ticket.get("cloud_check"):
+        sha = _head_sha(workspace)
+        if not _cloud_passed(_cloud_log(ctx, number), sha, len(commands)):
+            reasons.append(f"brak zielonego sprawdzenia w chmurze dla {sha[:7]}")
+    if reasons and result["auto_merge"]:
         result["auto_merge"] = False
-        result["auto_merge_reason"] = "brak review: " + ", ".join(missing)
+        result["auto_merge_reason"] = "; ".join(reasons)
     return result
 
 
