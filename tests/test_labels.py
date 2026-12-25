@@ -125,6 +125,14 @@ class TestLabelSet(unittest.TestCase):
             "brak opisu podziału na dwa issue w create-task.md",
         )
 
+    def test_cloud_check_section_replaces_needs_local(self) -> None:
+        """`create-task` i dokument etykiet opisują sekcję chmury i to, co zostaje dla `needs-local` (#873)."""
+        for path in (AGENTS / "create-task.md", KIT_ROOT / "docs" / "agents" / "triage-labels.md"):
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(path=path.name):
+                for needle in ("## Sprawdzenie w chmurze", "cloud_check: true", "emulator", "Docker", "e2e"):
+                    self.assertIn(needle, text)
+
     def test_triage_labels_doc_describes_needs_local(self) -> None:
         """Dokumentacja etykiet opisuje `needs-local`, warunek wykonania i sposób zdjęcia."""
         doc = (KIT_ROOT / "docs" / "agents" / "triage-labels.md").read_text(encoding="utf-8")

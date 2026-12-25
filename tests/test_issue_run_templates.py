@@ -117,6 +117,14 @@ class IssueRunTemplatesTest(unittest.TestCase):
         for needle in ("t3_environment_links", "--local-env", "progress=<id ostatniego wywołania narzędzia>", "git switch --detach origin/<branch>"):
             self.assertIn(needle, section)
 
+    def test_cloud_check_blocks_merge_until_green(self) -> None:
+        ticket = " ".join(_read(AGENTS / "issue-run-ticket.md").split())
+        self.assertIn("`Sprawdzenie w chmurze` → `.ai/issue-run-reference.md` §10", ticket)
+        self.assertIn("bez zielonego wyniku dla ostatniego commita nie ma merge", ticket)
+        section = " ".join(_read(CARDS / "reference.md").split("## 10.")[1].split())
+        for needle in ("w tle", "Po każdym pushu", "komentarz na PR", "najwyżej 2 poprawki", "needs-human", "bez merge", "kit-ai gates --ctx"):
+            self.assertIn(needle, section)
+
     def test_parallel_mode_has_one_shared_description(self) -> None:
         for path in (AGENTS / "issue-run.md", AGENTS / "wave-run.md", CARDS / "t3.md"):
             with self.subTest(path=path.name):

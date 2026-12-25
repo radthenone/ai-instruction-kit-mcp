@@ -119,4 +119,4 @@ Guard tekstowy nie złapie wszystkiego. Agent może napisać własny skrypt i go
 
 ## Issue-run na VPS
 
-Kroki odrzucone przez guard idą jako „tylko CI”. Brak checków CI oznacza brak merge. Zob. [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).
+Kroki odrzucone przez guard idą jako „tylko CI” albo, gdy issue ma sekcję `## Sprawdzenie w chmurze`, do [chmury](../komendy/issue-run.md#sprawdzenie-w-chmurze). Brak checków CI oznacza brak merge. Zob. [Praca nocna i headless](../komendy/praca-nocna-i-headless.md).

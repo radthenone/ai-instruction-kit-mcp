@@ -80,11 +80,32 @@ Nieznany rozmiar (np. `m:`, `XL:`) albo nieznane pole to błąd `kit-ai run plan
 1. `kit-ai run start` — plan (baza, host, kolejność po `blocked_by`, pominięcia z powodem, model i zapasowy łańcuch z `targets`) i katalog stanu `~/.cache/issue-run-<repo>-<data>/`.
 2. Sesja ticketu: branch `<typ>/<N>-<slug>`, test-first, commit po każdym zielonym kroku, tabela Spec z kryteriów issue, `kit-ai gates --run`.
 3. Review (każdy agent z `reviews` na swoim modelu): do sesji wracają tylko potwierdzone High/Medium. Low, niepewne i spoza zakresu idą do body PR. **Z uwag review nie powstają nowe issue.** Diff ze ścieżkami chronionymi (`protected` z `kit-ai gates`) przy `merge.protected_mode: review` dostaje dodatkowo `review-security` na tierze `ultra`, a bez wpisu `ultra` na `heavy` (`required_reviews`), także przy `review: none`.
-4. PR i CI: maks. 2 rundy poprawek po review i 2 po czerwonym CI.
+4. PR i CI: maks. 2 rundy poprawek po review i 2 po czerwonym CI. Ticket ze [sprawdzeniem w chmurze](#sprawdzenie-w-chmurze) po każdym pushu uruchamia je na commicie PR.
 5. Merge po zielonym CI, gdy `kit-ai gates` pozwala na auto-merge i żaden wiersz Spec nie jest `niespełnione`. Ścieżki chronione nie zatrzymują nocy: w trybie `review` (domyślnym) merge idzie po `review-security`, w trybie `human` PR czeka na człowieka (`ready-for-human`). Komentarz `## Final report (issue-run) — #N` na PR, zamknięcie issue.
 6. Na końcu `kit-ai run report` jako ostatnia wiadomość. Raport wymienia PR-y z plikami chronionymi w obu trybach (linia `Ścieżki chronione (<tryb>)`).
 
 `needs-human` dostaje issue tylko z zamkniętej listy powodów: niejasna specyfikacja, auth/ACL/migracje bez jasnego kryterium, wyczerpane rundy, utknięcie, brak targetu, ścieżki chronione przy `protected_mode: human`, niespełniony Spec. Etykieta przechodzi z `ready-for-agent` na `ready-for-human`, zależne tickety są pomijane, niezależne idą dalej. Limit providera nie jest na tej liście.
+
+## Sprawdzenie w chmurze
+
+Kryterium z Dockerem, buildem albo e2e nie musi mieć etykiety `needs-local`. Wpisz polecenia w treści issue, każde w osobnej linii:
+
+````markdown
+## Sprawdzenie w chmurze
+
+```bash
+npm ci && npm run build
+docker build -t app .
+```
+````
+
+Sekcja działa na hoście `vps` z [`cloud_check: true`](../konfiguracja/profil.md) w Profilu. Bez klucza i na hoście `local` plan jej nie czyta.
+
+- Polecenia startują w sesji chmury na czystym checkoucie, więc same instalują zależności. `cd` nie przechodzi do następnej linii. Długie polecenie łamiesz znakiem `\`. Nie wpisuj sekretów.
+- Sesja ticketu po każdym pushu uruchamia [`kit-ai cloud run`](../hosty/linux-vps.md#sprawdzenie-w-chmurze-kit-ai-cloud-run), a zielony wynik wpisuje w komentarzu na PR.
+- Nieudane polecenie: poprawka i ponowne sprawdzenie, najwyżej dwa razy. Przekroczony czas albo brak startu: `needs-human`, PR bez merge.
+- `kit-ai gates --ctx` zwraca `auto_merge: false`, dopóki ostatni commit nie ma zielonego wyniku.
+- Sekcja bez poleceń pomija ticket z powodem w planie.
 
 ## Porażka wykonawcy
 
