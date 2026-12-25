@@ -37,6 +37,7 @@ from guides.clients import (
     parse_clients,
     profile_clients_arg,
 )
+from guides.cloud import DEFAULT_TIMEOUT_MINUTES, CloudArgumentParser, run_cloud, timeout_minutes
 from guides.doctor import run_doctor
 from guides.host_profile import get_host_profile
 from guides.issue_stats import run_issue_stats, run_issue_waves
@@ -912,10 +913,32 @@ def main(argv: list[str] | None = None) -> int:
     )
     pr_stats_parser.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
 
+    cloud = sub.add_parser("cloud", help="Polecenia w sesji chmury Claude")
+    cloud_sub = cloud.add_subparsers(
+        dest="cloud_command", required=True, parser_class=CloudArgumentParser
+    )
+    cloud_run = cloud_sub.add_parser(
+        "run",
+        description="Uruchamia polecenia w sesji chmury Claude na commicie z origin i czeka na wynik. "
+        "Kody wyjścia: 0 wszystkie przeszły; 1 któreś nie przeszło albo wynik jest niewiarygodny; "
+        "2 przekroczony czas; 3 nie dało się wystartować.",
+        help="Uruchom polecenia w chmurze na wskazanym commicie i poczekaj na wynik",
+    )
+    cloud_run.add_argument("--ref", default="HEAD", help="Commit do sprawdzenia, obecny na origin (domyślnie: HEAD)")
+    cloud_run.add_argument(
+        "--timeout", type=timeout_minutes, default=DEFAULT_TIMEOUT_MINUTES, metavar="MINUTY",
+        help="Limit czekania na wynik (domyślnie: %(default)g)",
+    )
+    cloud_run.add_argument("commands", nargs="+", metavar="polecenie", help="Polecenia powłoki, każde w cudzysłowie, po `--`")
+
     args = parser.parse_args(argv)
     if args.command == "host":
         print(get_host_profile())
         return 0
+    if args.command == "cloud":
+        return run_cloud(
+            Path.cwd(), args.commands, ref=args.ref, timeout_seconds=args.timeout * 60
+        )
     kit_root = find_kit_root()
     workspace = to_path(args.path).resolve()
 
