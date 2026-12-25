@@ -603,6 +603,18 @@ class TestProjectBrief(unittest.TestCase):
 
         self.assertNotIn("CodeGraph", resolved.project_brief)
 
+    def test_cloud_check_defaults_to_false(self) -> None:
+        """`cloud_check` to bool z domyślnym ``False``; zły typ nie wywala serwera MCP (#872)."""
+        for line, expected in (("", False), ("cloud_check: false\n", False), ("cloud_check: true\n", True),
+                               ("cloud_check: maybe\n", False)):
+            with self.subTest(line=line):
+                tmp, workspace = _workspace(f"name: app\n{line}")
+                try:
+                    resolved = resolve_workspace_profile(workspace, kit_root=KIT_ROOT)
+                finally:
+                    tmp.cleanup()
+                self.assertIs(resolved.cloud_check, expected)
+
     def test_profile_with_integrations(self) -> None:
         """Profil z listą integrations przenosi je do ResolvedProfile i indeksu (#459)."""
         tmp, workspace = _workspace(

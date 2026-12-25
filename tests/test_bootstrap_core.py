@@ -498,6 +498,36 @@ class TestBootstrapShellMergeE2E(_BootstrapTestCase, unittest.TestCase):
             self.assertEqual(overlay.read_text(encoding="utf-8"), migrated[1])
             self.assertIn("srv/api/", (workspace / "BUGBOT.md").read_text(encoding="utf-8"))
 
+    def test_cloud_check_reaches_guard_config(self) -> None:
+        """``cloud_check: true`` trafia do ``server-guard.json``, bez klucza i z ``false`` plik jest ten sam (#872)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            (workspace / ".ai").mkdir(parents=True)
+            profile = workspace / ".ai" / "project.profile.yaml"
+            guard = workspace / ".claude" / "hooks" / "server-guard.json"
+            configs = []
+            for line in ("", "cloud_check: false\n", "cloud_check: true\n"):
+                profile.write_text(f"name: app\n{line}", encoding="utf-8")
+                run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+                configs.append(guard.read_text(encoding="utf-8"))
+
+            self.assertEqual(configs[0], configs[1])
+            # Flagi zamiast `assertIn`: porażka nie wypisuje całego pliku.
+            self.assertEqual(["kit-ai cloud run" in config for config in configs], [False, False, True])
+
+    def test_cloud_check_not_bool_stops_before_writing(self) -> None:
+        """Wartość inna niż bool zatrzymuje przebieg z nazwą klucza, zanim cokolwiek zapisze (#872)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            (workspace / ".ai").mkdir(parents=True)
+            (workspace / ".ai" / "project.profile.yaml").write_text(
+                "name: app\ncloud_check: maybe\n", encoding="utf-8"
+            )
+            before = _snapshot(workspace)
+            with self.assertRaisesRegex(BootstrapError, "cloud_check"):
+                run_bootstrap(target=workspace, kit_root=KIT_ROOT, clients="claude")
+            self.assertEqual(_snapshot(workspace), before)
+
 
 if __name__ == "__main__":
     unittest.main()
