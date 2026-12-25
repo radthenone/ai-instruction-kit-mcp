@@ -3,40 +3,136 @@
   "guard": "auto",
   "defaults": [
     {
+      "id": "docker",
+      "kind": "deny",
+      "pattern": "^\\s*docker(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+(?:(?:container\\s+)?run|(?:(?:image|builder|buildx)\\s+)?build)(?=\\s|$)",
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "docker-compose",
+      "kind": "deny",
+      "pattern": "^\\s*docker(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+compose(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+(?:up|run|build|config)(?=\\s|$)",
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "docker-compose-bin",
+      "kind": "deny",
+      "pattern": "^\\s*docker-compose(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+(?:up|run|build|config)(?=\\s|$)",
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "podman",
+      "kind": "deny",
+      "pattern": "^\\s*podman(?:(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+(?:(?:container\\s+)?run|(?:(?:image|builder|buildx)\\s+)?build)(?=\\s|$)|(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+compose(?:\\s+-\\S+(?:\\s+[^-\\s]\\S*)?)*\\s+(?:up|run|build|config)(?=\\s|$))",
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "next-build",
+      "kind": "deny",
+      "pattern": "^\\s*next\\s+build(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "expo-build",
+      "kind": "deny",
+      "pattern": "^\\s*expo(?:@\\S+)?\\s+(prebuild|export)(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "eas-build",
+      "kind": "deny",
+      "pattern": "^\\s*eas\\s+build(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "vite-build",
+      "kind": "deny",
+      "pattern": "^\\s*vite\\s+build(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "nuxt-build",
+      "kind": "deny",
+      "pattern": "^\\s*nuxt\\s+build(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "astro-build",
+      "kind": "deny",
+      "pattern": "^\\s*astro\\s+build(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "tsup",
+      "kind": "deny",
+      "pattern": "^\\s*tsup(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "webpack",
+      "kind": "deny",
+      "pattern": "^\\s*webpack(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "cargo-build",
+      "kind": "deny",
+      "pattern": "^\\s*cargo\\s+build(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI — na VPS `cargo check`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "turbo-build",
+      "kind": "deny",
+      "pattern": "^\\s*turbo(?:\\s+run)?(?:\\s+[^-\\s]\\S*)*?\\s+build(?=\\s|$)",
+      "reason": "build produkcyjny tylko w CI — na VPS `turbo run lint` / `typecheck`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
       "id": "playwright",
       "kind": "deny",
-      "pattern": "^\\s*(npx\\s+|bunx\\s+|yarn\\s+dlx\\s+|pnpm\\s+dlx\\s+)?playwright(?=\\s|$)",
-      "reason": "przeglądarka to setki MB na instancję — e2e tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "pattern": "^\\s*(?:(?:npx|bunx|yarn\\s+dlx|pnpm\\s+dlx)\\s+)?playwright\\s+test(?=\\s|$)",
+      "reason": "przeglądarka to setki MB na instancję — e2e tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
     },
     {
       "id": "cypress",
       "kind": "deny",
-      "pattern": "^\\s*(npx\\s+|bunx\\s+)?cypress(?=\\s|$)",
-      "reason": "przeglądarka to setki MB na instancję — e2e tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "pattern": "^\\s*(?:(?:npx|bunx)\\s+)?cypress\\s+run(?=\\s|$)",
+      "reason": "przeglądarka to setki MB na instancję — e2e tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "maestro",
+      "kind": "deny",
+      "pattern": "^\\s*maestro(?=\\s|$)",
+      "reason": "testy mobilne tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
+    },
+    {
+      "id": "pytest-xdist",
+      "kind": "deny",
+      "pattern": "^\\s*pytest(?=\\s|$).*\\s(?:-n(?:=?[a-zA-Z0-9]+)?|--numprocesses(?:=\\S+)?)(?=\\s|$)",
+      "reason": "xdist mnoży procesy na słabym CPU — użyj `pytest` bez `-n`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
     },
     {
       "id": "docker",
       "kind": "deny",
       "pattern": "^\\s*docker(?=\\s|$)",
-      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery"
     },
     {
       "id": "docker-compose",
       "kind": "deny",
       "pattern": "^\\s*docker\\s+compose(?=\\s|$)",
-      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery"
     },
     {
       "id": "docker-compose-bin",
       "kind": "deny",
       "pattern": "^\\s*docker-compose(?=\\s|$)",
-      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery"
     },
     {
       "id": "podman",
       "kind": "deny",
       "pattern": "^\\s*podman(?=\\s|$)",
-      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery"
     },
     {
       "id": "docker-ps",
@@ -60,7 +156,7 @@
       "id": "docker-compose-config",
       "kind": "deny",
       "pattern": "^\\s*docker\\s+compose\\s+config(?=\\s|$)",
-      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "kontenery tylko w CI — na hoście działają cudze kontenery"
     },
     {
       "id": "docker-compose-ps",
@@ -246,61 +342,61 @@
       "id": "next-build",
       "kind": "deny",
       "pattern": "^\\s*next\\s+build(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`"
     },
     {
       "id": "expo-build",
       "kind": "deny",
       "pattern": "^\\s*expo(?:@\\S+)?\\s+(prebuild|export)(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI"
     },
     {
       "id": "eas-build",
       "kind": "deny",
       "pattern": "^\\s*eas\\s+build(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI"
     },
     {
       "id": "vite-build",
       "kind": "deny",
       "pattern": "^\\s*vite\\s+build(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI"
     },
     {
       "id": "nuxt-build",
       "kind": "deny",
       "pattern": "^\\s*nuxt\\s+build(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI"
     },
     {
       "id": "astro-build",
       "kind": "deny",
       "pattern": "^\\s*astro\\s+build(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI"
     },
     {
       "id": "tsup",
       "kind": "deny",
       "pattern": "^\\s*tsup(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`"
     },
     {
       "id": "webpack",
       "kind": "deny",
       "pattern": "^\\s*webpack(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI — na VPS `tsc --noEmit`"
     },
     {
       "id": "cargo-build",
       "kind": "deny",
       "pattern": "^\\s*cargo\\s+build(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI — na VPS `cargo check`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI — na VPS `cargo check`"
     },
     {
       "id": "turbo-build",
       "kind": "deny",
       "pattern": "^\\s*turbo(?:\\s+run)?(?:\\s+[^-\\s]\\S*)*?\\s+build(?=\\s|$)",
-      "reason": "build produkcyjny tylko w CI — na VPS `turbo run lint` / `typecheck`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "build produkcyjny tylko w CI — na VPS `turbo run lint` / `typecheck`"
     },
     {
       "id": "turbo-lint",
@@ -339,16 +435,28 @@
       "reason": "`pnpm dlx` / `yarn dlx` / `pnpx` zawsze pobiera paczkę — użyj skryptu projektu (`bun run typecheck`) albo `npx --no <bin>`"
     },
     {
+      "id": "playwright",
+      "kind": "deny",
+      "pattern": "^\\s*(npx\\s+|bunx\\s+|yarn\\s+dlx\\s+|pnpm\\s+dlx\\s+)?playwright(?=\\s|$)",
+      "reason": "przeglądarka to setki MB na instancję — e2e tylko w CI"
+    },
+    {
+      "id": "cypress",
+      "kind": "deny",
+      "pattern": "^\\s*(npx\\s+|bunx\\s+)?cypress(?=\\s|$)",
+      "reason": "przeglądarka to setki MB na instancję — e2e tylko w CI"
+    },
+    {
       "id": "maestro",
       "kind": "deny",
       "pattern": "^\\s*maestro(?=\\s|$)",
-      "reason": "testy mobilne tylko w CI; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "testy mobilne tylko w CI"
     },
     {
       "id": "pytest-xdist",
       "kind": "deny",
       "pattern": "^\\s*pytest(?=\\s|$).*\\s(?:-n(?:=?[a-zA-Z0-9]+)?|--numprocesses(?:=\\S+)?)(?=\\s|$)",
-      "reason": "xdist mnoży procesy na słabym CPU — użyj `pytest` bez `-n`; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"` (tylko sprawdzenie, pliki z chmury nie wracają)"
+      "reason": "xdist mnoży procesy na słabym CPU — użyj `pytest` bez `-n`"
     }
   ],
   "project_deny": [],
