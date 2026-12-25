@@ -34,6 +34,7 @@ if mode == "wrong-commands":
     prompt = prompt.replace('"commands": ["', '"commands": ["true; ')
 if mode != "silent":
     block = re.search(r"~~~~bash\\n(.*?)~~~~", prompt, re.S)[1]
+    block = block.replace("/tmp/", os.environ["FAKE_TMP"] + "/")
     subprocess.run(["bash", "-c", block], cwd=os.environ["FAKE_CLONE"], check=True,
                    stdout=subprocess.DEVNULL)
 print("\\x1b[1mView: {url}\\x1b[0m?m=0")
@@ -52,7 +53,13 @@ class CloudRunTest(unittest.TestCase):
         fake = self.bin / "claude"
         fake.write_text(FAKE_CLAUDE.format(python=sys.executable, url=URL), encoding="utf-8")
         fake.chmod(0o755)
+        # Atrapy Dockera: test nie może włączyć prawdziwego demona na maszynie dewelopera.
+        self.script("docker", f'test -e "{root}/docker-up"')
+        self.script("dockerd", f'touch "{root}/docker-up"; sleep 5')
+        self.docker_up = root / "docker-up"
+        self.docker_up.touch()
         env = {
+            "FAKE_TMP": str(root),
             "PATH": f"{self.bin}{os.pathsep}{os.environ['PATH']}",
             "FAKE_CLONE": str(clone),
             "FAKE_MODE": "run",
@@ -69,6 +76,11 @@ class CloudRunTest(unittest.TestCase):
         self.commit("one")
         self.git("push", "-q", "origin", "HEAD:main")
         subprocess.run(["git", "clone", "-q", str(self.origin), str(clone)], check=True)
+
+    def script(self, name: str, body: str) -> None:
+        path = self.bin / name
+        path.write_text(f"#!/usr/bin/env bash\n{body}\n", encoding="utf-8")
+        path.chmod(0o755)
 
     def git(self, *args: str) -> str:
         done = subprocess.run(["git", "-C", str(self.repo), *args],
@@ -180,6 +192,60 @@ class CloudRunTest(unittest.TestCase):
         code, _, err = self.run_cli("--", "false", mode="wrong-commands")
         self.assertEqual(code, 1)
         self.assertIn("lista poleceń", err)
+
+    def test_empty_commands_are_rejected_before_start(self):
+        for command in ("", "   ", "# x", " \n# x\n"):
+            with self.subTest(command=command):
+                code, out, err = self.run_cli("--", "true", command)
+                self.assertEqual((code, out), (3, ""))
+                self.assertIn("puste polecenie", err)
+
+    def test_dockerd_starts_even_when_commands_do_not_mention_docker(self):
+        self.docker_up.unlink()
+        self.assertEqual(self.run_cli("--", "true")[0], 0)
+        self.assertTrue(self.docker_up.exists())
+
+    def test_progress_bar_keeps_only_its_last_state(self):
+        _, out, _ = self.run_cli("--", "printf '10%%\\r99%%\\ndone\\r\\n'")
+        self.assertIn("\n99%\ndone\n→ kod 0", out)
+
+    def test_interrupt_while_waiting_prints_session_and_cleanup(self):
+        with mock.patch.object(cloud, "_wait_for_result", side_effect=KeyboardInterrupt):
+            code, _, err = self.run_cli("--", "true", mode="silent")
+        self.assertEqual(code, 130)
+        self.assertIn(URL, err)
+        self.assertRegex(err, "git push origin --delete claude/kit-cloud/[0-9a-f]+")
+
+    def test_interrupt_during_launch_prints_cleanup(self):
+        with mock.patch.object(cloud, "start_session", side_effect=KeyboardInterrupt):
+            code, _, err = self.run_cli("--", "true")
+        self.assertEqual(code, 130)
+        self.assertIn("git push origin --delete", err)
+
+    def failing_fetch(self, failures: int):
+        """`_git`, w którym pierwsze `failures` pobrań wyniku kończy się błędem sieci."""
+        real, left = cloud._git, [failures]
+
+        def fake(repo, *args, **kwargs):
+            if args[0] == "fetch" and left[0]:
+                left[0] -= 1
+                raise cloud.CloudError("git fetch: sieć")
+            return real(repo, *args, **kwargs)
+
+        return mock.patch.multiple(cloud, _git=fake, _FETCH_RETRY_SECONDS=(0, 0, 0))
+
+    def test_result_fetch_is_retried(self):
+        with self.failing_fetch(3):
+            self.assertEqual(self.run_cli("--", "true")[0], 0)
+        self.assert_no_result_branch()
+
+    def test_unreadable_result_prints_how_to_read_and_clean_it(self):
+        with self.failing_fetch(4):
+            code, _, err = self.run_cli("--", "true")
+        self.assertEqual(code, 1)
+        self.assertRegex(err, r"git fetch origin refs/heads/\S+ && git show [0-9a-f]{40}:result\.json")
+        self.assertIn("git push origin --delete", err)
+        self.assertIn("refs/heads/claude/kit-cloud/", self.git("ls-remote", "origin"))
 
     def test_usage_errors_are_not_reported_as_timeout(self):
         for args in ([], ["--timeout", "0", "--", "true"], ["--timeout", "nan", "--", "true"],

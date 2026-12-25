@@ -95,12 +95,13 @@ Każde polecenie podaj w osobnym cudzysłowie. Startują po kolei, także po nie
 | 0 | wszystkie polecenia przeszły |
 | 1 | któreś nie przeszło albo wynik jest niewiarygodny (np. inny commit) |
 | 2 | przekroczony czas (`--timeout` w minutach, domyślnie 30); komenda podaje adres sesji |
-| 3 | nie dało się wystartować, np. commita nie ma na `origin` |
+| 130 | przerwane przez Ctrl+C; sesja w chmurze działa dalej, komenda podaje jej adres |
+| 3 | nie dało się wystartować, np. commita nie ma na `origin` albo polecenie jest puste |
 
 - **Wymagania:** `claude` zalogowany na konto claude.ai z dostępem do sesji w chmurze, GitHub podłączony do repo z prawem push, system z pseudoterminalem (Linux, macOS, WSL).
 - **Commit:** sprawdzany jest commit z `origin` (domyślnie `HEAD`). Niezacommitowane zmiany nie trafiają do chmury.
 - **Koszt:** sesja zużywa limit planu użytkownika. Samo czekanie nie zużywa tokenów.
-- **Widoczność:** wynik (ostatnie 100 linii każdego polecenia) leży na gałęzi `claude/kit-cloud/<id>` do czasu odczytu, potem komenda ją usuwa. W publicznym repo każdy może go w tym czasie przeczytać, więc nie wypisuj sekretów. Po przekroczonym czasie gałąź może pojawić się później; komenda podaje polecenie, którym ją usuniesz.
+- **Widoczność:** wynik (treść poleceń i ostatnie 100 linii każdego z nich) leży na gałęzi `claude/kit-cloud/<id>` do czasu odczytu, potem komenda ją usuwa. W publicznym repo każdy może go w tym czasie przeczytać, więc nie wpisuj sekretów w polecenia i ich nie wypisuj. Po przekroczonym czasie gałąź może pojawić się później; komenda podaje polecenie, którym ją usuniesz.
 
 ## Worktree na VPS
 

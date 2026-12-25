@@ -921,7 +921,7 @@ def main(argv: list[str] | None = None) -> int:
         "run",
         description="Uruchamia polecenia w sesji chmury Claude na commicie z origin i czeka na wynik. "
         "Kody wyjścia: 0 wszystkie przeszły; 1 któreś nie przeszło albo wynik jest niewiarygodny; "
-        "2 przekroczony czas; 3 nie dało się wystartować.",
+        "2 przekroczony czas; 3 nie dało się wystartować; 130 przerwane (Ctrl+C).",
         help="Uruchom polecenia w chmurze na wskazanym commicie i poczekaj na wynik",
     )
     cloud_run.add_argument("--ref", default="HEAD", help="Commit do sprawdzenia, obecny na origin (domyślnie: HEAD)")

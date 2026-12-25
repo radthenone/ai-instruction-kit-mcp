@@ -32,6 +32,7 @@ EXIT_OK = 0
 EXIT_FAILED = 1
 EXIT_TIMEOUT = 2
 EXIT_NOT_STARTED = 3
+EXIT_INTERRUPTED = 130
 
 DEFAULT_TIMEOUT_MINUTES = 30.0
 RESULT_BRANCH_PREFIX = "claude/kit-cloud/"
@@ -42,6 +43,8 @@ _LAUNCH_SECONDS = 180.0
 # Po wypisaniu adresu sesja już istnieje; `claude` dostaje chwilę na własne zakończenie.
 _EXIT_GRACE_SECONDS = 15.0
 _GIT_TIMEOUT_SECONDS = 120
+# Przerwy między próbami pobrania gotowego wyniku.
+_FETCH_RETRY_SECONDS = (2.0, 4.0, 8.0)
 
 # Znak po identyfikatorze jest wymagany: odczyt z terminala może uciąć adres w połowie.
 _SESSION_URL_RE = re.compile(r"(https://claude\.ai/code/session_[A-Za-z0-9]+)(?=[^A-Za-z0-9])")
@@ -50,7 +53,7 @@ _CONTROL_RE = re.compile(r"[\x00-\x08\x0b-\x1f\x7f-\x9f]")
 
 # Działa w chmurze, poza pakietem `guides`: tylko biblioteka standardowa.
 _RUNNER = r'''
-import json, subprocess, sys, tempfile, time
+import json, shutil, subprocess, sys, tempfile, time
 
 payload = json.load(open(sys.argv[1], encoding="utf-8"))
 sha, branch, commands = payload["sha"], payload["branch"], payload["commands"]
@@ -75,7 +78,23 @@ def run(command):
         log.seek(0, 2)
         log.seek(max(0, log.tell() - 200_000))
         text = log.read().decode("utf-8", "replace")
-    return {"command": command, "exit_code": code, "tail": text.splitlines()[-payload["tail_lines"]:]}
+    # Pasek postępu nadpisuje wiersz przez \r: zostaje tylko jego ostatni stan.
+    lines = [line.rstrip("\r").rsplit("\r", 1)[-1] for line in text.removesuffix("\n").split("\n")]
+    return {"command": command, "exit_code": code, "tail": lines[-payload["tail_lines"]:]}
+
+
+def start_docker():
+    # Zawsze, gdy się da: polecenie może użyć Dockera pośrednio (make, testcontainers).
+    if not (shutil.which("docker") and shutil.which("dockerd")) or docker_ready():
+        return
+    with open("/tmp/kit-cloud-dockerd.log", "ab") as log:
+        daemon = subprocess.Popen(
+            ["dockerd"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True
+        )
+    for _ in range(60):
+        if docker_ready() or daemon.poll() is not None:
+            return
+        time.sleep(1)
 
 
 result = {"sha": "", "commands": []}
@@ -83,13 +102,7 @@ try:
     git("fetch", "--no-tags", "origin", sha)
     git("checkout", "--detach", sha)
     result["sha"] = git("rev-parse", "HEAD")
-    if any("docker" in command for command in commands) and not docker_ready():
-        with open("/tmp/kit-cloud-dockerd.log", "ab") as log:
-            subprocess.Popen(["dockerd"], stdin=subprocess.DEVNULL, stdout=log, stderr=log, start_new_session=True)
-        for _ in range(60):
-            if docker_ready():
-                break
-            time.sleep(1)
+    start_docker()
     for command in commands:
         result["commands"].append(run(command))
         print(result["commands"][-1]["exit_code"], command, flush=True)
@@ -116,7 +129,7 @@ _PROMPT = """\
 Uruchom sprawdzenie dla commita {sha}. Nie zmieniaj kodu, nie rób własnych commitów, brancha ani PR.
 
 Wykonaj w katalogu repo poniższy blok bash dosłownie, bez poprawek. Skrypt przełącza repo na commit
-(detached), włącza `dockerd`, gdy polecenia używają Dockera, uruchamia polecenia po kolei i wypycha
+(detached), włącza `dockerd`, gdy Docker nie działa, uruchamia polecenia po kolei i wypycha
 `result.json` na gałąź `{branch}`. Może trwać dłużej niż limit jednej komendy: uruchom go w tle
 i poczekaj, aż się skończy.
 
@@ -338,6 +351,25 @@ def _wait_for_result(repo: Path, ref: str, deadline: float, poll_seconds: float)
         time.sleep(min(poll_seconds, remaining))
 
 
+def _is_noop(command: str) -> bool:
+    """Czy polecenie to same białe znaki i komentarze (bash zwróciłby 0, niczego nie sprawdzając)."""
+    return all(not line.strip() or line.lstrip().startswith("#") for line in command.splitlines())
+
+
+def _fetch_result(repo: Path, ref: str, commit: str) -> str:
+    """Treść `result.json`; chwilowy błąd sieci jest ponawiany."""
+    for delay in (*_FETCH_RETRY_SECONDS, None):
+        try:
+            _git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "origin", ref)
+            break
+        except CloudError as exc:
+            if delay is None:
+                raise
+            print(f"uwaga: {exc}; próbuję dalej", file=sys.stderr, flush=True)
+            time.sleep(delay)
+    return _git(repo, "show", f"{commit}:result.json")
+
+
 def _result_problem(result: Any, sha: str, commands: list[str]) -> str | None:
     """Powód, dla którego wynikowi nie można ufać, albo ``None``."""
     if not isinstance(result, dict):
@@ -401,46 +433,64 @@ def run_cloud(
 
     Returns:
         int: 0 wszystko przeszło, 1 polecenie nie przeszło albo wynik jest niewiarygodny,
-            2 przekroczony czas, 3 nie dało się wystartować.
+            2 przekroczony czas, 3 nie dało się wystartować, 130 przerwane (Ctrl+C).
     """
     run_id = secrets.token_hex(6)
     branch = RESULT_BRANCH_PREFIX + run_id
     result_ref = f"refs/heads/{branch}"
-    try:
-        if ref.startswith("-"):
-            raise CloudError(f"nieprawidłowy --ref: {ref}")
-        sha = _git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
-        if not _on_origin(repo, sha):
-            raise CloudError(f"commita {sha} nie ma na origin; najpierw zrób push")
-        if _git(repo, "status", "--porcelain"):
-            print(
-                "uwaga: niezacommitowane zmiany nie trafią do chmury", file=sys.stderr, flush=True
-            )
-        url = start_session(repo, build_prompt(sha, commands, run_id))
-    except CloudError as exc:
-        print(f"kit-ai cloud: {exc}", file=sys.stderr)
-        return EXIT_NOT_STARTED
-
-    print(f"Sesja: {url}\nCommit: {sha}\nCzekam na wynik ({branch})…", flush=True)
     cleanup = f"git push origin --delete {branch}"
-    commit = _wait_for_result(repo, result_ref, time.monotonic() + timeout_seconds, poll_seconds)
-    if commit is None:
+    url = None
+    try:
+        try:
+            if any(_is_noop(command) for command in commands):
+                raise CloudError("puste polecenie: niczego by nie sprawdziło")
+            if ref.startswith("-"):
+                raise CloudError(f"nieprawidłowy --ref: {ref}")
+            sha = _git(repo, "rev-parse", "--verify", f"{ref}^{{commit}}")
+            if not _on_origin(repo, sha):
+                raise CloudError(f"commita {sha} nie ma na origin; najpierw zrób push")
+            if _git(repo, "status", "--porcelain"):
+                print(
+                    "uwaga: niezacommitowane zmiany nie trafią do chmury",
+                    file=sys.stderr, flush=True,
+                )
+            url = start_session(repo, build_prompt(sha, commands, run_id))
+        except CloudError as exc:
+            print(f"kit-ai cloud: {exc}", file=sys.stderr)
+            return EXIT_NOT_STARTED
+
+        print(f"Sesja: {url}\nCommit: {sha}\nCzekam na wynik ({branch})…", flush=True)
+        deadline = time.monotonic() + timeout_seconds
+        commit = _wait_for_result(repo, result_ref, deadline, poll_seconds)
+        if commit is None:
+            print(
+                f"kit-ai cloud: przekroczony czas ({timeout_seconds / 60:g} min). Sesja może nadal "
+                f"działać: {url}\nGdy wypchnie wynik, usuń gałąź: {cleanup}",
+                file=sys.stderr,
+            )
+            return EXIT_TIMEOUT
+        try:
+            raw = _fetch_result(repo, result_ref, commit)
+        except CloudError as exc:
+            # Gałąź zostaje: to jedyna kopia wyniku, którego nie udało się odczytać.
+            print(
+                f"kit-ai cloud: nie odczytano wyniku: {exc}\nSesja: {url}\n"
+                f"Odczyt: git fetch origin {result_ref} && git show {commit}:result.json\n"
+                f"Potem usuń gałąź: {cleanup}",
+                file=sys.stderr,
+            )
+            return EXIT_FAILED
+        try:
+            # --no-verify: hook pre-push projektu nie ma czego sprawdzać przy usuwaniu gałęzi wyniku.
+            _git(repo, "push", "--no-verify", "origin", "--delete", result_ref)
+        except CloudError as exc:
+            print(f"uwaga: nie usunięto gałęzi wyniku ({exc}); zrób to: {cleanup}", file=sys.stderr)
+        return _report(raw, sha, commands)
+    except KeyboardInterrupt:
+        session = url or "adres nieznany; jeśli sesja wystartowała, jest na https://claude.ai/code"
         print(
-            f"kit-ai cloud: przekroczony czas ({timeout_seconds / 60:g} min). Sesja może nadal "
-            f"działać: {url}\nGdy wypchnie wynik, usuń gałąź: {cleanup}",
+            f"\nkit-ai cloud: przerwano. Sesja może nadal działać: {session}\n"
+            f"Gdy wypchnie wynik, usuń gałąź: {cleanup}",
             file=sys.stderr,
         )
-        return EXIT_TIMEOUT
-    try:
-        _git(repo, "fetch", "--no-tags", "--no-write-fetch-head", "origin", result_ref)
-        raw = _git(repo, "show", f"{commit}:result.json")
-    except CloudError as exc:
-        # Gałąź zostaje: to jedyna kopia wyniku, którego nie udało się odczytać.
-        print(f"kit-ai cloud: nie odczytano wyniku: {exc}\nGałąź: {branch}", file=sys.stderr)
-        return EXIT_FAILED
-    try:
-        # --no-verify: hook pre-push projektu nie ma czego sprawdzać przy usuwaniu gałęzi wyniku.
-        _git(repo, "push", "--no-verify", "origin", "--delete", result_ref)
-    except CloudError as exc:
-        print(f"uwaga: nie usunięto gałęzi wyniku ({exc}); zrób to: {cleanup}", file=sys.stderr)
-    return _report(raw, sha, commands)
+        return EXIT_INTERRUPTED
