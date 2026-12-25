@@ -50,15 +50,18 @@ class TestWheelInstall(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             tmp_path = Path(tmp)
             dist = tmp_path / "dist"
-            _run("uv", "build", "--wheel", "-q", "-o", str(dist), cwd=KIT_ROOT)
+            # PYTHONPATH z runnera wskazuje src/ i przesłoniłby pakiet zainstalowany z koła.
+            skip = {"GUIDES_KIT_ROOT", "VIRTUAL_ENV", "PYTHONPATH"}
+            env = {k: v for k, v in os.environ.items() if k not in skip}
+            _run("uv", "build", "--wheel", "-q", "-o", str(dist), cwd=KIT_ROOT, env=env)
             wheel = next(dist.glob("*.whl"))
             venv = tmp_path / "venv"
-            _run("uv", "venv", "-q", "--python", sys.executable, str(venv))
+            _run("uv", "venv", "-q", "--python", sys.executable, str(venv), env=env)
             python = venv / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-            _run("uv", "pip", "install", "-q", "--python", str(python), str(wheel))
+            _run("uv", "pip", "install", "-q", "--python", str(python), str(wheel), env=env)
 
             site = Path(
-                _run(str(python), "-c", "import guides, pathlib; print(pathlib.Path(guides.__file__).parent.parent)").strip()
+                _run(str(python), "-c", "import guides, pathlib; print(pathlib.Path(guides.__file__).parent.parent)", env=env).strip()
             )
             dist_info = next(site.glob("guides_mcp-*.dist-info"))
             (dist_info / "direct_url.json").write_text(
@@ -74,7 +77,6 @@ class TestWheelInstall(unittest.TestCase):
             app = tmp_path / "app"
             app.mkdir()
             kit_ai = venv / ("Scripts/kit-ai.exe" if os.name == "nt" else "bin/kit-ai")
-            env = {k: v for k, v in os.environ.items() if k not in {"GUIDES_KIT_ROOT", "VIRTUAL_ENV"}}
             _run(str(kit_ai), "install", "--clients", "claude,opencode", "--language", "pl", cwd=app, env=env)
 
             self.assertTrue((app / ".claude" / "agents" / "git-start.md").is_file())
