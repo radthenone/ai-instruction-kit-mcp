@@ -183,19 +183,31 @@ DEFAULTS: tuple[dict[str, str], ...] = (
      "reason": "xdist mnoży procesy na słabym CPU — użyj `pytest` bez `-n`"},
 )
 
-# `cloud_check: true` w Profilu (#872): e2e, które `npx`/`bunx` uruchamia wprost. Ich reguły
-# stają przed launcherami, inaczej odmowa mówiłaby tylko o pobieraniu paczki.
-_CLOUD_FIRST = frozenset(("playwright", "cypress"))
-# Reguły, których komendę da się sprawdzić w chmurze: kontenery, buildy, e2e, `pytest -n`.
-# Instalacja i zmiana zależności zostają bez podpowiedzi, bo wynik w chmurze nic nie zmienia w repo.
-CLOUD_RULES = _CLOUD_FIRST | frozenset((
-    "docker", "docker-compose", "docker-compose-bin", "docker-compose-config", "podman",
+# `cloud_check: true` w Profilu (#872): węższe wzorce komend, które da się sprawdzić w chmurze.
+# Każdy jest podzbiorem reguły o tym samym id, więc zmienia powód odmowy, nigdy decyzję.
+# Bez podpowiedzi zostają: instalacja (także przeglądarek) i komendy na stanie hosta
+# (`docker exec`, `stop`, `logs`, …), bo chmura nie widzi jego kontenerów.
+_OPTS = r"(?:\s+-\S+(?:\s+[^-\s]\S*)?)*"  # flagi globalne, także z osobną wartością (`-f a.yml`)
+_COMPOSE = _OPTS + r"\s+(?:up|run|build|config)(?=\s|$)"
+_CONTAINER = (
+    _OPTS + r"\s+(?:(?:container\s+)?run|(?:(?:image|builder|buildx)\s+)?build)(?=\s|$)"
+)
+_CLOUD_PATTERNS = {
+    "docker": r"^\s*docker" + _CONTAINER,
+    "docker-compose": r"^\s*docker" + _OPTS + r"\s+compose" + _COMPOSE,
+    "docker-compose-bin": r"^\s*docker-compose" + _COMPOSE,
+    "podman": r"^\s*podman(?:" + _CONTAINER + "|" + _OPTS + r"\s+compose" + _COMPOSE + ")",
+    "playwright": r"^\s*(?:(?:npx|bunx|yarn\s+dlx|pnpm\s+dlx)\s+)?playwright\s+test(?=\s|$)",
+    "cypress": r"^\s*(?:(?:npx|bunx)\s+)?cypress\s+run(?=\s|$)",
+}
+# Reguły, których każda komenda nadaje się do chmury: buildy, testy mobilne, `pytest -n`.
+_CLOUD_WHOLE = frozenset((
     "next-build", "expo-build", "eas-build", "vite-build", "nuxt-build", "astro-build",
     "tsup", "webpack", "cargo-build", "turbo-build", "maestro", "pytest-xdist",
 ))
 CLOUD_HINT = (
     "; w chmurze: najpierw commit i push, potem `kit-ai cloud run -- \"<polecenie>\"`"
-    " (tylko sprawdzenie, pliki z chmury nie wracają)"
+    " (bez sekretów w poleceniu; tylko sprawdzenie, pliki z chmury nie wracają)"
 )
 
 _HEREDOC = re.compile(r"<<(?!<)(-?)\s*(['\"]?)([A-Za-z_][A-Za-z0-9_]*)\2")
@@ -941,11 +953,18 @@ def _turbo_pattern(name: str) -> str:
 
 
 def _kit_rules(cloud_check: bool) -> list[dict[str, str]]:
-    """Lista kita; z `cloud_check` powody z `CLOUD_RULES` dostają podpowiedź, wzorce i decyzje zostają."""
+    """Lista kita; z `cloud_check` najpierw odmowy z podpowiedzią, dalej pełna lista bez zmian.
+
+    Wygrywa pierwsza pasująca odmowa, więc podpowiedź wyprzedza też launchery (`npx playwright test`).
+    """
+    rules = [dict(r) for r in DEFAULTS]
     if not cloud_check:
-        return [dict(r) for r in DEFAULTS]
-    ordered = sorted(DEFAULTS, key=lambda r: r["id"] not in _CLOUD_FIRST)
-    return [{**r, "reason": r["reason"] + CLOUD_HINT} if r["id"] in CLOUD_RULES else dict(r) for r in ordered]
+        return rules
+    hinted = [
+        {**r, "pattern": _CLOUD_PATTERNS.get(r["id"], r["pattern"]), "reason": r["reason"] + CLOUD_HINT}
+        for r in rules if r["id"] in _CLOUD_PATTERNS or r["id"] in _CLOUD_WHOLE
+    ]
+    return hinted + rules
 
 
 def render_config(
