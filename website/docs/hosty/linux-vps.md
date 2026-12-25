@@ -95,8 +95,8 @@ Każde polecenie podaj w osobnym cudzysłowie. Startują po kolei, także po nie
 | 0 | wszystkie polecenia przeszły |
 | 1 | któreś nie przeszło albo wynik jest niewiarygodny (np. inny commit) |
 | 2 | przekroczony czas (`--timeout` w minutach, domyślnie 30); komenda podaje adres sesji |
-| 130 | przerwane przez Ctrl+C; sesja w chmurze działa dalej, komenda podaje jej adres |
 | 3 | nie dało się wystartować, np. commita nie ma na `origin` albo polecenie jest puste |
+| 130 | przerwane przez Ctrl+C; sesja w chmurze działa dalej, komenda podaje jej adres |
 
 - **Wymagania:** `claude` zalogowany na konto claude.ai z dostępem do sesji w chmurze, GitHub podłączony do repo z prawem push, system z pseudoterminalem (Linux, macOS, WSL).
 - **Commit:** sprawdzany jest commit z `origin` (domyślnie `HEAD`). Niezacommitowane zmiany nie trafiają do chmury.
