@@ -895,3 +895,11 @@ command_prefixes:
   antigravity: {sigil: "/", namespace: "", name_prefix: "kit-ai:"}
   opencode: {sigil: "/", namespace: "kit-ai/", name_prefix: ""}
   shared: {sigil: "/", namespace: "", name_prefix: ""}
+
+# ─── Grupy komend dla `commands:` w Profilu (#866, ADR 0001) ──────────
+# Jedna grupa = jedna linia: src/guides/command_selection.py czyta te linie bez PyYAML.
+command_groups:
+  git: [git-start, git-check, git-commit, git-end, cleanup]
+  config: [kit-project-begin, kit-project-edit]
+  tasks: [create-task, review-bugbot]
+  autonomous: [create-prompt, issue-run, issue-run-ticket, review-edge, review-security]

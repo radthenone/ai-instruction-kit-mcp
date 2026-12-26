@@ -1,0 +1,412 @@
+"""Wybór komend i skilli kita z klucza ``commands:`` Profilu (#866).
+
+Brak klucza albo ``all`` instaluje wszystko. Lista zawiera nazwy grup (``command_groups``
+w ``manifest.yaml``) i pojedynczych komend albo skilli. Moduł działa bez PyYAML, bo woła go
+bootstrap na systemowym Pythonie.
+
+Użycie (z ``scripts/bootstrap-project.sh``)::
+
+    python -m guides.command_selection names KIT_ROOT PROFIL
+    python -m guides.command_selection prune KIT_ROOT PROFIL REPO WZORZEC
+    python -m guides.command_selection filter KIT_ROOT PROFIL PLIK
+"""
+
+from __future__ import annotations
+
+import difflib
+import json
+import re
+import sys
+from collections.abc import Iterable
+from pathlib import Path
+
+from guides.kit_copies import STAMP_REL, copy_hash
+
+GROUPS_SECTION = "command_groups"
+# Agenci review kita z ``guides.issue_run.DEFAULT_SIZES`` (tamten moduł wymaga PyYAML);
+# zgodność pilnuje tests/test_command_selection.py.
+ISSUE_RUN_REVIEWERS = ("review-bugbot", "review-edge")
+# Komenda → komendy, bez których jej procedura się zatrzyma.
+REQUIREMENTS: dict[str, tuple[str, ...]] = {
+    "issue-run": ("issue-run-ticket", *ISSUE_RUN_REVIEWERS),
+    "wave-run": ("issue-run-ticket", *ISSUE_RUN_REVIEWERS),
+    "night-run": ("issue-run",),
+}
+OPENCODE_LOOP_COMMANDS = frozenset({"goal", "loop"})
+OPENCODE_LOOP_PLUGIN = ".opencode/plugins/kit-loop.js"
+
+_GROUP_LINE = re.compile(r"^  ([A-Za-z0-9_-]+): \[([^\]]*)\]\s*(?:#.*)?$")
+_FILE_SURFACES = (
+    ".claude/agents/{name}.md",
+    ".agents/workflows/{name}.md",
+    ".opencode/commands/kit-ai/{name}.md",
+)
+_DIR_SURFACES = (
+    ".claude/skills/kit-ai/skills/{name}",
+    ".claude/skills/{name}",
+    ".codex/skills/{name}",
+    ".agents/skills/{name}",
+)
+
+
+class SelectionError(ValueError):
+    """Niepoprawna wartość ``commands:``."""
+
+
+def _split(value: str) -> list[str]:
+    """Podziel listę po przecinkach i zdejmij cudzysłowy."""
+    return [name for part in value.split(",") if (name := part.strip().strip("\"'").strip())]
+
+
+def _strip_comment(line: str) -> str:
+    """Usuń komentarz YAML (``#`` na początku albo po białym znaku)."""
+    return re.sub(r"(^|\s)#.*$", "", line).rstrip()
+
+
+def read_groups(kit_root: Path) -> dict[str, tuple[str, ...]]:
+    """
+    Wczytaj grupy komend z ``manifest.yaml`` bez PyYAML (jedna grupa = jedna linia).
+
+    Args:
+        kit_root: Root kita.
+
+    Returns:
+        dict[str, tuple[str, ...]]: Grupa → nazwy komend.
+    """
+    groups: dict[str, tuple[str, ...]] = {}
+    inside = False
+    for line in (kit_root / "manifest.yaml").read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"{GROUPS_SECTION}:"):
+            inside = True
+        elif inside and line and not line.startswith((" ", "#")):
+            break
+        elif inside and (match := _GROUP_LINE.match(line)):
+            groups[match.group(1)] = tuple(_split(match.group(2)))
+    return groups
+
+
+def known_commands(kit_root: Path) -> set[str]:
+    """Nazwy wszystkich komend i skilli w szablonach kita."""
+    templates = kit_root / "templates"
+    return (
+        {path.stem for path in (templates / "shared" / "agents").glob("*.md")}
+        | {path.parent.name for path in (templates / "shared" / "skills").glob("*/SKILL.md")}
+        | {path.stem for path in (templates / "opencode" / "commands" / "kit-ai").glob("*.md")}
+    )
+
+
+def parse_commands(profile_text: str) -> list[str] | None:
+    """
+    Odczytaj ``commands:`` z tekstu Profilu: ``a, b``, ``[a, b]`` albo lista ``- a``.
+
+    Args:
+        profile_text: Treść ``.ai/project.profile.yaml``.
+
+    Returns:
+        list[str] | None: Nazwy z Profilu; ``None`` = wszystkie (brak klucza, pusty klucz, ``all``).
+
+    Raises:
+        SelectionError: Pusta lista, niedomknięty nawias albo wartość, która nie jest listą.
+    """
+    lines = [_strip_comment(line) for line in profile_text.lstrip("\ufeff").splitlines()]
+    start = next((i for i, line in enumerate(lines) if re.match(r"commands\s*:(\s|$)", line)), None)
+    if start is None:
+        return None
+    value = lines[start].partition(":")[2].strip()
+    if value.startswith("["):
+        rest = iter(lines[start + 1 :])
+        while "]" not in value:
+            following = next(rest, None)
+            if following is None or re.match(r"[\w-]+\s*:", following):
+                raise SelectionError("commands: niedomknięty nawias `[`")
+            value += " " + following.strip()
+        inner, _, tail = value[1:].partition("]")
+        if tail.strip():
+            raise SelectionError(f"commands: nieoczekiwany tekst po `]`: {tail.strip()}")
+        names = _split(inner)
+    elif value:
+        names = _split(value)
+    else:
+        names = []
+        for line in lines[start + 1 :]:
+            if not line.strip():
+                continue
+            item = re.match(r"\s*-\s+(.+)$", line)
+            if item:
+                names.extend(_split(item.group(1)))
+            elif line[0].isspace():
+                raise SelectionError(f"commands: oczekiwano listy nazw, jest `{line.strip()}`")
+            else:
+                break
+        if not names:
+            return None
+    if not names:
+        raise SelectionError("commands: pusta lista; usuń klucz albo wpisz `all`, żeby mieć wszystkie komendy")
+    return None if "all" in names else names
+
+
+def expand_commands(names: Iterable[str], kit_root: Path) -> set[str]:
+    """
+    Rozwiń grupy i sprawdź nazwy oraz zależności między komendami.
+
+    Args:
+        names: Nazwy grup, komend i skilli.
+        kit_root: Root kita.
+
+    Returns:
+        set[str]: Nazwy komend i skilli do zainstalowania.
+
+    Raises:
+        SelectionError: Nieznana nazwa albo niepełny zestaw ``issue-run``.
+    """
+    groups = read_groups(kit_root)
+    known = known_commands(kit_root)
+    selected: set[str] = set()
+    for name in names:
+        if name in groups:
+            selected.update(groups[name])
+        elif name in known:
+            selected.add(name)
+        else:
+            close = difflib.get_close_matches(name, sorted(known | groups.keys()), n=1)
+            hint = f" Czy chodziło o `{close[0]}`?" if close else ""
+            raise SelectionError(
+                f"commands: nieznana nazwa `{name}`.{hint} Grupy: {', '.join(groups)}; "
+                "poza grupami podaj nazwę komendy albo skilla kita."
+            )
+    for command, needed in REQUIREMENTS.items():
+        missing = [name for name in needed if name not in selected]
+        if command in selected and missing:
+            raise SelectionError(
+                f"commands: `{command}` wymaga też: {', '.join(missing)}. "
+                f"Dopisz je do listy albo usuń `{command}`."
+            )
+    return selected
+
+
+def selected_commands(profile_text: str, kit_root: Path) -> set[str] | None:
+    """Komendy wybrane w Profilu; ``None`` = wszystkie. Błędy jak w :func:`expand_commands`."""
+    names = parse_commands(profile_text)
+    return None if names is None else expand_commands(names, kit_root)
+
+
+def validate_argument(value: str, kit_root: Path) -> str:
+    """
+    Sprawdź wartość ``--commands`` i zwróć ją w postaci zapisywanej w Profilu.
+
+    Args:
+        value: Lista po przecinkach albo ``all``.
+        kit_root: Root kita.
+
+    Returns:
+        str: Znormalizowana lista albo ``all``.
+
+    Raises:
+        SelectionError: Pusta lista, nieznana nazwa albo niepełny zestaw ``issue-run``.
+    """
+    names = _split(value)
+    if not names:
+        raise SelectionError("--commands: pusta lista; podaj grupy, komendy albo `all`")
+    if "all" in names:
+        return "all"
+    expand_commands(names, kit_root)
+    return ",".join(dict.fromkeys(names))
+
+
+# ─── Odsyłacze w AGENTS.md ───────────────────────────────
+
+_TOKEN = r"`[^`\n]+`"
+_TOKEN_LIST = re.compile(rf"{_TOKEN}(?:(?:, | / | \+ | i/lub ){_TOKEN})*")
+_SEPARATOR = re.compile(r"(, | / | \+ | i/lub )(?=`)")
+_HOLE = "\0"
+
+
+def _is_removed(name: str, installed: set[str], known: set[str]) -> bool:
+    """Czy nazwa (albo wzorzec ``git-*``) wskazuje wyłącznie niezainstalowane komendy kita."""
+    if name.endswith("-*"):
+        matching = {item for item in known if item.startswith(name[:-1])}
+        return bool(matching) and not matching & installed
+    return name in known and name not in installed
+
+
+def _filter_flow(line: str, installed: set[str], known: set[str]) -> str:
+    """Usuń z linii schematu ``a → b → c`` kroki z niezainstalowanymi komendami."""
+    steps = []
+    for step in line.split(" → "):
+        options = [
+            option
+            for option in step.split(" | ")
+            if not any(_is_removed(word, installed, known) for word in re.findall(r"[a-z][a-z-]+", option))
+        ]
+        if options:
+            steps.append(" | ".join(options))
+    return " → ".join(steps)
+
+
+def _filter_line(line: str, installed: set[str], known: set[str]) -> str | None:
+    """Usuń z linii odsyłacze do niezainstalowanych komend; ``None`` = cała linia odpada."""
+
+    def prune(match: re.Match[str]) -> str:
+        parts = _SEPARATOR.split(match.group(0))
+        kept = [
+            (parts[i - 1] if i else "", parts[i])
+            for i in range(0, len(parts), 2)
+            if not _is_removed(parts[i].strip("`").split(" ", 1)[0], installed, known)
+        ]
+        if not kept:
+            return _HOLE
+        return kept[0][1] + "".join(separator + token for separator, token in kept[1:])
+
+    pruned = _TOKEN_LIST.sub(prune, line)
+    if _HOLE not in pruned:
+        return pruned
+    # Wiersz tabeli albo punkt o samej niezainstalowanej komendzie.
+    if re.match(rf"\s*(?:\||[-*]|\d+\.)\s+(?:\(Opc\.\) )?(?:\*\*)?{_HOLE}", pruned):
+        return None
+    if pruned.startswith("|"):
+        # `review-*` zostaje, ale przykłady odpadły: pokaż te, które są.
+        prefix = re.match(r"\| `([\w-]+-)\*`", pruned)
+        if prefix:
+            names = sorted(name for name in installed if name.startswith(prefix.group(1)))
+            pruned = pruned.replace(_HOLE, ", ".join(f"`{name}`" for name in names), 1)
+        pruned = pruned.replace(f" + {_HOLE}", "")
+    pruned = re.sub(rf" ?\([^()]*{_HOLE}[^()]*\)", "", pruned)
+    if _HOLE not in pruned:
+        return pruned
+    ending = pruned[len(pruned.rstrip()) :]
+    clauses = re.split(r"(?<=[.;])\s+", pruned.strip())
+    kept = " ".join(clause for clause in clauses if _HOLE not in clause)
+    if not kept:
+        return None
+    return re.sub(r";$", ".", kept) + ending
+
+
+def filter_references(text: str, installed: set[str] | None, known: set[str]) -> str:
+    """
+    Usuń z tekstu kita odsyłacze do komend, których nie ma w repo.
+
+    Args:
+        text: Szablon ``AGENTS.md`` albo reguły briefu.
+        installed: Zainstalowane komendy; ``None`` = wszystkie, tekst bez zmian.
+        known: Wszystkie komendy kita.
+
+    Returns:
+        str: Tekst bez odsyłaczy do niezainstalowanych komend.
+    """
+    if installed is None:
+        return text
+    lines: list[str] = []
+    fenced = False
+    for line in text.splitlines(keepends=True):
+        body = line.rstrip("\n")
+        if body.startswith("```"):
+            fenced = not fenced
+            lines.append(line)
+            continue
+        kept = _filter_flow(body, installed, known) if fenced else _filter_line(body, installed, known)
+        if kept is not None:
+            lines.append(kept + line[len(body) :])
+    return "".join(lines)
+
+
+# ─── Sprzątanie odznaczonych ─────────────────────────────
+
+
+def _candidate_files(target: Path, name: str) -> list[Path]:
+    """Pliki pod nazwą komendy u wszystkich klientów; dowiązania należą do użytkownika."""
+    files = [target / surface.format(name=name) for surface in _FILE_SURFACES]
+    for surface in _DIR_SURFACES:
+        directory = target / surface.format(name=name)
+        if directory.is_dir() and not directory.is_symlink():
+            files.extend(sorted(directory.rglob("*")))
+    root = target.resolve()
+    return [
+        path
+        for path in files
+        if path.is_file() and not path.is_symlink() and path.resolve().is_relative_to(root)
+    ]
+
+
+def prune_deselected(target: Path, reference: Path, deselected: Iterable[str]) -> list[str]:
+    """
+    Usuń pliki kita odznaczonych komend. Pliki użytkownika zostają.
+
+    Plik należy do kita, gdy jego treść zgadza się z hashem w Bootstrap Stamp albo
+    z bieżącym renderem kita. Inny plik pod tą samą nazwą zostaje z komunikatem.
+
+    Args:
+        target: Repo aplikacji.
+        reference: Katalog z pełnym renderem kita (wszystkie komendy, wszyscy klienci).
+        deselected: Nazwy komend i skilli spoza wyboru.
+
+    Returns:
+        list[str]: Linie raportu dla reloadu.
+    """
+    try:
+        copies = json.loads((target / STAMP_REL).read_text(encoding="utf-8")).get("copies")
+    except (OSError, ValueError, AttributeError):
+        copies = None
+    copies = copies if isinstance(copies, dict) else {}
+    names = set(deselected)
+    paths = [path for name in sorted(names) for path in _candidate_files(target, name)]
+    plugin = target / OPENCODE_LOOP_PLUGIN
+    if names >= OPENCODE_LOOP_COMMANDS and plugin.is_file() and not plugin.is_symlink():
+        paths.append(plugin)
+    report: list[str] = []
+    for path in paths:
+        rel = path.relative_to(target).as_posix()
+        digest = copy_hash(path.read_bytes())
+        rendered = reference / rel
+        ours = copies.get(rel) == digest or (
+            rendered.is_file() and copy_hash(rendered.read_bytes()) == digest
+        )
+        if not ours:
+            report.append(f"! {rel} zostaje: treść inna niż kopia kita (komenda odznaczona w `commands:`)")
+            continue
+        path.unlink()
+        report.append(f"- {rel}")
+        parent = path.parent
+        while parent != target and not any(parent.iterdir()):
+            parent.rmdir()
+            parent = parent.parent
+    return report
+
+
+def main(argv: list[str]) -> int:
+    """Wejście z bootstrapu; błąd wyboru = kod 1 i komunikat na stderr."""
+    if len(argv) < 4:
+        print(__doc__, file=sys.stderr)
+        return 2
+    action, kit_root, profile = argv[1], Path(argv[2]), Path(argv[3])
+    for stream in (sys.stdout, sys.stderr):
+        reconfigure = getattr(stream, "reconfigure", None)
+        if reconfigure is not None:
+            reconfigure(encoding="utf-8", errors="replace")
+    try:
+        text = profile.read_text(encoding="utf-8") if profile.is_file() else ""
+        selected = selected_commands(text, kit_root)
+    except SelectionError as exc:
+        print(f"{exc} (plik: .ai/project.profile.yaml)", file=sys.stderr)
+        return 1
+    if action == "names" and len(argv) == 4:
+        for name in sorted(selected or ()):
+            print(name)
+        return 0
+    if action == "prune" and len(argv) == 6:
+        if selected is not None:
+            for line in prune_deselected(Path(argv[4]), Path(argv[5]), known_commands(kit_root) - selected):
+                print(f"  {line}")
+        return 0
+    if action == "filter" and len(argv) == 5:
+        path = Path(argv[4])
+        content = path.read_text(encoding="utf-8")
+        path.write_text(
+            filter_references(content, selected, known_commands(kit_root)), encoding="utf-8", newline="\n"
+        )
+        return 0
+    print(__doc__, file=sys.stderr)
+    return 2
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv))

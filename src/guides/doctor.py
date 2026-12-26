@@ -45,6 +45,7 @@ from guides.bugbot_md import (
 from guides.agent_classes import MATCHER_KEY, procedure_agents
 from guides import kit_copies
 from guides.clients import expand_clients, parse_clients
+from guides.command_selection import SelectionError, filter_references, known_commands, selected_commands
 from guides.issue_run import validate_gate_config
 from guides.kit_status import STAMP_REL_PATH
 from guides.night_ctx import GATES_MIGRATION, path_rules
@@ -724,6 +725,25 @@ def _kit_template_lines(
     }
 
 
+def _filtered_template_lines(rel: str, text: str, workspace: Path, kit_root: Path | None) -> set[int]:
+    """Numery linii ``AGENTS.md``, które reload skrócił według ``commands:`` Profilu (#866)."""
+    profile = workspace / ".ai" / "project.profile.yaml"
+    if rel != "AGENTS.md" or kit_root is None or not profile.is_file():
+        return set()
+    try:
+        selected = selected_commands(_read(profile), kit_root)
+    except (OSError, ValueError):
+        return set()
+    if selected is None:
+        return set()
+    template = _read_template(kit_root / KIT_TEMPLATES[rel])
+    kit_lines = {
+        line.strip()
+        for line in filter_references(template, selected, known_commands(kit_root)).splitlines()
+    } - {""}
+    return {n for n, line in enumerate(text.splitlines(), start=1) if line.strip() in kit_lines}
+
+
 def _stale_kit_lines(
     rel: str, text: str, kit_root: Path | None, *, is_kit: bool, paths: dict[str, str]
 ) -> set[int]:
@@ -1390,6 +1410,8 @@ def run_doctor(
             # Brief jest generowany z Profilu — jego ``origin/dev`` czy ścieżki z overlayu
             # nie są regułami projektu, które doctor ma naprawiać (#307).
             skip_lines |= _brief_lines(text)
+        filtered = set() if is_kit else _filtered_template_lines(rel, text, workspace, kit_root)
+        skip_lines |= filtered
         uncertain = _uncertain_migration(rel, text, kit_root, is_kit=is_kit, paths=path_keys)
         stale: set[int] = set()
         if uncertain is not None:
@@ -1406,7 +1428,7 @@ def run_doctor(
                 if number not in aside and line.strip() not in own
             }
         else:
-            stale = _stale_kit_lines(rel, text, kit_root, is_kit=is_kit, paths=path_keys)
+            stale = _stale_kit_lines(rel, text, kit_root, is_kit=is_kit, paths=path_keys) - filtered
         if stale:
             skip_lines |= stale
             fix = '`/kit-ai:kit-project-edit "napraw zgłoszenia doctora"`'
@@ -1468,6 +1490,13 @@ def run_doctor(
             except ValueError as err:
                 findings.append(
                     Finding("warning", ".ai/project.profile.yaml", None, f"Profil: {err}", "invalid-gates-config")
+                )
+        if kit_root is not None:
+            try:
+                selected_commands(profile_content, kit_root)
+            except SelectionError as err:
+                findings.append(
+                    Finding("warning", ".ai/project.profile.yaml", None, f"Profil: {err}", "invalid-commands-config")
                 )
         parsed_wt = parse_worktree_section(profile_content)
         for warning in parsed_wt.get("warnings", []):

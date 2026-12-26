@@ -24,8 +24,11 @@ import re
 import subprocess
 import sys
 from dataclasses import dataclass, field
+from functools import partial
 from pathlib import Path
-from typing import Iterable, Mapping, Sequence
+from typing import Callable, Iterable, Mapping, Sequence
+
+from guides.command_selection import filter_references, known_commands, selected_commands
 
 TEMPLATE_REL_PATH = "templates/BUGBOT.md"
 # Ścieżka szablonu sprzed #699 — historia wersji potrzebna do migracji starych plików.
@@ -569,6 +572,7 @@ def sync_file(
     block: str = "rules",
     brief: str | None = None,
     brief_rules: str | None = None,
+    transform: Callable[[str], str] | None = None,
 ) -> SyncResult:
     """
     Doprowadź plik ``BUGBOT.md`` / ``AGENTS.md`` do stanu zgodnego z szablonem i blokiem.
@@ -582,11 +586,13 @@ def sync_file(
         paths: Ścieżki projektu (``paths:`` Profilu) dla ``{{path:…}}`` (#266).
         block: Nazwa bloku projektu (``rules`` / ``agents``).
         brief: Treść bloku ``kit:brief`` (#307); ``None`` zostawia domyślną szablonu.
+        transform: Przekształcenie szablonu przed renderem, np. filtr ``commands:`` (#866).
 
     Returns:
         SyncResult: Akcja, komunikat dla reloadu i lista przeniesionych linii.
     """
-    template = source.read_text(encoding="utf-8")
+    raw_template = source.read_text(encoding="utf-8")
+    template = transform(raw_template) if transform else raw_template
     if not dest.is_file():
         _write(dest, render(template, tiers, paths=paths, block=block, brief=brief, brief_rules=brief_rules))
         return SyncResult("created")
@@ -614,7 +620,7 @@ def sync_file(
 
     if rules is not None:
         return refresh(render(template, tiers, rules, paths, block, brief, brief_rules=brief_rules))
-    if is_pristine(text, template, block):
+    if is_pristine(text, template, block) or is_pristine(text, raw_template, block):
         return refresh(render(template, tiers, paths=paths, block=block, brief=brief, brief_rules=brief_rules))
 
     migration = migrate(text, template, tiers, history, paths, block, brief, brief_rules=brief_rules)
@@ -712,19 +718,36 @@ def main() -> int:
         else None
     )
 
-    if os.environ.get("CHECK_ONLY"):
-        if not dest.is_file():
-            return 1
-        text, _ = _split_aside(dest.read_text(encoding="utf-8"), block)
-        pristine = is_pristine(text, source.read_text(encoding="utf-8"), block)
-        return 0 if pristine else 1
-
-    # Import tutaj: `project_paths` korzysta z tego modułu.
-    from guides.project_paths import effective_paths
+    kit_root = Path(os.environ.get("KIT_ROOT") or source.parents[2])
 
     def env_text(name: str) -> str:
         path = Path(os.environ.get(name) or os.devnull)
         return path.read_text(encoding="utf-8") if path.is_file() else ""
+
+    transform: Callable[[str], str] | None = None
+    if block == "agents":
+        # Bez odsyłaczy do komend odznaczonych w `commands:` Profilu (#866).
+        try:
+            selected = selected_commands(env_text("PROFILE"), kit_root)
+        except (OSError, ValueError):
+            selected = None  # błąd wyboru zatrzymał już bootstrap; `--remove` ma przejść
+        if selected is not None:
+            transform = partial(
+                filter_references, installed=selected, known=known_commands(kit_root)
+            )
+
+    if os.environ.get("CHECK_ONLY"):
+        if not dest.is_file():
+            return 1
+        text, _ = _split_aside(dest.read_text(encoding="utf-8"), block)
+        template = source.read_text(encoding="utf-8")
+        pristine = is_pristine(text, template, block) or (
+            transform is not None and is_pristine(text, transform(template), block)
+        )
+        return 0 if pristine else 1
+
+    # Import tutaj: `project_paths` korzysta z tego modułu.
+    from guides.project_paths import effective_paths
 
     try:
         paths = effective_paths(env_text("PROFILE"), env_text("OVERLAY"))
@@ -732,7 +755,6 @@ def main() -> int:
         print(f"{exc} (plik: .ai/project.profile.yaml)", file=sys.stderr)
         return 1
 
-    kit_root = Path(os.environ.get("KIT_ROOT") or source.parents[2])
     try:
         rel_path = source.resolve().relative_to(kit_root.resolve()).as_posix()
     except ValueError:
@@ -754,6 +776,7 @@ def main() -> int:
         block,
         brief,
         brief_rules,
+        transform,
     )
     if result.message:
         print(result.message)

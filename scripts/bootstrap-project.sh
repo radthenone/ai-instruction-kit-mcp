@@ -75,6 +75,10 @@ PROFILE_TIERS=""
 REMOVE=0
 SHARED_GUARDS="$KIT_ROOT/templates/shared/guards"
 SHARED_SKILLS="$KIT_ROOT/templates/shared/skills"
+# Komplet skilli (SHARED_SKILLS jest niżej podmieniane na zestaw z `commands:` Profilu).
+ALL_SKILLS="$SHARED_SKILLS"
+# Komendy z `commands:` Profilu, po spacji (#866). Puste = wszystkie.
+SELECTED_COMMANDS=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -217,14 +221,20 @@ client_enabled() {
 # `.claude/settings.json` i `settings.local.json` pomijamy — należą do użytkownika, wpisy kita
 # zdejmują `claude_settings.py prune` i `prune-local` (#809). Tak samo `.agents/hooks.json` Antigravity: workspace'owy
 # plik hooków użytkownika, klucz kita zdejmuje `antigravity_hooks.py prune`.
+# Pełny render klienta: wszystkie Tiery, komendy i skille, bez wyboru z Profilu.
+render_full_client() {
+  local id="$1" sandbox="$2" staged="$3"
+  ( SELECTED_COMMANDS=""; SHARED_AGENTS="$ALL_AGENTS"; PROFILE_TIERS="backend client"; HEADLESS=1; CLIENTS_LIST=("$id"); stage_shared_agents "$staged" ) >/dev/null 2>&1 \
+    && ( SELECTED_COMMANDS=""; TARGET="$sandbox" SHARED_AGENTS="$staged" SHARED_SKILLS="$ALL_SKILLS" SKIP_AGENTS=0; "install_$id" ) >/dev/null 2>&1
+}
+
 kit_files() {
   local id="$1" sandbox staged
   sandbox="$(mktemp -d)"
   staged="$(mktemp -d)"
   # Agenci wg `clients:` tego klienta, wszystkie Tiery (bez filtra Tierów): prune nie rusza
   # plików agentów, których klient nie dostaje (np. design-files tylko dla claude, #659).
-  if ! ( SHARED_AGENTS="$ALL_AGENTS"; PROFILE_TIERS="backend client"; HEADLESS=1; CLIENTS_LIST=("$id"); stage_shared_agents "$staged" ) >/dev/null 2>&1 \
-    || ! ( TARGET="$sandbox" SHARED_AGENTS="$staged" SKIP_AGENTS=0; "install_$id" ) >/dev/null 2>&1; then
+  if ! render_full_client "$id" "$sandbox" "$staged"; then
     rm -rf "$sandbox" "$staged"
     echo "Nie udało się ustalić plików kita klienta $id" >&2
     return 1
@@ -537,7 +547,7 @@ PY
 stage_shared_agents() {
   local dest="$1"
   KIT_ROOT="$KIT_ROOT" SRC="$SHARED_AGENTS" DEST="$dest" TIERS="$PROFILE_TIERS" HEADLESS="$HEADLESS" \
-    CLIENTS="${CLIENTS_LIST[*]-}" "$PYTHON_BIN" - <<'PY'
+    SELECTED="$SELECTED_COMMANDS" CLIENTS="${CLIENTS_LIST[*]-}" "$PYTHON_BIN" - <<'PY'
 import os
 import sys
 from pathlib import Path
@@ -555,6 +565,7 @@ try:
         clients=set(os.environ["CLIENTS"].split()),
         headless_enabled=os.environ["HEADLESS"] == "1",
         preserve_client_blocks=True,
+        selected=set(os.environ["SELECTED"].split()) or None,
     )
 except ValueError as exc:
     raise SystemExit(str(exc)) from exc
@@ -592,7 +603,7 @@ headless_enabled() {
   for c in ${CLIENTS_LIST[@]+"${CLIENTS_LIST[@]}"}; do
     [[ " $HEADLESS_EXECUTORS " == *" $c "* ]] && n=$((n + 1))
   done
-  [[ "$n" -ge 2 && "$SKIP_AGENTS" -eq 0 ]]
+  [[ "$n" -ge 2 && "$SKIP_AGENTS" -eq 0 ]] && command_selected headless
 }
 
 
@@ -638,7 +649,7 @@ install_headless() {
 # Stara nazwa .ai/night-run-reference.md jest sprzątana przy reloadzie.
 install_night_run_reference() {
   kit_rm .ai/night-run-reference.md
-  if [[ "$SKIP_AGENTS" -ne 0 ]]; then
+  if [[ "$SKIP_AGENTS" -ne 0 ]] || ! command_selected issue-run issue-run-ticket wave-run; then
     kit_rm .ai/issue-run-reference.md
     return 0
   fi
@@ -687,11 +698,19 @@ install_night_run_t3() {
     2) return 0 ;;  # Profil nieczytelny, niejednoznaczny lub bez PyYAML: karta bez zmian (ostrzeżenie wypisał Python)
     *) echo "  ! nie ustalono t3code (kod $rc) — karta T3 bez zmian" >&2; return 0 ;;
   esac
-  copy_prefixed shared "$KIT_ROOT/templates/shared/issue-run/t3.md" "$TARGET/.ai/issue-run-t3.md"
-  echo "  + .ai/issue-run-t3.md (karta transportu T3 /kit-ai:issue-run)"
-  # Cel claude (#658): karta komend designu tylko dla Claude.
-  copy_prefixed claude "$KIT_ROOT/templates/shared/design/t3.md" "$TARGET/.ai/design-t3.md"
-  echo "  + .ai/design-t3.md (karta transportu T3 komend designu)"
+  if command_selected issue-run issue-run-ticket wave-run; then
+    copy_prefixed shared "$KIT_ROOT/templates/shared/issue-run/t3.md" "$TARGET/.ai/issue-run-t3.md"
+    echo "  + .ai/issue-run-t3.md (karta transportu T3 /kit-ai:issue-run)"
+  else
+    kit_rm .ai/issue-run-t3.md
+  fi
+  if command_selected design-link design-audit design-spec design-files; then
+    # Cel claude (#658): karta komend designu tylko dla Claude.
+    copy_prefixed claude "$KIT_ROOT/templates/shared/design/t3.md" "$TARGET/.ai/design-t3.md"
+    echo "  + .ai/design-t3.md (karta transportu T3 komend designu)"
+  else
+    kit_rm .ai/design-t3.md
+  fi
 }
 
 # Karty integracji review (.ai/integration-<nazwa>.md): instalowane tylko dla integracji z `integrations:`
@@ -754,6 +773,46 @@ prune_tier_agents() {
     prune_kit_skill_dir "$TARGET/.claude/skills/kit-ai/skills/$name" 1
     rm -rf "${TARGET:?}/.codex/skills/$name" "${TARGET:?}/.agents/skills/$name"
   done
+}
+
+# Czy choć jedna z podanych komend jest wybrana w `commands:` (#866). Brak klucza = tak.
+command_selected() {
+  local name
+  [[ -n "$SELECTED_COMMANDS" ]] || return 0
+  for name in "$@"; do
+    [[ " $SELECTED_COMMANDS " == *" $name "* ]] && return 0
+  done
+  return 1
+}
+
+# Skille z `commands:` do katalogu przejściowego — z niego czytają instalator i .gitignore.
+stage_shared_skills() {
+  local dest="$1" skill
+  for skill in "$ALL_SKILLS"/*/; do
+    [[ -d "$skill" ]] && command_selected "$(basename "$skill")" || continue
+    cp -R "$skill" "$dest/"
+  done
+}
+
+# Pliki komend odznaczonych w `commands:` (#866). Usuwamy tylko to, co kit sam zapisał: treść zgodną
+# ze stampem albo z bieżącym renderem. Skill użytkownika pod tą samą nazwą zostaje.
+prune_deselected_commands() {
+  local reference id staged rc=0
+  [[ -n "$SELECTED_COMMANDS" ]] || return 0
+  reference="$(mktemp -d)"
+  mkdir -p "$reference/.ai"
+  cp "$TARGET/.ai/project.profile.yaml" "$reference/.ai/project.profile.yaml"
+  for id in claude codex antigravity opencode; do
+    client_present "$id" || continue
+    staged="$(mktemp -d)"
+    render_full_client "$id" "$reference" "$staged" \
+      || echo "  ! render wzorcowy klienta $id nieudany — kopie kita rozpoznaję tylko po stampie" >&2
+    rm -rf "$staged"
+  done
+  PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection prune \
+    "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$TARGET" "$reference" || rc=$?
+  rm -rf "$reference"
+  return "$rc"
 }
 
 # Sekcje `<!-- tier:X -->…<!-- /tier:X -->` w BUGBOT.md zostają tylko dla wybranych Tierów.
@@ -880,6 +939,7 @@ agents_pristine() {
   SRC="$src" \
     DEST="$TARGET/AGENTS.md" \
     BLOCK="agents" \
+    PROFILE="$TARGET/.ai/project.profile.yaml" \
     KIT_ROOT="$KIT_ROOT" \
     CHECK_ONLY=1 \
     "$PYTHON_BIN" "$script" >/dev/null
@@ -1114,9 +1174,17 @@ install_opencode() {
   copy_shared_skills opencode "$TARGET/.opencode/commands/kit-ai"
   # /kit-ai/goal i /kit-ai/loop (#567) — pętlę prowadzi plugin kit-loop.js, który rozpoznaje te formy.
   mkdir -p "$TARGET/.opencode/commands/kit-ai" "$TARGET/.opencode/plugins"
-  cp "$KIT_ROOT/templates/opencode/commands/kit-ai/"*.md "$TARGET/.opencode/commands/kit-ai/"
-  cp "$KIT_ROOT/templates/opencode/plugins/kit-loop.js" "$TARGET/.opencode/plugins/kit-loop.js"
-  echo "  + .opencode/commands/kit-ai/ (komendy kitu, w tym goal i loop) + .opencode/plugins/kit-loop.js"
+  local loop_command
+  for loop_command in "$KIT_ROOT/templates/opencode/commands/kit-ai/"*.md; do
+    command_selected "$(basename "$loop_command" .md)" || continue
+    cp "$loop_command" "$TARGET/.opencode/commands/kit-ai/"
+  done
+  if command_selected goal loop; then
+    cp "$KIT_ROOT/templates/opencode/plugins/kit-loop.js" "$TARGET/.opencode/plugins/kit-loop.js"
+    echo "  + .opencode/commands/kit-ai/ (komendy kitu, w tym goal i loop) + .opencode/plugins/kit-loop.js"
+  else
+    echo "  + .opencode/commands/kit-ai/ (komendy kitu z commands:)"
+  fi
   # Guardy kita (git-guard, sensitive-files-guard) przed każdym narzędziem — plugin woła
   # adapter `invoke-hook.js --to opencode`, deny działa także przy `allow` w permission.
   install_guards "$TARGET/.opencode/hooks" opencode
@@ -1257,6 +1325,12 @@ fi
 PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_server_guard.py" \
   --check "$TARGET/.ai/project.profile.yaml"
 
+# Nieznana nazwa w `commands:` albo niepełny zestaw issue-run też zatrzymuje reload przed zapisami (#866).
+SELECTED_COMMANDS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection names \
+  "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml")"
+SELECTED_COMMANDS="${SELECTED_COMMANDS//$'\r'/}"
+SELECTED_COMMANDS="${SELECTED_COMMANDS//$'\n'/ }"
+
 # Ścieżki projektu żyją w `paths:` Profilu (#777): stara sekcja `## Ścieżki` overlayu
 # przechodzi tam raz, przed renderem `BUGBOT.md`. Niepoprawne `paths:` zatrzymuje reload.
 PROFILE="$TARGET/.ai/project.profile.yaml" OVERLAY="$TARGET/.ai/project.md" \
@@ -1264,26 +1338,36 @@ PROFILE="$TARGET/.ai/project.profile.yaml" OVERLAY="$TARGET/.ai/project.md" \
 
 if [[ "$SKIP_AGENTS" -eq 0 ]]; then
   # Blok `agents:` (model tiers, #168) — walidacja i dopisanie agentów kita przed renderem.
-  "$PYTHON_BIN" "$KIT_ROOT/scripts/model_tiers.py" sync "$TARGET/.ai/project.profile.yaml" "$SHARED_AGENTS"
+  "$PYTHON_BIN" "$KIT_ROOT/scripts/model_tiers.py" sync "$TARGET/.ai/project.profile.yaml" "$SHARED_AGENTS" "$SELECTED_COMMANDS"
 fi
 PROFILE_TIERS="$(profile_tiers)"
 HEADLESS=0
 if headless_enabled; then HEADLESS=1; fi
 STAGED_AGENTS="$(mktemp -d)"
+STAGED_SKILLS="$(mktemp -d)"
 BRIEF_FILE="$(mktemp)"
 BRIEF_RULES_FILE="$(mktemp)"
 # Znacznik startu przebiegu: stamp bierze Kit Copy z plików przepisanych po jego założeniu (#613).
 KIT_RUN_MARK="$(mktemp "$TARGET/.ai/.kit-run.XXXXXX")"
-trap 'rm -rf "$STAGED_AGENTS" "$BRIEF_FILE" "$BRIEF_RULES_FILE" "$KIT_RUN_MARK"' EXIT
+trap 'rm -rf "$STAGED_AGENTS" "$STAGED_SKILLS" "$BRIEF_FILE" "$BRIEF_RULES_FILE" "$KIT_RUN_MARK"' EXIT
 SKIPPED_AGENTS="$(stage_shared_agents "$STAGED_AGENTS")"
 # Python na Windowsie kończy linie `\r\n` — `\r` przykleja się do nazwy i `rm -f` chybia.
 SKIPPED_AGENTS="${SKIPPED_AGENTS//$'\r'/}"
 SHARED_AGENTS="$STAGED_AGENTS"
+if [[ -n "$SELECTED_COMMANDS" ]]; then
+  stage_shared_skills "$STAGED_SKILLS"
+  SHARED_SKILLS="$STAGED_SKILLS"
+  echo "  commands=$SELECTED_COMMANDS"
+fi
 echo "  tiers=${PROFILE_TIERS:-brak} (agenci Tierów: backend → *-backend, client → *-frontend, review-ui)"
 
 # Brief to dodatek: błąd renderowania (uszkodzony Profil, manifest) nie zatrzymuje instalacji.
 render_project_brief > "$BRIEF_FILE" || { echo "  ! brief nie wyrenderowany" >&2; : > "$BRIEF_FILE"; }
 render_brief_rules > "$BRIEF_RULES_FILE" || { echo "  ! reguły briefu nie wyrenderowane" >&2; : > "$BRIEF_RULES_FILE"; }
+if [[ -n "$SELECTED_COMMANDS" && -s "$BRIEF_RULES_FILE" ]]; then
+  PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection filter \
+    "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$BRIEF_RULES_FILE"
+fi
 install_agenty_md_once
 install_bugbot_md_once
 
@@ -1294,6 +1378,7 @@ if [[ "${#CLIENTS_LIST[@]}" -eq 0 ]]; then
   echo "  ! --clients nie zawiera żadnego aktywnego klienta — instaluję tylko pliki wspólne" >&2
 else
   prune_tier_agents
+  prune_deselected_commands
 fi
 if [[ "$PRUNE_CLIENTS" -eq 1 ]]; then
   prune_unselected_clients
@@ -1412,5 +1497,9 @@ warn_tracked_machine_files
 echo ""
 echo "Gotowe. Zrestartuj IDE w $TARGET."
 echo "Clients: ${CLIENTS_ARG}"
-echo "Slash: /kit-ai:git-start, /kit-ai:git-check, /kit-ai:git-commit, /kit-ai:git-end, /kit-ai:review-*, /kit-ai:subagent-*, /kit-ai:teacher-*"
+if [[ -n "$SELECTED_COMMANDS" ]]; then
+  echo "Slash: /kit-ai:${SELECTED_COMMANDS// /, /kit-ai:}"
+else
+  echo "Slash: /kit-ai:git-start, /kit-ai:git-check, /kit-ai:git-commit, /kit-ai:git-end, /kit-ai:review-*, /kit-ai:subagent-*, /kit-ai:teacher-*"
+fi
 echo "MCP: --language ${LANGUAGE} --clients ${CLIENTS_ARG} --workspace …"
