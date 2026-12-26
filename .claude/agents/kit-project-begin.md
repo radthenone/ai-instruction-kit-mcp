@@ -41,7 +41,7 @@ Jedna zmiana później: /kit-ai:kit-project-edit
    - Brak Profilu → STOP: „kit nie jest zainstalowany — `kit-ai install`"; stara konfiguracja
      (stamp z presetem) → „`kit-ai reload` utworzy Profil".
    - Brak `.ai/project.md` → utworzysz go przy zapisie (sekcje z kroku FAZA 3).
-   - Profil ma już Tier inny niż `none` → powiedz to i zaproponuj `/kit-ai:kit-project-edit`.
+   - Profil ma już Tier inny niż `none` albo niepuste `domains` → powiedz to i zaproponuj `/kit-ai:kit-project-edit`.
      Dalej tylko na wyraźne „od nowa".
 3. Zapamiętaj **oryginalną treść** obu plików — potrzebna do przywrócenia w FAZIE 4.
 
@@ -56,7 +56,9 @@ propozycja, a plik, który go dał, to dowód. Nic nie pasuje → propozycją je
 
 Najpierw **`game`** („Czy to gra?”), bo zmienia domyślne Tierów i codegen. „Tak” → zapisz od razu
 samo `domains: [gamedev]` w Profilu i wywołaj `list_questions` ponownie: Tiery i codegen mają teraz
-domyślnie `none` (dowód z repo nadal wygrywa), dochodzą też pytania `game-*`. „Nie” → usuń ten wpis, jeśli jest.
+domyślnie `none` (dowód z repo nadal wygrywa), dochodzą też pytania `game-*`. „Nie” → usuń ten wpis, jeśli jest;
+pustą listę `domains` usuń razem z kluczem. Jeśli przy tym `commands:` to dokładnie lekki zestaw gry
+(z `autonomous` albo bez), zaproponuj w karcie usunięcie klucza (wrócą wszystkie komendy).
 
 Potem **Tiery** (`backend`, `web`, `mobile`), bo od nich zależą warunki reszty pytań.
 
@@ -77,7 +79,8 @@ w `## Stan implementacji vs instruction-kit` w `.ai/project.md`, a brakujący St
 Po Tierach: pokaż je w jednej linii („backend=`django`, web=`react`, mobile=`none` —
 zapisać i iść dalej?"), po akceptacji zapisz **tylko** te trzy klucze w Profilu i wywołaj
 `list_questions` ponownie — dopiero teraz katalog pokazuje pytania zależne od Tierów
-(warianty, codegen, monorepo, ścieżki). Resztę pytań zadajesz tak samo, z numeracją z nowego
+(warianty, codegen, monorepo, ścieżki). Sekcja „Zapisz bez pytania” (np. `codegen: none` dla gry
+bez pary backend + klient) trafia do karty i do Profilu, choć pytania nie zadajesz. Resztę pytań zadajesz tak samo, z numeracją z nowego
 katalogu.
 
 Gdzie trafia odpowiedź — linia `Zapis` w katalogu:
@@ -85,8 +88,8 @@ Gdzie trafia odpowiedź — linia `Zapis` w katalogu:
 | `Zapis` | Co zmieniasz |
 | --- | --- |
 | klucz Profilu (`backend`, `web`, `mobile`, `codegen`) | Ta jedna linia w Profilu |
-| `include:` / `patterns:` / `domains:` (pytania tak/nie) | „tak" → dopisz wpisy do listy w Profilu (bez duplikatów); „nie" → usuń te same wpisy, jeśli są |
-| `commands:` (`game-commands`, `game-autonomous`) | „tak" → grupy na listę, np. `[git, config, tasks]`, wypisane jawnie. „nie" na `game-commands` → nie zmieniaj `commands:` i pomiń `game-autonomous` (bez klucza są wszystkie komendy); nigdy pusta lista |
+| `include:` / `patterns:` / `domains:` (pytania tak/nie) | „tak" → dopisz wpisy do listy w Profilu (bez duplikatów); „nie" → usuń te same wpisy, jeśli są, a pustą listę razem z kluczem |
+| `commands:` (`game-commands`, `game-autonomous`) | Profil ma już własną listę → propozycją jest ta lista bez zmian, także przy `--yes`. „tak" → grupy wypisane jawnie, np. `[git, config, tasks]`, w miejsce `all` albo poprzedniej listy; `autonomous` dopisz albo usuń według drugiej odpowiedzi. „nie" na `game-commands` → nie zmieniaj `commands:` i pomiń `game-autonomous` (bez klucza są wszystkie komendy); nigdy pusta lista |
 | `paths.<klucz>` (`backend`, `web`, `mobile`, `design-tokens`, `routes-web`, `routes-mobile`) | Linia `<klucz>: <ścieżka>` w mapie `paths:` w Profilu (brak mapy → dodaj ją); pytanie nieaktywne (Tier `none`) → usuń jego linię |
 | `merge:` / `gates:` (#776) | Po pytaniach: katalogi auth, płatności i migracji wykryte w repo (bez komponentów UI i kodu generowanego) → propozycja `merge.protected` w karcie; lint/typecheck z workflow → propozycja `gates` (`{paths, run}`); bez wykrycia → bez bloków (lista domyślna kita) |
 | `server:` (server-guard na VPS — tylko na życzenie użytkownika) | Sekcja `server` w Profilu (`guard: auto` albo `off`, listy `deny`/`allow`); jedna zmiana przez `/kit-ai:kit-project-edit` |
@@ -114,7 +117,7 @@ Akceptujesz? [tak / zmień N / anuluj]
 ```
 
 Karta pokazuje **każdą** zmianę, którą zapiszesz — nic spoza karty nie trafia na dysk.
-„zmień N" → wracasz do pytania N i znowu karta. „anuluj" → przywróć `domains` i Tiery z FAZY 0, koniec.
+„zmień N" → wracasz do pytania N i znowu karta. „anuluj" → przywróć oryginalną treść Profilu z FAZY 0, koniec.
 
 ## FAZA 4 — zapis i reload
 
