@@ -71,7 +71,7 @@ Bez klucza albo z wartością `all` kit instaluje wszystkie komendy i skille. Li
 | `autonomous` | `create-prompt`, `issue-run`, `issue-run-ticket`, `review-edge`, `review-security` |
 
 - Przy instalacji wybór podajesz flagą: `kit-ai install --commands git,config,tasks`. Później zmieniasz listę w Profilu i uruchamiasz `kit-ai reload` (`--dry-run` pokaże zmiany).
-- Reload usuwa odznaczone pliki kita. Twoje agenty i skille zostają, tak samo jak plik kita, który ręcznie zmieniłeś.
+- Reload usuwa odznaczone pliki kita. Twoje agenty i skille zostają, tak samo jak plik kita, który ręcznie zmieniłeś. Bez stampu `.ai/.kit-bootstrap.json` (np. w świeżym klonie) reload usuwa tylko pliki identyczne z bieżącą wersją kita, a kopie ze starszej wersji zostawia z komunikatem „treść inna niż kopia kita”.
 - Reload usuwa z bloku `agents:` agentów, których nie instaluje. Po ponownym wybraniu dostają domyślny model z szablonu.
 - Wybrana komenda może wymagać Tieru albo klienta (np. `review-backend` ustawionego `backend:`, `headless` dwóch klientów). Gdy ich brakuje, kit ją pomija i wypisuje ostrzeżenie z powodem.
 - `issue-run` wymaga `issue-run-ticket`, `review-bugbot` i `review-edge`, więc do `autonomous` dodaj `tasks`. `night-run`, `wave-run` i `create-prompt` wymagają `issue-run`, a `design-audit` wymaga `design-files`. Nieznana nazwa i niepełny zestaw kończą się błędem przed zapisem plików.

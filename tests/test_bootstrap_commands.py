@@ -223,6 +223,22 @@ class TestCommandSelection(_BootstrapTestCase):
                 found = set().union(*_installed(app).values())
                 self.assertEqual(installed_commands(text, KIT_ROOT), found)
 
+    def test_selection_keeps_overlay_path_warnings(self) -> None:
+        """Wybór komend wycisza w overlayu tylko zgłoszenia o odznaczonych komendach."""
+        code, out = _install(self.app, clients="claude")
+        self.assertEqual(code, 0, out)
+
+        def warnings() -> list[str]:
+            _, doctor = _run("doctor", str(self.app))
+            return [line for line in doctor.splitlines() if ".ai/project.md:" in line]
+
+        before = warnings()
+        self.assertTrue(any("Taskfile.yml" in line for line in before), before)
+        _set_commands(self.app, "commands: [git]")
+        code, out = _run("reload", str(self.app))
+        self.assertEqual(code, 0, out)
+        self.assertEqual(warnings(), before)
+
     def test_without_edit_command_nothing_points_to_it(self) -> None:
         def assert_manual(label: str) -> None:
             _, doctor = _run("doctor", str(self.app))

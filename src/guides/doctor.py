@@ -738,8 +738,8 @@ def _filtered_template_lines(rel: str, text: str, workspace: Path, kit_root: Pat
     """
     Numery linii kita, których nie zgłaszamy przy wyborze ``commands:`` w Profilu (#866).
 
-    ``AGENTS.md``: linie skrócone przez reload. Overlay: niezmienione linie szablonu, bo reload
-    nie przepisuje go po zawężeniu wyboru.
+    ``AGENTS.md``: linie skrócone przez reload. Overlay: linie szablonu z odznaczoną komendą, bo
+    reload nie przepisuje go po zawężeniu wyboru; dotyczy tylko zgłoszeń o komendach.
     """
     profile = workspace / ".ai" / "project.profile.yaml"
     if rel not in ("AGENTS.md", ".ai/project.md") or kit_root is None or not profile.is_file():
@@ -750,13 +750,12 @@ def _filtered_template_lines(rel: str, text: str, workspace: Path, kit_root: Pat
         return set()
     if selected is None:
         return set()
-    if rel == "AGENTS.md":
-        template = filter_references(
-            _read_template(kit_root / KIT_TEMPLATES[rel]), selected, known_commands(kit_root)
-        )
-    else:
-        template = _read_template(kit_root / "templates" / "project.md").replace("@KIT_CMD_PREFIX@", "/")
-    kit_lines = {line.strip() for line in template.splitlines()} - {""}
+    source = KIT_TEMPLATES.get(rel, "templates/project.md")
+    template = _read_template(kit_root / source).replace("@KIT_CMD_PREFIX@", "/")
+    shortened = filter_references(template, selected, known_commands(kit_root))
+    kit_lines = {line.strip() for line in shortened.splitlines()} - {""}
+    if rel != "AGENTS.md":
+        kit_lines = {line.strip() for line in template.splitlines()} - kit_lines - {""}
     return {n for n, line in enumerate(text.splitlines(), start=1) if line.strip() in kit_lines}
 
 
@@ -1428,7 +1427,8 @@ def run_doctor(
             # nie są regułami projektu, które doctor ma naprawiać (#307).
             skip_lines |= _brief_lines(text)
         filtered = set() if is_kit else _filtered_template_lines(rel, text, workspace, kit_root)
-        skip_lines |= filtered
+        if rel == "AGENTS.md":
+            skip_lines |= filtered
         uncertain = _uncertain_migration(rel, text, kit_root, is_kit=is_kit, paths=path_keys, fix=fix)
         stale: set[int] = set()
         if uncertain is not None:
@@ -1472,7 +1472,7 @@ def run_doctor(
                 verbose=verbose,
             )
         )
-        findings.extend(_command_findings(rel, text, available, clients_label, skip_lines))
+        findings.extend(_command_findings(rel, text, available, clients_label, skip_lines | filtered))
 
     stale_brief = _stale_brief_finding(workspace, kit_root, is_kit=is_kit)
     if stale_brief is not None:
