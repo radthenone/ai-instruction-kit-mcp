@@ -28,6 +28,7 @@ from typing import Any
 
 import yaml
 
+from guides.clients import CLIENT_ALIASES
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
 from guides.host_profile import VPS_PROFILE, get_host_profile
 from guides.issue_stats import (
@@ -64,8 +65,6 @@ DEFAULT_SIZES: dict[str, dict[str, Any]] = {
 }
 # Tier agenta review spoza `agents:` Profilu (np. skill zewnętrzny `open-code-review-delegate`).
 REVIEW_TIER_DEFAULT = "heavy"
-# Rozmiary, które `--agy` oddaje Antigravity (#840).
-AGY_SIZES = ("S", "M")
 STATE_SKIP = ("ready-for-human", "needs-info", "needs-triage", "wontfix")
 # Ścieżki chronione bez bloku `merge.protected` w Profilu (#776); wpisy jednego repo idą do jego Profilu.
 DEFAULT_PROTECTED = (
@@ -353,19 +352,37 @@ def _resolve(
     return {**(_target(chains, value) or {}), "source": source}
 
 
-def _agy_first(chains: dict[str, dict[str, list[dict]]], tier: str, usual: dict[str, Any]) -> dict[str, Any]:
-    """Target implementacji z ``--agy``: łańcuch Antigravity, a za nim łańcuch, który ticket miałby bez flagi (#840).
+def _with_client(chains: dict[str, dict[str, list[dict]]], raw: str) -> str:
+    """Klient z ``--with``: klucz ``targets`` z Profilu, alias jak w ``clients:`` (``agy`` → ``antigravity``) (#840).
+
+    Raises:
+        ValueError: Brak ``targets.<klient>`` w Profilu.
+    """
+    name = raw.strip().lower()
+    name = CLIENT_ALIASES.get(name, name)
+    if name not in chains:
+        raise ValueError(f"--with {raw}: brak targets.{name} w Profilu (dostępne: {', '.join(sorted(chains)) or 'brak'})")
+    return name
+
+
+def _with_first(
+    chains: dict[str, dict[str, list[dict]]], name: str, tier: str, usual: dict[str, Any]
+) -> dict[str, Any] | None:
+    """Target implementacji z ``--with``: łańcuch klienta, a za nim łańcuch, który ticket miałby bez flagi (#840).
 
     Args:
         chains: Łańcuchy ``targets`` z Profilu.
+        name: Klient z ``_with_client``.
         tier: Tier implementacji z rozmiaru ticketu.
         usual: Wpis implementacji bez flagi.
 
     Returns:
-        dict: Wpis ``{ref, source, target, fallback}`` albo ``{ref, source, error}`` bez ``targets.antigravity``.
+        dict | None: Wpis ``{ref, source, target, fallback}``; ``None``, gdy klient nie ma targetu dla tieru.
     """
-    entry: dict[str, Any] = {**(_target(chains, f"antigravity.{tier}") or {}), "source": "--agy"}
-    if "error" not in entry and "target" in usual:
+    entry: dict[str, Any] = {**(_target(chains, f"{name}.{tier}") or {}), "source": f"--with {name}"}
+    if "error" in entry:
+        return None
+    if "target" in usual:
         own = [entry["target"], *entry["fallback"]]
         entry["fallback"] = [*own[1:], *(item for item in (usual["target"], *usual["fallback"]) if item not in own)]
     return entry
@@ -542,7 +559,7 @@ def build_plan(
     design_spec: Callable[[Path, str, int], str | None] = _design_spec,
     busy: dict[int, str] | None = None,
     local_env: str | None = None,
-    agy: bool = False,
+    with_client: str | None = None,
     parallel: bool = False,
 ) -> dict[str, Any]:
     """Plan nocy: baza, host, tickety w kolejności i pominięcia z powodem.
@@ -560,20 +577,21 @@ def build_plan(
         busy: Tickety trwające w innej nocy: ``{numer: katalog}``.
         local_env: ``environmentId`` połączonego środowiska T3 na hoście ``local`` (#727): na ``vps`` bierze
             tickety ``needs-local`` zamiast je pomijać (pole ``env`` ticketu); na ``local`` bez znaczenia.
-        agy: Implementacja S/M najpierw na ``targets.antigravity.<tier>``, a łańcuch bez flagi zostaje
-            zapasem (#840); ``impl`` wygrywa, L i review bez zmian.
+        with_client: Klient, który dostaje implementację (``targets.<klient>.<tier>``), a łańcuch bez flagi
+            zostaje zapasem (#840); ``impl`` wygrywa, review bez zmian. Brak targetu dla tieru = zwykły
+            łańcuch i linia w ``warnings``.
         parallel: Podział na fale jak w ``kit-ai issue waves`` (#788): pole ``waves``, tickety w kolejności
             fal, a wykluczone z planu fal trafiają do ``skipped`` z powodem.
 
     Returns:
         dict: Plan gotowy do JSON; ``implement`` i każdy wpis ``reviews`` (``{agent, ref, source, target,
             fallback}``, ref z ``sizes.X.review`` albo tieru agenta w ``agents:``, spoza bloku ``heavy``) mają ``source``;
-            ``warnings`` z etykietami ``size:`` spoza S/M/L. Przy ``cloud_check: true`` w Profilu i hoście
+            ``warnings`` z etykietami ``size:`` spoza S/M/L i brakami targetów ``with_client``. Przy ``cloud_check: true`` w Profilu i hoście
             ``vps`` ticket z sekcją ``## Sprawdzenie w chmurze`` ma ``cloud_check`` (lista poleceń, #873);
             sekcja bez poleceń trafia do ``skipped``. Ticket z ``env`` działa na ``local``, więc bez tego pola.
 
     Raises:
-        ValueError: Błędny Profil albo nadpisanie dla numeru spoza listy nocy.
+        ValueError: Błędny Profil, nadpisanie dla numeru spoza listy nocy albo nieznany ``with_client``.
     """
     workspace = workspace.resolve()
     host = host or get_host_profile()
@@ -592,6 +610,7 @@ def build_plan(
         agents = parse_profile(profile_text)[1] if profile_text else None
     except ProfileError as err:
         raise ValueError(f"Profil: {err}") from err
+    helper = None if with_client is None else _with_client(chains, with_client)
     agent_tier = {name: tier for tier, names in (agents or {}).items() for name in names}
     issues = fetch_plan_issues(workspace, numbers, gh_run)
     listed = {issue.number for issue in issues}
@@ -636,6 +655,7 @@ def build_plan(
         detect_merged_issues(taken, workspace, gh_run)
         waves, taken = _waves(workspace, taken, blockers, skipped, host="local" if local_env else host)
     tickets = []
+    missing: list[str] = []
     for issue in taken:
         size, source = size_of(issue, protected)
         tiers = routing[size]
@@ -645,8 +665,12 @@ def build_plan(
             picked[role] = (by.get(issue.number, every), origin)
         value, origin = picked["implement"]
         implement = _resolve(chains, value, tiers["implement"], client, origin, "implement")
-        if agy and value is None and size in AGY_SIZES:
-            implement = _agy_first(chains, tiers["implement"], implement or {})
+        if helper and value is None:
+            first = _with_first(chains, helper, tiers["implement"], implement or {})
+            if first:
+                implement = first
+            else:
+                missing.append(f"#{issue.number}: brak targets.{helper}.{tiers['implement']}, zwykły łańcuch")
         value, origin = picked["review"]
         reviews = [
             {
@@ -703,7 +727,7 @@ def build_plan(
         "protected_mode": protected_mode,
         "tickets": tickets,
         "skipped": skipped,
-        "warnings": warnings,
+        "warnings": warnings + missing,
         **({"waves": waves} if parallel else {}),
     }
 
@@ -870,13 +894,22 @@ def limits_path() -> Path:
     return cache_root() / "kit-ai" / "provider-limits.json"
 
 
-def _limit_key(target: dict[str, Any]) -> str:
-    """Konto, którego dotyczy limit: ``providerInstanceId``, a w opencode także dostawca modelu.
+def _antigravity_family(model: str) -> str:
+    """Rodzina modelu z osobnym limitem w Antigravity: ``gemini`` albo ``3p`` (prefiksy okien w T3)."""
+    return "gemini" if model.startswith("gemini") else "3p"
 
-    Jedna instancja opencode obsługuje wielu dostawców (``opencode/a``, ``nvidia/b``) z osobnymi limitami.
+
+def _limit_key(target: dict[str, Any]) -> str:
+    """Zakres limitu: ``providerInstanceId``, w opencode z dostawcą modelu, w Antigravity z rodziną modelu.
+
+    Jedna instancja opencode obsługuje wielu dostawców (``opencode/a``, ``nvidia/b``) z osobnymi limitami,
+    a konto Antigravity ma osobne limity modeli Gemini i pozostałych.
     """
     instance = str(target.get("providerInstanceId") or "")
-    vendor, slash, _ = str(target.get("model") or "").partition("/")
+    model = str(target.get("model") or "")
+    if instance.startswith("antigravity"):
+        return f"{instance}/{_antigravity_family(model)}"
+    vendor, slash, _ = model.partition("/")
     return f"{instance}/{vendor}" if slash and instance.startswith("opencode") else instance
 
 
@@ -950,6 +983,61 @@ def remember_limit(key: str, until: datetime, reason: str, now: datetime) -> Non
         tmp = path.with_suffix(".tmp")
         tmp.write_text(json.dumps(limits, indent=2) + "\n", encoding="utf-8", newline="\n")
         os.replace(tmp, path)
+
+
+USAGE_TIMEOUT = 20  # sekundy; `t3 usage limits` czyta tylko pamięć podręczną T3
+
+
+def _t3_usage_accounts() -> list[Any]:
+    """Konta z ``t3 usage limits``; brak CLI, stara wersja, timeout albo nieznane wyjście → pusta lista."""
+    cli = os.environ.get("T3CODE_CLI_PATH") or shutil.which("t3")
+    if not cli:
+        return []
+    try:
+        # Plik zamiast potoku: po timeoucie wnuk (launcher `.cmd` → Electron) trzymałby potok otwarty.
+        with tempfile.TemporaryFile() as out:
+            subprocess.run(
+                [cli, "usage", "limits"],
+                stdin=subprocess.DEVNULL, stdout=out, stderr=subprocess.DEVNULL, timeout=USAGE_TIMEOUT, check=True,
+            )
+            out.seek(0)
+            accounts = json.loads(out.read())["accounts"]
+    except (OSError, subprocess.SubprocessError, ValueError, KeyError, TypeError, RecursionError):
+        return []
+    return accounts if isinstance(accounts, list) else []
+
+
+def _antigravity_reset(account: dict[str, Any], model: str, now: datetime) -> datetime | None:
+    """Koniec limitu konta dla rodziny modelu; ``None`` = konto wolne albo okna nie da się odczytać."""
+    prefix = f"{_antigravity_family(model)}-"
+    resets = []
+    try:
+        for window in account["limits"]["windows"]:
+            if window["id"].startswith(prefix) and window["usedPercent"] >= 100:
+                resets.append(_parse_reset(window["resetsAt"], now))
+    except (AttributeError, KeyError, TypeError, ValueError):
+        return None
+    until = max(resets, default=now)
+    return until if until > now else None
+
+
+def check_antigravity_limit(targets: Sequence[dict[str, Any]], now: datetime) -> None:
+    """Zapisuje wyczerpany limit Antigravity w pamięci limitów, zanim ruszy pierwszy ticket (#840).
+
+    Raport T3 nie podaje ``providerInstanceId``, więc przy kilku kontach limit obowiązuje dopiero,
+    gdy wyczerpane są wszystkie, i trwa do najwcześniejszego resetu.
+
+    Args:
+        targets: Targety ticketów, które wybrała flaga ``--with agy``.
+        now: Bieżący czas.
+    """
+    accounts = [a for a in _t3_usage_accounts() if isinstance(a, dict) and a.get("driver") == "antigravity"]
+    for target in targets:
+        resets = [_antigravity_reset(account, str(target.get("model") or ""), now) for account in accounts]
+        known = [reset for reset in resets if reset]
+        if known and len(known) == len(resets):
+            with contextlib.suppress(OSError):
+                remember_limit(_limit_key(target), min(known), "t3 usage limits", now)
 
 
 # --- chudy zestaw MCP nocy w T3 (#783) ------------------------------------------------
@@ -1157,6 +1245,10 @@ def start_night(
     if wanted and in_t3:
         plan_kwargs["parallel"] = True
     plan = plan_fn(workspace, numbers, busy=busy, **plan_kwargs)
+    implements = [ticket["implement"] for ticket in plan["tickets"]]
+    agy_targets = [item["target"] for item in implements if item.get("source") == "--with antigravity"]
+    if in_t3 and agy_targets:
+        check_antigravity_limit(agy_targets, now)
     # Katalog dopiero po planie: błąd startu nie zostawia pustej nocy.
     ctx.mkdir(parents=True, exist_ok=True)
     tickets = {
@@ -2188,6 +2280,7 @@ def render_report(ctx: Path, *, projects_root: Path | None = None) -> str:
         + (f" · Halt: {state['halt']}" if state.get("halt") else ""),
         _mode(state),
         *cost_lines,
+        *(f"Uwaga: {line}" for line in plan.get("warnings") or []),
         *(f"{key} pominięty: limit do {_short_time(until, state['started'])}" for key, until in skips.items()),
         f"Katalog: `{ctx}`",
         *([] if state.get("tick") else ["Wznowienie: ręczne (poza T3 brak ticku i watchdoga) — `issue-run` bez numerów"]),

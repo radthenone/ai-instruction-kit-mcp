@@ -21,7 +21,7 @@ RETIRED_CLIENTS: frozenset[str] = frozenset(
     {"vscode", "copilot", "github-copilot", "kiro", "kilo", "cursor"}
 )
 
-_ALIASES: dict[str, str] = {
+CLIENT_ALIASES: dict[str, str] = {
     "agy": "antigravity",
 }
 
@@ -57,7 +57,7 @@ def normalize_client_id(raw: str) -> str:
     key = raw.strip().lower()
     if not key:
         raise ValueError("pusty identyfikator klienta")
-    key = _ALIASES.get(key, key)
+    key = CLIENT_ALIASES.get(key, key)
     if key not in KNOWN_CLIENTS:
         allowed = ", ".join(KNOWN_CLIENTS)
         raise ValueError(f"nieznany klient `{raw}` (dozwolone: {allowed}, all)")

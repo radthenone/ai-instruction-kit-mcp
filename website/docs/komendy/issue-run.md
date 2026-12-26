@@ -13,7 +13,7 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 /kit-ai:issue-run #150 review: target claude.heavy # mocniejsze review dla wszystkich
 /kit-ai:issue-run #696 #699 #727 #699 implementacja: target claude.heavy #727 review: target codex.heavy
 /kit-ai:issue-run #150 #151 #151 implementacja: target claude:claude-opus-5-6@medium
-/kit-ai:issue-run #150 #151 --agy                  # S/M najpierw na Antigravity, Claude jako zapas
+/kit-ai:issue-run #150 #151 --with agy             # implementacja najpierw na Antigravity, zwykły łańcuch jako zapas
 /kit-ai:issue-run --parallel #150 #151 #152 równolegle: 3   # niezależne tickety naraz (T3 Code)
 /kit-ai:issue-run #150 #151 ctx: b                 # druga, równoległa noc w tym samym repo
 /kit-ai:issue-run #150 godzin: 4                   # sufit 4 h zamiast 8 h
@@ -25,7 +25,7 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 | `implementacja: target <ref>` | model implementacji dla wszystkich ticketów (`--impl <ref>`) |
 | `review: target <ref>` / `review: none` | model każdego agenta review albo brak review, dla wszystkich ticketów (`--review <ref>`) |
 | `#N implementacja: …` / `#N review: …` | nadpisanie tylko dla ticketu N (`--impl N=<ref>`, `--review N=none`); wygrywa z globalnym |
-| `--agy` | implementacja ticketów `S` i `M` najpierw na `targets.antigravity.<tier>`; `L` i review bez zmian |
+| `--with <klient>` | implementacja najpierw na `targets.<klient>.<tier>`, np. `--with opencode`; `agy` = `antigravity`; review bez zmian |
 | `--parallel` | niezależne tickety naraz, falami; tylko T3 Code, domyślnie wyłączone (zob. [Fale równoległe](#fale-rownolegle)) |
 | `równolegle: <k>` | ile sesji ticketów naraz przy `--parallel` (`--sessions <k>`, domyślnie 2) |
 | `ctx: <sufiks>` | osobny katalog i stan dla równoległej nocy |
@@ -33,11 +33,11 @@ Wszystko, co da się policzyć (kolejka, pominięcia, rozmiar, model, stan, wybu
 | `pauzy: <N>` | ile pauz po limicie providera zniesie noc (domyślnie 3, `--pauses`) |
 | `bez merge` | PR-y zostają otwarte |
 
-`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-6@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`, `--agy`) w `implement.source` i `reviews[].source`, a raport pokazuje je obok modelu.
+`<ref>` to `<klient>.<tier>` z Profilu albo jawny model `<klient>:<model>[@<effort>]`, np. `claude:claude-opus-5-6@medium`. Jawny model idzie pierwszy, a łańcuch tieru tego klienta (tier z rozmiaru ticketu) zostaje zapasem. Flagi `--impl` i `--review` są powtarzalne. Plan zapisuje źródło targetu (`profil`, `argument globalny`, `argument #N`, `--with <klient>`) w `implement.source` i `reviews[].source`, a raport pokazuje je obok modelu.
 
 Walidacja na starcie: nieznany ref daje `implement.error` albo `reviews[].error` i `needs-human` tego ticketu, bez cichej zamiany. Jawny model spoza `orchestrator_capabilities` też kończy się `needs-human`, nie przejściem na zapas. Numer `#N` spoza listy nocy to błąd `kit-ai run start`.
 
-Z `--agy` ticket `S` albo `M` startuje na `targets.antigravity.<tier>` (tier z rozmiaru). Zapasem są kolejne wpisy tego tieru, a za nimi cały łańcuch, który ticket miałby bez flagi. Dokłada go kod, więc w Profilu nie powtarzasz wpisów Claude. `implementacja:` wygrywa z `--agy`, a brak `targets.antigravity.<tier>` to `implement.error` w planie. Gdy Antigravity nie ma w `orchestrator_capabilities`, ticket przechodzi na Claude.
+Z `--with <klient>` ticket każdego rozmiaru startuje na `targets.<klient>.<tier>` (tier z `sizes`). `<klient>` to dowolny klucz `targets` z Profilu. Zapasem są kolejne wpisy tego tieru, a za nimi cały łańcuch, który ticket miałby bez flagi. Dokłada go kod, więc w Profilu nie powtarzasz wpisów Claude. `implementacja:` wygrywa z `--with`. Gdy klient nie ma targetu dla tieru, ticket idzie zwykłym łańcuchem, a plan i raport mają linię, np. `#151: brak targets.opencode.heavy, zwykły łańcuch`. Klient, którego w ogóle nie ma w `targets`, to błąd planu z listą dostępnych. Gdy klienta nie ma w `orchestrator_capabilities`, ticket przechodzi na zapas.
 
 Wolny tekst celu ma pierwszeństwo przed procedurą, np. `#155 bez PDF`.
 
@@ -127,11 +127,14 @@ Wynik mówi, co dalej:
 
 ### Pamięć limitów
 
-Limit dotyczy konta, nie sesji. `--reason limit` zapisuje go w `~/.cache/kit-ai/provider-limits.json` (`providerInstanceId`, godzina końca, powód), wspólnym dla wszystkich nocy na tym komputerze. Dopóki limit trwa:
+Limit dotyczy konta, nie sesji. `--reason limit` zapisuje go w `~/.cache/kit-ai/provider-limits.json` (klucz `providerInstanceId`, godzina końca, powód), wspólnym dla wszystkich nocy na tym komputerze. Dopóki limit trwa:
 
-- wpisy tego konta są pomijane bez próby, w tej nocy i w następnych, a raport ma jedną linię, np. `antigravity pominięty: limit do 19:33Z`;
+- wpisy tego konta są pomijane bez próby, w tej nocy i w następnych, a raport ma jedną linię, np. `antigravity/gemini pominięty: limit do 19:33Z`;
 - łańcuch z samych wpisów jednego konta (np. Opus, potem Haiku na `claudeAgent`) od razu przechodzi w pauzę, bo drugi model ma ten sam limit;
-- w opencode limit dotyczy dostawcy modelu (`opencode/nvidia`), bo jedna instancja obsługuje wielu dostawców.
+- w opencode limit dotyczy dostawcy modelu (`opencode/nvidia`), bo jedna instancja obsługuje wielu dostawców;
+- w Antigravity limit dotyczy rodziny modelu: `antigravity/gemini` albo `antigravity/3p` (pozostałe modele). Wyczerpany Gemini nie blokuje ticketu na modelu spoza Gemini i odwrotnie.
+
+Przy starcie nowej nocy w T3 Code z `--with agy` kit raz czyta `t3 usage limits` (pamięć podręczna T3, bez uruchamiania modelu). Wyczerpany limit Antigravity trafia do tego samego pliku, więc już pierwszy ticket rusza na następnym wpisie łańcucha. Liczą się tylko okna rodziny modelu z Profilu (Gemini osobno, pozostałe modele osobno), a przy kilku kontach Antigravity wszystkie muszą być wyczerpane. Gdy T3 nie ma tej komendy, nie odpowie w 20 s albo zwróci nieznany format, start idzie dalej bez komunikatu, a limit wykryje pierwsza sesja.
 
 Po godzinie końca provider wraca sam. Ticket, który przejął Claude, zostaje u Claude; wraca do wcześniejszego wpisu tylko wtedy, gdy Claude też trafi na limit, a tamten limit już minął. Reset dalszy niż 31 dni jest odrzucany jako błąd odczytu. Inne powody (`provider`, `no-handback`, `stuck`, `unavailable`) niczego w tym pliku nie zapisują, a brak pliku albo uszkodzony plik oznacza brak limitów.
 
@@ -140,8 +143,8 @@ Raport pokazuje liczbę pauz nocy w nagłówku, a w kolumnie Uwagi pauzy ticketu
 ## `kit-ai run` i `kit-ai gates`
 
 ```text
-kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--impl 151=claude:claude-opus-5-6@medium] [--review none] [--agy]   # plan w JSON, nic nie zapisuje
-kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3] [--agy]               # start albo wznowienie (inne numery na trwającej nocy = błąd)
+kit-ai run plan #150 #151 [--client claude] [--impl claude.heavy] [--impl 151=claude:claude-opus-5-6@medium] [--review none] [--with <klient>]   # plan w JSON, nic nie zapisuje
+kit-ai run start #150 #151 [--ctx b] [--hours 8] [--pauses 3] [--with <klient>]               # start albo wznowienie (inne numery na trwającej nocy = błąd)
 kit-ai run start #150 --local-env <environmentId>                                    # T3 na VPS: ticket needs-local w połączonym środowisku local (także `plan`)
 kit-ai run show --ctx <katalog>                                                     # state.json
 kit-ai run set --ctx <katalog> #150 status=merged pr=<URL>                          # zmiana stanu; rounds+=1, now, null
