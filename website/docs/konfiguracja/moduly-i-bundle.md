@@ -23,6 +23,7 @@ Bundle składane są z tagów modułów i Tierów z Profilu. Pusty Profil daje s
 - **stacks**: Django + DRF, Django HTML, FastAPI, Flask, React (bieżący i legacy), Angular (bieżący i RxJS), React Native, Expo Router oraz warianty split (React + Expo, React + RN).
 - **capabilities**: auth (allauth, JWT, custom), files, payments (Stripe w Expo).
 - **patterns**: capability-provider, providers i settings, gateway Nginx, auth między mikroserwisami, webhooki.
+- **domains**: gry (`domain:gamedev`), włączane kluczem [`domains:`](profil.md#gra) i czytane na żądanie.
 - **infra**: PostgreSQL, Redis (cache i broker), RabbitMQ, S3, wyszukiwanie (Postgres, Meilisearch), Celery, lekki tryb VPS.
 
 Listę z opisami zwraca MCP `list_modules`. Treść jednego modułu: `get_module(module_id)`.
