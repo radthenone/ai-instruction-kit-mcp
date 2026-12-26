@@ -226,9 +226,14 @@ class Question:
     detect: tuple[Signal, ...]
     on_yes: dict[str, tuple[str, ...]]
 
+    def override_for(self, values: ProfileValues) -> str | None:
+        """Pierwsza pasująca wartość z ``defaults`` albo ``None``."""
+        return next((value for cond, value in self.defaults if cond.holds(values)), None)
+
     def default_for(self, values: ProfileValues) -> str:
         """Domyślna odpowiedź dla Profilu — pierwsza pasująca z ``defaults``, inaczej ``default``."""
-        return next((value for cond, value in self.defaults if cond.holds(values)), self.default)
+        override = self.override_for(values)
+        return self.default if override is None else override
 
 
 @dataclass(frozen=True)

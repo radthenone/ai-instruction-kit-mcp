@@ -685,6 +685,10 @@ questions:
     question: Czy to gra?
     options: ["yes", "no"]
     default: "no"
+    # Ponowny przebieg (`--yes`) nie może wyłączyć domeny, która już jest w Profilu.
+    defaults:
+      - when: {all: {domains: [gamedev]}}
+        value: "yes"
     on_yes: {domains: [gamedev]}
     detect:
       - {glob: "**/package.json", pattern: '"(phaser|playcanvas|kaplay|excalibur|@babylonjs/core)"\s*:', value: "yes"}

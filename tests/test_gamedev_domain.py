@@ -54,6 +54,29 @@ class TestGamedevProfile(unittest.TestCase):
         self.assertNotIn(MODULE_ID, resolved.enabled_module_ids)
         self.assertNotIn("gamedev", resolved.project_brief)
 
+    def test_empty_domains_key_is_no_domain(self) -> None:
+        resolved = _resolve("domains:\n")
+        self.assertNotIn(MODULE_ID, resolved.enabled_module_ids)
+        self.assertEqual(resolved.unrecognised_decisions, ())
+
+    def test_scalar_domain_works_like_one_item_list(self) -> None:
+        resolved = _resolve("domains: gamedev\n")
+        self.assertIn(MODULE_ID, resolved.enabled_module_ids)
+        self.assertEqual(resolved.unrecognised_decisions, ())
+
+    def test_unknown_domain_is_reported(self) -> None:
+        resolved = _resolve("domains: [gamedv]\n")
+        self.assertEqual(resolved.unrecognised_decisions, (("domains", "gamedv"),))
+
+    def test_extends_merges_empty_and_scalar_domains(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            base = root / "base.yaml"
+            base.write_text("name: base\ndomains: gamedev\n", encoding="utf-8")
+            _write_profile(root, f"extends: {base}\ndomains:\n")
+            resolved = resolve_workspace_profile(root, KIT_ROOT)
+        self.assertIn(MODULE_ID, resolved.enabled_module_ids)
+
     def test_stack_bundles_skip_module(self) -> None:
         resolved = _resolve("backend: fastapi\nweb: react\ndomains: [gamedev]\n")
         for name in ("backend", "frontend", "architecture"):
@@ -106,6 +129,21 @@ class TestGameQuestions(unittest.TestCase):
             out = _call_tool(body, "list_questions")
             section = out.split("`web` —")[1].split("\n## ")[0]
             self.assertIn(f"- Domyślnie: `{default}`", section)
+
+    def test_configured_game_keeps_yes_and_shows_current_value(self) -> None:
+        for body, default, now in (("domains: [gamedev]\n", "yes", "gamedev"), ("", "no", "")):
+            out = _call_tool(body, "list_questions")
+            section = out.split("`game` —")[1].split("\n## ")[0]
+            self.assertIn(f"- Domyślnie: `{default}`", section)
+            self.assertIn(f"- Teraz w Profilu: `domains: [{now}]`", section)
+
+    def test_skipped_codegen_still_tells_to_write_none_for_game(self) -> None:
+        write = "- `codegen: none`"
+        tiers = "backend: none\nweb: none\nmobile: none\ncodegen: orval\n"
+        self.assertIn(write, _call_tool(f"{tiers}domains: [gamedev]\n", "list_questions"))
+        self.assertNotIn(write, _call_tool(tiers, "list_questions"))
+        pair = "backend: fastapi\nweb: react\ncodegen: orval\ndomains: [gamedev]\n"
+        self.assertNotIn(write, _call_tool(pair, "list_questions"))
 
     def test_command_questions_only_for_games(self) -> None:
         manifest = load_manifest(KIT_ROOT)
