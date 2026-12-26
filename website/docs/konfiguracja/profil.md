@@ -38,6 +38,7 @@ integrations:
 | `name` | tekst | nazwa produktu, widoczna w Brief |
 | `language` | `pl` \| `en` | język prozy. Tytuły issue, PR i branchy zawsze po angielsku |
 | `clients` | lista albo `all` | klienci, dla których bootstrap zapisuje pliki |
+| `commands` | lista grup lub nazw albo `all` (domyślnie) | instalowane komendy i skille kita, zob. [niżej](#wybor-komend-i-skilli) |
 | `backend`, `web`, `mobile` | stack albo `none` | stack per Tier. Zob. [Tiery i stacki](tiery-i-stacki.md) |
 | `codegen` | `orval` \| `none` \| `graphql` | generowanie klienta API. Zob. [Język i codegen](jezyk-i-codegen.md) |
 | `paths` | mapa klucz → ścieżka | katalogi projektu, zob. niżej |
@@ -53,6 +54,29 @@ integrations:
 | `merge` | blok | ścieżki chronione (`protected`, lista globów) i tryb (`protected_mode`: `review` \| `human`) dla `kit-ai gates` i `issue-run`, zob. niżej |
 | `parallel` | liczba ≥ 1 | włącza fale równoległe w `issue-run` i ogranicza liczbę sesji naraz; brak = tickety po kolei. Zob. [`issue-run`](../komendy/issue-run.md#fale-rownolegle) |
 | `gates` | lista `{paths, run, host?}` | bramki po ścieżkach przed pushem (`kit-ai gates --run`), zob. niżej |
+
+## Wybór komend i skilli
+
+```yaml title=".ai/project.profile.yaml"
+commands: [git, config, tasks]
+```
+
+Bez klucza albo z wartością `all` kit instaluje wszystkie komendy i skille. Lista zawęża je u każdego klienta. Wpis to nazwa grupy albo pojedynczej komendy lub skilla (np. `kit-retro`).
+
+| Grupa | Komendy |
+|---|---|
+| `git` | `git-start`, `git-check`, `git-commit`, `git-end`, `cleanup` |
+| `config` | `kit-project-begin`, `kit-project-edit` |
+| `tasks` | `create-task`, `review-bugbot` |
+| `autonomous` | `create-prompt`, `issue-run`, `issue-run-ticket`, `review-edge`, `review-security` |
+
+- Przy instalacji wybór podajesz flagą: `kit-ai install --commands git,config,tasks`. Później zmieniasz listę w Profilu i uruchamiasz `kit-ai reload` (`--dry-run` pokaże zmiany).
+- Reload usuwa odznaczone pliki kita. Twoje agenty i skille zostają, tak samo jak plik kita, który ręcznie zmieniłeś. Bez stampu `.ai/.kit-bootstrap.json` (np. w świeżym klonie) reload usuwa tylko pliki identyczne z bieżącą wersją kita, a kopie ze starszej wersji zostawia z komunikatem „treść inna niż kopia kita”.
+- Reload usuwa z bloku `agents:` agentów, których nie instaluje. Po ponownym wybraniu dostają domyślny model z szablonu.
+- Wybrana komenda może wymagać Tieru albo klienta (np. `review-backend` ustawionego `backend:`, `headless` dwóch klientów). Gdy ich brakuje, kit ją pomija i wypisuje ostrzeżenie z powodem.
+- `issue-run` wymaga `issue-run-ticket`, `review-bugbot` i `review-edge`, więc do `autonomous` dodaj `tasks`. `night-run`, `wave-run` i `create-prompt` wymagają `issue-run`, a `design-audit` wymaga `design-files`. Nieznana nazwa i niepełny zestaw kończą się błędem przed zapisem plików.
+- Bez `kit-project-edit` doctor nie podaje tej komendy, tylko prosi o ręczną poprawkę i `kit-ai reload`.
+- Guardów nie wybierasz, są instalowane zawsze.
 
 ## Ścieżki projektu
 

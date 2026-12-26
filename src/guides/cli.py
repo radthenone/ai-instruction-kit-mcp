@@ -38,6 +38,14 @@ from guides.clients import (
     profile_clients_arg,
 )
 from guides.cloud import DEFAULT_TIMEOUT_MINUTES, CloudArgumentParser, run_cloud, timeout_minutes
+from guides.command_selection import (
+    DOCTOR_FIX_COMMAND,
+    DOCTOR_MANUAL_FIX,
+    SelectionError,
+    has_command,
+    selected_commands,
+    validate_argument,
+)
 from guides.doctor import run_doctor
 from guides.host_profile import get_host_profile
 from guides.issue_stats import run_issue_stats, run_issue_waves
@@ -219,7 +227,7 @@ def _has_kit(workspace: Path) -> bool:
     )
 
 
-def write_profile(workspace: Path, kit_root: Path, *, language: str, clients: str) -> Path:
+def write_profile(workspace: Path, kit_root: Path, *, language: str, clients: str, commands: str = "all") -> Path:
     """
     Zapisz Profil z szablonu kita: wszystkie Tiery ``none`` (sam core).
 
@@ -228,6 +236,7 @@ def write_profile(workspace: Path, kit_root: Path, *, language: str, clients: st
         kit_root: Root kita (szablon ``templates/project.profile.yaml``).
         language: Język prozy.
         clients: Wartość ``--clients``.
+        commands: Wartość ``--commands`` (#866); ``all`` nie dopisuje klucza.
 
     Returns:
         Path: Ścieżka zapisanego Profilu.
@@ -246,6 +255,8 @@ def write_profile(workspace: Path, kit_root: Path, *, language: str, clients: st
             line = f"language: {language}"
         elif line.startswith("clients: "):
             line = f"clients: {clients}"
+            if commands != "all":
+                line += f"\ncommands: [{', '.join(commands.split(','))}]"
         lines.append(line)
     path = workspace / PROFILE_REL_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -392,6 +403,7 @@ def install_workspace(
     *,
     language: str,
     clients: str,
+    commands: str = "all",
 ) -> str:
     """
     Pierwsza instalacja: Profil core + none, Bootstrap, szablon overlayu.
@@ -401,12 +413,13 @@ def install_workspace(
         kit_root: Root kita.
         language: Język prozy (już znormalizowany).
         clients: Wartość ``--clients`` (już zwalidowana).
+        commands: Wartość ``--commands``: grupy, komendy i skille po przecinku albo ``all``.
 
     Returns:
         str: Stdout Bootstrapu.
 
     Raises:
-        SetupError: Repo już ma kita albo to repo samego kita.
+        SetupError: Repo już ma kita, to repo samego kita albo ``commands`` jest niepoprawne.
         BootstrapError: Skrypt Bootstrapu się nie wykonał.
     """
     workspace = workspace.resolve()
@@ -417,8 +430,12 @@ def install_workspace(
             f"`{workspace}` ma już kita. Zmień język/klientów/Stacki w "
             f"`{PROFILE_REL_PATH.as_posix()}` i uruchom: kit-ai reload {workspace}"
         )
+    try:
+        commands = validate_argument(commands, kit_root)
+    except SelectionError as exc:
+        raise SetupError(str(exc)) from exc
     workspace.mkdir(parents=True, exist_ok=True)
-    write_profile(workspace, kit_root, language=language, clients=clients)
+    write_profile(workspace, kit_root, language=language, clients=clients, commands=commands)
     output = run_bootstrap(
         target=workspace,
         kit_root=kit_root,
@@ -485,9 +502,15 @@ def install_summary(workspace: Path, kit_root: Path, *, language: str, clients: 
             "     w pozostałych klientach albo gdy pytanie nie padło:",
             "       /plugin marketplace add obra/superpowers-marketplace",
             "       /plugin install superpowers@superpowers-marketplace",
-            "  2. /kit-ai:kit-project-begin — konfiguracja projektu (Stacki, codegen, .ai/project.md)",
         ]
     )
+    selected = selected_commands((workspace / PROFILE_REL_PATH).read_text(encoding="utf-8"), kit_root)
+    if selected is None or "kit-project-begin" in selected:
+        lines.append(
+            "  2. /kit-ai:kit-project-begin — konfiguracja projektu (Stacki, codegen, .ai/project.md)"
+        )
+    else:
+        lines.append(f"  2. Uzupełnij {PROFILE_REL_PATH.as_posix()} (Stacki, codegen) i .ai/project.md")
     return "\n".join(lines)
 
 
@@ -596,7 +619,6 @@ def doctor_report(
 
 
 DOCTOR_STATE = ".ai/.kit-doctor.json"
-DOCTOR_FIX_COMMAND = '/kit-ai:kit-project-edit "napraw zgłoszenia doctora"'
 
 
 def reload_doctor(
@@ -606,7 +628,8 @@ def reload_doctor(
     Doctor po reloadzie: raport, linia trybu C i plik stanu partii (#266).
 
     Zgłoszenia do naprawy trafiają do ``.ai/.kit-doctor.json`` (wynik ``--json``), z którego
-    tryb C ``/kit-ai:kit-project-edit`` bierze partię; czysty przebieg plik usuwa.
+    tryb C ``/kit-ai:kit-project-edit`` bierze partię; czysty przebieg plik usuwa. Bez tej
+    komendy w ``commands:`` (#866) stan ma ``manual_fix``, a linia mówi o ręcznej poprawce.
 
     Args:
         workspace: Repo aplikacji.
@@ -626,19 +649,25 @@ def reload_doctor(
         return f"doctor: błąd {type(exc).__name__}: {exc}", 0
     # Tylko zgłoszenia, które tryb C naprawia — inaczej przypomnienie wraca po każdym reloadzie.
     count = len(report.fixable)
+    mode_c = has_command(workspace, own_kit_root(workspace, kit_root), "kit-project-edit")
     if not dry_run:
         state = workspace / DOCTOR_STATE
         try:
             if count:
                 state.parent.mkdir(parents=True, exist_ok=True)
-                state.write_text(report.to_json() + "\n", encoding="utf-8", newline="\n")
+                content = report.to_json()
+                if not mode_c:
+                    content = json.dumps(
+                        {"manual_fix": True, **json.loads(content)}, ensure_ascii=False, indent=2
+                    )
+                state.write_text(content + "\n", encoding="utf-8", newline="\n")
             else:
                 state.unlink(missing_ok=True)
         except OSError:
             pass
     text = report.render()
     if count:
-        text += f"\ndoctor: {count} do naprawy → {DOCTOR_FIX_COMMAND}"
+        text += f"\ndoctor: {count} do naprawy → {DOCTOR_FIX_COMMAND if mode_c else DOCTOR_MANUAL_FIX}"
     return text, count
 
 
@@ -739,6 +768,11 @@ def main(argv: list[str] | None = None) -> int:
     )
     install.add_argument("--language", choices=("pl", "en", "PL", "EN"))
     install.add_argument("--clients", help="all | " + " | ".join(KNOWN_CLIENTS) + " (po przecinku)")
+    install.add_argument(
+        "--commands",
+        default="all",
+        help="all | grupy z manifestu (git, config, tasks, autonomous) i nazwy komend albo skilli (po przecinku)",
+    )
 
     reload = sub.add_parser("reload", help="Odśwież pliki kita z Profilu repo")
     reload.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
@@ -947,7 +981,11 @@ def main(argv: list[str] | None = None) -> int:
             language, clients = ask_settings(
                 args.language, args.clients, interactive=sys.stdin.isatty()
             )
-            print(install_workspace(workspace, kit_root, language=language, clients=clients))
+            print(
+                install_workspace(
+                    workspace, kit_root, language=language, clients=clients, commands=args.commands
+                )
+            )
             print(install_summary(workspace, kit_root, language=language, clients=clients))
         elif args.command == "reload":
             settings, result, hint = reload_workspace(workspace, kit_root, dry_run=args.dry_run)

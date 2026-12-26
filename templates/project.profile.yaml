@@ -6,6 +6,9 @@
 name: my-project
 language: pl
 clients: all
+# Komendy i skille do zainstalowania: grupy (git, config, tasks, autonomous) albo pojedyncze nazwy.
+# Bez klucza albo `all` = wszystkie. Po zawężeniu `kit-ai reload` usuwa odznaczone pliki kita.
+# commands: [git, config, tasks]
 
 backend: none
 web: none
