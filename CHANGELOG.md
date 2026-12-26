@@ -17,7 +17,10 @@ Wersja w tagu `vX.Y.Z` musi zgadzać się z polem `version` w `pyproject.toml`
   (bez publikacji na PyPI; instalacja: `uv tool install git+…@vX.Y.Z`).
 - `issue-run` na VPS z `cloud_check: true` uruchamia przed merge polecenia z sekcji
   issue `## Sprawdzenie w chmurze`; bez zielonego wyniku nie ma merge (#873).
-- `kit-ai run start --agy` w T3 Code raz czyta `t3 usage limits`: wyczerpany
+- `issue-run` i `wave-run` z `--with <klient>` oddają implementację klientowi
+  z `targets`, a zwykły łańcuch zostaje zapasem. Zastępuje `--agy` (teraz
+  `--with agy`), działa dla każdego rozmiaru (#840).
+- `kit-ai run start --with agy` w T3 Code raz czyta `t3 usage limits`: wyczerpany
   limit Antigravity trafia do pamięci limitów, więc już pierwszy ticket rusza
   na zapasie (#840).
 

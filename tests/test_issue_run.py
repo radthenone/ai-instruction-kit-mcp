@@ -109,7 +109,7 @@ class NightTestCase(unittest.TestCase):
         os.environ.pop(night.SESSION_ENV, None)
         # Pamięć limitów (#840) nie może trafić do prawdziwego ~/.cache.
         os.environ["XDG_CACHE_HOME"] = str(self.root / "xdg")
-        # Start z --agy w sesji T3 nie może wołać prawdziwego `t3 usage limits`.
+        # Start z --with agy w sesji T3 nie może wołać prawdziwego `t3 usage limits`.
         os.environ["T3CODE_CLI_PATH"] = str(self.root / "no-t3")
 
     def plan(self, gh: night.GhRun, numbers: list[int] | None, **kwargs) -> dict:
