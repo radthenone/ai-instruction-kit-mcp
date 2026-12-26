@@ -57,8 +57,8 @@ Zlecenie z linią `Host wykonania: local` → najpierw `kit-ai host`; wynik `vps
    dlaczego, testy, tabela Spec, założenia Q/A, odroczone uwagi, `Refs #<N>`.
    T3: `link_pull_request` i hand-back `pr` z URL (bez `watch_pull_request`, bez merge — robi to wątek
    główny, karta §4–§4a). Poza T3: `gh pr checks <PR> --watch` w tle wzorcem z kroku 4, wynik w hand-backu.
-   Zlecenie z linią `Sprawdzenie w chmurze` → `.ai/issue-run-reference.md` §10 po każdym pushu, hand-back
-   dopiero po wyniku; bez zielonego wyniku dla ostatniego commita nie ma merge.
+   Zlecenie z linią `Sprawdzenie w chmurze` → `.ai/issue-run-reference.md` §10 po każdym pushu (limit zadania
+   45 min; T3: `t3_background_wait` z id zadania i koniec tury). Logu nie edytujesz. Hand-back dopiero po wyniku; bez zielonego wyniku dla ostatniego commita nie ma merge.
 8. **Czerwone CI** (log od orkiestratora albo z własnej obserwacji): poprawka + test, kroki 4–5, jeden push.
    Maks. 2 rundy CI; potem needs-human.
    Karty `.ai/integration-*.md`: wyzwalacze i rundy uwag z karty (wspólna pula 2 rund z CI).

@@ -459,9 +459,11 @@ def _tokens_pending(spec: str, workspace: Path, gh_run: GhRun) -> int | None:
     return None
 
 
-_CLOUD_HEADING = re.compile(r"^ {0,3}#{1,6}\s+Sprawdzenie w chmurze\s*:?\s*#*\s*$", re.IGNORECASE)
-_HEADING = re.compile(r"^ {0,3}#{1,6}\s")
-_FENCE = re.compile(r"^ {0,3}(`{3,}|~{3,})(.*)$")
+_CLOUD_HEADING = re.compile(r"[*_]*Sprawdzenie w chmurze(?!\w)", re.IGNORECASE)
+_HEADING = re.compile(r"^ {0,3}(#{1,6})\s+(.*)$")
+# Znak ` w linii otwierającej oznacza kod w linii (```npm ci```), nie blok.
+_FENCE = re.compile(r"^ {0,3}(`{3,}(?=[^`]*$)|~{3,})(.*)$")
+_CLOUD_LANGS = ("", "bash", "sh", "shell")
 
 
 def cloud_commands(body: str) -> list[str] | None:
@@ -471,22 +473,26 @@ def cloud_commands(body: str) -> list[str] | None:
         body: Treść issue w markdownie.
 
     Returns:
-        list[str] | None: Każda linia bloku to osobne polecenie, a linia zakończona ``\\`` łączy się
-            z następną; puste linie i komentarze są pominięte. ``None`` bez sekcji; pusta lista, gdy
-            sekcja nie ma poleceń. Nagłówek wewnątrz bloku kodu się nie liczy.
+        list[str] | None: Każda linia bloku ``bash``/``sh``/``shell`` albo bez języka to osobne
+            polecenie, a linia zakończona ``\\`` łączy się z następną; puste linie i komentarze są
+            pominięte. ``None`` bez sekcji; pusta lista, gdy sekcja nie ma poleceń. Nagłówek może mieć
+            dopisek, a podnagłówki należą do sekcji. Nagłówki w blokach kodu i komentarze HTML się nie liczą.
     """
     found: list[str] | None = None
-    inside = False
+    level = 0  # Poziom nagłówka otwartej sekcji; 0 poza sekcją.
+    shell = comment = False
     fence = pending = ""
     for line in body.splitlines():
         mark = _FENCE.match(line)
-        if fence:
+        if comment:
+            comment = "-->" not in line
+        elif fence:
             if mark and mark[1].startswith(fence) and not mark[2].strip():
                 fence = ""
                 if pending and found is not None:
                     found.append(pending)
                 pending = ""
-            elif inside and found is not None:
+            elif level and shell and found is not None:
                 text = line.strip()
                 if not pending and text.startswith("#"):
                     continue
@@ -499,10 +505,15 @@ def cloud_commands(body: str) -> list[str] | None:
                         found.append(joined)
         elif mark:
             fence = mark[1]
-        elif _CLOUD_HEADING.match(line):
-            inside, found = True, found or []
-        elif _HEADING.match(line):
-            inside = False
+            shell = (mark[2].split() or [""])[0].lower() in _CLOUD_LANGS
+        elif re.match(r" {0,3}<!--", line):
+            comment = "-->" not in line
+        elif heading := _HEADING.match(line):
+            depth = len(heading[1])
+            if _CLOUD_HEADING.match(heading[2]):
+                level, found = min(level or depth, depth), found or []
+            elif depth <= level:
+                level = 0
     return found
 
 
@@ -2431,13 +2442,32 @@ def _head_sha(workspace: Path) -> str:
     return proc.stdout.strip()
 
 
-def _cloud_passed(log: Path, sha: str, count: int) -> bool:
-    """Czy log ma zielony wynik wszystkich poleceń dla commita ``sha`` i kończy się ``EXIT=0``."""
+def _cloud_problem(log: Path, sha: str, count: int) -> str | None:
+    """Powód, dla którego sprawdzenie w chmurze nie przepuszcza merge commita ``sha``, albo ``None``.
+
+    Args:
+        log: Log ``kit-ai cloud run`` ticketu.
+        sha: Commit, który ma wejść.
+        count: Liczba poleceń ticketu.
+
+    Returns:
+        str | None: „w toku”, gdy nie ma logu, linii ``EXIT=`` albo log dotyczy innego commita;
+            „nieudane”, gdy przebieg skończył się bez zielonego wyniku; ``None`` przy zielonym.
+    """
     try:
         lines = [line.strip() for line in log.read_text(encoding="utf-8", errors="replace").splitlines() if line.strip()]
     except OSError:
-        return False
-    return bool(lines) and lines[-1] == "EXIT=0" and f"Commit {sha}: {count}/{count} poleceń przeszło" in lines
+        lines = []
+    # Pierwsza taka linia to nagłówek `kit-ai cloud run`; dalsze mogą pochodzić z wyjścia poleceń.
+    checked = next((match[1] for line in lines if (match := re.match(r"Commit:? ([0-9a-f]{40})\b", line))), sha)
+    if not lines or not re.fullmatch(r"EXIT=\d+", lines[-1]) or checked != sha:
+        return (
+            f"sprawdzenie w chmurze w toku dla {sha[:7]}: czekaj na hand-back sesji ticketu, "
+            "a gdy już oddała `pr`, zleć jej ponowienie (§10)"
+        )
+    if lines[-1] == "EXIT=0" and f"Commit {sha}: {count}/{count} poleceń przeszło" in lines:
+        return None
+    return f"sprawdzenie w chmurze nieudane dla {sha[:7]} ({lines[-1]})"
 
 
 def gates_for(
@@ -2458,9 +2488,10 @@ def gates_for(
         host: ``local`` albo ``vps``; domyślnie host bieżący.
 
     Returns:
-        dict: Wynik ``evaluate_gates``; z nocą ``auto_merge: false``, dopóki ``required_reviews``
+        dict: Wynik ``evaluate_gates``; z nocą także ``head_sha`` (sprawdzony commit, jedyny do merge)
+            i ``auto_merge: false``, dopóki ``required_reviews``
             nie ma w ``reviewed`` ticketu (``kit-ai run brief --role review``) albo, przy ``cloud_check``
-            ticketu, ``<ctx>/cloud-<N>.log`` nie ma zielonego wyniku dla bieżącego ``HEAD`` (#873).
+            ticketu, ``<ctx>/cloud-<N>.log`` nie ma zielonego wyniku dla ``head_sha`` (#873).
 
     Raises:
         ValueError: Nieczytelny Profil, błędny blok, błąd gita albo ticket spoza nocy.
@@ -2488,15 +2519,16 @@ def gates_for(
     ticket = state["tickets"].get(str(number))
     if ticket is None:
         raise ValueError(f"ticket #{number} nie należy do tej nocy")
+    # Merge bierze ten commit (`--match-head-commit`): nowszy head PR nie wejdzie bez bramek.
+    result["head_sha"] = _head_sha(workspace)
     if result["protected"]:
         ticket["protected"] = ", ".join(result["protected"])
         write_state(ctx, state)
     missing = [name for name in result["required_reviews"] if name not in (ticket.get("reviewed") or [])]
     reasons = ["brak review: " + ", ".join(missing)] if missing else []
     if commands := ticket.get("cloud_check"):
-        sha = _head_sha(workspace)
-        if not _cloud_passed(_cloud_log(ctx, number), sha, len(commands)):
-            reasons.append(f"brak zielonego sprawdzenia w chmurze dla {sha[:7]}")
+        if problem := _cloud_problem(_cloud_log(ctx, number), result["head_sha"], len(commands)):
+            reasons.append(problem)
     if reasons and result["auto_merge"]:
         result["auto_merge"] = False
         result["auto_merge_reason"] = "; ".join(reasons)
@@ -2589,4 +2621,6 @@ def render_gates(result: dict[str, Any]) -> str:
         lines.append(f"Auto-merge: tak, po {reviews} ({PROTECTED_REVIEW_TIER}, bez wpisu heavy) i Spec bez `niespełnione`")
     else:
         lines.append("Auto-merge: tak")
+    if result.get("head_sha"):
+        lines.append(f"Merge tylko tego commita: `--match-head-commit {result['head_sha']}`")
     return "\n".join(lines)

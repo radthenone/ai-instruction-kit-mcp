@@ -1444,6 +1444,58 @@ class CloudCheckTest(NightTestCase):
         self.assertTrue(gates()["auto_merge"])
         self.assertTrue(gates(2)["auto_merge"])
 
+    def test_subheading_and_heading_suffix_keep_section(self) -> None:
+        body = (
+            "## Sprawdzenie w chmurze (VPS)\n### Baza\n```bash\none\n```\n### E2E\n```\ntwo\n```\n"
+            "## Kontekst\n```bash\npoza\n```\n"
+        )
+        self.assertEqual(night.cloud_commands(body), ["one", "two"])
+        self.assertEqual(night.cloud_commands("## **Sprawdzenie w chmurze**\n```sh\none\n```\n"), ["one"])
+        self.assertIsNone(night.cloud_commands("## Sprawdzenie w chmurzeX\n```sh\none\n```\n"))
+
+    def test_only_shell_blocks_outside_comments_are_commands(self) -> None:
+        head = "## Sprawdzenie w chmurze\n"
+        for extra in (
+            "```yaml\nkey: 1\n```\n",
+            "<!-- wzór:\n```bash\necho wzór\n```\n-->\n",
+            "<!-- jedna linia -->\n",
+            "```npm ci```\n",
+            "Wzór `<!--` w tekście\n",
+        ):
+            with self.subTest(extra=extra):
+                self.assertEqual(night.cloud_commands(f"{head}{extra}```shell\necho '<!--'\n```\n"), ["echo '<!--'"])
+        self.assertIsNone(night.cloud_commands(f"<!--\n{head}```bash\nx\n```\n-->\n"))
+
+    def test_gates_separate_pending_from_failed_and_return_head(self) -> None:
+        ctx = self.cloud_night()
+        head, old = "a" * 40, "b" * 40
+        log = ctx / "cloud-1.log"
+        pending = (
+            None,
+            f"Commit: {head}\nCzekam na wynik\n",
+            f"Commit: {old}\n\nCommit {old}: 3/3 poleceń przeszło\nEXIT=0\n",
+            f"Commit: {old}\n\nCommit {old}: 1/3 poleceń przeszło\nEXIT=1\n",
+        )
+        failed = (
+            f"Commit: {head}\n\nCommit {head}: 1/3 poleceń przeszło\nEXIT=1\n",
+            f"Commit: {head}\nkit-ai cloud: przekroczony czas\nEXIT=2\n",
+            "kit-ai cloud: commita nie ma na origin\nEXIT=3\n",
+        )
+        for texts, expected, other in ((pending, "w toku", "nieudane"), (failed, "nieudane", "w toku")):
+            for text in texts:
+                with (
+                    self.subTest(text=text),
+                    mock.patch.object(night, "changed_files", return_value=["README.md"]),
+                    mock.patch.object(night, "_head_sha", return_value=head),
+                ):
+                    if text is not None:
+                        log.write_text(text, encoding="utf-8")
+                    result = night.gates_for(self.ws, "dev", ctx=ctx, number=1)
+                    self.assertFalse(result["auto_merge"])
+                    self.assertIn(expected, result["auto_merge_reason"])
+                    self.assertNotIn(other, result["auto_merge_reason"])
+                    self.assertEqual(result["head_sha"], head)
+
     def test_gates_name_both_missing_review_and_cloud(self) -> None:
         ctx = self.cloud_night()
         with (
@@ -1484,7 +1536,10 @@ class ProtectedReviewTest(NightTestCase):
         ctx = Path(self.start()["ctx"])
         night.set_fields(ctx, 1, ["worktree=/wt/1"])
         files = [".github/workflows/ci.yml"]
-        with mock.patch.object(night, "changed_files", return_value=files):
+        with (
+            mock.patch.object(night, "changed_files", return_value=files),
+            mock.patch.object(night, "_head_sha", return_value="a" * 40),
+        ):
             first = night.gates_for(self.ws, "dev", ctx=ctx, number=1)
             self.assertEqual((first["auto_merge"], first["auto_merge_reason"]), (False, "brak review: review-security"))
             self.assertEqual(night.read_state(ctx)["tickets"]["1"]["protected"], ".github/workflows/ci.yml")

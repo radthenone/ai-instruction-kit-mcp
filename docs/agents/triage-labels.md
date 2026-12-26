@@ -22,7 +22,7 @@ Execution condition labels (`needs-local`) are distinct from triage state labels
   - On `Host: vps`, `/kit-ai:issue-run` skips this ticket (`skipped: needs-local`), unless it runs in T3 Code with `--local-env <environmentId>` (a linked local environment takes the ticket).
   - On `Host: local`, `/kit-ai:issue-run` processes it normally.
   - **Removal by user / zdjęcie etykiety przez użytkownika**: The user can instruct the agent to remove `needs-local` (or run `gh issue edit <N> --remove-label needs-local`). The next run on VPS will then pick up the ticket.
-- **Cloud check instead of the label**: with `cloud_check: true` in the Profile, a criterion that needs Docker, a build or e2e does not need `needs-local`. Put the commands in the issue body, one per line, no secrets:
+- **Cloud check instead of the label**: with `cloud_check: true` in the Profile, a criterion that needs Docker, a build or e2e does not need `needs-local`. Put the commands in the issue body, one per line, no secrets, and keep the heading in Polish (the plan looks for it):
 
   ````markdown
   ## Sprawdzenie w chmurze

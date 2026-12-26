@@ -122,8 +122,12 @@ class IssueRunTemplatesTest(unittest.TestCase):
         self.assertIn("`Sprawdzenie w chmurze` → `.ai/issue-run-reference.md` §10", ticket)
         self.assertIn("bez zielonego wyniku dla ostatniego commita nie ma merge", ticket)
         section = " ".join(_read(CARDS / "reference.md").split("## 10.")[1].split())
-        for needle in ("w tle", "Po każdym pushu", "komentarz na PR", "najwyżej 2 poprawki", "needs-human", "bez merge", "kit-ai gates --ctx"):
+        for needle in ("w tle", "Po każdym pushu", "komentarz na PR", "najwyżej 2 poprawki", "needs-human", "bez merge", "kit-ai gates --ctx", "bez `n/m`"):
             self.assertIn(needle, section)
+        card = _read(AGENTS / "issue-run.md")
+        self.assertIn("„w toku” → czekasz", card)
+        for text in (card, _read(CARDS / "t3.md")):
+            self.assertIn("--match-head-commit <head_sha z bramek>", text)
 
     def test_parallel_mode_has_one_shared_description(self) -> None:
         for path in (AGENTS / "issue-run.md", AGENTS / "wave-run.md", CARDS / "t3.md"):

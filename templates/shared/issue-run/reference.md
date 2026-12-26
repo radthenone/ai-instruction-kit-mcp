@@ -106,11 +106,12 @@ bez flagi i jest sufitem `k`. `state.parallel` puste (poza T3) → zwykły łań
 
 ## 10. Sprawdzenie w chmurze (`cloud_check` ticketu)
 
-Po każdym pushu (też re-sync) sesja ticketu uruchamia w tle komendę ze zlecenia (limit 45 min).
-Do wyniku kryterium ma w Spec `niesprawdzalne (chmura)`. `EXIT=` w logu:
+Po każdym pushu (też re-sync) sesja ticketu uruchamia w tle komendę ze zlecenia.
+Do wyniku w Spec: `niesprawdzalne (chmura)`. `EXIT=` w logu:
 
-- `0` → komentarz na PR: commit i wynik; Spec, hand-back `pr`.
-- `1` → poprawka, push, od nowa; najwyżej 2 poprawki, potem needs-human.
+- `0` → komentarz na PR z wynikiem, Spec, hand-back `pr`.
+- `1` z `n/m` → poprawka, push, od nowa; najwyżej 2 poprawki, potem needs-human.
+- `1` bez `n/m` → ponów raz, potem needs-human.
 - inny → needs-human z logiem, PR bez merge.
 
-`kit-ai gates --ctx` wymaga zielonego logu dla bieżącego HEAD. Logu nie edytujesz.
+`kit-ai gates --ctx` wymaga zielonego logu dla HEAD.

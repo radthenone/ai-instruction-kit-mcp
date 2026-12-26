@@ -80,9 +80,9 @@ Findingi do sesji ticketu: `t3_thread_send(threadId: <thread>, message: <tabela>
 ## 4a. Merge po zielonym CI (tylko wątek główny)
 
 1. Bramki z procedury (`kit-ai gates --ctx <CTX> --ticket N --format json` w worktree ticketu, z `env`: `.ai/issue-run-reference.md` §8: `auto_merge`, Spec bez `niespełnione`,
-   brak „bez merge” w celu). Nie przechodzi → needs-human albo PR otwarty; bez merge.
-2. Odczytaj PR tuż przed merge (`gh pr view <PR> --json headRefOid,mergeable,statusCheckRollup`) i merguj ten head:
-   `gh pr merge <PR> --merge --match-head-commit <headRefOid>`.
+   brak „bez merge” w celu). Nie przechodzi → procedura, krok 5; bez merge.
+2. Tuż przed merge `gh pr view <PR> --json mergeable,statusCheckRollup`, potem
+   `gh pr merge <PR> --merge --match-head-commit <head_sha z bramek>`; inny head → `git pull --ff-only` i od 1.
 3. Komentarz `## Final report (issue-run) — #<N>` na PR, `gh issue close <N>` z linkiem.
 4. Sprzątanie (§5).
 
