@@ -419,6 +419,13 @@ modules:
     title: Webhooks — podpis, idempotency, retry
     tags: [architecture, webhooks]
 
+  # ─── Domains ───────────────────────────────────────────
+  # Tag `gamedev` nie należy do żadnego Bundla stacku: moduł czyta się na żądanie (#867).
+  domain:gamedev:
+    path: modules/domains/gamedev.md
+    title: Gry — struktura, styl, modele 3D, sprawdzanie
+    tags: [gamedev]
+
   # ─── Infra: database ──────────────────────────────────
   infra:database:postgres:
     path: modules/infra/database/postgres.md
@@ -588,7 +595,8 @@ mappings:
     files: capability:files
     payments: capability:payments
 
-  domains: {}
+  domains:
+    gamedev: domain:gamedev
 
   patterns:
     capability-provider: pattern:capability-provider
@@ -663,13 +671,38 @@ mappings:
 # pyta tylko o to, czego nie wykrył, i zapisuje odpowiedź tam, gdzie wskazuje `sets:`:
 #   - klucz Profilu (`backend`, `web`, `mobile`, `codegen`),
 #   - `paths.<klucz>` → mapa `paths:` w Profilu,
-#   - pytania tak/nie: `on_yes:` dopisuje do Profilu `include:` (Module ID) albo `patterns:`.
+#   - pytania tak/nie: `on_yes:` dopisuje do Profilu `include:` (Module ID), `patterns:`,
+#     `domains:` albo `commands:` (grupy z `command_groups`).
 # `when:` — warunek na bieżącym Profilu: `all:` (każdy klucz pasuje) i `any:` (choć jeden).
+# Klucz `domains` w warunku: Profil ma choć jedną z podanych domen.
 # Wartość `"!none"` = Tier wybrany. `defaults:` — pierwsza pasująca nadpisuje `default`.
 # `detect:` — `glob` (względem roota repo) + opcjonalny `pattern` (regex treści pliku);
 # pierwszy pasujący sygnał daje `value`. Pytanie o Tier bez `options:` = Stacki
 # z `mappings.tiers.<tier>` + `none`. Nowe pytanie = wpis tutaj, zero Pythona (ADR-0001).
 questions:
+  # Pierwsze, bo od domeny zależą domyślne Tierów i codegen (#867).
+  game:
+    question: Czy to gra?
+    options: ["yes", "no"]
+    default: "no"
+    on_yes: {domains: [gamedev]}
+    detect:
+      - {glob: "**/package.json", pattern: '"(phaser|playcanvas|kaplay|excalibur|@babylonjs/core)"\s*:', value: "yes"}
+
+  game-commands:
+    question: Lekki zestaw komend dla gry (git, konfiguracja, zadania) zamiast wszystkich?
+    options: ["yes", "no"]
+    default: "yes"
+    when: {all: {domains: [gamedev]}}
+    on_yes: {commands: [git, config, tasks]}
+
+  game-autonomous:
+    question: Dołożyć do lekkiego zestawu komendy pracy autonomicznej (create-prompt, issue-run)?
+    options: ["yes", "no"]
+    default: "no"
+    when: {all: {domains: [gamedev]}}
+    on_yes: {commands: [autonomous]}
+
   backend:
     question: Jaki Stack backendu?
     sets: backend
@@ -689,6 +722,8 @@ questions:
     default: react
     defaults:
       - when: {all: {backend: [django-html]}}
+        value: none
+      - when: {all: {domains: [gamedev]}}
         value: none
     detect:
       - {glob: "**/angular.json", value: angular}
@@ -737,6 +772,9 @@ questions:
     sets: codegen
     options: [orval, none, graphql]
     default: orval
+    defaults:
+      - when: {all: {domains: [gamedev]}}
+        value: none
     when:
       all: {backend: ["!none"]}
       any: {web: ["!none"], mobile: ["!none"]}

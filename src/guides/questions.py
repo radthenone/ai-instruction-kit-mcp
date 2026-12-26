@@ -6,17 +6,17 @@ Ten moduł tylko wybiera pytania aktualne dla Profilu i podpowiedź układu kata
 
 from __future__ import annotations
 
-from guides.manifest import LayoutHint, Manifest, Question
+from guides.manifest import LayoutHint, Manifest, ProfileValues, Question
 
 _PROFILE_KEYS = ("backend", "web", "mobile", "codegen")
 
 
-def active_questions(manifest: Manifest, values: dict[str, str]) -> list[Question]:
+def active_questions(manifest: Manifest, values: ProfileValues) -> list[Question]:
     """Pytania, których ``when:`` jest spełnione dla Profilu (kolejność z manifestu)."""
     return [q for q in manifest.questions.values() if q.when.holds(values)]
 
 
-def layout_hints(manifest: Manifest, values: dict[str, str]) -> list[LayoutHint]:
+def layout_hints(manifest: Manifest, values: ProfileValues) -> list[LayoutHint]:
     """Podpowiedzi układu pasujące do Tierów (backend i klient mają osobne wpisy)."""
     return [hint for hint in manifest.layouts if hint.when.holds(values)]
 
@@ -32,13 +32,14 @@ def _target(question: Question) -> str:
     return f"przy `yes` dopisz do `.ai/project.profile.yaml`: {actions}"
 
 
-def render_catalog(manifest: Manifest, values: dict[str, str]) -> str:
+def render_catalog(manifest: Manifest, values: ProfileValues) -> str:
     """
     Katalog pytań jako Markdown dla agenta /kit-ai:kit-project-begin.
 
     Args:
         manifest: Manifest z sekcjami ``questions`` i ``layouts``.
-        values: Bieżący Profil — Tiery (``none`` dla pustych) i efektywny ``codegen``.
+        values: Bieżący Profil — Tiery (``none`` dla pustych), efektywny ``codegen``
+            i ``domains``.
 
     Returns:
         str: Aktywne pytania z opcjami, domyślnymi i sygnałami, lista pominiętych,
@@ -52,8 +53,8 @@ def render_catalog(manifest: Manifest, values: dict[str, str]) -> str:
         "",
         "Dla każdego pytania najpierw sprawdź `Wykrywanie` w plikach repo (glob od roota, "
         "regex w treści pliku); pytaj tylko o to, czego nie wykryłeś — z numerem, opcjami "
-        "i domyślną. Warunki zależą od Profilu: po zapisaniu Tierów wywołaj `list_questions` "
-        "ponownie.",
+        "i domyślną. Warunki zależą od Profilu: po zapisaniu `domains:` i po zapisaniu "
+        "Tierów wywołaj `list_questions` ponownie.",
         "",
     ]
     active = active_questions(manifest, values)

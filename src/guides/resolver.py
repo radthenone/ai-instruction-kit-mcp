@@ -430,6 +430,12 @@ CODERABBIT_TRIGGER_RULE_PL = (
     "(reguły w `git-end`, krok 4: „Wyzwalacz review bota”)."
 )
 
+# Moduł domeny gier czyta się na żądanie, więc Brief tylko mówi kiedy (#867).
+GAMEDEV_MODULE = "domain:gamedev"
+GAMEDEV_RULE_PL = (
+    f'- **Gra:** przy grafice, modelach 3D, ekonomii gry → `get_module("{GAMEDEV_MODULE}")`.'
+)
+
 
 def render_project_brief(
     *,
@@ -468,7 +474,8 @@ def render_project_brief(
         overlay_content: Treść overlayu (także z nagłówkiem kita); źródło bazy
             i komend, nie treść briefu — sam overlay daje ``get_overlay``.
         bundle_names: Nazwy bundle'i z manifestu.
-        module_ids: Włączone moduły (bez modułu hosta).
+        module_ids: Włączone moduły (bez modułu hosta); ``domain:gamedev`` dodaje
+            linię o module gier (#867).
         codegraph_content: Treść modułu ``core:tooling-codegraph`` albo ``None``;
             trafia do briefu tylko, gdy ``clients:`` obejmuje ``claude``.
         integrations: Znane integracje z Profilu; ``coderabbit`` dodaje regułę
@@ -543,6 +550,7 @@ def render_project_brief(
             f"- **Komendy:** {commands_line}",
             f"- **Bundle:** {', '.join(f'`{bundle}`' for bundle in bundle_names)}",
             f"- **Moduły ({len(visible_modules)}):** {modules_line}",
+            *([GAMEDEV_RULE_PL] if GAMEDEV_MODULE in module_ids else []),
             *([CODERABBIT_TRIGGER_RULE_PL] if "coderabbit" in integrations else []),
             *_render_command_mapping(client_ids),
             *codegraph_section,
