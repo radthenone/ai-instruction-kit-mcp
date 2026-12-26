@@ -780,11 +780,19 @@ def stage_shared_agents(
     clients: set[str],
     headless_enabled: bool,
     preserve_client_blocks: bool = False,
+    selected: set[str] | None = None,
 ) -> list[str]:
-    """Przefiltruj agentów według tierów/klientów do ``dest_dir`` i zwróć pominięte nazwy."""
+    """
+    Przefiltruj agentów według tierów/klientów do ``dest_dir`` i zwróć pominięte nazwy.
+
+    ``selected`` (#866): komendy z ``commands:`` Profilu, ``None`` = wszystkie. Odznaczonych nie ma
+    na liście pominiętych: ich pliki usuwa ``command_selection.prune_deselected``, nie prune po nazwie.
+    """
     skipped: list[str] = []
     dest_dir.mkdir(parents=True, exist_ok=True)
     for src in sorted(src_dir.glob("*.md")):
+        if selected is not None and src.stem not in selected:
+            continue
         if src.stem == "headless" and not headless_enabled:
             skipped.append(src.stem)
             continue

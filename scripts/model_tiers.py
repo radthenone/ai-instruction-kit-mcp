@@ -472,9 +472,14 @@ def parse_target_chains(text: str) -> dict[str, dict[str, list[dict]]]:
     return _parse_profile_chains(text)[0]
 
 
-def sync_agents(text: str, template: dict[str, str]) -> tuple[str, list[str]]:
+def sync_agents(
+    text: str, template: dict[str, str], selected: set[str] | None = None
+) -> tuple[str, list[str]]:
     """
     Dopasuj blok `agents:` do agentów kita. Profil wygrywa nad template.
+
+    `selected` (#866): komendy zainstalowane według `commands:` Profilu; `None` = wszystkie. Pozostali agenci
+    znikają z bloku, a po ponownym wybraniu wracają z tierem z template.
 
     Returns:
         tuple: ``(nowy tekst Profilu, raport zmian)``; bez zmian — tekst bez dotykania.
@@ -484,13 +489,15 @@ def sync_agents(text: str, template: dict[str, str]) -> tuple[str, list[str]]:
     synced: dict[str, list[str]] = {tier: [] for tier in TIERS}
     for tier, names in (agents or {}).items():
         for name in names:
-            if name in template or name in EXTERNAL_REVIEWERS:
+            if name in EXTERNAL_REVIEWERS or (name in template and (selected is None or name in selected)):
                 synced[tier].append(name)
+            elif name in template:
+                report.append(f"- agents.{tier}: {name} (nie jest instalowany: commands:, Tier albo klient)")
             else:
                 report.append(f"- agents.{tier}: {name} (nie ma takiego agenta w kicie)")
     assigned = {name for names in synced.values() for name in names}
     for name in sorted(template):
-        if name not in assigned:
+        if name not in assigned and (selected is None or name in selected):
             synced[template[name]].append(name)
             report.append(f"+ agents.{template[name]}: {name}")
     if agents is not None and not report:
@@ -606,10 +613,12 @@ def apply_models(client: str, profile_text: str, dest_dir: Path) -> None:
 
 def main(argv: list[str]) -> int:
     try:
-        if len(argv) == 4 and argv[1] == "sync":
+        if len(argv) in (4, 5) and argv[1] == "sync":
             profile, agents_dir = Path(argv[2]), Path(argv[3])
             text = profile.read_text(encoding="utf-8") if profile.is_file() else ""
-            synced, report = sync_agents(text, template_tiers(agents_dir))
+            synced, report = sync_agents(
+                text, template_tiers(agents_dir), set(argv[4].split()) if len(argv) == 5 else None
+            )
             if synced != text:
                 profile.write_text(synced, encoding="utf-8", newline="\n")
             for line in report:

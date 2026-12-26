@@ -948,6 +948,17 @@ class KitDoctorReminderTest(unittest.TestCase):
             self.assertIn(".ai/.kit-doctor.json", out.get("additionalContext", ""))
             self.assertIn(self.MODE_C, out.get("additionalContext", ""))
 
+    def test_manual_fix_without_edit_command(self) -> None:
+        """#866: bez `kit-project-edit` w `commands:` przypomnienie nie odsyła do tej komendy."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".ai").mkdir()
+            (Path(tmp) / ".ai" / ".kit-doctor.json").write_text(
+                '{"warnings": 2, "manual_fix": true}', encoding="utf-8"
+            )
+            context = run_guard("kit-doctor-reminder.mjs", {}, {"CLAUDE_PROJECT_DIR": tmp})["additionalContext"]
+            self.assertIn("kit-ai reload", context)
+            self.assertNotIn("kit-project-edit", context)
+
     def test_silent_without_doctor_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = run_guard("kit-doctor-reminder.mjs", {}, {"CLAUDE_PROJECT_DIR": tmp})
