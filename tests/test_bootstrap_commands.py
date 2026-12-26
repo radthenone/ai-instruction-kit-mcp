@@ -7,12 +7,14 @@ import io
 import json
 import re
 import tempfile
+import unittest
 from pathlib import Path
 
 from test_bootstrap import _MACHINE_FILES, _BootstrapTestCase, _snapshot
 
 from guides import cli
 from guides.command_selection import installed_commands, known_commands
+from guides.kit_copies import copy_hash
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 CLIENTS = "claude,codex,antigravity,opencode"
@@ -76,7 +78,7 @@ def _installed(app: Path) -> dict[str, set[str]]:
     return result
 
 
-class TestCommandSelection(_BootstrapTestCase):
+class TestCommandSelection(_BootstrapTestCase, unittest.TestCase):
     def setUp(self) -> None:
         super().setUp()
         tmp = tempfile.TemporaryDirectory()
@@ -188,6 +190,71 @@ class TestCommandSelection(_BootstrapTestCase):
         for client, names in _installed(self.app).items():
             with self.subTest(client=client):
                 self.assertEqual(names, NINE)
+
+    def test_narrowing_with_linked_codex_skills(self) -> None:
+        """`.codex/skills` dowiązane do `../.agents/skills`: reload nie pada w połowie."""
+        link = self.app / ".codex/skills"
+        link.parent.mkdir(parents=True)
+        (self.app / ".agents/skills").mkdir(parents=True)
+        link.symlink_to("../.agents/skills", target_is_directory=True)
+        code, out = _install(self.app, clients="codex,antigravity")
+        self.assertEqual(code, 0, out)
+        self.assertTrue((link / "teacher-agent/SKILL.md").is_file())
+        _set_commands(self.app, "commands: [git, config, tasks]")
+
+        code, out = _run("reload", str(self.app))
+
+        self.assertEqual(code, 0, out)
+        self.assertTrue(link.is_symlink())
+        self.assertEqual({path.name for path in link.iterdir()}, NINE)
+
+    def test_own_files_named_like_deselected_commands_stay(self) -> None:
+        """Pod nazwą odznaczonej komendy znika tylko kopia kita, także u wyłączonego klienta."""
+        code, out = _install(self.app)
+        self.assertEqual(code, 0, out)
+        own = [
+            self.app / rel
+            for rel in (
+                ".claude/commands/teacher-agent.md",
+                ".claude/commands/review-backend.md",
+                ".agents/workflows/teacher-agent.md",
+                ".opencode/command/teacher-agent.md",
+                ".opencode/command/goal.md",
+                ".opencode/command/kit-retro.md",
+                ".codex/agents/teacher-agent.toml",
+                ".codex/skills/teacher-agent/SKILL.md",
+                ".codex/skills/kit-retro/SKILL.md",
+            )
+        ]
+        # Stara ścieżka: kopia kita ze stampu znika, tak samo plik wybranej komendy.
+        stamped = self.app / ".claude/commands/teacher-architecture.md"
+        selected = self.app / ".claude/commands/git-start.md"
+        for path in (*own, stamped, selected):
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("moje\n", encoding="utf-8")
+        stamp = self.app / ".ai/.kit-bootstrap.json"
+        data = json.loads(stamp.read_text(encoding="utf-8"))
+        data["copies"][".claude/commands/teacher-architecture.md"] = copy_hash(stamped.read_bytes())
+        stamp.write_text(json.dumps(data), encoding="utf-8")
+        _set_commands(self.app, "commands: [git, config, tasks]")
+        profile = self.app / ".ai/project.profile.yaml"
+
+        for clients in (CLIENTS, "claude"):
+            text = profile.read_text(encoding="utf-8")
+            profile.write_text(
+                re.sub(r"(?m)^clients:.*$", f"clients: {clients}", text), encoding="utf-8", newline="\n"
+            )
+            code, out = _run("reload", str(self.app))
+            self.assertEqual(code, 0, out)
+            for path in own:
+                rel = path.relative_to(self.app).as_posix()
+                with self.subTest(clients=clients, path=rel):
+                    self.assertTrue(path.is_file())
+                    self.assertIn(f"! {rel} zostaje", out)
+            self.assertFalse(stamped.exists())
+            self.assertFalse(selected.exists())
+        left = {path for path in (self.app / ".codex").rglob("*") if path.is_file()}
+        self.assertEqual(left, {path for path in own if ".codex" in path.parts})
 
     def test_skipped_commands_are_reported_and_not_listed(self) -> None:
         """Tier `none` i jeden klient: listy mają tylko to, co kit zainstalował."""
@@ -313,3 +380,7 @@ class TestCommandSelection(_BootstrapTestCase):
                 files.pop(path, None)
             snapshots.append(files)
         self.assertEqual(*snapshots)
+
+
+if __name__ == "__main__":
+    unittest.main()

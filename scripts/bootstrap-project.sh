@@ -255,13 +255,38 @@ dir_in_target() {
   [[ "$real" == "$root" || "$real" == "$root"/* ]]
 }
 
+# Czy ścieżka (względem $TARGET) to plik komendy albo skilla odznaczonego w `commands:` (#866).
+# O takich plikach decyduje treść (`prune_deselected_commands`), nie nazwa: to, co tam zostało,
+# należy do użytkownika. Mapa ścieżek 1:1 z `_FILE_SURFACES` i `_DIR_SURFACES` w command_selection.py.
+deselected_command_file() {
+  local rel="$1" name
+  [[ -n "$SELECTED_COMMANDS" ]] || return 1
+  case "$rel" in
+    .opencode/plugins/kit-loop.js) ! command_selected goal loop; return ;;
+    .claude/skills/kit-ai/skills/*/*) name="${rel#.claude/skills/kit-ai/skills/}" ;;
+    .claude/skills/*/* | .codex/skills/*/* | .agents/skills/*/*) name="${rel#*/skills/}" ;;
+    .claude/agents/*.md | .claude/commands/*.md | .agents/workflows/*.md | \
+      .opencode/commands/kit-ai/*.md | .opencode/command/*.md | .codex/agents/*.toml)
+      name="${rel##*/}"
+      name="${name%.*}"
+      ;;
+    *) return 1 ;;
+  esac
+  name="${name%%/*}"
+  [[ -f "$ALL_AGENTS/$name.md" || -d "$ALL_SKILLS/$name" \
+    || -f "$KIT_ROOT/templates/opencode/commands/kit-ai/$name.md" ]] || return 1
+  ! command_selected "$name"
+}
+
 # Usuń jeden plik kita (ścieżka względem $TARGET) i puste katalogi nad nim, aż do $TARGET.
 # Cudzy plik w tym samym katalogu blokuje rmdir, więc katalog zostaje razem z nim.
 # Katalog nadrzędny wskazujący poza workspace (dowiązanie, junction) — nic nie kasujemy.
+# Plik pod nazwą komendy odznaczonej w `commands:` też zostaje (`deselected_command_file`).
 kit_rm() {
   local rel="$1" dir
   [[ -e "$TARGET/$rel" || -L "$TARGET/$rel" ]] || return 0
   dir_in_target "$(dirname "$rel")" || return 0
+  if deselected_command_file "$rel"; then return 0; fi
   rm -f "$TARGET/$rel"
   echo "  - $rel"
   dir="$(dirname "$rel")"
@@ -288,7 +313,8 @@ client_present() {
 
 # Usuwa TYLKO pliki, które bootstrap sam kładzie dla danego klienta — po nazwie, nigdy
 # całego katalogu. Własne agenty, komendy, hooki i skille użytkownika obok zostają.
-# Plik użytkownika o nazwie identycznej z plikiem kita też zniknie (README).
+# Plik użytkownika o nazwie identycznej z plikiem kita też zniknie (README), chyba że ta
+# komenda jest odznaczona w `commands:` (`deselected_command_file`).
 prune_legacy_claude_commands() {
   local name
   for name in "$ALL_AGENTS"/*.md; do

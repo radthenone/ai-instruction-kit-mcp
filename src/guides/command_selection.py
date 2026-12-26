@@ -14,6 +14,7 @@ Użycie (z ``scripts/bootstrap-project.sh``)::
 
 from __future__ import annotations
 
+import contextlib
 import difflib
 import json
 import re
@@ -50,6 +51,10 @@ _FILE_SURFACES = (
     ".claude/agents/{name}.md",
     ".agents/workflows/{name}.md",
     ".opencode/commands/kit-ai/{name}.md",
+    # Ścieżki ze starszych wersji kita.
+    ".claude/commands/{name}.md",
+    ".opencode/command/{name}.md",
+    ".codex/agents/{name}.toml",
 )
 _DIR_SURFACES = (
     ".claude/skills/kit-ai/skills/{name}",
@@ -437,23 +442,34 @@ def prune_deselected(target: Path, reference: Path, deselected: Iterable[str]) -
     plugin = target / OPENCODE_LOOP_PLUGIN
     if names >= OPENCODE_LOOP_COMMANDS and plugin.is_file() and not plugin.is_symlink():
         paths.append(plugin)
-    report: list[str] = []
+    # Katalog klienta dowiązany do katalogu innego klienta daje ten sam plik pod dwiema ścieżkami.
+    aliases: dict[Path, list[Path]] = {}
     for path in paths:
+        aliases.setdefault(path.resolve(), []).append(path)
+
+    def is_kit_copy(path: Path, digest: str) -> bool:
         rel = path.relative_to(target).as_posix()
-        digest = copy_hash(path.read_bytes())
         rendered = reference / rel
-        ours = copies.get(rel) == digest or (
+        return copies.get(rel) == digest or (
             rendered.is_file() and copy_hash(rendered.read_bytes()) == digest
         )
-        if not ours:
+
+    report: list[str] = []
+    for same_file in aliases.values():
+        path = same_file[0]
+        rel = path.relative_to(target).as_posix()
+        digest = copy_hash(path.read_bytes())
+        if not any(is_kit_copy(alias, digest) for alias in same_file):
             report.append(f"! {rel} zostaje: treść inna niż kopia kita (komenda odznaczona w `commands:`)")
             continue
-        path.unlink()
+        path.unlink(missing_ok=True)
         report.append(f"- {rel}")
+        # Jak `kit_rm` w bootstrapie: niepusty katalog, dowiązanie i każdy inny błąd kończą sprzątanie.
         parent = path.parent
-        while parent != target and not any(parent.iterdir()):
-            parent.rmdir()
-            parent = parent.parent
+        with contextlib.suppress(OSError):
+            while parent != target:
+                parent.rmdir()
+                parent = parent.parent
     return report
 
 

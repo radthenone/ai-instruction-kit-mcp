@@ -188,6 +188,36 @@ class TestPrune(unittest.TestCase):
         self.assertEqual(prune_deselected(self.target, self.reference, ["loop"]), [])
         self.assertTrue(outside.is_file())
 
+    def test_surface_linked_to_other_client_is_pruned_once(self) -> None:
+        """`.codex/skills` → `../.agents/skills`: jeden plik pod dwiema ścieżkami."""
+        shared = self._write(self.target, ".agents/skills/loop/SKILL.md", "render antigravity")
+        own = self._write(self.target, ".agents/skills/goal/SKILL.md", "moje")
+        link = self.target / ".codex/skills"
+        link.parent.mkdir()
+        link.symlink_to("../.agents/skills", target_is_directory=True)
+        # Wspólny plik ma treść ostatniego klienta, więc render pierwszego się różni.
+        self._write(self.reference, ".codex/skills/loop/SKILL.md", "render codex")
+        self._write(self.reference, ".agents/skills/loop/SKILL.md", "render antigravity")
+
+        report = prune_deselected(self.target, self.reference, ["goal", "loop"])
+
+        self.assertFalse(shared.parent.exists())
+        self.assertTrue(own.is_file())
+        self.assertTrue(link.is_symlink())
+        self.assertEqual(len(report), 2, report)
+
+    def test_cleanup_stops_at_linked_parent(self) -> None:
+        self._write(self.target, ".agents/skills/loop/SKILL.md", "kit")
+        self._write(self.reference, ".agents/skills/loop/SKILL.md", "kit")
+        link = self.target / ".codex/skills"
+        link.parent.mkdir()
+        link.symlink_to("../.agents/skills", target_is_directory=True)
+
+        self.assertEqual(len(prune_deselected(self.target, self.reference, ["loop"])), 1)
+
+        self.assertTrue(link.is_dir())
+        self.assertEqual(list(link.iterdir()), [])
+
 
 if __name__ == "__main__":
     unittest.main()
