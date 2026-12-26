@@ -1600,7 +1600,7 @@ class AgyTest(NightTestCase):
         (self.ws / ".ai" / "project.profile.yaml").write_text(text, encoding="utf-8")
 
     def agy_night(self, now: datetime = AGY_START, **kwargs) -> Path:
-        return Path(self.start(clock=lambda: now, **{"agy": True, **kwargs})["ctx"])
+        return Path(self.start(clock=lambda: now, **{"with_client": "agy", **kwargs})["ctx"])
 
     def brief(self, ctx: Path, number: int, role: str = "implement", now: datetime = AGY_START) -> dict:
         return night.brief(ctx, number, role, workspace=self.ws, clock=lambda: now)
@@ -1608,25 +1608,58 @@ class AgyTest(NightTestCase):
     def ticket(self, ctx: Path, number: int) -> dict:
         return night.read_state(ctx)["tickets"][str(number)]
 
-    def test_agy_puts_antigravity_before_the_usual_chain_for_small_and_medium(self) -> None:
+    def test_with_puts_client_before_the_usual_chain_for_every_size(self) -> None:
         gh = FakeGh([_issue(n, labels=[f"size: {size}"]) for n, size in ((1, "S"), (2, "M"), (3, "L"), (4, "S"))])
         usual = self.plan(gh, [1, 2, 3, 4], impl=["4=claude.heavy"])
-        plan = self.plan(gh, [1, 2, 3, 4], impl=["4=claude.heavy"], agy=True)
-        for before, after in zip(usual["tickets"][:2], plan["tickets"][:2], strict=True):
+        plan = self.plan(gh, [1, 2, 3, 4], impl=["4=claude.heavy"], with_client="agy")
+        for before, after in zip(usual["tickets"][:3], plan["tickets"][:3], strict=True):
             entry, old = after.pop("implement"), before.pop("implement")
-            self.assertEqual((entry["ref"], entry["source"]), ("antigravity.standard", "--agy"))
+            self.assertEqual((entry["ref"], entry["source"]), ("antigravity.standard", "--with antigravity"))
             self.assertEqual(entry["target"]["model"], "gemini-helium")
             self.assertEqual(entry["fallback"], [old["target"], *old["fallback"]])
             self.assertEqual(after, before)
-        # L i ticket z --impl bez zmian.
-        self.assertEqual(plan["tickets"][2:], usual["tickets"][2:])
+        # Ticket z --impl bez zmian.
+        self.assertEqual(plan["tickets"][3], usual["tickets"][3])
+        self.assertEqual(plan["warnings"], [])
 
-    def test_global_impl_wins_over_agy_and_missing_target_is_plan_error(self) -> None:
+    def test_agy_alias_gives_the_same_plan(self) -> None:
         gh = FakeGh([_issue(1, labels=["size: S"])])
-        self.assertEqual(self.plan(gh, [1], impl="claude.heavy", agy=True), self.plan(gh, [1], impl="claude.heavy"))
-        self.profile(PROFILE)
-        error = self.plan(gh, [1], agy=True)["tickets"][0]["implement"]["error"]
-        self.assertIn("targets.antigravity.standard", error)
+        plans = [self.plan(gh, [1], with_client=name) for name in ("agy", "antigravity", " AGY ")]
+        self.assertEqual(plans[0], plans[1])
+        self.assertEqual(plans[0], plans[2])
+
+    def test_global_impl_wins_over_with(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: S"])])
+        self.assertEqual(
+            self.plan(gh, [1], impl="claude.heavy", with_client="agy"), self.plan(gh, [1], impl="claude.heavy")
+        )
+
+    def test_missing_tier_keeps_usual_chain_with_one_line(self) -> None:
+        # Profil ma tylko targets.opencode.heavy: S na standard zostaje na Claude, M idzie do opencode.
+        self.profile(CHAIN_PROFILE + "sizes:\n  M: { implement: heavy }\n  L: { implement: ultra }\n")
+        gh = FakeGh([_issue(n, labels=[f"size: {size}"]) for n, size in ((1, "S"), (2, "M"), (3, "L"))])
+        usual = self.plan(gh, [1, 2, 3])
+        plan = self.plan(gh, [1, 2, 3], with_client="opencode")
+        line = "#1: brak targets.opencode.standard, zwykły łańcuch"
+        self.assertEqual(plan["warnings"], [line])
+        self.assertEqual(plan["tickets"][0], usual["tickets"][0])
+        medium = plan["tickets"][1]["implement"]
+        self.assertEqual((medium["ref"], medium["source"]), ("opencode.heavy", "--with opencode"))
+        self.assertEqual(
+            [item["model"] for item in (medium["target"], *medium["fallback"])],
+            ["opencode/a", "nvidia/b", "tokenrouter/c", "claude-opus-5-5", "claude-haiku-5-5"],
+        )
+        # Zastępstwo tierów (ultra → heavy) działa też z flagą.
+        self.assertEqual(plan["tickets"][2]["implement"]["ref"], "opencode.heavy")
+        ctx = self.agy_night(with_client="opencode")
+        report = night.render_report(ctx, projects_root=self.root / "none")
+        self.assertEqual(report.count(line), 1)
+
+    def test_unknown_client_is_plan_error(self) -> None:
+        gh = FakeGh([_issue(1, labels=["size: S"])])
+        for name in ("opncode", "codex", ""):
+            with self.subTest(name), self.assertRaisesRegex(ValueError, r"--with .*brak targets\..*antigravity, claude"):
+                self.plan(gh, [1], with_client=name)
 
     def test_unavailable_antigravity_falls_back_to_claude(self) -> None:
         ctx = self.agy_night()
@@ -1655,7 +1688,7 @@ class AgyTest(NightTestCase):
         self.assertEqual((out["target"]["providerInstanceId"], out["isolation"]), ("claudeAgent", "worktree"))
         report = night.render_report(ctx, projects_root=self.root / "none")
         self.assertEqual(report.count("antigravity/gemini pominięty: limit do 19:33Z"), 1)
-        self.assertIn("--agy", report)
+        self.assertIn("--with antigravity", report)
         night.set_fields(ctx, None, ["finished=now"])
         # Następna noc przed resetem omija Antigravity, po resecie wraca do niego sama.
         soon, later = AGY_START + timedelta(hours=1), datetime(2026, 12, 16, 19, 34, tzinfo=UTC)
@@ -1706,7 +1739,7 @@ class AgyTest(NightTestCase):
         self.assertNotEqual(again["clientRequestId"], first)
 
     def test_pause_honours_longer_limit_known_from_other_night(self) -> None:
-        ctx = self.agy_night(agy=False)
+        ctx = self.agy_night(with_client=None)
         night.remember_limit("claudeAgent", AGY_START + timedelta(hours=4), "test", AGY_START)
         verdict = night.limit(ctx, 1, clock=lambda: AGY_START)
         self.assertEqual((verdict["verdict"], verdict["until"]), ("paused", "2026-12-16T19:33:09Z"))
@@ -1791,18 +1824,20 @@ class AgyTest(NightTestCase):
         self.assertEqual([proc.wait(timeout=60) for proc in procs], [0, 0, 0])
         self.assertEqual(len(night.active_limits(datetime(2026, 12, 16, tzinfo=UTC))), 30)
 
-    def test_cli_passes_agy(self) -> None:
+    def test_cli_passes_with_and_rejects_agy(self) -> None:
         from guides import cli
 
         for command, target in (("plan", "build_plan"), ("start", "start_night")):
-            for flags, expected in (([], False), (["--agy"], True)):
+            for flags, expected in (([], None), (["--with", "opencode"], "opencode")):
                 with (
                     self.subTest(command=command, flags=flags),
                     mock.patch.object(cli, target, return_value={}) as call,
                     mock.patch("builtins.print"),
                 ):
                     cli.main(["run", command, "#1", *flags, "--path", str(self.ws)])
-                self.assertIs(call.call_args.kwargs["agy"], expected)
+                self.assertEqual(call.call_args.kwargs["with_client"], expected)
+            with self.subTest(command=command), mock.patch("sys.stderr"), self.assertRaises(SystemExit):
+                cli.main(["run", command, "#1", "--agy", "--path", str(self.ws)])
 
 
 def _t3_usage(*accounts: Mapping[str, tuple[float, str | None]], driver: str = "antigravity") -> str:
@@ -1843,7 +1878,7 @@ def _t3_usage(*accounts: Mapping[str, tuple[float, str | None]], driver: str = "
 
 
 class AgyStartCheckTest(NightTestCase):
-    """Limit Antigravity z ``t3 usage limits`` przy starcie nocy z ``--agy`` w T3 (#840)."""
+    """Limit Antigravity z ``t3 usage limits`` przy starcie nocy z ``--with agy`` w T3 (#840)."""
 
     RESET = "2026-12-16T19:33:28.000Z"
     LATER = "2026-12-18T06:54:52.000Z"
@@ -1877,10 +1912,10 @@ class AgyStartCheckTest(NightTestCase):
         path = self.root / "calls"
         return path.read_text(encoding="utf-8").splitlines() if path.exists() else []
 
-    def begin(self, name: str = "cache", agy: bool = True) -> dict[str, datetime]:
+    def begin(self, name: str = "cache", with_client: str | None = "agy") -> dict[str, datetime]:
         """Nowa noc z czystą pamięcią limitów; zwraca limity zapisane na starcie."""
         os.environ["XDG_CACHE_HOME"] = str(self.root / f"xdg-{name}")
-        self.ctx = Path(self.start(root=self.root / name, clock=lambda: AGY_START, agy=agy, lean=False)["ctx"])
+        self.ctx = Path(self.start(root=self.root / name, clock=lambda: AGY_START, with_client=with_client, lean=False)["ctx"])
         return night.active_limits(AGY_START)
 
     def test_exhausted_limit_sends_first_ticket_to_claude(self) -> None:
@@ -1890,7 +1925,7 @@ class AgyStartCheckTest(NightTestCase):
         out = night.brief(self.ctx, 1, "implement", workspace=self.ws, clock=lambda: AGY_START)
         self.assertEqual(out["target"]["providerInstanceId"], "claudeAgent")
         # Wznowienie nocy nie pyta drugi raz.
-        self.start(root=self.root / "cache", clock=lambda: AGY_START, agy=True)
+        self.start(root=self.root / "cache", clock=lambda: AGY_START, with_client="agy")
         self.assertEqual(len(self.calls()), 1)
 
     def test_only_windows_that_block_the_model_count(self) -> None:
@@ -1926,17 +1961,25 @@ class AgyStartCheckTest(NightTestCase):
                 self.assertEqual([out["target"]["model"] for out in briefs], models)
 
     def test_runs_only_in_t3_with_agy(self) -> None:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(
+            AGY_PROFILE + "  opencode:\n    standard:\n      providerInstanceId: opencode\n      model: opencode/a\n",
+            encoding="utf-8",
+        )
         self.fake_t3(_t3_usage({"gemini-5h": (100, self.RESET)}))
-        self.assertEqual(self.begin("no-flag", agy=False), {})
+        self.assertEqual(self.begin("no-flag", with_client=None), {})
+        self.assertEqual(self.begin("other-client", with_client="opencode"), {})
         del os.environ["T3CODE_THREAD_ID"]
         self.assertEqual(self.begin("no-t3"), {})
         self.assertEqual(self.calls(), [])
 
-    def test_missing_antigravity_target_does_not_break_start(self) -> None:
-        (self.ws / ".ai" / "project.profile.yaml").write_text(PROFILE, encoding="utf-8")
+    def test_no_ticket_on_antigravity_skips_check(self) -> None:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(
+            PROFILE + "  antigravity:\n    light:\n      providerInstanceId: antigravity\n      model: gemini-helium\n",
+            encoding="utf-8",
+        )
         self.fake_t3(_t3_usage({"gemini-5h": (100, self.RESET)}))
         self.assertEqual(self.begin(), {})
-        self.assertIn("targets.antigravity", night.read_state(self.ctx)["tickets"]["1"]["implement"]["error"])
+        self.assertEqual(night.read_state(self.ctx)["tickets"]["1"]["implement"]["source"], "profil")
         self.assertEqual(self.calls(), [])
 
     def test_failed_check_does_not_break_start(self) -> None:
