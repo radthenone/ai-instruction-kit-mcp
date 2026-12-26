@@ -7,11 +7,13 @@ Bootstrap zapisuje do repo aplikacji pliki zgodne z Profilem. Część z nich po
 - konfigurację MCP każdego wybranego klienta,
 - agentów i komendy klienta (`.claude/agents/`, `.claude/skills/kit-ai/`, `.opencode/commands/kit-ai/`, …),
 - skille (`.claude/skills/`, `.codex/skills/`, `.agents/skills/`),
-- hooki guardów klienta,
+- hooki guardów klienta (zawsze, niezależnie od `commands:`),
 - `BUGBOT.md`,
 - `AGENTS.md` (renderowany z szablonu; sekcja „Wygląd (UI)” tylko przy `.ai/design.json`),
 - `.ai/project.profile.yaml` (Profil) i `.ai/project.md` (Overlay, tylko gdy go brak),
 - `.ai/.kit-bootstrap.json` (stamp z commitem kita).
+
+Klucz `commands:` w Profilu zawęża agentów, komendy i skille. Zob. [Wybór komend i skilli](profil.md#wybor-komend-i-skilli).
 
 Treści modułów kit nie kopiuje. Czyta je serwer MCP.
 

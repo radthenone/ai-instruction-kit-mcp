@@ -61,6 +61,8 @@ uvx --from git+https://github.com/radthenone/ai-instruction-kit-mcp kit-ai insta
 kit-ai install --language pl --clients claude,codex
 ```
 
+Domyślnie instalują się wszystkie komendy i skille. Mniejszy zestaw wybierasz flagą `--commands git,config,tasks`. Zob. [Wybór komend i skilli](../konfiguracja/profil.md#wybor-komend-i-skilli).
+
 Co się dzieje:
 
 - powstaje `.ai/project.profile.yaml` (puste Tiery oznaczają sam core) oraz `.ai/project.md` (overlay),
