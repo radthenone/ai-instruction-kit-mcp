@@ -125,7 +125,7 @@ class IssueRunTemplatesTest(unittest.TestCase):
         for needle in ("w tle", "Po każdym pushu", "komentarz na PR", "najwyżej 2 poprawki", "needs-human", "bez merge", "kit-ai gates --ctx", "bez `n/m`"):
             self.assertIn(needle, section)
         card = _read(AGENTS / "issue-run.md")
-        self.assertIn("„w toku” → czekasz", card)
+        self.assertIn("„w toku” → czekasz (też „nieudane” przed hand-backiem sesji)", card)
         for text in (card, _read(CARDS / "t3.md")):
             self.assertIn("--match-head-commit <head_sha z bramek>", text)
 

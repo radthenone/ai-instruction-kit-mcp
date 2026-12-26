@@ -132,6 +132,7 @@ class TestLabelSet(unittest.TestCase):
             with self.subTest(path=path.name):
                 for needle in ("## Sprawdzenie w chmurze", "cloud_check: true", "emulator", "Docker", "e2e"):
                     self.assertIn(needle, text)
+        self.assertIn("usuń całą sekcję razem z nagłówkiem", (AGENTS / "create-task.md").read_text(encoding="utf-8"))
 
     def test_triage_labels_doc_describes_needs_local(self) -> None:
         """Dokumentacja etykiet opisuje `needs-local`, warunek wykonania i sposób zdjęcia."""

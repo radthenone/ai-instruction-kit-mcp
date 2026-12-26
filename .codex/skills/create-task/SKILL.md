@@ -138,7 +138,7 @@ Recznie: <co klikam i co widze>
 Automatycznie: <jaki test i co sprawdza>
 
 ## Sprawdzenie w chmurze
-<tylko z cloud_check: true w Profilu; nagłówka nie tłumaczysz; blok bash: jedno polecenie w linii>
+<tylko z cloud_check: true w Profilu i kryteriami do sprawdzenia w chmurze; bez takich kryteriów usuń całą sekcję razem z nagłówkiem; nagłówka nie tłumaczysz; blok bash: jedno polecenie w linii>
 
 ## Plan skrocony
 1. … (3–5 punktow)

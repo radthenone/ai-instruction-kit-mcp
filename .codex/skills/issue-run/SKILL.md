@@ -71,21 +71,21 @@ Wyjątek: przy niepustym `state.parallel` starty i merge wg `kit-ai run next` (`
 1. **Sesja ticketu.** `kit-ai run set --ctx <CTX> #N status=working`, potem świeża sesja `issue-run-ticket`
    na polach z `kit-ai run brief --ctx <CTX> #N --role implement [--goal "<polecenia z celu>"]`
    (w T3 karta §1). Zapisz `task`/`thread`/`worktree` z delegacji, a po hand-backu (też needs-human)
-   `model=` (model, który faktycznie pracował) i `session+=<id>` (poza T3 id subagenta).
+   `model=` (faktyczny) i `session+=<id>` (poza T3 id subagenta).
 2. **Hand-back.** `needs-human` → sekcja needs-human. Puste `reviews` (`review: none`) → sesja sama otwiera PR
    (krok 4); inaczej hand-back `do-review` z branchem i worktree.
 3. **Review.** `status=review`; bramki (krok 5, zapisują `protected`): `required_reviews` dochodzą do `reviews`.
    Po jednej delegacji na agenta z `reviews`:
    `kit-ai run brief --ctx <CTX> #N --role review --agent <agent>` (karta §1a): tabela findingów i wiersze Spec.
    Do sesji ticketu (`status=fixing`, `rounds+=1`) wracają tylko **potwierdzone High/Medium**; reszta do body PR.
-   Maks. 2 rundy review: druga tylko na nowym diffie, gdy pierwsza miała High/Medium. Po 2 rundach
-   nadal potwierdzone High → needs-human.
+   Maks. 2 rundy review: druga tylko na nowym diffie, gdy pierwsza miała High/Medium. Potem
+   nadal High → needs-human.
 4. **PR i CI.** Sesja robi `kit-ai gates --run`, push i PR (`issue-run-ticket`). `status=pr pr=<URL>`.
    Obserwacja CI: T3 karta §4; poza T3 sesja ticketu. Czerwone CI → log do sesji ticketu (`rounds+=1`),
    maks. 2 rundy CI; potem needs-human.
 5. **Merge** po zielonym CI (T3 karta §4a), bramki:
    - `kit-ai gates --base <BASE> --ctx <CTX> --ticket N --format json` w worktree (T3 §4a): `auto_merge: false` →
-     „brak review” → krok 3, „w toku” → czekasz, inaczej needs-human, bez merge.
+     „brak review” → krok 3, „w toku” → czekasz (też „nieudane” przed hand-backiem sesji), inaczej needs-human, bez merge.
    - Wiersz Spec `niespełnione` → needs-human, bez merge.
    - Karty `.ai/integration-*.md` z sekcją „Bramka merge” → stosujesz ją.
    - „bez merge” w celu → PR zostaje otwarty, `status=pr`.
