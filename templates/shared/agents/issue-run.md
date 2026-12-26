@@ -80,23 +80,23 @@ Wyjątek: przy niepustym `state.parallel` starty i merge wg `kit-ai run next` (`
    Po jednej delegacji na agenta z `reviews`:
    `kit-ai run brief --ctx <CTX> #N --role review --agent <agent>` (karta §1a): tabela findingów i wiersze Spec.
    Do sesji ticketu (`status=fixing`, `rounds+=1`) wracają tylko **potwierdzone High/Medium**; reszta do body PR.
-   Maks. 2 rundy review: druga tylko na nowym diffie i tylko gdy pierwsza miała High/Medium. Po 2 rundach
-   nadal potwierdzone High → needs-human.
+   Maks. 2 rundy review: druga tylko na nowym diffie, gdy pierwsza miała High/Medium. Potem
+   nadal High → needs-human.
 4. **PR i CI.** Sesja robi `kit-ai gates --run`, push i PR (`issue-run-ticket`). `status=pr pr=<URL>`.
    Obserwacja CI: T3 karta §4; poza T3 sesja ticketu. Czerwone CI → log do sesji ticketu (`rounds+=1`),
    maks. 2 rundy CI; potem needs-human.
 5. **Merge** po zielonym CI (T3 karta §4a), bramki:
    - `kit-ai gates --base <BASE> --ctx <CTX> --ticket N --format json` w worktree (T3 §4a): `auto_merge: false` →
-     „brak review” → krok 3, inaczej needs-human (`protected_mode: human`), bez merge.
-   - Wiersz Spec `niespełnione` → needs-human, bez merge.
-   - Karty `.ai/integration-*.md` z sekcją „Bramka merge” → stosujesz ją przed merge.
+     „brak review” → krok 3, „w toku” → czekasz (też „nieudane” przed hand-backiem sesji), inaczej needs-human.
+   - Wiersz Spec `niespełnione` → needs-human.
+   - Karty `.ai/integration-*.md` z sekcją „Bramka merge” → stosujesz ją.
    - „bez merge” w celu → PR zostaje otwarty, `status=pr`.
-   Merge: `gh pr merge <PR> --merge`; komentarz na PR `## Final report (issue-run) — #<N>` (co zrobiono,
+   Merge: `gh pr merge <PR> --merge --match-head-commit <head_sha z bramek>`; komentarz na PR `## Final report (issue-run) — #<N>` (co zrobiono,
    testy, Spec, odroczone uwagi); `gh issue close <N> --comment "<link do Final report>"` (baza ≠ domyślna
-   nie zamyka issue sama); `status=merged`.
+   nie zamyka); `status=merged`.
    Nowe ekrany i `design_push`: `.ai/issue-run-reference.md` §4–5.
 6. **Przekazanie:** `<CTX>/handoff-<N>.md` ≤ 15 linii faktów dla następców (modele, endpointy, migracje,
-   zmienione kontrakty) i, też przy needs-human,
+   kontrakty) i, też przy needs-human,
    `## Odroczone`: odroczone findingi i propozycje `needs-local` z hand-backu. Powrót na bazę: Start nocy krok 4.
 7. **Repo kita** (`manifest.yaml` w root): `.ai/issue-run-reference.md` §7.
 

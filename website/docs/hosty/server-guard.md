@@ -79,6 +79,8 @@ cloud_check: true    # domyślnie false
 
 Z tym kluczem odmowa uruchomienia lub budowania kontenera (`run`, `build`, compose `up`, `run`, `build`, `config`), buildu, e2e i `pytest -n` podaje też, jak uruchomić to samo przez [`kit-ai cloud run`](linux-vps.md#sprawdzenie-w-chmurze-kit-ai-cloud-run): najpierw commit i push, potem polecenie. Wynik to tylko sprawdzenie, pliki z chmury nie wracają do repo. Nie wpisuj w poleceniu sekretów.
 
+Ten sam klucz włącza [sprawdzenie w chmurze przed merge](../komendy/issue-run.md#sprawdzenie-w-chmurze) w `issue-run`.
+
 - **Decyzje się nie zmieniają.** Klucz dopisuje tekst do powodu, nie zmienia allow ani deny.
 - **Bez podpowiedzi** zostają:
     - instalacja i zmiana zależności, także przeglądarek (`playwright install`, `cypress install`);

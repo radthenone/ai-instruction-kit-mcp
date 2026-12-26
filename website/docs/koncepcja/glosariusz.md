@@ -68,7 +68,7 @@ Nazwy z tej strony są używane w kodzie, docstringach i review. Pogrubione term
 - **Needs-human**: wynik ticketu, którego nie da się dokończyć bez człowieka. To status, nie etykieta.
 - **Finding blokujący**: finding o wadze High na osi Spec, nierozwiązany po poprawkach. Blokuje merge swojego ticketu.
 - **Etykieta stanu**: jedna z etykiet `ready-for-agent`, `ready-for-human`, `needs-info`, `needs-triage` albo `wontfix`. Z kolejki noc bierze tylko `ready-for-agent`.
-- **Needs-local**: etykieta `needs-local` na issue, którego nie da się sprawdzić na VPS, np. test na telefonie albo ręczna weryfikacja UI. Noc na `vps` takie issue pomija albo, w T3 Code z `--local-env`, oddaje połączonemu komputerowi; na `local` bierze je normalnie.
+- **Needs-local**: etykieta `needs-local` na issue, którego nie da się sprawdzić ani na VPS, ani w [chmurze](../komendy/issue-run.md#sprawdzenie-w-chmurze), np. test na telefonie albo ręczna weryfikacja UI. Noc na `vps` takie issue pomija albo, w T3 Code z `--local-env`, oddaje połączonemu komputerowi; na `local` bierze je normalnie.
 - **Etykieta designu**: `design: layout` (układ ekranu, spec w `docs/design/<N>.md`) albo `design: tokens` (tokeny). Noc bierze `design: layout` ze specem na bazie, a `design: tokens` pomija.
 - **Blocked by** (`blocked_by`): relacja między issue w GitHubie. Zależne issue czeka na blokujące. Gdy blokujące kończy się needs-human, zależne issue dostaje needs-human z komentarzem „czeka na odpowiedzi z #N”.
 - **ISSUE-RUN REPORT**: raport na końcu nocy. Ma nagłówek z bazą i hostem oraz tabelę ticketów ze stanem, wykonawcą, review, modelem, dowodem i kosztem.

@@ -139,6 +139,9 @@ Poza zakresem: <co swiadomie odpada>
 Recznie: <co klikam i co widze>
 Automatycznie: <jaki test i co sprawdza>
 
+## Sprawdzenie w chmurze
+<tylko z cloud_check: true w Profilu i kryteriami do sprawdzenia w chmurze; bez takich kryteriów usuń całą sekcję razem z nagłówkiem; nagłówka nie tłumaczysz; blok bash: jedno polecenie w linii>
+
 ## Plan skrocony
 1. … (3–5 punktow)
 To szkic kierunku, nie specyfikacja.
@@ -261,7 +264,7 @@ gh api --method POST repos/<owner>/<repo>/issues/<child>/dependencies/blocked_by
 ```
 
 **Podział na część weryfikowalną i niesprawdzalną (`needs-local`):**
-Gdy ticket ma część weryfikowalną (na VPS + CI) i część niesprawdzalną (np. testy na urządzeniu, ręczna weryfikacja UI, sprzęt) — **nie ma etykiety „częściowej”**. Dzielisz zadanie na dwa issue z relacją `blocked_by`:
+Gdy ticket ma część weryfikowalną (VPS, CI, chmura) i część niesprawdzalną (np. testy na urządzeniu, ręczna weryfikacja UI, sprzęt) — **nie ma etykiety „częściowej”**. Dzielisz zadanie na dwa issue z relacją `blocked_by`:
 1. Główne (bez `needs-local`) — obejmuje część weryfikowalną.
 2. Dziecko z `needs-local` — obejmuje część niesprawdzalną, podpięte jako sub-issue i zablokowane (`blocked_by`) przez główne.
 Karta pokazuje proponowany podział, a użytkownik go akceptuje lub zmienia.
@@ -301,14 +304,19 @@ osi nie zgadujesz — pomijasz ją i dajesz jedną linijkę „brak etykiety X �
   w jednym module), `size: L` (kilka modułów albo auth, ACL, płatności, migracje,
   współbieżność). Rozmiar wybiera agentów review w `/kit-ai/issue-run` (`kit-ai run plan`): S
   `review-bugbot`, M także `review-edge`, L także `/open-code-review-delegate`; przy wątpliwości bierzesz większy. Ticket za duży na L dzielisz.
-- **warunek wykonania (`needs-local`)** — proponujesz na karcie, gdy ticket wymaga:
+- **warunek wykonania (`needs-local`)** — tylko dla tego, czego nie zrobi ani VPS, ani chmura. Gdy Profil ma
+  `cloud_check: true`, kryterium z Dockerem, buildem albo e2e dostaje zamiast etykiety sekcję
+  `## Sprawdzenie w chmurze`: blok `bash`, w którym każda linia to osobne polecenie (`cd` nie przechodzi do
+  następnej), działające na czystym checkoucie razem z instalacją zależności, bez sekretów. `issue-run` na VPS
+  uruchamia je na commicie PR przed merge. Etykietę proponujesz na karcie, gdy ticket wymaga:
   - nowej zależności, której nie da się dodać samą aktualizacją lockfile (na VPS:
     `uv lock --no-build`, `uv add|remove --no-sync --no-build`,
     `npm|pnpm|bun install` w trybie lock-only; blokuje dopiero błąd builda paczki),
     albo innej zmiany lockfile wymagającej instalacji,
-  - testów na urządzeniu / telefonie,
-  - ręcznej weryfikacji UI,
-  - sprzętu albo czegokolwiek, czego CI repo nie uruchamia.
+  - testów na urządzeniu, telefonie albo emulatorze,
+  - ręcznej weryfikacji UI albo okien na komputerze użytkownika,
+  - lokalnych sekretów,
+  - sprzętu albo czegokolwiek, czego nie uruchomi CI repo ani (z `cloud_check: true`) chmura.
   Etykieta trafia na issue tylko po akceptacji karty, jak pozostałe. Nie jest etykietą stanu triage — issue może mieć jednocześnie `ready-for-agent` i `needs-local`.
 
 ## Zakazy

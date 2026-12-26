@@ -1,14 +1,14 @@
 # Referencje procedury /issue-run
 
-Materiał pomocniczy dla `/issue-run`, `/wave-run` i `issue-run-ticket`.
+Materiał dla `/issue-run`, `/wave-run` i `issue-run-ticket`.
 Bazę, kolejkę, rozmiar, stan, tick, raport i bramki liczy `kit-ai run` / `kit-ai gates`.
 
-## 1. Testy — piramida po zależności, nie po warstwie
+## 1. Testy — piramida po zależności
 
 Poziomy: **unit** (bez bazy) · **integration-db** (`django_db`: ORM, endpointy, webhooki) · **integration**
 (żywe usługi, marker `integration`) · **e2e** (Playwright lub runner z repo).
 
-- Zewnętrzne API płatności i podobne zawsze atrapą.
+- Zewnętrzne API (np. płatności) zawsze atrapą.
 - **Nowe e2e** tylko gdy issue tego wymaga **i** runner jest w repo; inaczej „test przepływu na API”, tak
   nazwany w raporcie. Na VPS piszesz, ale nie uruchamiasz (guard): „nieuruchomione lokalnie (VPS), weryfikuje CI”.
 - Liczby testów **z komend** (`pytest <pliki> --co -q`), do opisu PR i `Final report`.
@@ -59,9 +59,9 @@ uruchamia człowiek.
 
 ## 6. `watch_pull_request` w T3
 
-T3 sprawdza obserwowany PR co ~2 min i budzi wątek przy padniętych checkach, zielonych wymaganych checkach,
+T3 sprawdza obserwowany PR i budzi wątek przy padniętych checkach, zielonych wymaganych,
 nowych komentarzach i review, konflikcie, merge albo zamknięciu. Obserwacja wygasa po 10 wybudzeniach samymi
-komentarzami albo 8 błędach odczytu; wtedy PR sprawdza tick nocy i woła `watch_pull_request` ponownie.
+komentarzami albo 8 błędach odczytu; wtedy PR sprawdza tick nocy i wznawia obserwację.
 
 ## 7. Repo kita (`manifest.yaml` w root)
 
@@ -71,7 +71,7 @@ PR dotykał `templates/` albo `src/guides/`: po merge przy czystym drzewie `git 
 ## 8. Tickety `needs-local` z VPS w środowisku lokalnym (T3)
 
 - **Start:** `t3_environment_links`; środowisko `reachable` → `kit-ai run start … --local-env <environmentId>`. Kilka →
-  wskazane w celu, inaczej pierwsze; żadne → bez flagi (tickety pominięte). Linku nie zakładasz (robi to człowiek).
+  wskazane w celu, inaczej pierwsze; żadne → bez flagi (tickety pominięte). Link zakłada człowiek.
   Flaga działa przy starcie nocy, wznowiona noc ją pomija.
 - **Delegacja** (ticket z `env`): do `target` z `brief` dodaj `projectId` tego repo z `t3_project_list` i sprawdź modele
   w `orchestrator_capabilities`, oba z `environmentId`. Brak projektu albo środowisko nie odpowiada → needs-human.
@@ -100,6 +100,18 @@ bez flagi i jest sufitem `k`. `state.parallel` puste (poza T3) → zwykły łań
   `git fetch origin`: `origin/<BASE>` nie jest przodkiem head PR albo `mergeable` = `CONFLICTING` → `status=fixing` i
   `t3_thread_send` do sesji ticketu („zmerguj `origin/<BASE>`, rozwiąż konflikty, push”), po pushu `status=pr`, nowe CI
   i bramki od nowa. Trzeci re-sync tego samego PR się nie udał → needs-human. Merge wg karty §4a.
-- **„bez merge”:** `no_merge=1` dopiero, gdy PR jest w `merge`, ma zielone CI i przeszedł bramki. Wtedy nie trzyma
+- **„bez merge”:** `no_merge=1` dopiero, gdy PR jest w `merge`, ma zielone CI i przeszedł bramki. Nie trzyma wtedy
   kolejki, a tickety zależne od niego są pomijane.
 - needs-human jednego ticketu nie zatrzymuje fali: `unwatch_pull_request` dla jego PR i `next`.
+
+## 10. Sprawdzenie w chmurze (`cloud_check` ticketu)
+
+Po każdym pushu (też re-sync) sesja ticketu uruchamia w tle komendę ze zlecenia.
+Do wyniku w Spec: `niesprawdzalne (chmura)`. `EXIT=` w logu:
+
+- `0` → komentarz na PR z wynikiem, Spec, hand-back `pr`.
+- `1` z `n/m` → poprawka, push, od nowa; najwyżej 2 poprawki, potem needs-human.
+- `1` bez `n/m` → ponów raz, potem needs-human.
+- inny → needs-human z logiem, PR bez merge.
+
+`kit-ai gates --ctx` wymaga zielonego logu dla HEAD.
