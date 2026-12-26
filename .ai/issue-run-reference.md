@@ -3,7 +3,7 @@
 Materiał dla `/issue-run`, `/wave-run` i `issue-run-ticket`.
 Bazę, kolejkę, rozmiar, stan, tick, raport i bramki liczy `kit-ai run` / `kit-ai gates`.
 
-## 1. Testy — piramida po zależności, nie po warstwie
+## 1. Testy — piramida po zależności
 
 Poziomy: **unit** (bez bazy) · **integration-db** (`django_db`: ORM, endpointy, webhooki) · **integration**
 (żywe usługi, marker `integration`) · **e2e** (Playwright lub runner z repo).
@@ -53,13 +53,13 @@ Zmergowany PR dodał plik w `routes-web` / `routes-mobile` (`paths:` w Profilu) 
 ## 5. Design-files push (merge)
 
 `.ai/design.json` istnieje, a PR zmienił pliki ścieżki `design-tokens` (`paths:` w Profilu; brak
-klucza → n/d) albo katalogów ścieżek z `assets` (`.ai/design.json`) →
+klucza → n/d — brak `design-tokens` w `paths:`) albo katalogów ścieżek z `assets` (`.ai/design.json`) →
 `kit-ai run set --ctx <CTX> #N design_push="<pliki>"`. Nowego issue nie zakładasz; `design-files push`
 uruchamia człowiek.
 
 ## 6. `watch_pull_request` w T3
 
-T3 sprawdza obserwowany PR co ~2 min i budzi wątek przy padniętych checkach, zielonych wymaganych,
+T3 sprawdza obserwowany PR i budzi wątek przy padniętych checkach, zielonych wymaganych,
 nowych komentarzach i review, konflikcie, merge albo zamknięciu. Obserwacja wygasa po 10 wybudzeniach samymi
 komentarzami albo 8 błędach odczytu; wtedy PR sprawdza tick nocy i wznawia obserwację.
 
@@ -111,6 +111,6 @@ Do wyniku kryterium ma w Spec `niesprawdzalne (chmura)`. `EXIT=` w logu:
 
 - `0` → komentarz na PR: commit i wynik; Spec, hand-back `pr`.
 - `1` → poprawka, push, od nowa; najwyżej 2 poprawki, potem needs-human.
-- `2`, `3`, inny → needs-human z logiem, PR bez merge.
+- inny → needs-human z logiem, PR bez merge.
 
 `kit-ai gates --ctx` wymaga zielonego logu dla bieżącego HEAD. Logu nie edytujesz.
