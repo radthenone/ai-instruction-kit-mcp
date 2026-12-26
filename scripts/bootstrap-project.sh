@@ -79,6 +79,9 @@ SHARED_SKILLS="$KIT_ROOT/templates/shared/skills"
 ALL_SKILLS="$SHARED_SKILLS"
 # Komendy z `commands:` Profilu, po spacji (#866). Puste = wszystkie.
 SELECTED_COMMANDS=""
+# Wybrane komendy, które naprawdę się instalują (bez pominiętych przez Tier i klientów). Ważne tylko
+# przy niepustym SELECTED_COMMANDS; wtedy puste = żadna.
+INSTALLED_COMMANDS=""
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
@@ -620,8 +623,24 @@ install_integrations() {
     "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || echo "  ! błąd renderowania integracji" >&2
 }
 
+# Host w kartach headless jednego klienta: `@KIT_HOST@` → klient (względem $TARGET).
+set_headless_host() {
+  local c="$1" rel
+  case "$c" in
+    claude) set -- .claude/agents/headless.md .claude/skills/kit-ai/skills/headless/SKILL.md ;;
+    codex) set -- .codex/skills/headless/SKILL.md ;;
+    antigravity) set -- .agents/skills/headless/SKILL.md ;;
+    opencode) set -- .opencode/commands/kit-ai/headless.md ;;
+  esac
+  for rel in "$@"; do
+    [[ -f "$TARGET/$rel" ]] || continue
+    # Bez `sed -i` — GNU i BSD różnią się składnią.
+    sed "s/@KIT_HOST@/$c/g" "$TARGET/$rel" > "$TARGET/$rel.tmp" && mv "$TARGET/$rel.tmp" "$TARGET/$rel"
+  done
+}
+
 install_headless() {
-  local c rel
+  local c
   # Pusta lista (sami wycofani klienci) nie wyłącza headless zainstalowanego wcześniej.
   [[ "${#CLIENTS_LIST[@]}" -gt 0 ]] || return 0
   if [[ "$HEADLESS" != "1" ]]; then
@@ -630,17 +649,7 @@ install_headless() {
   fi
   copy_prefixed shared "$KIT_ROOT/templates/shared/headless/headless.mjs" "$TARGET/.ai/headless.mjs"
   for c in ${CLIENTS_LIST[@]+"${CLIENTS_LIST[@]}"}; do
-    case "$c" in
-      claude) set -- .claude/agents/headless.md .claude/skills/kit-ai/skills/headless/SKILL.md ;;
-      codex) set -- .codex/skills/headless/SKILL.md ;;
-      antigravity) set -- .agents/skills/headless/SKILL.md ;;
-      opencode) set -- .opencode/commands/kit-ai/headless.md ;;
-    esac
-    for rel in "$@"; do
-      [[ -f "$TARGET/$rel" ]] || continue
-      # Bez `sed -i` — GNU i BSD różnią się składnią.
-      sed "s/@KIT_HOST@/$c/g" "$TARGET/$rel" > "$TARGET/$rel.tmp" && mv "$TARGET/$rel.tmp" "$TARGET/$rel"
-    done
+    set_headless_host "$c"
   done
   echo "  + .ai/headless.mjs (/kit-ai:headless — wykonawcy: $HEADLESS_EXECUTORS)"
 }
@@ -796,17 +805,19 @@ stage_shared_skills() {
 
 # Pliki komend odznaczonych w `commands:` (#866). Usuwamy tylko to, co kit sam zapisał: treść zgodną
 # ze stampem albo z bieżącym renderem. Skill użytkownika pod tą samą nazwą zostaje.
+# Wzorzec renderujemy z Profilu sprzed sync `agents:` ($1): po nim odznaczony agent traci swój tier,
+# więc kopia z własnym modelem nie zgadzałaby się z wzorcem (świeży klon nie ma stampu).
 prune_deselected_commands() {
-  local reference id staged rc=0
+  local profile_before="$1" reference id staged rc=0
   [[ -n "$SELECTED_COMMANDS" ]] || return 0
   reference="$(mktemp -d)"
   mkdir -p "$reference/.ai"
-  cp "$TARGET/.ai/project.profile.yaml" "$reference/.ai/project.profile.yaml"
+  cp "$profile_before" "$reference/.ai/project.profile.yaml"
   for id in claude codex antigravity opencode; do
     client_present "$id" || continue
     staged="$(mktemp -d)"
-    render_full_client "$id" "$reference" "$staged" \
-      || echo "  ! render wzorcowy klienta $id nieudany — kopie kita rozpoznaję tylko po stampie" >&2
+    { render_full_client "$id" "$reference" "$staged" && ( TARGET="$reference"; set_headless_host "$id" ); } \
+      || echo "  ! render wzorcowy klienta $id nieudany — kopie kita rozpoznaję tylko po stampie"
     rm -rf "$staged"
   done
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection prune \
@@ -924,6 +935,7 @@ install_agenty_md_once() {
     TIERS="$sections" \
     PROFILE="$TARGET/.ai/project.profile.yaml" \
     OVERLAY="$TARGET/.ai/project.md" \
+    CLIENTS="$CLIENTS_ARG" \
     KIT_ROOT="$KIT_ROOT" \
     BRIEF="${BRIEF_FILE:-}" \
     BRIEF_RULES="${BRIEF_RULES_FILE:-}" \
@@ -1336,9 +1348,25 @@ SELECTED_COMMANDS="${SELECTED_COMMANDS//$'\n'/ }"
 PROFILE="$TARGET/.ai/project.profile.yaml" OVERLAY="$TARGET/.ai/project.md" \
   "$PYTHON_BIN" "$KIT_ROOT/scripts/migrate_paths.py"
 
+PROFILE_BEFORE="$(mktemp)"
+trap 'rm -f "$PROFILE_BEFORE"' EXIT
+cp "$TARGET/.ai/project.profile.yaml" "$PROFILE_BEFORE"
+SYNC_SELECTED=()
+if [[ -n "$SELECTED_COMMANDS" ]]; then
+  # Tier `none` albo brak klienta pomija wybraną komendę: pierwsza linia to nazwy, dalej ostrzeżenia.
+  INSTALLED_COMMANDS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection installed \
+    "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$CLIENTS_ARG")"
+  INSTALLED_COMMANDS="${INSTALLED_COMMANDS//$'\r'/}"
+  if [[ "$INSTALLED_COMMANDS" == *$'\n'* ]]; then
+    printf '%s\n' "${INSTALLED_COMMANDS#*$'\n'}"
+    INSTALLED_COMMANDS="${INSTALLED_COMMANDS%%$'\n'*}"
+  fi
+  SYNC_SELECTED=("$INSTALLED_COMMANDS")
+fi
 if [[ "$SKIP_AGENTS" -eq 0 ]]; then
   # Blok `agents:` (model tiers, #168) — walidacja i dopisanie agentów kita przed renderem.
-  "$PYTHON_BIN" "$KIT_ROOT/scripts/model_tiers.py" sync "$TARGET/.ai/project.profile.yaml" "$SHARED_AGENTS" "$SELECTED_COMMANDS"
+  "$PYTHON_BIN" "$KIT_ROOT/scripts/model_tiers.py" sync "$TARGET/.ai/project.profile.yaml" "$SHARED_AGENTS" \
+    ${SYNC_SELECTED[@]+"${SYNC_SELECTED[@]}"}
 fi
 PROFILE_TIERS="$(profile_tiers)"
 HEADLESS=0
@@ -1349,7 +1377,7 @@ BRIEF_FILE="$(mktemp)"
 BRIEF_RULES_FILE="$(mktemp)"
 # Znacznik startu przebiegu: stamp bierze Kit Copy z plików przepisanych po jego założeniu (#613).
 KIT_RUN_MARK="$(mktemp "$TARGET/.ai/.kit-run.XXXXXX")"
-trap 'rm -rf "$STAGED_AGENTS" "$STAGED_SKILLS" "$BRIEF_FILE" "$BRIEF_RULES_FILE" "$KIT_RUN_MARK"' EXIT
+trap 'rm -rf "$PROFILE_BEFORE" "$STAGED_AGENTS" "$STAGED_SKILLS" "$BRIEF_FILE" "$BRIEF_RULES_FILE" "$KIT_RUN_MARK"' EXIT
 SKIPPED_AGENTS="$(stage_shared_agents "$STAGED_AGENTS")"
 # Python na Windowsie kończy linie `\r\n` — `\r` przykleja się do nazwy i `rm -f` chybia.
 SKIPPED_AGENTS="${SKIPPED_AGENTS//$'\r'/}"
@@ -1357,7 +1385,7 @@ SHARED_AGENTS="$STAGED_AGENTS"
 if [[ -n "$SELECTED_COMMANDS" ]]; then
   stage_shared_skills "$STAGED_SKILLS"
   SHARED_SKILLS="$STAGED_SKILLS"
-  echo "  commands=$SELECTED_COMMANDS"
+  echo "  commands=${INSTALLED_COMMANDS:-brak}"
 fi
 echo "  tiers=${PROFILE_TIERS:-brak} (agenci Tierów: backend → *-backend, client → *-frontend, review-ui)"
 
@@ -1366,7 +1394,7 @@ render_project_brief > "$BRIEF_FILE" || { echo "  ! brief nie wyrenderowany" >&2
 render_brief_rules > "$BRIEF_RULES_FILE" || { echo "  ! reguły briefu nie wyrenderowane" >&2; : > "$BRIEF_RULES_FILE"; }
 if [[ -n "$SELECTED_COMMANDS" && -s "$BRIEF_RULES_FILE" ]]; then
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection filter \
-    "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$BRIEF_RULES_FILE"
+    "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$BRIEF_RULES_FILE" "$CLIENTS_ARG"
 fi
 install_agenty_md_once
 install_bugbot_md_once
@@ -1378,7 +1406,7 @@ if [[ "${#CLIENTS_LIST[@]}" -eq 0 ]]; then
   echo "  ! --clients nie zawiera żadnego aktywnego klienta — instaluję tylko pliki wspólne" >&2
 else
   prune_tier_agents
-  prune_deselected_commands
+  prune_deselected_commands "$PROFILE_BEFORE"
 fi
 if [[ "$PRUNE_CLIENTS" -eq 1 ]]; then
   prune_unselected_clients
@@ -1408,6 +1436,10 @@ install_design_handoff
 if [[ "$WITH_OVERLAY" -eq 1 ]]; then
   if [[ ! -f "$TARGET/.ai/project.md" ]]; then
     copy_prefixed shared "$KIT_ROOT/templates/project.md" "$TARGET/.ai/project.md"
+    if [[ -n "$SELECTED_COMMANDS" ]]; then
+      PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection filter \
+        "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$TARGET/.ai/project.md" "$CLIENTS_ARG"
+    fi
     echo "  + .ai/project.md"
   fi
 fi
@@ -1498,7 +1530,11 @@ echo ""
 echo "Gotowe. Zrestartuj IDE w $TARGET."
 echo "Clients: ${CLIENTS_ARG}"
 if [[ -n "$SELECTED_COMMANDS" ]]; then
-  echo "Slash: /kit-ai:${SELECTED_COMMANDS// /, /kit-ai:}"
+  if [[ -n "$INSTALLED_COMMANDS" ]]; then
+    echo "Slash: /kit-ai:${INSTALLED_COMMANDS// /, /kit-ai:}"
+  else
+    echo "Slash: brak"
+  fi
 else
   echo "Slash: /kit-ai:git-start, /kit-ai:git-check, /kit-ai:git-commit, /kit-ai:git-end, /kit-ai:review-*, /kit-ai:subagent-*, /kit-ai:teacher-*"
 fi

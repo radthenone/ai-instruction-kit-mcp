@@ -45,7 +45,16 @@ from guides.bugbot_md import (
 from guides.agent_classes import MATCHER_KEY, procedure_agents
 from guides import kit_copies
 from guides.clients import expand_clients, parse_clients
-from guides.command_selection import SelectionError, filter_references, known_commands, selected_commands
+from guides.command_selection import (
+    DOCTOR_FIX_COMMAND,
+    DOCTOR_MANUAL_FIX,
+    SelectionError,
+    filter_references,
+    has_command,
+    installed_commands,
+    known_commands,
+    selected_commands,
+)
 from guides.issue_run import validate_gate_config
 from guides.kit_status import STAMP_REL_PATH
 from guides.night_ctx import GATES_MIGRATION, path_rules
@@ -726,21 +735,28 @@ def _kit_template_lines(
 
 
 def _filtered_template_lines(rel: str, text: str, workspace: Path, kit_root: Path | None) -> set[int]:
-    """Numery linii ``AGENTS.md``, które reload skrócił według ``commands:`` Profilu (#866)."""
+    """
+    Numery linii kita, których nie zgłaszamy przy wyborze ``commands:`` w Profilu (#866).
+
+    ``AGENTS.md``: linie skrócone przez reload. Overlay: niezmienione linie szablonu, bo reload
+    nie przepisuje go po zawężeniu wyboru.
+    """
     profile = workspace / ".ai" / "project.profile.yaml"
-    if rel != "AGENTS.md" or kit_root is None or not profile.is_file():
+    if rel not in ("AGENTS.md", ".ai/project.md") or kit_root is None or not profile.is_file():
         return set()
     try:
-        selected = selected_commands(_read(profile), kit_root)
+        selected = installed_commands(_read(profile), kit_root)
     except (OSError, ValueError):
         return set()
     if selected is None:
         return set()
-    template = _read_template(kit_root / KIT_TEMPLATES[rel])
-    kit_lines = {
-        line.strip()
-        for line in filter_references(template, selected, known_commands(kit_root)).splitlines()
-    } - {""}
+    if rel == "AGENTS.md":
+        template = filter_references(
+            _read_template(kit_root / KIT_TEMPLATES[rel]), selected, known_commands(kit_root)
+        )
+    else:
+        template = _read_template(kit_root / "templates" / "project.md").replace("@KIT_CMD_PREFIX@", "/")
+    kit_lines = {line.strip() for line in template.splitlines()} - {""}
     return {n for n, line in enumerate(text.splitlines(), start=1) if line.strip() in kit_lines}
 
 
@@ -778,13 +794,14 @@ def _stale_kit_lines(
 
 
 def _uncertain_migration(
-    rel: str, text: str, kit_root: Path | None, *, is_kit: bool, paths: dict[str, str]
+    rel: str, text: str, kit_root: Path | None, *, is_kit: bool, paths: dict[str, str], fix: str
 ) -> Finding | None:
     """
     Niepewna migracja pliku bez bloku projektu jako jedno zgłoszenie z propozycją (#277).
 
     Reload zostawia taki plik bez zmian; tu liczymy tę samą migrację i oddajemy trybowi C
     linie projektu w ``value`` (po jednej w linii). Bez historii szablonu — brak zgłoszenia.
+    ``fix`` to wskazówka naprawy dopisana do komunikatu.
     """
     template = KIT_TEMPLATES.get(rel)
     block = PROJECT_BLOCKS.get(rel)
@@ -799,7 +816,6 @@ def _uncertain_migration(
     migration = propose_migration(text, template_text, history, paths, block)
     if migration.text is not None:
         return None
-    fix = '`/kit-ai:kit-project-edit "napraw zgłoszenia doctora"`'
     if migration.proposal:
         count = _plural(len(migration.proposal), "linia", "linie", "linii")
         what = f"propozycja bloku: {count} w `value`"
@@ -1400,6 +1416,7 @@ def run_doctor(
     findings.extend(_path_key_findings(workspace, kit_root, path_keys, layout))
 
     available = _command_names(workspace, configured, is_kit=is_kit)
+    fix = f"`{DOCTOR_FIX_COMMAND}`" if has_command(workspace, kit_root, "kit-project-edit") else DOCTOR_MANUAL_FIX
     for rel in RULE_FILES:
         path = workspace / rel
         if not path.is_file():
@@ -1412,7 +1429,7 @@ def run_doctor(
             skip_lines |= _brief_lines(text)
         filtered = set() if is_kit else _filtered_template_lines(rel, text, workspace, kit_root)
         skip_lines |= filtered
-        uncertain = _uncertain_migration(rel, text, kit_root, is_kit=is_kit, paths=path_keys)
+        uncertain = _uncertain_migration(rel, text, kit_root, is_kit=is_kit, paths=path_keys, fix=fix)
         stale: set[int] = set()
         if uncertain is not None:
             # Jedno zbiorcze zgłoszenie: szablonową część pliku (wszystko poza
@@ -1431,7 +1448,6 @@ def run_doctor(
             stale = _stale_kit_lines(rel, text, kit_root, is_kit=is_kit, paths=path_keys) - filtered
         if stale:
             skip_lines |= stale
-            fix = '`/kit-ai:kit-project-edit "napraw zgłoszenia doctora"`'
             findings.append(
                 Finding(
                     "warning",

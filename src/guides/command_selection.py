@@ -8,7 +8,8 @@ Użycie (z ``scripts/bootstrap-project.sh``)::
 
     python -m guides.command_selection names KIT_ROOT PROFIL
     python -m guides.command_selection prune KIT_ROOT PROFIL REPO WZORZEC
-    python -m guides.command_selection filter KIT_ROOT PROFIL PLIK
+    python -m guides.command_selection installed KIT_ROOT PROFIL KLIENCI
+    python -m guides.command_selection filter KIT_ROOT PROFIL PLIK KLIENCI
 """
 
 from __future__ import annotations
@@ -20,6 +21,8 @@ import sys
 from collections.abc import Iterable
 from pathlib import Path
 
+from guides.bootstrap import detect_profile_tiers
+from guides.clients import expand_clients, parse_clients
 from guides.kit_copies import STAMP_REL, copy_hash
 
 GROUPS_SECTION = "command_groups"
@@ -29,9 +32,16 @@ ISSUE_RUN_REVIEWERS = ("review-bugbot", "review-edge")
 # Komenda → komendy, bez których jej procedura się zatrzyma.
 REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "issue-run": ("issue-run-ticket", *ISSUE_RUN_REVIEWERS),
-    "wave-run": ("issue-run-ticket", *ISSUE_RUN_REVIEWERS),
+    "wave-run": ("issue-run", "issue-run-ticket", *ISSUE_RUN_REVIEWERS),
     "night-run": ("issue-run",),
+    "create-prompt": ("issue-run",),
+    "design-audit": ("design-files",),
 }
+# Klienci, którym headless zleca pracę (jak HEADLESS_EXECUTORS w bootstrapie); potrzebnych jest dwóch.
+HEADLESS_EXECUTORS = frozenset({"claude", "opencode", "antigravity"})
+DOCTOR_FIX_COMMAND = '/kit-ai:kit-project-edit "napraw zgłoszenia doctora"'
+# Gdy `kit-project-edit` nie jest zainstalowany.
+DOCTOR_MANUAL_FIX = "popraw wskazane pliki ręcznie i uruchom `kit-ai reload`"
 OPENCODE_LOOP_COMMANDS = frozenset({"goal", "loop"})
 OPENCODE_LOOP_PLUGIN = ".opencode/plugins/kit-loop.js"
 
@@ -95,21 +105,22 @@ def known_commands(kit_root: Path) -> set[str]:
     )
 
 
-def parse_commands(profile_text: str) -> list[str] | None:
+def _parse_list(profile_text: str, key: str) -> list[str] | None:
     """
-    Odczytaj ``commands:`` z tekstu Profilu: ``a, b``, ``[a, b]`` albo lista ``- a``.
+    Odczytaj listę spod klucza Profilu: ``a, b``, ``[a, b]`` albo lista ``- a``.
 
     Args:
         profile_text: Treść ``.ai/project.profile.yaml``.
+        key: Klucz najwyższego poziomu.
 
     Returns:
-        list[str] | None: Nazwy z Profilu; ``None`` = wszystkie (brak klucza, pusty klucz, ``all``).
+        list[str] | None: Nazwy; ``None`` = wszystkie (brak klucza, pusty klucz, ``all``).
 
     Raises:
         SelectionError: Pusta lista, niedomknięty nawias albo wartość, która nie jest listą.
     """
     lines = [_strip_comment(line) for line in profile_text.lstrip("\ufeff").splitlines()]
-    start = next((i for i, line in enumerate(lines) if re.match(r"commands\s*:(\s|$)", line)), None)
+    start = next((i for i, line in enumerate(lines) if re.match(rf"{key}\s*:(\s|$)", line)), None)
     if start is None:
         return None
     value = lines[start].partition(":")[2].strip()
@@ -118,11 +129,11 @@ def parse_commands(profile_text: str) -> list[str] | None:
         while "]" not in value:
             following = next(rest, None)
             if following is None or re.match(r"[\w-]+\s*:", following):
-                raise SelectionError("commands: niedomknięty nawias `[`")
+                raise SelectionError(f"{key}: niedomknięty nawias `[`")
             value += " " + following.strip()
         inner, _, tail = value[1:].partition("]")
         if tail.strip():
-            raise SelectionError(f"commands: nieoczekiwany tekst po `]`: {tail.strip()}")
+            raise SelectionError(f"{key}: nieoczekiwany tekst po `]`: {tail.strip()}")
         names = _split(inner)
     elif value:
         names = _split(value)
@@ -135,14 +146,19 @@ def parse_commands(profile_text: str) -> list[str] | None:
             if item:
                 names.extend(_split(item.group(1)))
             elif line[0].isspace():
-                raise SelectionError(f"commands: oczekiwano listy nazw, jest `{line.strip()}`")
+                raise SelectionError(f"{key}: oczekiwano listy nazw, jest `{line.strip()}`")
             else:
                 break
         if not names:
             return None
     if not names:
-        raise SelectionError("commands: pusta lista; usuń klucz albo wpisz `all`, żeby mieć wszystkie komendy")
+        raise SelectionError(f"{key}: pusta lista; usuń klucz albo wpisz `all`, żeby mieć wszystkie")
     return None if "all" in names else names
+
+
+def parse_commands(profile_text: str) -> list[str] | None:
+    """``commands:`` z tekstu Profilu; ``None`` = wszystkie. Błędy jak w :func:`_parse_list`."""
+    return _parse_list(profile_text, "commands")
 
 
 def expand_commands(names: Iterable[str], kit_root: Path) -> set[str]:
@@ -190,6 +206,72 @@ def selected_commands(profile_text: str, kit_root: Path) -> set[str] | None:
     return None if names is None else expand_commands(names, kit_root)
 
 
+def _frontmatter(path: Path) -> dict[str, str]:
+    """Proste pola ``klucz: wartość`` z frontmattera; brak pliku → pusty słownik."""
+    if not path.is_file():
+        return {}
+    head = path.read_text(encoding="utf-8").split("\n---", 1)[0]
+    return {key: value.strip() for key, _, value in (line.partition(":") for line in head.splitlines()[1:])}
+
+
+def skipped_commands(
+    names: Iterable[str], profile_text: str, kit_root: Path, clients: str | None = None
+) -> dict[str, str]:
+    """
+    Wybrane komendy, których bootstrap i tak nie zainstaluje, z powodem.
+
+    Te same warunki co ``guides.bootstrap.stage_shared_agents`` i instalatory klientów;
+    zgodność pilnuje tests/test_bootstrap_commands.py.
+
+    Args:
+        names: Wybrane komendy.
+        profile_text: Treść Profilu (Tiery, zapasowo ``clients:``).
+        kit_root: Root kita.
+        clients: Wartość ``--clients``; ``None`` = z Profilu.
+
+    Returns:
+        dict[str, str]: Komenda → powód pominięcia.
+    """
+    if clients is None:
+        clients = ",".join(_parse_list(profile_text, "clients") or ["all"])
+    active = set(expand_clients(parse_clients(clients)))
+    tiers = set(detect_profile_tiers(profile_text))
+    skipped: dict[str, str] = {}
+    for name in sorted(names):
+        meta = _frontmatter(kit_root / "templates" / "shared" / "agents" / f"{name}.md")
+        tier, only = meta.get("tier"), meta.get("clients")
+        if tier and tier not in tiers:
+            keys = "`backend:`" if tier == "backend" else "`web:` albo `mobile:`"
+            skipped[name] = f"wymaga ustawionego {keys} w Profilu"
+        elif only and not active & {client.strip() for client in only.split(",")}:
+            skipped[name] = f"działa tylko u klienta: {only}"
+        elif name == "headless" and len(active & HEADLESS_EXECUTORS) < 2:
+            skipped[name] = f"wymaga dwóch klientów z: {', '.join(sorted(HEADLESS_EXECUTORS))}"
+        elif name in OPENCODE_LOOP_COMMANDS and "opencode" not in active:
+            skipped[name] = "działa tylko u klienta: opencode"
+    return skipped
+
+
+def installed_commands(profile_text: str, kit_root: Path, clients: str | None = None) -> set[str] | None:
+    """Wybrane komendy bez :func:`skipped_commands`; ``None`` = brak wyboru w Profilu."""
+    selected = selected_commands(profile_text, kit_root)
+    if selected is None:
+        return None
+    return selected - skipped_commands(selected, profile_text, kit_root, clients).keys()
+
+
+def has_command(workspace: Path, kit_root: Path | None, name: str) -> bool:
+    """Czy Profil repo ma komendę; bez kita, Profilu albo z błędnym wyborem odpowiedź to tak."""
+    if kit_root is None:
+        return True
+    try:
+        text = (workspace / ".ai" / "project.profile.yaml").read_text(encoding="utf-8")
+        installed = installed_commands(text, kit_root)
+    except (OSError, ValueError):
+        return True
+    return installed is None or name in installed
+
+
 def validate_argument(value: str, kit_root: Path) -> str:
     """
     Sprawdź wartość ``--commands`` i zwróć ją w postaci zapisywanej w Profilu.
@@ -223,6 +305,9 @@ _HOLE = "\0"
 
 def _is_removed(name: str, installed: set[str], known: set[str]) -> bool:
     """Czy nazwa (albo wzorzec ``git-*``) wskazuje wyłącznie niezainstalowane komendy kita."""
+    if name.startswith("/") and name[1:] not in OPENCODE_LOOP_COMMANDS:
+        # Overlay ma komendy z ukośnikiem; `/goal` i `/loop` to też komendy samego klienta.
+        name = name[1:]
     if name.endswith("-*"):
         matching = {item for item in known if item.startswith(name[:-1])}
         return bool(matching) and not matching & installed
@@ -397,11 +482,21 @@ def main(argv: list[str]) -> int:
             for line in prune_deselected(Path(argv[4]), Path(argv[5]), known_commands(kit_root) - selected):
                 print(f"  {line}")
         return 0
-    if action == "filter" and len(argv) == 5:
+    if action == "installed" and len(argv) == 5:
+        skipped = skipped_commands(selected or (), text, kit_root, argv[4] or None)
+        # Pierwsza linia: nazwy. Dalej ostrzeżenia, też na stdout: po udanym bootstrapie
+        # `run_bootstrap` pokazuje użytkownikowi tylko stdout.
+        print(*sorted((selected or set()) - skipped.keys()))
+        for name, reason in skipped.items():
+            print(f"  ! commands: `{name}` pominięte — {reason}")
+        return 0
+    if action == "filter" and len(argv) == 6:
         path = Path(argv[4])
         content = path.read_text(encoding="utf-8")
         path.write_text(
-            filter_references(content, selected, known_commands(kit_root)), encoding="utf-8", newline="\n"
+            filter_references(
+                content, installed_commands(text, kit_root, argv[5] or None), known_commands(kit_root)
+            ), encoding="utf-8", newline="\n"
         )
         return 0
     print(__doc__, file=sys.stderr)

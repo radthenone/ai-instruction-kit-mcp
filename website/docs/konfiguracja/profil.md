@@ -72,8 +72,10 @@ Bez klucza albo z wartością `all` kit instaluje wszystkie komendy i skille. Li
 
 - Przy instalacji wybór podajesz flagą: `kit-ai install --commands git,config,tasks`. Później zmieniasz listę w Profilu i uruchamiasz `kit-ai reload` (`--dry-run` pokaże zmiany).
 - Reload usuwa odznaczone pliki kita. Twoje agenty i skille zostają, tak samo jak plik kita, który ręcznie zmieniłeś.
-- Reload usuwa też odznaczonych agentów z bloku `agents:`. Po ponownym wybraniu dostają domyślny model z szablonu.
-- `issue-run` wymaga `issue-run-ticket`, `review-bugbot` i `review-edge`, więc do `autonomous` dodaj `tasks`. Nieznana nazwa i niepełny zestaw kończą się błędem przed zapisem plików.
+- Reload usuwa z bloku `agents:` agentów, których nie instaluje. Po ponownym wybraniu dostają domyślny model z szablonu.
+- Wybrana komenda może wymagać Tieru albo klienta (np. `review-backend` ustawionego `backend:`, `headless` dwóch klientów). Gdy ich brakuje, kit ją pomija i wypisuje ostrzeżenie z powodem.
+- `issue-run` wymaga `issue-run-ticket`, `review-bugbot` i `review-edge`, więc do `autonomous` dodaj `tasks`. `night-run`, `wave-run` i `create-prompt` wymagają `issue-run`, a `design-audit` wymaga `design-files`. Nieznana nazwa i niepełny zestaw kończą się błędem przed zapisem plików.
+- Bez `kit-project-edit` doctor nie podaje tej komendy, tylko prosi o ręczną poprawkę i `kit-ai reload`.
 - Guardów nie wybierasz, są instalowane zawsze.
 
 ## Ścieżki projektu

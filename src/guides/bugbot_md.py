@@ -28,7 +28,13 @@ from functools import partial
 from pathlib import Path
 from typing import Callable, Iterable, Mapping, Sequence
 
-from guides.command_selection import filter_references, known_commands, selected_commands
+from guides.command_selection import (
+    DOCTOR_MANUAL_FIX,
+    filter_references,
+    has_command,
+    installed_commands,
+    known_commands,
+)
 
 TEMPLATE_REL_PATH = "templates/BUGBOT.md"
 # Ścieżka szablonu sprzed #699 — historia wersji potrzebna do migracji starych plików.
@@ -532,11 +538,16 @@ def _migration_message(moved: Sequence[str], label: str = "BUGBOT.md", block: st
     return "\n".join(lines)
 
 
-def _uncertain_message(reason: str, label: str = "BUGBOT.md", block: str = "rules") -> str:
+UNCERTAIN_FIX = '/kit-project-edit "napraw zgłoszenia doctora"'
+
+
+def _uncertain_message(
+    reason: str, label: str = "BUGBOT.md", block: str = "rules", fix: str = UNCERTAIN_FIX
+) -> str:
     # Jedna linia z trybem naprawy (#266) — przeniesienie reguł robi tryb C, nie człowiek.
     return (
         f"  ! {label}: bez zmian, reguły projektu nie trafiły do bloku project:{block} "
-        f'({reason}) → /kit-project-edit "napraw zgłoszenia doctora"'
+        f"({reason}) → {fix}"
     )
 
 
@@ -573,6 +584,7 @@ def sync_file(
     brief: str | None = None,
     brief_rules: str | None = None,
     transform: Callable[[str], str] | None = None,
+    fix: str = UNCERTAIN_FIX,
 ) -> SyncResult:
     """
     Doprowadź plik ``BUGBOT.md`` / ``AGENTS.md`` do stanu zgodnego z szablonem i blokiem.
@@ -587,6 +599,7 @@ def sync_file(
         block: Nazwa bloku projektu (``rules`` / ``agents``).
         brief: Treść bloku ``kit:brief`` (#307); ``None`` zostawia domyślną szablonu.
         transform: Przekształcenie szablonu przed renderem, np. filtr ``commands:`` (#866).
+        fix: Wskazówka naprawy w komunikacie o niepewnej migracji.
 
     Returns:
         SyncResult: Akcja, komunikat dla reloadu i lista przeniesionych linii.
@@ -608,7 +621,7 @@ def sync_file(
         # Migracja wkleiłaby osierocony znacznik do nowego bloku (zagnieżdżenie).
         return SyncResult(
             "uncertain",
-            message=_uncertain_message(f"niedomknięty blok project:{block}", label, block),
+            message=_uncertain_message(f"niedomknięty blok project:{block}", label, block, fix),
         )
 
     def refresh(fresh: str) -> SyncResult:
@@ -627,7 +640,7 @@ def sync_file(
     if migration.text is None:
         return SyncResult(
             "uncertain",
-            message=_uncertain_message(migration.reason or "nieznany powód", label, block),
+            message=_uncertain_message(migration.reason or "nieznany powód", label, block, fix),
         )
     _write(dest, _with_aside(migration.text, aside))
     return SyncResult(
@@ -692,7 +705,8 @@ def main() -> int:
     """
     Wejście z bootstrapu: ``SRC``, ``DEST``, ``LABEL``, ``TIERS``, ``KIT_ROOT``, ``CHECK_ONLY``,
     ``PROFILE`` i ``OVERLAY`` (ścieżki reguł: ``paths:`` Profilu, zapasowo stara sekcja
-    overlayu, #266, #777), ``BLOCK`` (``rules`` / ``agents``, #269).
+    overlayu, #266, #777), ``BLOCK`` (``rules`` / ``agents``, #269),
+    ``CLIENTS`` (``--clients``; bez niej ``clients:`` Profilu, #866).
 
     Returns:
         int: Kod wyjścia (``CHECK_ONLY=1``: 0 = plik nietknięty, 1 = dostosowany).
@@ -728,7 +742,7 @@ def main() -> int:
     if block == "agents":
         # Bez odsyłaczy do komend odznaczonych w `commands:` Profilu (#866).
         try:
-            selected = selected_commands(env_text("PROFILE"), kit_root)
+            selected = installed_commands(env_text("PROFILE"), kit_root, os.environ.get("CLIENTS") or None)
         except (OSError, ValueError):
             selected = None  # błąd wyboru zatrzymał już bootstrap; `--remove` ma przejść
         if selected is not None:
@@ -777,6 +791,7 @@ def main() -> int:
         brief,
         brief_rules,
         transform,
+        UNCERTAIN_FIX if has_command(dest.parent, kit_root, "kit-project-edit") else DOCTOR_MANUAL_FIX,
     )
     if result.message:
         print(result.message)

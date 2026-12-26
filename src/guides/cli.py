@@ -38,7 +38,14 @@ from guides.clients import (
     profile_clients_arg,
 )
 from guides.cloud import DEFAULT_TIMEOUT_MINUTES, CloudArgumentParser, run_cloud, timeout_minutes
-from guides.command_selection import SelectionError, selected_commands, validate_argument
+from guides.command_selection import (
+    DOCTOR_FIX_COMMAND,
+    DOCTOR_MANUAL_FIX,
+    SelectionError,
+    has_command,
+    selected_commands,
+    validate_argument,
+)
 from guides.doctor import run_doctor
 from guides.host_profile import get_host_profile
 from guides.issue_stats import run_issue_stats, run_issue_waves
@@ -612,7 +619,6 @@ def doctor_report(
 
 
 DOCTOR_STATE = ".ai/.kit-doctor.json"
-DOCTOR_FIX_COMMAND = '/kit-ai:kit-project-edit "napraw zgłoszenia doctora"'
 
 
 def reload_doctor(
@@ -622,7 +628,8 @@ def reload_doctor(
     Doctor po reloadzie: raport, linia trybu C i plik stanu partii (#266).
 
     Zgłoszenia do naprawy trafiają do ``.ai/.kit-doctor.json`` (wynik ``--json``), z którego
-    tryb C ``/kit-ai:kit-project-edit`` bierze partię; czysty przebieg plik usuwa.
+    tryb C ``/kit-ai:kit-project-edit`` bierze partię; czysty przebieg plik usuwa. Bez tej
+    komendy w ``commands:`` (#866) stan ma ``manual_fix``, a linia mówi o ręcznej poprawce.
 
     Args:
         workspace: Repo aplikacji.
@@ -642,19 +649,25 @@ def reload_doctor(
         return f"doctor: błąd {type(exc).__name__}: {exc}", 0
     # Tylko zgłoszenia, które tryb C naprawia — inaczej przypomnienie wraca po każdym reloadzie.
     count = len(report.fixable)
+    mode_c = has_command(workspace, own_kit_root(workspace, kit_root), "kit-project-edit")
     if not dry_run:
         state = workspace / DOCTOR_STATE
         try:
             if count:
                 state.parent.mkdir(parents=True, exist_ok=True)
-                state.write_text(report.to_json() + "\n", encoding="utf-8", newline="\n")
+                content = report.to_json()
+                if not mode_c:
+                    content = json.dumps(
+                        {"manual_fix": True, **json.loads(content)}, ensure_ascii=False, indent=2
+                    )
+                state.write_text(content + "\n", encoding="utf-8", newline="\n")
             else:
                 state.unlink(missing_ok=True)
         except OSError:
             pass
     text = report.render()
     if count:
-        text += f"\ndoctor: {count} do naprawy → {DOCTOR_FIX_COMMAND}"
+        text += f"\ndoctor: {count} do naprawy → {DOCTOR_FIX_COMMAND if mode_c else DOCTOR_MANUAL_FIX}"
     return text, count
 
 

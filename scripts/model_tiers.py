@@ -478,8 +478,8 @@ def sync_agents(
     """
     Dopasuj blok `agents:` do agentów kita. Profil wygrywa nad template.
 
-    `selected` (#866): komendy z `commands:` Profilu; `None` = wszystkie. Odznaczony agent
-    znika z bloku, a po ponownym wybraniu wraca z tierem z template.
+    `selected` (#866): komendy zainstalowane według `commands:` Profilu; `None` = wszystkie. Pozostali agenci
+    znikają z bloku, a po ponownym wybraniu wracają z tierem z template.
 
     Returns:
         tuple: ``(nowy tekst Profilu, raport zmian)``; bez zmian — tekst bez dotykania.
@@ -492,7 +492,7 @@ def sync_agents(
             if name in EXTERNAL_REVIEWERS or (name in template and (selected is None or name in selected)):
                 synced[tier].append(name)
             elif name in template:
-                report.append(f"- agents.{tier}: {name} (odznaczony w commands:)")
+                report.append(f"- agents.{tier}: {name} (nie jest instalowany: commands:, Tier albo klient)")
             else:
                 report.append(f"- agents.{tier}: {name} (nie ma takiego agenta w kicie)")
     assigned = {name for names in synced.values() for name in names}
@@ -617,7 +617,7 @@ def main(argv: list[str]) -> int:
             profile, agents_dir = Path(argv[2]), Path(argv[3])
             text = profile.read_text(encoding="utf-8") if profile.is_file() else ""
             synced, report = sync_agents(
-                text, template_tiers(agents_dir), set(argv[4].split()) or None if len(argv) == 5 else None
+                text, template_tiers(agents_dir), set(argv[4].split()) if len(argv) == 5 else None
             )
             if synced != text:
                 profile.write_text(synced, encoding="utf-8", newline="\n")

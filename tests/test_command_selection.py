@@ -12,11 +12,13 @@ from guides.command_selection import (
     SelectionError,
     expand_commands,
     filter_references,
+    installed_commands,
     known_commands,
     parse_commands,
     prune_deselected,
     read_groups,
     selected_commands,
+    skipped_commands,
     validate_argument,
 )
 from guides.issue_run import DEFAULT_SIZES
@@ -81,6 +83,27 @@ class TestExpand(unittest.TestCase):
         with self.assertRaisesRegex(SelectionError, "night-run.*issue-run"):
             expand_commands(["night-run"], KIT_ROOT)
         self.assertIn("issue-run", expand_commands(["autonomous", "tasks"], KIT_ROOT))
+
+    def test_dependent_commands_name_missing_ones(self) -> None:
+        run = ["issue-run", "issue-run-ticket", *ISSUE_RUN_REVIEWERS]
+        for name, needed in {
+            "create-prompt": run, "wave-run": run, "night-run": run, "design-audit": ["design-files"],
+        }.items():
+            with self.subTest(name=name):
+                with self.assertRaisesRegex(SelectionError, needed[0]):
+                    expand_commands([name, *needed[1:]], KIT_ROOT)
+                self.assertEqual(expand_commands([name, *needed], KIT_ROOT), {name, *needed})
+
+    def test_skipped_commands_have_a_reason(self) -> None:
+        names = "review-backend, review-ui, design-files, headless, goal, git-end"
+        profile = f"commands: [{names}]\nbackend: none\nweb: none\nmobile: none\nclients: codex\n"
+        skipped = skipped_commands(names.split(", "), profile, KIT_ROOT)
+        self.assertEqual(set(skipped), {"review-backend", "review-ui", "design-files", "headless", "goal"})
+        self.assertIn("backend:", skipped["review-backend"])
+        self.assertIn("opencode", skipped["goal"])
+        self.assertEqual(installed_commands(profile, KIT_ROOT), {"git-end"})
+        full = profile.replace("backend: none", "backend: django").replace("web: none", "web: react")
+        self.assertEqual(skipped_commands(names.split(", "), full, KIT_ROOT, "all"), {})
 
     def test_reviewers_follow_default_sizes(self) -> None:
         used = {name for size in DEFAULT_SIZES.values() for name in size["reviews"]}

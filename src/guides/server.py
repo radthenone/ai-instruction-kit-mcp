@@ -14,7 +14,6 @@ from guides import configure_logging, get_version
 from guides.bootstrap import BootstrapError, BootstrapPlan, plan_bootstrap, run_bootstrap
 from guides.brief_rules import get_brief_rules
 from guides.cli import (
-    DOCTOR_FIX_COMMAND,
     SetupError,
     doctor_report,
     kit_source,
@@ -28,6 +27,7 @@ from guides.clients import (
     format_clients_arg,
     parse_clients,
 )
+from guides.command_selection import DOCTOR_FIX_COMMAND, DOCTOR_MANUAL_FIX, has_command
 from guides.council import load_council
 from guides.host_profile import get_host_profile
 from guides.kit_status import check_kit_updates
@@ -309,9 +309,12 @@ def get_council() -> str:
     """
     config = load_council(_get_resolved().profile_path)
     if not config.members and any("brak bloku `council:`" in n for n in config.notices):
+        workspace = _get_resolved().workspace_root
+        edit = has_command(workspace, _get_resolved().kit_root, "kit-project-edit")
+        how = " przez `/kit-ai:kit-project-edit`" if edit else ""
         return (
             "# Rada (council): brak bloku `council:` w Profilu\n\n"
-            "Skonfiguruj skład rady w `.ai/project.profile.yaml` przez `/kit-ai:kit-project-edit` "
+            f"Skonfiguruj skład rady w `.ai/project.profile.yaml`{how} "
             "(blok `council:` z `rounds` i trzema członkami w `members`)."
         )
     lines = ["# Rada (council)", "", f"- Rundy: {config.rounds}"]
@@ -458,6 +461,10 @@ def reload_workspace(dry_run: bool = True) -> str:
     report, warnings = reload_doctor(
         workspace, _get_resolved().kit_root, settings.clients, dry_run=dry_run
     )
+    if has_command(workspace, own_kit_root(workspace, _get_resolved().kit_root), "kit-project-edit"):
+        fix = f"Uruchom teraz `{DOCTOR_FIX_COMMAND}` na tej partii"
+    else:
+        fix = f"Zajmij się teraz tą partią: {DOCTOR_MANUAL_FIX}"
     if isinstance(result, BootstrapPlan):
         return "\n".join(
             [
@@ -476,7 +483,7 @@ def reload_workspace(dry_run: bool = True) -> str:
         + (
             [
                 "",
-                f"**Agent:** Uruchom teraz `{DOCTOR_FIX_COMMAND}` na tej partii "
+                f"**Agent:** {fix} "
                 f"({warnings} do naprawy, `.ai/.kit-doctor.json`) — nie czekaj na prośbę.",
             ]
             if warnings
