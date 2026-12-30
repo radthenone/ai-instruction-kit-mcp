@@ -694,7 +694,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 review=args.review,
                 host=host,
                 local_env=args.local_env,
-                agy=args.agy,
+                with_client=args.with_client,
                 parallel=args.parallel,
             )
         else:
@@ -709,7 +709,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 parallel=args.parallel,
                 sessions=args.sessions,
                 local_env=args.local_env,
-                agy=args.agy,
+                with_client=args.with_client,
                 client=args.client,
                 impl=args.impl,
                 review=args.review,
@@ -820,9 +820,10 @@ def main(argv: list[str] | None = None) -> int:
             "--review", action="append", help="Nadpisanie review (powtarzalne): jak --impl albo [N=]none"
         )
         night_parser.add_argument(
-            "--agy",
-            action="store_true",
-            help="Implementacja ticketów S/M na targets.antigravity.<tier>, zwykły łańcuch zostaje zapasem (--impl wygrywa)",
+            "--with",
+            dest="with_client",
+            metavar="KLIENT",
+            help="Implementacja na targets.<klient>.<tier z sizes>, zwykły łańcuch zostaje zapasem (--impl wygrywa); agy = antigravity",
         )
         night_parser.add_argument(
             "--parallel",

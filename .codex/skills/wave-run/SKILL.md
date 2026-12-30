@@ -13,15 +13,15 @@ Transport: karta `.ai/issue-run-t3.md`. Poza T3 Code zatrzymujesz się z komunik
 „`/wave-run` działa tylko w T3 Code. Poza T3 użyj `/issue-run`.”
 
 ```text
-/wave-run [#N1 #N2 …] [równolegle: <k>] [--auto] [--agy] [[#N] implementacja: target <ref>] [[#N] review: target <ref> | review: none]
+/wave-run [#N1 #N2 …] [równolegle: <k>] [--auto] [--with <klient>] [[#N] implementacja: target <ref>] [[#N] review: target <ref> | review: none]
 ```
 
-Nadpisania i `--agy` jak w `/issue-run` (sekcja Argumenty): z `#N` tylko dla ticketu N (`--impl N=<ref>`),
+Nadpisania i `--with <klient>` jak w `/issue-run` (sekcja Argumenty): z `#N` tylko dla ticketu N (`--impl N=<ref>`),
 `<ref>` = `<klient>.<tier>` albo `<klient>:<model>[@<effort>]`, np. `#699 implementacja: target claude:claude-opus-5-6@medium`.
 
 ## Krok 0 — plan
 
-1. `kit-ai run plan #N1 #N2 … --parallel --client <klient sesji> [--impl …] [--review …] [--agy]`: `waves` (podział jak
+1. `kit-ai run plan #N1 #N2 … --parallel --client <klient sesji> [--impl …] [--review …] [--with <klient>]`: `waves` (podział jak
    w `kit-ai issue waves`), rozmiary, targety i `skipped` z powodem.
    Host `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
 2. Tabela `Fala | # | Tytuł | Rozmiar | Uwaga`; bez `--auto` pytasz `[t] start / [a] anuluj`.
