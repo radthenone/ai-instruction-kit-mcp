@@ -81,42 +81,57 @@ targets:
       model: claude-opus-5-6
       options: [{ id: effort, value: high }]
   codex:
-    light:
-      providerInstanceId: codex
-      model: gpt-5.6-luna
-      options: [{ id: reasoningEffort, value: low }]
-    standard:
-      providerInstanceId: codex
-      model: gpt-6-luna
-      options: [{ id: reasoningEffort, value: medium }]
-    heavy:
-      providerInstanceId: codex
-      model: gpt-6-luna
-      options: [{ id: reasoningEffort, value: high }]
-    ultra:
-      providerInstanceId: codex
-      model: gpt-6-luna
-      options: [{ id: reasoningEffort, value: xhigh }]
-  antigravity:
     tiny:
-      providerInstanceId: antigravity
-      model: gemini-helium
-      options: [{ id: thought_level, value: low }]
+      - providerInstanceId: codex
+        model: gpt-6.3-astra
+        options: [{ id: reasoningEffort, value: low }]
+      - providerInstanceId: codex
+        model: gpt-5.6-luna
+        options: [{ id: reasoningEffort, value: low }]
+    light:
+      - providerInstanceId: codex
+        model: gpt-6.2-sol
+        options: [{ id: reasoningEffort, value: medium }]
+      - providerInstanceId: codex
+        model: gpt-5.6-luna
+        options: [{ id: reasoningEffort, value: low }]
+    standard:
+      - providerInstanceId: codex
+        model: gpt-6.2-sol
+        options: [{ id: reasoningEffort, value: xhigh }]
+      - providerInstanceId: codex
+        model: gpt-6-luna
+        options: [{ id: reasoningEffort, value: medium }]
+    heavy:
+      - providerInstanceId: codex
+        model: gpt-6.3-astra
+        options: [{ id: reasoningEffort, value: medium }]
+      - providerInstanceId: codex
+        model: gpt-6-luna
+        options: [{ id: reasoningEffort, value: high }]
+    ultra:
+      - providerInstanceId: codex
+        model: gpt-6.3-astra
+        options: [{ id: reasoningEffort, value: high }]
+      - providerInstanceId: codex
+        model: gpt-6-luna
+        options: [{ id: reasoningEffort, value: xhigh }]
+  antigravity:
     light:
       providerInstanceId: antigravity
-      model: gemini-helium
-      options: [{ id: thought_level, value: medium }]
+      model: gemini-4-hydrogen
+      options: [{ id: thought_level, value: low }]
     standard:
       providerInstanceId: antigravity
-      model: gemini-helium
-      options: [{ id: thought_level, value: high }]
+      model: gemini-4-hydrogen
+      options: [{ id: thought_level, value: medium }]
     heavy:
       providerInstanceId: antigravity
-      model: gemini-helium
+      model: gemini-4-hydrogen
       options: [{ id: thought_level, value: high }]
     ultra:
       providerInstanceId: antigravity
-      model: gemini-helium
+      model: gemini-4-hydrogen
       options: [{ id: thought_level, value: xhigh }]
   opencode:
     light:
