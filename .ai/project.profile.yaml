@@ -124,11 +124,11 @@ targets:
     light:
       providerInstanceId: antigravity
       model: gemini-helium
-      options: [{ id: thought_level, value: low }]
+      options: [{ id: thought_level, value: medium }]
     standard:
       providerInstanceId: antigravity
       model: gemini-helium
-      options: [{ id: thought_level, value: medium }]
+      options: [{ id: thought_level, value: high }]
     heavy:
       providerInstanceId: antigravity
       model: gemini-helium
