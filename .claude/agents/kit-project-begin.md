@@ -54,11 +54,13 @@ propozycja, a plik, który go dał, to dowód. Nic nie pasuje → propozycją je
 
 ## FAZA 2 — pytania po kolei
 
-Najpierw **`game`** („Czy to gra?”), bo zmienia domyślne Tierów i codegen. „Tak” → zapisz od razu
-samo `domains: [gamedev]` w Profilu i wywołaj `list_questions` ponownie: Tiery i codegen mają teraz
-domyślnie `none` (dowód z repo nadal wygrywa), dochodzą też pytania `game-*`. „Nie” → usuń ten wpis, jeśli jest;
-pustą listę `domains` usuń razem z kluczem. Jeśli przy tym `commands:` to dokładnie lekki zestaw gry
+Najpierw **`game`** („Czy to gra?”). „Tak” → dodaj `gamedev` do `domains` w Profilu.
+„Nie” → usuń `gamedev`, a pustą listę usuń razem z kluczem. Jeśli przy tym `commands:` to dokładnie lekki zestaw gry
 (z `autonomous` albo bez), zaproponuj w karcie usunięcie klucza (wrócą wszystkie komendy).
+
+Po każdej zmianie `domains`, także po usunięciu domeny, zapisz ją od razu w Profilu i ponownie
+wywołaj `list_questions`. Z nowego katalogu dobierz domyślne Tiery, codegen i pytania zależne.
+Dla gry domyślnie obowiązuje `none` (dowód z repo nadal wygrywa) i dochodzą pytania `game-*`.
 
 Potem **Tiery** (`backend`, `web`, `mobile`), bo od nich zależą warunki reszty pytań.
 
@@ -117,7 +119,9 @@ Akceptujesz? [tak / zmień N / anuluj]
 ```
 
 Karta pokazuje **każdą** zmianę, którą zapiszesz — nic spoza karty nie trafia na dysk.
-„zmień N" → wracasz do pytania N i znowu karta. „anuluj" → przywróć oryginalną treść Profilu z FAZY 0, koniec.
+„zmień N" → wracasz do pytania N. Jeśli zmieniono odpowiedź na `game`, wróć do FAZY 2,
+zaktualizuj Profil, ponów `list_questions` i ustal ponownie Tiery oraz zależne propozycje.
+Pokaż poprawioną kartę. „anuluj" → przywróć oryginalną treść Profilu z FAZY 0, koniec.
 
 ## FAZA 4 — zapis i reload
 

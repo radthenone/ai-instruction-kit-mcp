@@ -54,8 +54,8 @@ Kolejność: model, który już jest w projekcie → gotowa paczka → własny m
 
 ### Sculta: opcja do prostych brył
 
-[Sculta](https://github.com/wrong-nebula/sculta) (licencja
-[GPL-3.0-or-later](https://github.com/wrong-nebula/sculta/blob/main/LICENSE)) buduje modele
+[Sculta 0.5.1](https://github.com/wrong-nebula/sculta/tree/v0.5.1) (licencja
+[GPL-3.0-or-later](https://github.com/wrong-nebula/sculta/blob/v0.5.1/LICENSE)) buduje modele
 z krótkiego opisu tekstowego i eksportuje GLB. To opcja, nie domyślne narzędzie.
 
 - **Pasuje:** proste bryły geometryczne, np. skrzynki, beczki, płoty, elementy budynków.

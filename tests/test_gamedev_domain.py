@@ -104,9 +104,22 @@ class TestGamedevModule(unittest.TestCase):
         section = self.text.split("### Sculta")[1].split("\n## ")[0]
         for phrase in ("opcja", "GPL-3.0", "Blender", "rig", "UV", "VPS"):
             self.assertIn(phrase, section)
+        self.assertIn("Sculta 0.5.1", section)
+        self.assertIn(
+            "[GPL-3.0-or-later](https://github.com/wrong-nebula/sculta/blob/v0.5.1/LICENSE)",
+            section,
+        )
 
 
 class TestGameQuestions(unittest.TestCase):
+    def test_begin_refreshes_questions_before_tiers_even_after_card_change(self) -> None:
+        template = KIT_ROOT / "templates/shared/agents/kit-project-begin.md"
+        text = " ".join(template.read_text(encoding="utf-8").split())
+        interview = text.split("## FAZA 2")[1].split("Potem **Tiery**")[0]
+        self.assertRegex(interview, r"Po każdej zmianie `domains`.*usunięciu.*`list_questions`")
+        card = text.split("## FAZA 3")[1].split("## FAZA 4")[0]
+        self.assertRegex(card, r"`game`.*`list_questions`.*Tiery")
+
     def setUp(self) -> None:
         self.questions = load_manifest(KIT_ROOT).questions
 
