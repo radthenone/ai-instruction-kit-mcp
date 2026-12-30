@@ -119,19 +119,19 @@ targets:
   antigravity:
     light:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
+      model: gemini-helium
       options: [{ id: thought_level, value: low }]
     standard:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
+      model: gemini-helium
       options: [{ id: thought_level, value: medium }]
     heavy:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
+      model: gemini-helium
       options: [{ id: thought_level, value: high }]
     ultra:
       providerInstanceId: antigravity
-      model: gemini-4-hydrogen
+      model: gemini-helium
       options: [{ id: thought_level, value: xhigh }]
   opencode:
     light:
@@ -185,7 +185,7 @@ council:
       supp-target: { providerInstanceId: opencode, model: opencode/deepseek-v4.1-flash-free, options: [{ id: variant, value: high }] }
     antigravity:
       target: antigravity.heavy
-      supp-target: { providerInstanceId: antigravity, model: gemini-4-hydrogen, options: [{ id: thought_level, value: high }] }
+      supp-target: { providerInstanceId: antigravity, model: gemini-helium, options: [{ id: thought_level, value: high }] }
 
 worktree:
   copy:
