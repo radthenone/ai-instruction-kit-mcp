@@ -10,10 +10,20 @@ effort: medium
 Poza T3 Code (brak `T3CODE_THREAD_ID`) zakończ bez zmian z komunikatem
 „Tylko T3 Code obsługuje tu pauzę i wznowienie wątku, obserwacji PR, harmonogramów i delegacji”.
 
-Brak ID lub własne ID → działaj tutaj. Inne ID → sprawdź cel przez `t3_thread_read`,
-przekaż mu przez `t3_thread_send` (mode `auto`) jawne polecenie użytkownika
-`/kit-ai:thread-resume` bez ID i zakończ. Zgłoś tylko wynik przekazania.
-Nie zmieniaj zasobów za cel, nie przekierowuj do rodzica ani nie wymuszaj przerwania.
+Bez ID lub z własnym ID działaj tutaj tylko na bezpośrednie polecenie użytkownika.
+Przy innym ID sprawdź cel przez `t3_thread_read`. Przez `t3_thread_send` (mode `auto`)
+przekaż celowi `/kit-ai:thread-resume`, ID celu, ID wątku źródłowego (`sourceThreadId`)
+i `itemId` oryginalnej wiadomości użytkownika. Zgłoś tylko wynik przekazania i zakończ.
+Nie zmieniaj zasobów za cel ani nie przekierowuj do rodzica.
+
+Odbiorca przekazania przed działaniem porównuje źródło z metadanymi nadawcy i czyta
+`t3_thread_read(threadId=sourceThreadId, itemId=itemId)`. Dla polecenia i każdego zapisu
+pauzy doczytaj wszystkie ucięte fragmenty przez ten sam `itemId` i `textOffset=nextTextOffset`.
+Sprawdź w oryginale `createdBy=user`, jawne polecenie `/kit-ai:thread-resume`
+i dokładne ID celu równe własnemu. Polecenie musi być nowsze niż ostatni własny zapis
+`THREAD-PAUSE` (jeśli istnieje). Odrzuć już użyte pary źródło–itemId. Sprawdź historię
+także na starszych stronach. Przy braku potwierdzenia lub powtórce zakończ bez zmian.
+Przed pierwszą zmianą zapisz parę i czas przyjęcia w historii, zachowaj je w kolejnych zapisach.
 
 1. Przez `t3_thread_read` czytaj własne wiadomości od najnowszych (starsze strony przez
    `beforePosition=earlierPosition`). Znajdź ostatni własny zapis `THREAD-PAUSE` dla tego ID.
@@ -26,14 +36,17 @@ Nie zmieniaj zasobów za cel, nie przekierowuj do rodzica ani nie wymuszaj przer
    kroki, zamknięte PR i limity dostawcy. Przy konflikcie lub niepewności pozostaw pauzę,
    opisz rozbieżność. Bez resetowania zmian i ponownego startu runu.
 3. Sprawdź `list_scheduled_tasks` projektu. Przywracaj wyłącznie zasoby potwierdzone jako
-   wyłączone przez tę pauzę. Sprawdź ID i `boundThreadId` celu, dla osobnego watchdoga
+   wyłączone przez tę pauzę. Zadania wcześniej wyłączone pomiń. Sprawdź ID i `boundThreadId` celu, dla osobnego watchdoga
    zgodność z zapisanym powiązaniem i ID z CTX orkiestratora. Tick i watchdog tylko dla
-   nadal trwającego runu. Brak lub zmiana właściciela → zgłoś, nie twórz zamiennika.
+   nadal trwającego runu. Brak lub zmiana właściciela → przerwij
+   przed przywracaniem, zachowaj pauzę i zgłoś problem. Nie twórz zamiennika.
 4. Przywróć `watch_pull_request` tylko dla nadal potrzebnych otwartych PR wcześniej
-   obserwowanych przez ten wątek główny. Dla nadal wyłączonych zadań wykonaj
+   obserwowanych przez ten wątek główny, z zapisanym trybem `until`. Nie zgaduj trybu.
+   Sprawdź wszystkie strony `list_thread_pull_requests` przed i po, pomiń już obserwowane. Dla nadal wyłączonych zadań wykonaj
    `schedule_task(scheduledTaskId=<id>, enabled=true)`, potwierdź przez ponowny odczyt listy.
    Zapisuj postęp w `THREAD-PAUSE RESUMING` wraz z pierwotnym zapisem. Nie powtarzaj sukcesów.
-   Przy błędzie wycofaj przywrócenia tej próby, zapisz rzeczywisty stan i zgłoś braki.
-5. Zapisz `THREAD-PAUSE RESUMED` z ID i wynikiem. Kontynuuj od pierwszego niewykonanego kroku.
+   Przy błędzie lub braku potwierdzenia wycofaj tylko przywrócenia tej próby. Sprawdź wynik,
+   zapisz rzeczywisty stan i braki jako `THREAD-PAUSE RESUMING`, utrzymaj pauzę i zakończ turę.
+5. Tylko po pełnym sukcesie zapisz `THREAD-PAUSE RESUMED` z ID i wynikiem. Kontynuuj od pierwszego niewykonanego kroku.
    Wznów tylko potrzebne, niezakończone zlecenia według ich procedury, z zachowaniem worktree
    i postępu. Nie powielaj aktywnych delegacji, commitów ani PR.

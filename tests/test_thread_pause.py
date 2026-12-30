@@ -38,3 +38,33 @@ class ThreadPauseTests(unittest.TestCase):
         self.assertLess(resume.index("CI"), resume.index("watch_pull_request"))
         self.assertLess(resume.index("CI"), resume.index("enabled=true"))
         self.assertLess(resume.index("enabled=true"), resume.index("RESUMED"))
+
+    def test_remote_request_requires_fresh_user_message(self) -> None:
+        for verb in ("pause", "resume"):
+            card = (AGENTS / f"thread-{verb}.md").read_text(encoding="utf-8")
+            gate = card[:card.index("1. ")]
+            for token in ("sourceThreadId", "itemId", "createdBy=user", "ID celu", "nowsze",
+                          "już użyte", "zakończ bez zmian", "textOffset=nextTextOffset"):
+                self.assertIn(token, gate)
+            self.assertLess(gate.index("createdBy=user"), gate.rindex("zakończ bez zmian"))
+
+    def test_pause_verifies_watches_and_handles_unresponsive_children(self) -> None:
+        card = (AGENTS / "thread-pause.md").read_text(encoding="utf-8")
+        for token in ("list_thread_pull_requests", "cursor=nextCursor", "watching=true", "until",
+                      "t3_thread_wait", "brak odpowiedzi", "ostatni znany postęp", "nadal aktywne"):
+            self.assertIn(token, card)
+        self.assertLess(card.index("unwatch_pull_request"), card.index("watching=false"))
+        self.assertLess(card.index("brak odpowiedzi"), card.index("task_cancel"))
+
+    def test_resume_rejects_changed_owner_and_previously_disabled_tasks(self) -> None:
+        card = (AGENTS / "thread-resume.md").read_text(encoding="utf-8")
+        before = card[:card.index("enabled=true")]
+        self.assertIn("wcześniej wyłączone pomiń", before)
+        self.assertIn("zmiana właściciela → przerwij", before)
+        self.assertLess(before.index("textOffset=nextTextOffset"), before.index("list_scheduled_tasks"))
+
+    def test_failed_restore_stops_before_success(self) -> None:
+        card = (AGENTS / "thread-resume.md").read_text(encoding="utf-8")
+        failure = card[card.index("Przy błędzie"):card.index("RESUMED")]
+        for token in ("wycofaj", "RESUMING", "zakończ turę", "po pełnym sukcesie"):
+            self.assertIn(token, failure)
