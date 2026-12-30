@@ -5,8 +5,8 @@ Cztery komendy kita i jedna wbudowana w Claude Code. Komendy kita instalują si�
 | Komenda | Co robi | Zapisuje |
 |---|---|---|
 | `/kit-ai:design-link` | łączy repo z design systemem i canvasami; podpina istniejące spece | `artifacts`, `assets`, `screens`; `spec` tylko przy podpięciu istniejącego speca |
-| `/kit-ai:design-audit` | porównuje kod z artefaktami: trzy listy z akcjami | `docs/design/audit.md`, `decisions` |
-| `/kit-ai:design-spec <N>` | zamienia planszę i widok w spec layoutu | `docs/design/<N>.md`, `screens.*.spec` |
+| `/kit-ai:design-audit` | porównuje kod z artefaktami: trzy listy z akcjami | `docs/design/audit.md`, `decisions`, różnice w `project/HANDOFF.md` |
+| `/kit-ai:design-spec <N>` | zamienia planszę i widok w spec layoutu | `docs/design/<N>.md`, `screens.*.spec`, pytania w `project/HANDOFF.md` |
 | `/kit-ai:design-files push`, `pull` | synchronizuje tokeny, fonty i assety między repo a design systemem | push: DS (paczka tokenów, fonty, assety) i kopie w canvasach; pull: pliki w repo i `assets` (PR) |
 | `/design-sync` | wbudowana w Claude Code, tylko człowiek | paczka tokenów → design system |
 
