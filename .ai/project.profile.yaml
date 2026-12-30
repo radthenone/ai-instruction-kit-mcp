@@ -117,6 +117,10 @@ targets:
         model: gpt-6-luna
         options: [{ id: reasoningEffort, value: xhigh }]
   antigravity:
+    tiny:
+      providerInstanceId: antigravity
+      model: gemini-helium
+      options: [{ id: thought_level, value: low }]
     light:
       providerInstanceId: antigravity
       model: gemini-helium
