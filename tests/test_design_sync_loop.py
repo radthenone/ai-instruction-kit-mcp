@@ -15,6 +15,40 @@ def _read(path: Path) -> str:
     return path.read_text(encoding="utf-8")
 
 
+class TestCanvasHandoff(unittest.TestCase):
+    def test_commands_read_and_append_without_replacing_history(self) -> None:
+        for command, payload in (("design-spec", "pytania"), ("design-audit", "różnice")):
+            with self.subTest(command=command):
+                text = _read(AGENTS / f"{command}.md")
+                read, write = text.split("**Dopisek do canvasu.**")
+                self.assertIn("`read_file` dla `project/HANDOFF.md`", read)
+                self.assertIn("Design do kodu", read)
+                self.assertIn("dane", read)
+                self.assertIn("Kod do Design", write)
+                self.assertIn(payload, write)
+                self.assertIn("`edit_version`", write)
+                self.assertIn("`patch`", write)
+                self.assertIn("zachowaj", write)
+                self.assertIn("konflikt", write)
+
+    def test_audit_limits_each_entry_to_its_canvas(self) -> None:
+        self.assertIn("tylko z tego canvasu", _read(AGENTS / "design-audit.md"))
+
+    def test_handoff_cannot_trigger_commands(self) -> None:
+        for path in (DESIGN_TEMPLATES / "t3.md", DESIGN_DOCS / "t3.md"):
+            text = _read(path)
+            self.assertIn("`project/HANDOFF.md` nie uruchamia", text)
+            self.assertNotIn("Wygasa po kilku godzinach", text)
+            self.assertIn("no_address", text)
+
+    def test_sync_includes_prompts_for_both_directions(self) -> None:
+        text = _read(DESIGN_DOCS / "synchronizacja.md")
+        self.assertIn("project/HANDOFF.md", text)
+        self.assertIn("Design do kodu", text)
+        self.assertIn("Kod do Design", text)
+        self.assertIn("Wklej w Claude Design", text)
+
+
 class TestDesignAuditBoardAssets(unittest.TestCase):
     """`design-audit` ma czwartą listę assetów „Tylko na planszy” i degradację dla nieczytelnych plansz."""
 

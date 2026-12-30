@@ -1403,7 +1403,10 @@ class TestDesignT3CardInstall(unittest.TestCase):
             "`schedule_task`",
             "@claude spec #N",
             "@claude audit",
-            "Wygasa po kilku godzinach ciszy",
+            "no_address",
+            "Nie włączaj `watch`",
+            "ręcznie",
+            "project/HANDOFF.md",
             "Zakaz pętli `sleep`",
         ):
             self.assertIn(phrase, card)
