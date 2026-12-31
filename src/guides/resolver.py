@@ -430,6 +430,12 @@ CODERABBIT_TRIGGER_RULE_PL = (
     "(reguły w `git-end`, krok 4: „Wyzwalacz review bota”)."
 )
 
+# Moduł domeny gier czyta się na żądanie, więc Brief tylko mówi kiedy (#867).
+GAMEDEV_MODULE = "domain:gamedev"
+GAMEDEV_RULE_PL = (
+    f'- **Gra:** przy grafice, modelach 3D, ekonomii gry → `get_module("{GAMEDEV_MODULE}")`.'
+)
+
 
 def render_project_brief(
     *,
@@ -468,7 +474,8 @@ def render_project_brief(
         overlay_content: Treść overlayu (także z nagłówkiem kita); źródło bazy
             i komend, nie treść briefu — sam overlay daje ``get_overlay``.
         bundle_names: Nazwy bundle'i z manifestu.
-        module_ids: Włączone moduły (bez modułu hosta).
+        module_ids: Włączone moduły (bez modułu hosta); ``domain:gamedev`` dodaje
+            linię o module gier (#867).
         codegraph_content: Treść modułu ``core:tooling-codegraph`` albo ``None``;
             trafia do briefu tylko, gdy ``clients:`` obejmuje ``claude``.
         integrations: Znane integracje z Profilu; ``coderabbit`` dodaje regułę
@@ -543,6 +550,7 @@ def render_project_brief(
             f"- **Komendy:** {commands_line}",
             f"- **Bundle:** {', '.join(f'`{bundle}`' for bundle in bundle_names)}",
             f"- **Moduły ({len(visible_modules)}):** {modules_line}",
+            *([GAMEDEV_RULE_PL] if GAMEDEV_MODULE in module_ids else []),
             *([CODERABBIT_TRIGGER_RULE_PL] if "coderabbit" in integrations else []),
             *_render_command_mapping(client_ids),
             *codegraph_section,
@@ -603,6 +611,20 @@ def _merge_unique(base: list[str], extra: list[str]) -> list[str]:
             seen.add(item)
             result.append(item)
     return result
+
+
+def _domain_names(profile_data: dict[str, Any]) -> list[str]:
+    """
+    Nazwy z klucza ``domains`` profilu.
+
+    Args:
+        profile_data: Dane profilu; pusty klucz to brak domen, skalar to jedna nazwa.
+
+    Returns:
+        list[str]: Nazwy domen w kolejności z profilu.
+    """
+    raw = profile_data.get("domains") or []
+    return [str(name) for name in raw] if isinstance(raw, list) else [str(raw)]
 
 
 def _resolve_extends(
@@ -666,10 +688,7 @@ def _resolve_extends(
         )
 
     if "domains" in base_data or "domains" in profile_data:
-        merged["domains"] = _merge_unique(
-            list(base_data.get("domains", [])),
-            list(profile_data.get("domains", [])),
-        )
+        merged["domains"] = _merge_unique(_domain_names(base_data), _domain_names(profile_data))
 
     if "patterns" in base_data or "patterns" in profile_data:
         merged["patterns"] = _merge_unique(
@@ -732,7 +751,7 @@ def unrecognised_decisions(
     Wybory, których manifest nie zna (ADR-0004: raportujemy, nie wywracamy serwera).
 
     Pokrywa oba źródła wyborów: sekcję ``decisions`` (Slot infra i Wariant) oraz
-    klucze najwyższego poziomu sterujące Substytucjami (``codegen``).
+    klucze najwyższego poziomu sterujące Substytucjami (``codegen``) i ``domains``.
 
     Args:
         profile_data: Scalone dane profilu.
@@ -765,6 +784,10 @@ def unrecognised_decisions(
         raw = profile_data.get(slot)
         if raw is not None and not rule.knows(str(raw)):
             found.append((slot, str(raw)))
+
+    for name in _domain_names(profile_data):
+        if mappings.name_aliases.get(name, name) not in mappings.domains:
+            found.append(("domains", name))
 
     return tuple(found)
 
@@ -804,8 +827,8 @@ def used_aliases(
     _collect(module_candidates, mappings.module_aliases)
 
     name_candidates: list[str] = []
-    for key in ("capabilities", "domains"):
-        name_candidates.extend(str(name) for name in profile_data.get(key, []))
+    name_candidates.extend(str(name) for name in profile_data.get("capabilities", []))
+    name_candidates.extend(_domain_names(profile_data))
     _collect(name_candidates, mappings.name_aliases)
 
     return tuple(found)
@@ -964,9 +987,7 @@ def _collect_module_ids(
         )
     )
     module_ids.extend(
-        _named_module_ids(
-            list(profile_data.get("domains", [])), mappings.domains, mappings.name_aliases
-        )
+        _named_module_ids(_domain_names(profile_data), mappings.domains, mappings.name_aliases)
     )
     for pattern in profile_data.get("patterns", []):
         module_ids.append(mappings.patterns.get(pattern, pattern))

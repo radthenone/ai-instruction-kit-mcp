@@ -54,6 +54,7 @@ Potem zrestartuj T3 Code, bo serwer MCP i komendy ładują się przy starcie.
 **Co się dzieje:** agent pobiera katalog pytań z serwera MCP (`list_questions`) i zagląda do plików repo, np. `manage.py`, `package.json`, `Taskfile.yml` i `.github/workflows/`. Pyta tylko o to, czego nie wykrył, i przy każdym pytaniu podaje propozycję. Poniżej uproszczony zapis takiej wymiany dla Lumen (to nie jest dosłowny tekst agenta):
 
 ```text
+Czy to gra?      brak silnika gry, domyślnie: no             → akceptujesz
 Stack backendu?  wykryto: django (manage.py)                 → akceptujesz
 Stack web?       wykryto: react (react-dom w package.json)   → akceptujesz
 Stack mobile?    wykryto: expo (app.json)                    → akceptujesz

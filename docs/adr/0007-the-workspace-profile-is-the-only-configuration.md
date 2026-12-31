@@ -11,3 +11,5 @@ Keeping Presets as shorthands for a set of Tier choices would have spared existi
 ## Consequences
 
 The client configuration is identical for every repo, so changing a Tier never requires reloading the client's MCP setup — only rerunning Bootstrap. A repo still configured the old way is not a startup failure (ADR-0004): the server starts with the core modules and every Bundle opens with a notice to migrate through `kit-ai reload`, which writes a Profile with every Tier set to `none`. Existing repos therefore lose their Stack instructions until they choose their Tiers again — accepted, because a guessed Stack is worse than an explicit gap.
+
+A Domain such as `gamedev` (#867) is not a Preset. It is one more choice inside the Profile that switches on one on-demand module. It selects no Stack: `kit-project-begin` only proposes `none` for the Tiers and codegen, and every accepted value is written to the Profile explicitly. It holds how-to knowledge shared by many games, never facts about one product, which is what `shop` got wrong.
