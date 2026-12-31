@@ -382,6 +382,24 @@ class StateTest(NightTestCase):
         self.assertTrue(again["resumed"])
         self.assertEqual(again["state"]["tickets"]["1"]["status"], "working")
 
+    def test_resume_warns_about_ignored_plan_flags(self) -> None:
+        plan_before = self.start()["state"]
+        again = self.start(with_client="codex", impl=["1=claude.heavy"], review=["none"])
+        self.assertTrue(again["resumed"])
+        self.assertEqual(len(again["warnings"]), 1)
+        self.assertIn("--with, --impl, --review", again["warnings"][0])
+        self.assertEqual(again["state"], plan_before)
+        self.assertEqual(night.read_state(Path(again["ctx"])), plan_before)
+
+        others = self.start(parallel=True, sessions=2, local_env="env-1", host="vps")
+        self.assertIn("--local-env, --host, --parallel, --sessions", others["warnings"][0])
+
+    def test_resume_without_plan_flags_has_no_warning(self) -> None:
+        self.start()
+        again = self.start(with_client=None, impl=None, review=None, host=None, local_env=None, client="claude")
+        self.assertTrue(again["resumed"])
+        self.assertEqual(again["warnings"], [])
+
     def test_parallel_suffix_skips_busy_tickets(self) -> None:
         first = Path(self.start()["ctx"])
         night.set_fields(first, 1, ["status=working"])
