@@ -241,6 +241,24 @@ class DedupTests(unittest.TestCase):
         self.assertIn("/kit-ai:create-task", report)
         self.assertIn("/kit-ai:kit-project-edit", report)
 
+    def test_proposal_omits_kit_project_edit_when_deselected(self) -> None:
+        profile = self.workspace / ".ai" / "project.profile.yaml"
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_text("language: pl\ncommands: [create-task]\n", encoding="utf-8")
+        self._three_sessions(FP_GUARD)
+        report = self._report()
+        self.assertIn("/kit-ai:create-task", report)
+        self.assertNotIn("kit-project-edit", report)
+
+    def test_proposal_keeps_both_routes_without_commands_key(self) -> None:
+        profile = self.workspace / ".ai" / "project.profile.yaml"
+        profile.parent.mkdir(parents=True, exist_ok=True)
+        profile.write_text("language: pl\n", encoding="utf-8")
+        self._three_sessions(FP_GUARD)
+        report = self._report()
+        self.assertIn("/kit-ai:create-task", report)
+        self.assertIn("/kit-ai:kit-project-edit", report)
+
     def test_closed_issue_silences_only_signals_before_closing(self) -> None:
         for session in ("s1", "s2", "s3"):
             _write_session(self.cache, "alpha", session, [_finding(FP_GUARD)], scanned_at="2026-01-01T00:00:00+00:00")
