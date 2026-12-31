@@ -284,6 +284,7 @@ class Manifest:
     layouts: tuple[LayoutHint, ...] = ()
     command_prefixes: dict[str, CommandPrefix] = field(default_factory=dict)
     command_groups: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    domain_skills: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
     def command_prefix(self, target: str) -> CommandPrefix:
         """
@@ -418,6 +419,10 @@ def load_manifest(kit_root: Path | None = None) -> Manifest:
         command_groups={
             str(name): tuple(map(str, members or ()))
             for name, members in (raw.get("command_groups") or {}).items()
+        },
+        domain_skills={
+            str(name): tuple(map(str, members or ()))
+            for name, members in (raw.get("domain_skills") or {}).items()
         },
     )
 

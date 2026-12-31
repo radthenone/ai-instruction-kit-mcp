@@ -1,12 +1,15 @@
-"""Wybór komend i skilli kita z klucza ``commands:`` Profilu (#866).
+"""Wybór komend i skilli kita z klucza ``commands:`` Profilu (#866) i domen (#868).
 
-Brak klucza albo ``all`` instaluje wszystko. Lista zawiera nazwy grup (``command_groups``
-w ``manifest.yaml``) i pojedynczych komend albo skilli. Moduł działa bez PyYAML, bo woła go
-bootstrap na systemowym Pythonie.
+Brak klucza albo ``all`` instaluje wszystko (poza skillami wymagającymi niewłączonej
+domeny z ``domain_skills`` w ``manifest.yaml``). Lista zawiera nazwy grup
+(``command_groups`` w ``manifest.yaml``) i pojedynczych komend albo skilli. Moduł działa
+bez PyYAML, bo woła go bootstrap na systemowym Pythonie.
 
 Użycie (z ``scripts/bootstrap-project.sh``)::
 
     python -m guides.command_selection names KIT_ROOT PROFIL
+    python -m guides.command_selection domain-blocked KIT_ROOT PROFIL
+    python -m guides.command_selection has-deselected KIT_ROOT PROFIL REPO
     python -m guides.command_selection prune KIT_ROOT PROFIL REPO WZORZEC
     python -m guides.command_selection installed KIT_ROOT PROFIL KLIENCI
     python -m guides.command_selection filter KIT_ROOT PROFIL PLIK KLIENCI
@@ -27,6 +30,7 @@ from guides.clients import expand_clients, parse_clients
 from guides.kit_copies import STAMP_REL, copy_hash
 
 GROUPS_SECTION = "command_groups"
+DOMAIN_SKILLS_SECTION = "domain_skills"
 # Agenci review kita z ``guides.issue_run.DEFAULT_SIZES`` (tamten moduł wymaga PyYAML);
 # zgodność pilnuje tests/test_command_selection.py.
 ISSUE_RUN_REVIEWERS = ("review-bugbot", "review-edge")
@@ -79,6 +83,29 @@ def _strip_comment(line: str) -> str:
     return re.sub(r"(^|\s)#.*$", "", line).rstrip()
 
 
+def _read_manifest_lists(kit_root: Path, section: str) -> dict[str, tuple[str, ...]]:
+    """
+    Wczytaj mapę ``klucz: [a, b]`` z sekcji ``manifest.yaml`` bez PyYAML.
+
+    Args:
+        kit_root: Root kita.
+        section: Nazwa sekcji najwyższego poziomu.
+
+    Returns:
+        dict[str, tuple[str, ...]]: Klucz → krotka wartości.
+    """
+    mapping: dict[str, tuple[str, ...]] = {}
+    inside = False
+    for line in (kit_root / "manifest.yaml").read_text(encoding="utf-8").splitlines():
+        if line.startswith(f"{section}:"):
+            inside = True
+        elif inside and line and not line.startswith((" ", "#")):
+            break
+        elif inside and (match := _GROUP_LINE.match(line)):
+            mapping[match.group(1)] = tuple(_split(match.group(2)))
+    return mapping
+
+
 def read_groups(kit_root: Path) -> dict[str, tuple[str, ...]]:
     """
     Wczytaj grupy komend z ``manifest.yaml`` bez PyYAML (jedna grupa = jedna linia).
@@ -89,16 +116,37 @@ def read_groups(kit_root: Path) -> dict[str, tuple[str, ...]]:
     Returns:
         dict[str, tuple[str, ...]]: Grupa → nazwy komend.
     """
-    groups: dict[str, tuple[str, ...]] = {}
-    inside = False
-    for line in (kit_root / "manifest.yaml").read_text(encoding="utf-8").splitlines():
-        if line.startswith(f"{GROUPS_SECTION}:"):
-            inside = True
-        elif inside and line and not line.startswith((" ", "#")):
-            break
-        elif inside and (match := _GROUP_LINE.match(line)):
-            groups[match.group(1)] = tuple(_split(match.group(2)))
-    return groups
+    return _read_manifest_lists(kit_root, GROUPS_SECTION)
+
+
+def read_domain_skills(kit_root: Path) -> dict[str, tuple[str, ...]]:
+    """
+    Wczytaj mapę domena → skille z sekcji ``domain_skills`` w ``manifest.yaml`` bez PyYAML.
+
+    Args:
+        kit_root: Root kita.
+
+    Returns:
+        dict[str, tuple[str, ...]]: Domena → nazwy skilli.
+    """
+    return _read_manifest_lists(kit_root, DOMAIN_SKILLS_SECTION)
+
+
+def skill_domains(kit_root: Path) -> dict[str, set[str]]:
+    """
+    Odwrócona mapa ``domain_skills``: skill → zbiór domen, które go włączają.
+
+    Args:
+        kit_root: Root kita.
+
+    Returns:
+        dict[str, set[str]]: Nazwa skilla → wymagane domeny (wystarczy jedna).
+    """
+    inverted: dict[str, set[str]] = {}
+    for domain, skills in read_domain_skills(kit_root).items():
+        for skill in skills:
+            inverted.setdefault(skill, set()).add(domain)
+    return inverted
 
 
 def known_commands(kit_root: Path) -> set[str]:
@@ -160,6 +208,42 @@ def _parse_list(profile_text: str, key: str) -> list[str] | None:
     if not names:
         raise SelectionError(f"{key}: pusta lista; usuń klucz albo wpisz `all`, żeby mieć wszystkie")
     return None if "all" in names else names
+
+
+def parse_domains(profile_text: str) -> set[str]:
+    """
+    Zbiór domen z klucza ``domains:`` Profilu bez PyYAML.
+
+    Args:
+        profile_text: Treść ``.ai/project.profile.yaml``.
+
+    Returns:
+        set[str]: Nazwy domen (małe litery); pusty zbiór przy braku, pustej lub błędnej wartości.
+    """
+    try:
+        names = _parse_list(profile_text, "domains")
+    except SelectionError:
+        return set()
+    return {name.lower() for name in names or () if name.lower() != "none"}
+
+
+def blocked_domain_skills(profile_text: str, kit_root: Path) -> set[str]:
+    """
+    Skille z ``domain_skills`` w manifeście, których domeny nie ma w Profilu.
+
+    Args:
+        profile_text: Treść ``.ai/project.profile.yaml``.
+        kit_root: Root kita.
+
+    Returns:
+        set[str]: Nazwy skilli do pominięcia i sprzątnięcia.
+    """
+    active = parse_domains(profile_text)
+    return {
+        skill
+        for skill, required in skill_domains(kit_root).items()
+        if not (active & {domain.lower() for domain in required})
+    }
 
 
 def parse_commands(profile_text: str) -> list[str] | None:
@@ -231,7 +315,7 @@ def skipped_commands(
 
     Args:
         names: Wybrane komendy.
-        profile_text: Treść Profilu (Tiery, zapasowo ``clients:``).
+        profile_text: Treść Profilu (Tiery, domeny, zapasowo ``clients:``).
         kit_root: Root kita.
         clients: Wartość ``--clients``; ``None`` = z Profilu.
 
@@ -242,11 +326,16 @@ def skipped_commands(
         clients = ",".join(_parse_list(profile_text, "clients") or ["all"])
     active = set(expand_clients(parse_clients(clients)))
     tiers = set(detect_profile_tiers(profile_text))
+    domains_by_skill = skill_domains(kit_root)
+    blocked = blocked_domain_skills(profile_text, kit_root)
     skipped: dict[str, str] = {}
     for name in sorted(names):
         meta = _frontmatter(kit_root / "templates" / "shared" / "agents" / f"{name}.md")
         tier, only = meta.get("tier"), meta.get("clients")
-        if tier and tier not in tiers:
+        if name in blocked:
+            required = ", ".join(f"`{domain}`" for domain in sorted(domains_by_skill[name]))
+            skipped[name] = f"wymaga domeny {required} w Profilu"
+        elif tier and tier not in tiers:
             keys = "`backend:`" if tier == "backend" else "`web:` albo `mobile:`"
             skipped[name] = f"wymaga ustawionego {keys} w Profilu"
         elif only and not active & {client.strip() for client in only.split(",")}:
@@ -418,6 +507,26 @@ def _candidate_files(target: Path, name: str) -> list[Path]:
     ]
 
 
+def _deselected_names(
+    selected: set[str] | None, blocked: set[str], kit_root: Path
+) -> set[str]:
+    """Komendy i skille do sprzątnięcia: odznaczone w ``commands:`` oraz zablokowane domeną."""
+    if selected is None:
+        return set(blocked)
+    return (known_commands(kit_root) - selected) | blocked
+
+
+def has_deselected_files(target: Path, deselected: Iterable[str]) -> bool:
+    """Czy w ``target`` istnieje jakikolwiek plik kandydata do sprzątnięcia."""
+    names = set(deselected)
+    if not names:
+        return False
+    plugin = target / OPENCODE_LOOP_PLUGIN
+    if names >= OPENCODE_LOOP_COMMANDS and plugin.is_file() and not plugin.is_symlink():
+        return True
+    return any(_candidate_files(target, name) for name in names)
+
+
 def prune_deselected(target: Path, reference: Path, deselected: Iterable[str]) -> list[str]:
     """
     Usuń pliki kita odznaczonych komend. Pliki użytkownika zostają.
@@ -490,13 +599,22 @@ def main(argv: list[str]) -> int:
     except SelectionError as exc:
         print(f"{exc} (plik: .ai/project.profile.yaml)", file=sys.stderr)
         return 1
+    blocked = blocked_domain_skills(text, kit_root)
     if action == "names" and len(argv) == 4:
         for name in sorted(selected or ()):
             print(name)
         return 0
+    if action == "domain-blocked" and len(argv) == 4:
+        for name in sorted(blocked):
+            print(name)
+        return 0
+    if action == "has-deselected" and len(argv) == 5:
+        deselected = _deselected_names(selected, blocked, kit_root)
+        return 0 if has_deselected_files(Path(argv[4]), deselected) else 1
     if action == "prune" and len(argv) == 6:
-        if selected is not None:
-            for line in prune_deselected(Path(argv[4]), Path(argv[5]), known_commands(kit_root) - selected):
+        deselected = _deselected_names(selected, blocked, kit_root)
+        if deselected:
+            for line in prune_deselected(Path(argv[4]), Path(argv[5]), deselected):
                 print(f"  {line}")
         return 0
     if action == "installed" and len(argv) == 5:

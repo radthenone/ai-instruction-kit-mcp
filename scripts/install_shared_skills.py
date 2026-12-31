@@ -11,13 +11,14 @@ Użycie:
 (workspace) nic nie kasuje, gdy DEST_DIR po rozwiązaniu dowiązań leży poza ROOT.
 
 Trzy klienty czytają skille natywnie (`<nazwa>/SKILL.md` w katalogu skilli) —
-dla nich instalacja to kopia całego katalogu razem z `scripts/`, `references/`
-i `assets/`. OpenCode dostaje skill zdegradowany do komendy: nadal jest dostępny, ale trzeba go wywołać
-ręcznie zamiast liczyć na to, że model sam go załaduje z `description`.
+dla nich instalacja to kopia całego katalogu razem z wszystkimi plikami obok
+`SKILL.md`. OpenCode dostaje skill zdegradowany do komendy: nadal jest dostępny,
+ale trzeba go wywołać ręcznie zamiast liczyć na to, że model sam go załaduje z
+`description`.
 
 Zasoby obok SKILL.md przy degradacji przepadają — komenda to jeden plik. Skrypt
-mówi o tym głośno, bo skill, który u części klientów gubi swoje `scripts/`,
-jest gorszy niż skill, którego tam po prostu nie ma.
+mówi o tym głośno, wymieniając każdy pominięty plik, bo skill, który u części
+klientów gubi swoje zasoby, jest gorszy niż skill, którego tam po prostu nie ma.
 """
 
 from __future__ import annotations
@@ -45,9 +46,6 @@ NATIVE_CLIENTS = {"claude", "antigravity", "codex"}
 # w render_agent_commands).
 DEGRADED_CLIENTS = {"opencode"}
 
-# Katalogi, które skill może mieć obok SKILL.md (kolejność jak w dokumentacji).
-BUNDLED_DIRS = ("scripts", "references", "assets")
-
 # Skille kita po zmianie nazwy: nowa nazwa → (stara nazwa, początek opisu kitowego
 # skilla, wspólny dla wszystkich jego wersji i formatów). Starą kopię kasujemy tylko,
 # gdy go zawiera — pod tą samą nazwą może leżeć cudzy skill (np. `retro` z
@@ -63,6 +61,15 @@ RENAMED_SKILLS = {
 def iter_skills(src_dir: Path) -> list[Path]:
     """Katalogi skilli w źródle — po jednym SKILL.md, w kolejności alfabetycznej."""
     return sorted(p.parent for p in src_dir.glob("*/SKILL.md"))
+
+
+def dropped_files(skill_dir: Path) -> list[str]:
+    """Względne ścieżki (posix) wszystkich plików obok ``SKILL.md`` w katalogu skilla."""
+    return sorted(
+        path.relative_to(skill_dir).as_posix()
+        for path in skill_dir.rglob("*")
+        if path.is_file() and path.relative_to(skill_dir).as_posix() != "SKILL.md"
+    )
 
 
 def _is_junction(path: Path) -> bool:
@@ -115,7 +122,9 @@ def install_native(skill_dir: Path, dest_dir: Path, client: str = "shared") -> N
         _remove_link(dest)
     elif dest.exists():
         shutil.rmtree(dest)
-    shutil.copytree(skill_dir, dest)
+    # `shutil.copy` (nie domyślne `copy2`) zostawia świeży mtime, więc Bootstrap Stamp
+    # (`guides.kit_copies.written_since`) zapisuje skopiowane pliki skilla, a doctor je widzi.
+    shutil.copytree(skill_dir, dest, copy_function=shutil.copy)
     for p in dest.rglob("*.md"):
         if p.is_file():
             raw = p.read_text(encoding="utf-8")
@@ -128,7 +137,7 @@ def install_degraded(skill_dir: Path, dest_dir: Path, client: str) -> None:
     src = skill_dir / "SKILL.md"
     raw = src.read_text(encoding="utf-8")
     text = _resolve_for_client(raw, client)
-    dropped = [name for name in BUNDLED_DIRS if (skill_dir / name).is_dir()]
+    dropped = dropped_files(skill_dir)
     if dropped:
         print(
             f"UWAGA: skill {skill_dir.name} traci {', '.join(dropped)} — "

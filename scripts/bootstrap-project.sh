@@ -79,6 +79,8 @@ SHARED_SKILLS="$KIT_ROOT/templates/shared/skills"
 ALL_SKILLS="$SHARED_SKILLS"
 # Komendy z `commands:` Profilu, po spacji (#866). Puste = wszystkie.
 SELECTED_COMMANDS=""
+# Skille z `domain_skills` w manifeście zablokowane brakiem domeny w Profilu, po spacji (#868).
+BLOCKED_DOMAIN_SKILLS=""
 # Wybrane komendy, które naprawdę się instalują (bez pominiętych przez Tier i klientów). Ważne tylko
 # przy niepustym SELECTED_COMMANDS; wtedy puste = żadna.
 INSTALLED_COMMANDS=""
@@ -227,8 +229,8 @@ client_enabled() {
 # Pełny render klienta: wszystkie Tiery, komendy i skille, bez wyboru z Profilu.
 render_full_client() {
   local id="$1" sandbox="$2" staged="$3"
-  ( SELECTED_COMMANDS=""; SHARED_AGENTS="$ALL_AGENTS"; PROFILE_TIERS="backend client"; HEADLESS=1; CLIENTS_LIST=("$id"); stage_shared_agents "$staged" ) >/dev/null 2>&1 \
-    && ( SELECTED_COMMANDS=""; TARGET="$sandbox" SHARED_AGENTS="$staged" SHARED_SKILLS="$ALL_SKILLS" SKIP_AGENTS=0; "install_$id" ) >/dev/null 2>&1
+  ( SELECTED_COMMANDS=""; BLOCKED_DOMAIN_SKILLS=""; SHARED_AGENTS="$ALL_AGENTS"; PROFILE_TIERS="backend client"; HEADLESS=1; CLIENTS_LIST=("$id"); stage_shared_agents "$staged" ) >/dev/null 2>&1 \
+    && ( SELECTED_COMMANDS=""; BLOCKED_DOMAIN_SKILLS=""; TARGET="$sandbox" SHARED_AGENTS="$staged" SHARED_SKILLS="$ALL_SKILLS" SKIP_AGENTS=0; "install_$id" ) >/dev/null 2>&1
 }
 
 kit_files() {
@@ -260,7 +262,7 @@ dir_in_target() {
 # należy do użytkownika. Mapa ścieżek 1:1 z `_FILE_SURFACES` i `_DIR_SURFACES` w command_selection.py.
 deselected_command_file() {
   local rel="$1" name
-  [[ -n "$SELECTED_COMMANDS" ]] || return 1
+  [[ -n "$SELECTED_COMMANDS" || -n "$BLOCKED_DOMAIN_SKILLS" ]] || return 1
   case "$rel" in
     .opencode/plugins/kit-loop.js) ! command_selected goal loop; return ;;
     .claude/skills/kit-ai/skills/*/*) name="${rel#.claude/skills/kit-ai/skills/}" ;;
@@ -275,7 +277,7 @@ deselected_command_file() {
   name="${name%%/*}"
   [[ -f "$ALL_AGENTS/$name.md" || -d "$ALL_SKILLS/$name" \
     || -f "$KIT_ROOT/templates/opencode/commands/kit-ai/$name.md" ]] || return 1
-  ! command_selected "$name"
+  ! domain_skill_allowed "$name" || ! command_selected "$name"
 }
 
 # Usuń jeden plik kita (ścieżka względem $TARGET) i puste katalogi nad nim, aż do $TARGET.
@@ -820,11 +822,20 @@ command_selected() {
   return 1
 }
 
-# Skille z `commands:` do katalogu przejściowego — z niego czytają instalator i .gitignore.
+# Czy skill nie jest zablokowany warunkiem domeny (`domain_skills` w manifeście, #868).
+domain_skill_allowed() {
+  local name="$1"
+  [[ -n "$BLOCKED_DOMAIN_SKILLS" ]] || return 0
+  [[ " $BLOCKED_DOMAIN_SKILLS " != *" $name "* ]]
+}
+
+# Skille z `commands:` i domen do katalogu przejściowego — z niego czytają instalator i .gitignore.
 stage_shared_skills() {
-  local dest="$1" skill
+  local dest="$1" skill name
   for skill in "$ALL_SKILLS"/*/; do
-    [[ -d "$skill" ]] && command_selected "$(basename "$skill")" || continue
+    [[ -d "$skill" ]] || continue
+    name="$(basename "$skill")"
+    domain_skill_allowed "$name" && command_selected "$name" || continue
     cp -R "$skill" "$dest/"
   done
 }
@@ -835,7 +846,9 @@ stage_shared_skills() {
 # więc kopia z własnym modelem nie zgadzałaby się z wzorcem (świeży klon nie ma stampu).
 prune_deselected_commands() {
   local profile_before="$1" reference id staged rc=0
-  [[ -n "$SELECTED_COMMANDS" ]] || return 0
+  [[ -n "$SELECTED_COMMANDS" || -n "$BLOCKED_DOMAIN_SKILLS" ]] || return 0
+  PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection has-deselected \
+    "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$TARGET" || return 0
   reference="$(mktemp -d)"
   mkdir -p "$reference/.ai"
   cp "$profile_before" "$reference/.ai/project.profile.yaml"
@@ -926,7 +939,7 @@ copy_shared_skills() {
     return 0
   fi
   "$PYTHON_BIN" "$KIT_ROOT/scripts/install_shared_skills.py" \
-    "$client" "$SHARED_SKILLS" "$dest_dir"
+    "$client" "$SHARED_SKILLS" "$dest_dir" 2>&1
   echo "  + $dest_dir (shared skills, $client)"
 }
 
@@ -1368,6 +1381,10 @@ SELECTED_COMMANDS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_
   "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml")"
 SELECTED_COMMANDS="${SELECTED_COMMANDS//$'\r'/}"
 SELECTED_COMMANDS="${SELECTED_COMMANDS//$'\n'/ }"
+BLOCKED_DOMAIN_SKILLS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection domain-blocked \
+  "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml")"
+BLOCKED_DOMAIN_SKILLS="${BLOCKED_DOMAIN_SKILLS//$'\r'/}"
+BLOCKED_DOMAIN_SKILLS="${BLOCKED_DOMAIN_SKILLS//$'\n'/ }"
 
 # Ścieżki projektu żyją w `paths:` Profilu (#777): stara sekcja `## Ścieżki` overlayu
 # przechodzi tam raz, przed renderem `BUGBOT.md`. Niepoprawne `paths:` zatrzymuje reload.
@@ -1408,9 +1425,11 @@ SKIPPED_AGENTS="$(stage_shared_agents "$STAGED_AGENTS")"
 # Python na Windowsie kończy linie `\r\n` — `\r` przykleja się do nazwy i `rm -f` chybia.
 SKIPPED_AGENTS="${SKIPPED_AGENTS//$'\r'/}"
 SHARED_AGENTS="$STAGED_AGENTS"
-if [[ -n "$SELECTED_COMMANDS" ]]; then
+if [[ -n "$SELECTED_COMMANDS" || -n "$BLOCKED_DOMAIN_SKILLS" ]]; then
   stage_shared_skills "$STAGED_SKILLS"
   SHARED_SKILLS="$STAGED_SKILLS"
+fi
+if [[ -n "$SELECTED_COMMANDS" ]]; then
   echo "  commands=${INSTALLED_COMMANDS:-brak}"
 fi
 echo "  tiers=${PROFILE_TIERS:-brak} (agenci Tierów: backend → *-backend, client → *-frontend, review-ui)"
