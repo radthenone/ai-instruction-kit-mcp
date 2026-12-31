@@ -346,8 +346,7 @@ def enable_controlnet_passes(bpy, out_dir):
         return (None, None)
 
     try:
-        scene.use_nodes = True
-        tree = scene.node_tree
+        tree, created_group = _get_compositor_tree(bpy, scene)
 
         # Reuse a Render-Layers node if the tree already has one (default scenes
         # ship with Render-Layers + Composite); otherwise add one. Never gate on
@@ -360,12 +359,22 @@ def enable_controlnet_passes(bpy, out_dir):
         if rl is None:
             rl = tree.nodes.new("CompositorNodeRLayers")
 
+        # Keep beauty render wired when we had to create a Blender 5.0+ node group.
+        if created_group and "Image" in rl.outputs:
+            group_out = tree.nodes.new("NodeGroupOutput")
+            if hasattr(tree, "interface"):
+                tree.interface.new_socket(
+                    name="Image", in_out="OUTPUT", socket_type="NodeSocketColor"
+                )
+            tree.links.new(rl.outputs["Image"], group_out.inputs[0])
+
         # --- Depth branch: RL.Depth -> Normalize -> File Output (grayscale). --
         depth_out = tree.nodes.get(DEPTH_OUTPUT_NODE)
         if depth_out is None:
             depth_out = tree.nodes.new("CompositorNodeOutputFile")
             depth_out.name = DEPTH_OUTPUT_NODE
             depth_out.label = "Iso Depth (Z)"
+        _ensure_outfile_slot(depth_out, "FLOAT", "depth_")
         depth_out.format.file_format = "PNG"
         depth_out.format.color_mode = "BW"
         depth_out.format.color_depth = "16"
@@ -385,6 +394,7 @@ def enable_controlnet_passes(bpy, out_dir):
             normal_out = tree.nodes.new("CompositorNodeOutputFile")
             normal_out.name = NORMAL_OUTPUT_NODE
             normal_out.label = "Iso Normal (camera-space)"
+        _ensure_outfile_slot(normal_out, "RGBA", "normal_")
         normal_out.format.file_format = "PNG"
         normal_out.format.color_mode = "RGB"
         normal_out.format.color_depth = "16"
@@ -398,20 +408,10 @@ def enable_controlnet_passes(bpy, out_dir):
             tree.links.new(rl.outputs["Normal"], vt.inputs[0])
 
             # Remap components from [-1,1] to [0,1] (n * 0.5 + 0.5) so the PNG is
-            # a standard ControlNet normal map. MixRGB MULTIPLY then ADD on the
-            # Vector; use a Mix node pair operating on the vector as color.
-            mul = tree.nodes.new("CompositorNodeMixRGB")
-            mul.blend_type = "MULTIPLY"
-            mul.inputs[0].default_value = 1.0
-            mul.inputs[2].default_value = (0.5, 0.5, 0.5, 1.0)
-            tree.links.new(vt.outputs[0], mul.inputs[1])
-
-            add = tree.nodes.new("CompositorNodeMixRGB")
-            add.blend_type = "ADD"
-            add.inputs[0].default_value = 1.0
-            add.inputs[2].default_value = (0.5, 0.5, 0.5, 1.0)
-            tree.links.new(mul.outputs[0], add.inputs[1])
-            tree.links.new(add.outputs[0], normal_out.inputs[0])
+            # a standard ControlNet normal map.
+            mul_out = _add_mix_color(tree, "MULTIPLY", vt.outputs[0], (0.5, 0.5, 0.5, 1.0))
+            add_out = _add_mix_color(tree, "ADD", mul_out, (0.5, 0.5, 0.5, 1.0))
+            tree.links.new(add_out, normal_out.inputs[0])
         else:
             print("warning: Render-Layers has no 'Normal' output; normal pass skipped",
                   file=sys.stderr)
@@ -424,17 +424,82 @@ def enable_controlnet_passes(bpy, out_dir):
     return (depth_out, normal_out)
 
 
+def _get_compositor_tree(bpy, scene):
+    """Return ``(tree, created_group)`` across Blender <=4.5 and 5.0+."""
+    version = tuple(getattr(getattr(bpy, "app", None), "version", (0, 0, 0)))
+    if version >= (5, 0, 0) or hasattr(scene, "compositing_node_group"):
+        tree = getattr(scene, "compositing_node_group", None)
+        if tree is not None:
+            return tree, False
+        tree = bpy.data.node_groups.new(name="IsoCompositing", type="CompositorNodeTree")
+        scene.compositing_node_group = tree
+        return tree, True
+    scene.use_nodes = True
+    return scene.node_tree, False
+
+
+def _add_mix_color(tree, blend_type, src_socket, color_value):
+    """Create a color multiply/add node across Blender <=4.5 and 5.0+."""
+    try:
+        node = tree.nodes.new("CompositorNodeMixRGB")
+        node.blend_type = blend_type
+        node.inputs[0].default_value = 1.0
+        node.inputs[2].default_value = color_value
+        tree.links.new(src_socket, node.inputs[1])
+        return node.outputs[0]
+    except Exception:
+        node = tree.nodes.new("ShaderNodeMix")
+        node.data_type = "RGBA"
+        node.blend_type = blend_type
+        node.inputs[0].default_value = 1.0
+        node.inputs[7].default_value = color_value
+        tree.links.new(src_socket, node.inputs[6])
+        return node.outputs[2]
+
+
 # ---------------------------------------------------------------------------
 # Rendering.
 # ---------------------------------------------------------------------------
 
-def _outfile_slot_path(out_node):
-    """Return the single slot object of a File Output node across Blender API
-    variants (``file_slots`` on modern builds; ``layer_slots`` for multilayer)."""
+def _ensure_outfile_slot(out_node, socket_type, name):
+    """Ensure a single output item/slot exists across Blender <=4.5 and 5.0+."""
+    items = getattr(out_node, "file_output_items", None)
+    if items is not None:
+        if len(items) == 0:
+            items.new(socket_type, name)
+        return items[0]
     slots = getattr(out_node, "file_slots", None)
     if slots is not None and len(slots) > 0:
         return slots[0]
     return None
+
+
+def _outfile_slot_path(out_node):
+    """Return the single slot/item object of a File Output node across Blender API
+    variants (``file_output_items`` on Blender 5.0+, ``file_slots`` on <=4.5)."""
+    items = getattr(out_node, "file_output_items", None)
+    if items is not None and len(items) > 0:
+        return items[0]
+    slots = getattr(out_node, "file_slots", None)
+    if slots is not None and len(slots) > 0:
+        return slots[0]
+    return None
+
+
+def _set_outfile_dir(out_node, directory):
+    if hasattr(out_node, "base_path"):
+        out_node.base_path = directory
+    elif hasattr(out_node, "directory"):
+        out_node.directory = directory
+
+
+def _set_outfile_slot_name(slot, stem):
+    if slot is None:
+        return
+    if hasattr(slot, "path"):
+        slot.path = stem
+    elif hasattr(slot, "name"):
+        slot.name = stem
 
 
 def render_directions(bpy, args, out_dir, depth_out=None, normal_out=None):
@@ -462,10 +527,10 @@ def render_directions(bpy, args, out_dir, depth_out=None, normal_out=None):
     normal_dir = os.path.join(out_dir, NORMAL_SUBDIR)
     if depth_out is not None:
         os.makedirs(depth_dir, exist_ok=True)
-        depth_out.base_path = depth_dir
+        _set_outfile_dir(depth_out, depth_dir)
     if normal_out is not None:
         os.makedirs(normal_dir, exist_ok=True)
-        normal_out.base_path = normal_dir
+        _set_outfile_dir(normal_out, normal_dir)
 
     # File Output nodes always append the current frame number to the slot path.
     # Pin the frame so that suffix is a stable, predictable ``0001`` we can
@@ -492,15 +557,13 @@ def render_directions(bpy, args, out_dir, depth_out=None, normal_out=None):
         if depth_out is not None:
             slot = _outfile_slot_path(depth_out)
             stem = "%s_dir%02d_" % (args.name_prefix, i)
-            if slot is not None:
-                slot.path = stem
+            _set_outfile_slot_name(slot, stem)
             depth_path = os.path.abspath(
                 os.path.join(depth_dir, stem + frame_suffix + ".png"))
         if normal_out is not None:
             slot = _outfile_slot_path(normal_out)
             stem = "%s_dir%02d_" % (args.name_prefix, i)
-            if slot is not None:
-                slot.path = stem
+            _set_outfile_slot_name(slot, stem)
             normal_path = os.path.abspath(
                 os.path.join(normal_dir, stem + frame_suffix + ".png"))
 
@@ -512,11 +575,17 @@ def render_directions(bpy, args, out_dir, depth_out=None, normal_out=None):
         written.append(os.path.abspath(frame_path))
         print("rendered %s" % frame_path, file=sys.stderr)
         if depth_path is not None:
-            depth_written.append(depth_path)
-            print("  depth  %s" % depth_path, file=sys.stderr)
+            if os.path.isfile(depth_path):
+                depth_written.append(depth_path)
+                print("  depth  %s" % depth_path, file=sys.stderr)
+            else:
+                print("error: missing expected depth pass file %s" % depth_path, file=sys.stderr)
         if normal_path is not None:
-            normal_written.append(normal_path)
-            print("  normal %s" % normal_path, file=sys.stderr)
+            if os.path.isfile(normal_path):
+                normal_written.append(normal_path)
+                print("  normal %s" % normal_path, file=sys.stderr)
+            else:
+                print("error: missing expected normal pass file %s" % normal_path, file=sys.stderr)
 
     # Reset pivot so re-runs / GUI inspection start clean.
     pivot.rotation_euler = (0.0, 0.0, 0.0)
@@ -646,9 +715,32 @@ def main():
     depth_out = normal_out = None
     if args.passes:
         depth_out, normal_out = enable_controlnet_passes(bpy, out_dir)
+        if depth_out is None or normal_out is None:
+            msg = "requested --passes could not be configured in compositor"
+            if args.json:
+                print(json.dumps({"error": {"code": "PRECONDITION",
+                    "message": msg, "details": {}}}))
+            print("error: " + msg, file=sys.stderr)
+            sys.exit(EXIT_PRECONDITION)
 
     rendered, depth_paths, normal_paths = render_directions(
         bpy, args, out_dir, depth_out=depth_out, normal_out=normal_out)
+
+    if args.passes and (len(depth_paths) != len(rendered) or len(normal_paths) != len(rendered)):
+        msg = (
+            "requested --passes files missing "
+            "(rendered=%d, depth=%d, normal=%d)"
+            % (len(rendered), len(depth_paths), len(normal_paths))
+        )
+        if args.json:
+            print(json.dumps({"error": {"code": "MISSING_PASSES",
+                "message": msg, "details": {
+                    "rendered": len(rendered),
+                    "depth": len(depth_paths),
+                    "normal": len(normal_paths),
+                }}}))
+        print("error: " + msg, file=sys.stderr)
+        sys.exit(EXIT_NOTHING)
 
     emit(args, cam_rot_x_deg, ortho_scale, rendered,
          depth_paths=depth_paths, normal_paths=normal_paths)

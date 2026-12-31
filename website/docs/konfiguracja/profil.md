@@ -73,7 +73,7 @@ commands: [git, config, tasks]
 
 Moduł podaje serwer MCP kita, więc działa lokalnie i w T3 Code. Wątki w chmurze Claude nie uruchamiają tego serwera.
 
-Domena `gamedev` włącza też cztery skille z `manifest.yaml` (`domain_skills`): `scripting-blender-scenes`, `gd-economy-balance`, `web-game-playtest` i `isometric-ops` (dołączane automatycznie również przy zawężonym `commands:`, jak w przykładzie wyżej; projekty bez `gamedev` nie dostają żadnego z nich, a ich nazwy trafiają do `.gitignore` tylko przy `gamedev`). Po usunięciu domeny `reload` usuwa wyłącznie pliki zgodne ze stampem `.ai/.kit-bootstrap.json`. W OpenCode skille trafiają jako pojedyncze pliki komend, więc zasoby obok `SKILL.md` przepadają — instalator wypisuje wtedy ostrzeżenie z pełną listą pominiętych plików.
+Domena `gamedev` włącza też cztery skille z `manifest.yaml` (`domain_skills`): `scripting-blender-scenes`, `gd-economy-balance`, `web-game-playtest` i `isometric-ops` (dołączane automatycznie również przy zawężonym `commands:`, jak w przykładzie wyżej; projekty bez `gamedev` nie dostają żadnego z nich, a ich nazwy trafiają do `.gitignore` tylko przy `gamedev`). Po usunięciu domeny `reload` usuwa pliki zgodne ze stampem `.ai/.kit-bootstrap.json`, a bez stampu (np. w świeżym klonie lub worktree) pliki identyczne z renderem kita, gdy skill jest wpisany w zarządzanej sekcji kita w `.gitignore` (gdy nie ma ani stampu, ani tego wpisu — np. ręcznie usunięta sekcja kita i ignorowany katalog klienta — pliki zostają do ręcznego usunięcia). W OpenCode skille trafiają jako pojedyncze pliki komend, więc zasoby obok `SKILL.md` przepadają — instalator wypisuje wtedy ostrzeżenie z pełną listą pominiętych plików.
 
 ## Wybór komend i skilli
 

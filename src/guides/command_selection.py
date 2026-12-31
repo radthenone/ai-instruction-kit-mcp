@@ -12,7 +12,7 @@ Użycie (z ``scripts/bootstrap-project.sh``)::
     python -m guides.command_selection domain-all KIT_ROOT
     python -m guides.command_selection domain-blocked KIT_ROOT PROFIL
     python -m guides.command_selection has-deselected KIT_ROOT PROFIL REPO
-    python -m guides.command_selection is-stamped-copy REPO REL
+    python -m guides.command_selection unverified-domain-files KIT_ROOT REPO
     python -m guides.command_selection prune KIT_ROOT PROFIL REPO WZORZEC
     python -m guides.command_selection installed KIT_ROOT PROFIL KLIENCI
     python -m guides.command_selection filter KIT_ROOT PROFIL PLIK KLIENCI
@@ -28,7 +28,7 @@ import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from guides.bootstrap import detect_profile_tiers
+from guides.bootstrap import GITIGNORE_BEGIN, GITIGNORE_END, detect_profile_tiers
 from guides.clients import expand_clients, parse_clients
 from guides.kit_copies import STAMP_REL, copy_hash
 
@@ -162,7 +162,9 @@ def known_commands(kit_root: Path) -> set[str]:
     )
 
 
-def _parse_list(profile_text: str, key: str, *, allow_all: bool = True) -> list[str] | None:
+def _parse_list(
+    profile_text: str, key: str, *, allow_all: bool = True, allow_empty: bool = False
+) -> list[str] | None:
     """
     Odczytaj listę spod klucza Profilu: ``a, b``, ``[a, b]`` albo lista ``- a``.
 
@@ -170,12 +172,13 @@ def _parse_list(profile_text: str, key: str, *, allow_all: bool = True) -> list[
         profile_text: Treść ``.ai/project.profile.yaml``.
         key: Klucz najwyższego poziomu.
         allow_all: Czy ``all`` oznacza „wszystkie” (``None``).
+        allow_empty: Czy ``key: []`` oznacza pustą listę (``[]``) zamiast błędu.
 
     Returns:
         list[str] | None: Nazwy; ``None`` = brak klucza, pusty klucz albo ``all``.
 
     Raises:
-        SelectionError: Pusta lista, niedomknięty nawias albo wartość, która nie jest listą.
+        SelectionError: Pusta lista (gdy ``allow_empty=False``), niedomknięty nawias albo nie-lista.
     """
     lines = [_strip_comment(line) for line in profile_text.lstrip("\ufeff").splitlines()]
     start = next((i for i, line in enumerate(lines) if re.match(rf"{key}\s*:(\s|$)", line)), None)
@@ -210,6 +213,8 @@ def _parse_list(profile_text: str, key: str, *, allow_all: bool = True) -> list[
         if not names:
             return None
     if not names:
+        if allow_empty:
+            return []
         hint = " albo wpisz `all`, żeby mieć wszystkie" if allow_all else ""
         raise SelectionError(f"{key}: pusta lista; usuń klucz{hint}")
     if "all" in names:
@@ -217,6 +222,16 @@ def _parse_list(profile_text: str, key: str, *, allow_all: bool = True) -> list[
             return None
         raise SelectionError(f"{key}: wartość `all` nie jest obsługiwana; wpisz nazwy albo usuń klucz")
     return names
+
+
+def _parse_extends(profile_text: str) -> str | None:
+    """Wartość skalarnego klucza ``extends:`` z tekstu Profilu bez PyYAML."""
+    for raw in profile_text.lstrip("\ufeff").splitlines():
+        line = _strip_comment(raw)
+        if re.match(r"extends\s*:", line):
+            value = line.partition(":")[2].strip().strip("\"'").strip()
+            return value or None
+    return None
 
 
 def parse_domains(profile_text: str) -> set[str]:
@@ -227,27 +242,74 @@ def parse_domains(profile_text: str) -> set[str]:
         profile_text: Treść ``.ai/project.profile.yaml``.
 
     Returns:
-        set[str]: Nazwy domen (małe litery); pusty zbiór przy braku lub pustym kluczu.
+        set[str]: Nazwy domen (małe litery); pusty zbiór przy braku, pustym kluczu lub ``[]``.
 
     Raises:
         SelectionError: Niepoprawna składnia ``domains:``.
     """
-    names = _parse_list(profile_text, "domains", allow_all=False)
+    names = _parse_list(profile_text, "domains", allow_all=False, allow_empty=True)
     return {name.lower() for name in names or () if name.lower() != "none"}
 
 
-def allowed_domain_skills(profile_text: str, kit_root: Path) -> set[str]:
+def effective_domains(
+    profile_text: str,
+    kit_root: Path,
+    *,
+    profile_path: Path | None = None,
+    visited: set[Path] | None = None,
+) -> set[str]:
+    """
+    Efektywne domeny Profilu z uwzględnieniem łańcucha ``extends:`` (jak w ``resolver.py``).
+
+    Args:
+        profile_text: Treść bieżącego Profilu.
+        kit_root: Root kita (baza dla względnych ścieżek ``extends:``).
+        profile_path: Ścieżka bieżącego Profilu (do ochrony przed cyklem).
+        visited: Zbiór odwiedzonych plików w łańcuchu ``extends:``.
+
+    Returns:
+        set[str]: Unia domen (małe litery) z całego łańcucha ``extends:``.
+
+    Raises:
+        SelectionError: Niepoprawna składnia ``domains:`` albo cykliczne ``extends:``.
+    """
+    seen = set(visited or ())
+    if profile_path is not None:
+        resolved_self = profile_path.resolve()
+        if resolved_self in seen:
+            raise SelectionError(f"domains: cykliczne extends w profilu: {resolved_self}")
+        seen.add(resolved_self)
+    own = parse_domains(profile_text)
+    extends = _parse_extends(profile_text)
+    if not extends:
+        return own
+    base_path = Path(extends)
+    if not base_path.is_absolute():
+        base_path = kit_root / base_path
+    base_path = base_path.resolve()
+    if base_path in seen:
+        raise SelectionError(f"domains: cykliczne extends w profilu: {base_path}")
+    if not base_path.is_file():
+        return own
+    base_text = base_path.read_text(encoding="utf-8")
+    return effective_domains(base_text, kit_root, profile_path=base_path, visited=seen) | own
+
+
+def allowed_domain_skills(
+    profile_text: str, kit_root: Path, *, profile_path: Path | None = None
+) -> set[str]:
     """
     Skille z ``domain_skills`` w manifeście włączone przez aktywne domeny w Profilu.
 
     Args:
         profile_text: Treść ``.ai/project.profile.yaml``.
         kit_root: Root kita.
+        profile_path: Opcjonalna ścieżka Profilu (dla ``extends:``).
 
     Returns:
         set[str]: Nazwy skilli dołączanych automatycznie dla aktywnych domen.
     """
-    active = parse_domains(profile_text)
+    active = effective_domains(profile_text, kit_root, profile_path=profile_path)
     return {
         skill
         for skill, required in skill_domains(kit_root).items()
@@ -255,18 +317,21 @@ def allowed_domain_skills(profile_text: str, kit_root: Path) -> set[str]:
     }
 
 
-def blocked_domain_skills(profile_text: str, kit_root: Path) -> set[str]:
+def blocked_domain_skills(
+    profile_text: str, kit_root: Path, *, profile_path: Path | None = None
+) -> set[str]:
     """
     Skille z ``domain_skills`` w manifeście, których domeny nie ma w Profilu.
 
     Args:
         profile_text: Treść ``.ai/project.profile.yaml``.
         kit_root: Root kita.
+        profile_path: Opcjonalna ścieżka Profilu (dla ``extends:``).
 
     Returns:
         set[str]: Nazwy skilli do pominięcia i sprzątnięcia.
     """
-    active = parse_domains(profile_text)
+    active = effective_domains(profile_text, kit_root, profile_path=profile_path)
     return {
         skill
         for skill, required in skill_domains(kit_root).items()
@@ -324,12 +389,16 @@ def expand_commands(names: Iterable[str], kit_root: Path) -> set[str]:
     return selected
 
 
-def selected_commands(profile_text: str, kit_root: Path) -> set[str] | None:
+def selected_commands(
+    profile_text: str, kit_root: Path, *, profile_path: Path | None = None
+) -> set[str] | None:
     """Komendy wybrane w Profilu + skille aktywnych domen; ``None`` = wszystkie."""
     names = parse_commands(profile_text)
     if names is None:
         return None
-    return expand_commands(names, kit_root) | allowed_domain_skills(profile_text, kit_root)
+    return expand_commands(names, kit_root) | allowed_domain_skills(
+        profile_text, kit_root, profile_path=profile_path
+    )
 
 
 def _frontmatter(path: Path) -> dict[str, str]:
@@ -341,7 +410,12 @@ def _frontmatter(path: Path) -> dict[str, str]:
 
 
 def skipped_commands(
-    names: Iterable[str], profile_text: str, kit_root: Path, clients: str | None = None
+    names: Iterable[str],
+    profile_text: str,
+    kit_root: Path,
+    clients: str | None = None,
+    *,
+    profile_path: Path | None = None,
 ) -> dict[str, str]:
     """
     Wybrane komendy, których bootstrap i tak nie zainstaluje, z powodem.
@@ -354,6 +428,7 @@ def skipped_commands(
         profile_text: Treść Profilu (Tiery, domeny, zapasowo ``clients:``).
         kit_root: Root kita.
         clients: Wartość ``--clients``; ``None`` = z Profilu.
+        profile_path: Opcjonalna ścieżka Profilu (dla ``extends:``).
 
     Returns:
         dict[str, str]: Komenda → powód pominięcia.
@@ -363,7 +438,7 @@ def skipped_commands(
     active = set(expand_clients(parse_clients(clients)))
     tiers = set(detect_profile_tiers(profile_text))
     domains_by_skill = skill_domains(kit_root)
-    blocked = blocked_domain_skills(profile_text, kit_root)
+    blocked = blocked_domain_skills(profile_text, kit_root, profile_path=profile_path)
     skipped: dict[str, str] = {}
     for name in sorted(names):
         meta = _frontmatter(kit_root / "templates" / "shared" / "agents" / f"{name}.md")
@@ -382,12 +457,20 @@ def skipped_commands(
     return skipped
 
 
-def installed_commands(profile_text: str, kit_root: Path, clients: str | None = None) -> set[str] | None:
+def installed_commands(
+    profile_text: str,
+    kit_root: Path,
+    clients: str | None = None,
+    *,
+    profile_path: Path | None = None,
+) -> set[str] | None:
     """Wybrane komendy bez :func:`skipped_commands`; ``None`` = brak wyboru w Profilu."""
-    selected = selected_commands(profile_text, kit_root)
+    selected = selected_commands(profile_text, kit_root, profile_path=profile_path)
     if selected is None:
         return None
-    return selected - skipped_commands(selected, profile_text, kit_root, clients).keys()
+    return selected - skipped_commands(
+        selected, profile_text, kit_root, clients, profile_path=profile_path
+    ).keys()
 
 
 def has_command(workspace: Path, kit_root: Path | None, name: str) -> bool:
@@ -395,8 +478,9 @@ def has_command(workspace: Path, kit_root: Path | None, name: str) -> bool:
     if kit_root is None:
         return True
     try:
-        text = (workspace / ".ai" / "project.profile.yaml").read_text(encoding="utf-8")
-        installed = installed_commands(text, kit_root)
+        profile_path = workspace / ".ai" / "project.profile.yaml"
+        text = profile_path.read_text(encoding="utf-8")
+        installed = installed_commands(text, kit_root, profile_path=profile_path)
     except (OSError, ValueError):
         return True
     return installed is None or name in installed
@@ -536,6 +620,80 @@ def _load_stamp_copies(target: Path) -> dict[str, str]:
     return copies if isinstance(copies, dict) else {}
 
 
+def _domain_skill_from_rel(rel: str, domain_names: set[str]) -> str | None:
+    """Nazwa skilla z ``domain_skills``, gdy ``rel`` leży na jego ścieżce instalacji."""
+    norm = Path(rel).as_posix()
+    for prefix in (".claude/skills/", ".codex/skills/", ".agents/skills/"):
+        if norm.startswith(prefix):
+            name = norm[len(prefix) :].split("/", 1)[0]
+            return name if name in domain_names else None
+    if norm.startswith(".opencode/commands/kit-ai/") and norm.endswith(".md"):
+        name = norm[len(".opencode/commands/kit-ai/") : -3]
+        return name if name in domain_names else None
+    return None
+
+
+def unverified_domain_files(kit_root: Path, target: Path, rels: Iterable[str]) -> list[str]:
+    """
+    Spośród ``rels`` zwróć pliki należące do ``domain_skills`` bez zgodnego wpisu w stampie.
+
+    Args:
+        kit_root: Root kita.
+        target: Repo aplikacji.
+        rels: Ścieżki względne do sprawdzenia.
+
+    Returns:
+        list[str]: Ścieżki, których nie wolno usuwać po samej nazwie.
+    """
+    domain_names = set(skill_domains(kit_root))
+    if not domain_names:
+        return []
+    copies = _load_stamp_copies(target)
+    flagged: list[str] = []
+    for rel in rels:
+        rel_clean = rel.strip()
+        if not rel_clean or _domain_skill_from_rel(rel_clean, domain_names) is None:
+            continue
+        path = target / rel_clean
+        if not path.is_file() or path.is_symlink():
+            flagged.append(rel_clean)
+            continue
+        norm = Path(rel_clean).as_posix()
+        if copies.get(norm) != copy_hash(path.read_bytes()):
+            flagged.append(rel_clean)
+    return flagged
+
+
+def managed_domain_skills_in_gitignore(target: Path, domain_names: Iterable[str]) -> set[str]:
+    """
+    Skille z ``domain_names`` obecne w zarządzanej sekcji kita w ``target/.gitignore``.
+
+    Czytane przed przepisaniem ``.gitignore``, żeby świeży klon / worktree bez stampu
+    rozpoznał skille zainstalowane wcześniej przez kit.
+    """
+    names = set(domain_names)
+    if not names:
+        return set()
+    gitignore = target / ".gitignore"
+    try:
+        text = gitignore.read_text(encoding="utf-8")
+    except OSError:
+        return set()
+    if GITIGNORE_BEGIN not in text or GITIGNORE_END not in text:
+        return set()
+    _, _, rest = text.partition(GITIGNORE_BEGIN)
+    section, _, _ = rest.partition(GITIGNORE_END)
+    found: set[str] = set()
+    for raw in section.splitlines():
+        line = raw.strip()
+        for prefix in ("!.claude/skills/", "!.agents/skills/"):
+            if line.startswith(prefix) and line.endswith("/"):
+                candidate = line[len(prefix) : -1]
+                if candidate in names:
+                    found.add(candidate)
+    return found
+
+
 def is_stamped_copy(target: Path, rel: str) -> bool:
     """Czy plik ``rel`` w ``target`` ma zgodny hash w Bootstrap Stamp."""
     path = target / rel
@@ -587,21 +745,23 @@ def prune_deselected(
     *,
     stamp_only: Iterable[str] = (),
     stamp_only_reasons: Mapping[str, str] | None = None,
+    managed_in_gitignore: Iterable[str] = (),
 ) -> list[str]:
     """
     Usuń pliki kita odznaczonych komend. Pliki użytkownika zostają.
 
     Plik należy do kita, gdy jego treść zgadza się z hashem w Bootstrap Stamp albo
-    (poza nazwami z ``stamp_only``) z bieżącym renderem kita. Dla ``stamp_only``
-    (skille blokowane domeną) usuwamy wyłącznie pliki zgodne ze stampem — bez wpisu
-    w stampie plik może należeć do użytkownika i zostaje z komunikatem.
+    z bieżącym renderem kita. Dla ``stamp_only`` (skille blokowane domeną) zgodność
+    z renderem wystarcza tylko wtedy, gdy skill znajduje się też w zarządzanej sekcji
+    kita w ``.gitignore`` — bez stampu i bez wpisu w ``.gitignore`` plik zostaje.
 
     Args:
         target: Repo aplikacji.
         reference: Katalog z pełnym renderem kita (wszystkie komendy, wszyscy klienci).
         deselected: Nazwy komend i skilli spoza wyboru.
-        stamp_only: Nazwy, dla których decyduje wyłącznie Bootstrap Stamp.
+        stamp_only: Nazwy, dla których render wymaga też wpisu w sekcji kita ``.gitignore``.
         stamp_only_reasons: Powód w komunikacie dla nazw z ``stamp_only``.
+        managed_in_gitignore: Nazwy z ``stamp_only`` obecne w zarządzanej sekcji ``.gitignore``.
 
     Returns:
         list[str]: Linie raportu dla reloadu.
@@ -609,6 +769,7 @@ def prune_deselected(
     copies = _load_stamp_copies(target)
     names = set(deselected)
     strict_names = set(stamp_only)
+    managed_names = set(managed_in_gitignore)
     reasons = stamp_only_reasons or {}
     paths: list[tuple[Path, str]] = [
         (path, name) for name in sorted(names) for path in _candidate_files(target, name)
@@ -636,7 +797,11 @@ def prune_deselected(
         rel = path.relative_to(target).as_posix()
         digest = copy_hash(path.read_bytes())
         strict = all(name in strict_names for _, name in same_file)
-        if not any(is_kit_copy(alias, digest, allow_render=not strict) for alias, _ in same_file):
+        if strict:
+            allow_render = any(name in managed_names for _, name in same_file)
+        else:
+            allow_render = True
+        if not any(is_kit_copy(alias, digest, allow_render=allow_render) for alias, _ in same_file):
             if strict:
                 name = next((n for _, n in same_file if n in strict_names), "")
                 reason = reasons.get(name, "brak domeny w Profilu")
@@ -675,14 +840,18 @@ def main(argv: list[str]) -> int:
         return 0
     if action == "is-stamped-copy" and len(argv) == 4:
         return 0 if is_stamped_copy(Path(argv[2]), argv[3]) else 1
+    if action == "unverified-domain-files" and len(argv) == 4:
+        for rel in unverified_domain_files(Path(argv[2]), Path(argv[3]), sys.stdin.read().splitlines()):
+            print(rel)
+        return 0
     if len(argv) < 4:
         print(__doc__, file=sys.stderr)
         return 2
     kit_root, profile = Path(argv[2]), Path(argv[3])
     try:
         text = profile.read_text(encoding="utf-8") if profile.is_file() else ""
-        selected = selected_commands(text, kit_root)
-        blocked = blocked_domain_skills(text, kit_root)
+        selected = selected_commands(text, kit_root, profile_path=profile)
+        blocked = blocked_domain_skills(text, kit_root, profile_path=profile)
     except SelectionError as exc:
         print(f"{exc} (plik: .ai/project.profile.yaml)", file=sys.stderr)
         return 1
@@ -700,21 +869,26 @@ def main(argv: list[str]) -> int:
     if action == "prune" and len(argv) == 6:
         deselected = _deselected_names(selected, blocked, kit_root)
         if deselected:
+            target = Path(argv[4])
             domains_by_skill = skill_domains(kit_root)
             reasons = {
                 name: _domain_reason(domains_by_skill[name]) for name in blocked
             }
+            managed = managed_domain_skills_in_gitignore(target, blocked)
             for line in prune_deselected(
-                Path(argv[4]),
+                target,
                 Path(argv[5]),
                 deselected,
                 stamp_only=blocked,
                 stamp_only_reasons=reasons,
+                managed_in_gitignore=managed,
             ):
                 print(f"  {line}")
         return 0
     if action == "installed" and len(argv) == 5:
-        skipped = skipped_commands(selected or (), text, kit_root, argv[4] or None)
+        skipped = skipped_commands(
+            selected or (), text, kit_root, argv[4] or None, profile_path=profile
+        )
         # Pierwsza linia: nazwy. Dalej ostrzeżenia, też na stdout: po udanym bootstrapie
         # `run_bootstrap` pokazuje użytkownikowi tylko stdout.
         print(*sorted((selected or set()) - skipped.keys()))
@@ -726,8 +900,12 @@ def main(argv: list[str]) -> int:
         content = path.read_text(encoding="utf-8")
         path.write_text(
             filter_references(
-                content, installed_commands(text, kit_root, argv[5] or None), known_commands(kit_root)
-            ), encoding="utf-8", newline="\n"
+                content,
+                installed_commands(text, kit_root, argv[5] or None, profile_path=profile),
+                known_commands(kit_root),
+            ),
+            encoding="utf-8",
+            newline="\n",
         )
         return 0
     print(__doc__, file=sys.stderr)

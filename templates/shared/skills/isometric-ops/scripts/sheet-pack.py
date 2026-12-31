@@ -351,7 +351,7 @@ def main() -> int:
         sheet = Image.new("RGBA", (sheet_w, sheet_h), (0, 0, 0, 0))
         for f in frames:
             crop = f["_img"].crop(f["_crop"])
-            sheet.paste(crop, (f["x"], f["y"]), crop)
+            sheet.paste(crop, (f["x"], f["y"]))
 
         sheet_path.parent.mkdir(parents=True, exist_ok=True)
         tmp_sheet = sheet_path.with_suffix(sheet_path.suffix + ".tmp")

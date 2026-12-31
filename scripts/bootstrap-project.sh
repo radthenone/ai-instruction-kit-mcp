@@ -83,6 +83,8 @@ SELECTED_COMMANDS=""
 BLOCKED_DOMAIN_SKILLS=""
 # Wszystkie nazwy skilli z `domain_skills` (do ochrony w `kit-ai remove` i `prune_client`).
 ALL_DOMAIN_SKILLS=""
+# Pliki z `domain_skills` wyliczone jednym wywołaniem Pythona jako niezweryfikowane stampem.
+UNVERIFIED_DOMAIN_FILES=""
 # Wybrane komendy, które naprawdę się instalują (bez pominiętych przez Tier i klientów). Ważne tylko
 # przy niepustym SELECTED_COMMANDS; wtedy puste = żadna.
 INSTALLED_COMMANDS=""
@@ -349,9 +351,13 @@ prune_legacy_opencode_commands() {
   for name in "${LEGACY_COMMAND_NAMES[@]}"; do
     kit_rm ".opencode/command/${name}.md"
   done
+  load_all_domain_skills
   if compgen -G "$SHARED_SKILLS/*/SKILL.md" >/dev/null; then
+    local skill_name
     for name in "$SHARED_SKILLS"/*/; do
-      kit_rm ".opencode/command/$(basename "$name").md"
+      skill_name="$(basename "$name")"
+      [[ " $ALL_DOMAIN_SKILLS " == *" $skill_name "* ]] && continue
+      kit_rm ".opencode/command/${skill_name}.md"
     done
   fi
   # Skill sprzed zmiany nazwy (`retro` → `kit-retro`, #422) znika tylko z markerem kita.
@@ -365,10 +371,20 @@ prune_client() {
   client_present "$id" || return 0
   load_all_domain_skills
   files="$(kit_files "$id")"
+  if [[ -n "$files" ]]; then
+    if ! UNVERIFIED_DOMAIN_FILES="$(printf '%s\n' "$files" | PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection unverified-domain-files "$KIT_ROOT" "$TARGET")"; then
+      echo "Nie udało się zweryfikować plików skilli domenowych po stampie — przerywam." >&2
+      exit 1
+    fi
+    UNVERIFIED_DOMAIN_FILES="${UNVERIFIED_DOMAIN_FILES//$'\r'/}"
+  else
+    UNVERIFIED_DOMAIN_FILES=""
+  fi
   while IFS= read -r rel; do
     [[ -n "$rel" ]] || continue
     kit_rm "$rel"
   done <<< "$files"
+  UNVERIFIED_DOMAIN_FILES=""
   # Kitowe skille spod nazw sprzed zmiany (#422) — lista wyżej zna tylko nowe nazwy.
   # Mapa katalogów 1:1 z wywołaniami copy_shared_skills.
   local skills_dir=""
@@ -829,24 +845,20 @@ command_selected() {
   return 1
 }
 
-# Czy plik `rel` leży pod nazwą z `domain_skills` i nie ma zgodnego hasha w stampie (#868).
+# Czy plik `rel` został oznaczony przez `unverified-domain-files` jako niezweryfikowany stampem (#868).
 domain_skill_file_unverified() {
-  local rel="$1" name
-  [[ -n "$ALL_DOMAIN_SKILLS" ]] || return 1
-  case "$rel" in
-    .claude/skills/*/* | .codex/skills/*/* | .agents/skills/*/*) name="${rel#*/skills/}" ;;
-    .opencode/commands/kit-ai/*.md) name="${rel##*/}"; name="${name%.md}" ;;
-    *) return 1 ;;
-  esac
-  name="${name%%/*}"
-  [[ " $ALL_DOMAIN_SKILLS " == *" $name "* ]] || return 1
-  ! PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection is-stamped-copy "$TARGET" "$rel"
+  local rel="$1"
+  [[ -n "$UNVERIFIED_DOMAIN_FILES" ]] || return 1
+  [[ $'\n'"$UNVERIFIED_DOMAIN_FILES"$'\n' == *$'\n'"$rel"$'\n'* ]]
 }
 
 # Załaduj wszystkie nazwy z `domain_skills` do ochrony przy usuwaniu plików po nazwie (#868).
 load_all_domain_skills() {
   [[ -z "$ALL_DOMAIN_SKILLS" ]] || return 0
-  ALL_DOMAIN_SKILLS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection domain-all "$KIT_ROOT" 2>/dev/null || true)"
+  if ! ALL_DOMAIN_SKILLS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection domain-all "$KIT_ROOT")"; then
+    echo "Nie udało się odczytać domain_skills z manifest.yaml — przerywam." >&2
+    exit 1
+  fi
   ALL_DOMAIN_SKILLS="${ALL_DOMAIN_SKILLS//$'\r'/}"
   ALL_DOMAIN_SKILLS="${ALL_DOMAIN_SKILLS//$'\n'/ }"
 }
@@ -968,7 +980,7 @@ copy_shared_skills() {
     return 0
   fi
   "$PYTHON_BIN" "$KIT_ROOT/scripts/install_shared_skills.py" \
-    "$client" "$SHARED_SKILLS" "$dest_dir" 2>&1
+    "$client" "$SHARED_SKILLS" "$dest_dir" "$TARGET" 2>&1
   echo "  + $dest_dir (shared skills, $client)"
 }
 
