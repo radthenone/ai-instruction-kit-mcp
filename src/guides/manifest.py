@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+from collections.abc import Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
@@ -167,6 +168,9 @@ class Mappings:
 
 NOT_NONE = "!none"
 
+# Klucz Profilu → wartość; listy (np. ``domains``) jako krotka.
+ProfileValues = Mapping[str, str | tuple[str, ...]]
+
 
 @dataclass(frozen=True)
 class Condition:
@@ -175,12 +179,13 @@ class Condition:
     all: dict[str, tuple[str, ...]] = field(default_factory=dict)
     any: dict[str, tuple[str, ...]] = field(default_factory=dict)
 
-    def holds(self, values: dict[str, str]) -> bool:
+    def holds(self, values: ProfileValues) -> bool:
         """
         Czy warunek jest spełniony dla wartości Profilu.
 
         Args:
-            values: Klucz Profilu → wartość (Tiery znormalizowane, brak = ``none``).
+            values: Klucz Profilu → wartość (Tiery znormalizowane, brak = ``none``);
+                lista pasuje, gdy pasuje choć jeden jej element.
 
         Returns:
             bool: ``True`` gdy pasują wszystkie ``all`` i choć jedno ``any``.
@@ -188,7 +193,10 @@ class Condition:
 
         def matches(key: str, allowed: tuple[str, ...]) -> bool:
             value = values.get(key, "none")
-            return value in allowed or (NOT_NONE in allowed and value != "none")
+            items = (value,) if isinstance(value, str) else value
+            return any(
+                item in allowed or (NOT_NONE in allowed and item != "none") for item in items
+            )
 
         if not all(matches(key, allowed) for key, allowed in self.all.items()):
             return False
@@ -218,9 +226,14 @@ class Question:
     detect: tuple[Signal, ...]
     on_yes: dict[str, tuple[str, ...]]
 
-    def default_for(self, values: dict[str, str]) -> str:
+    def override_for(self, values: ProfileValues) -> str | None:
+        """Pierwsza pasująca wartość z ``defaults`` albo ``None``."""
+        return next((value for cond, value in self.defaults if cond.holds(values)), None)
+
+    def default_for(self, values: ProfileValues) -> str:
         """Domyślna odpowiedź dla Profilu — pierwsza pasująca z ``defaults``, inaczej ``default``."""
-        return next((value for cond, value in self.defaults if cond.holds(values)), self.default)
+        override = self.override_for(values)
+        return self.default if override is None else override
 
 
 @dataclass(frozen=True)

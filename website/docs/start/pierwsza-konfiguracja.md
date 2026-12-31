@@ -14,7 +14,7 @@ Komenda podana w formie Claude Code. W innych klientach inny przedrostek, zob. [
 Przebieg:
 
 1. Agent pobiera katalog pytań przez MCP `list_questions` i sprawdza pliki repo (np. `manage.py`, `package.json`, `Taskfile.yml`, `.github/workflows/`). Na tej podstawie proponuje odpowiedzi.
-2. Pyta tylko o to, czego nie wykrył. Każda propozycja ma też wolną odpowiedź.
+2. Pyta tylko o to, czego nie wykrył. Każda propozycja ma też wolną odpowiedź. Pierwsze pytanie brzmi „Czy to gra?” (zob. [Gra](../konfiguracja/profil.md#gra)).
 3. Pokazuje kartę: zawartość `.ai/project.profile.yaml` i `.ai/project.md` (z sekcjami ścieżek i komend).
 4. Po akceptacji zapisuje pliki i wywołuje `reload_workspace`.
 5. Jeśli brakuje etykiet GitHuba, proponuje ich założenie (`kit-ai labels --apply`).

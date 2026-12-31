@@ -45,6 +45,7 @@ integrations:
 | `capabilities` | lista | funkcje produktu: `auth`, `files`, `payments` |
 | `decisions` | mapa | technologie w slotach, np. `database: postgres`. Zob. [Sloty i decyzje](sloty-i-decyzje.md) |
 | `patterns` | lista | wzorce, np. `capability-provider`, `webhooks` |
+| `domains` | lista | dziedzina produktu. Dziś tylko `gamedev` (gry): włącza moduł `domain:gamedev` i linię w Brief, zob. [niżej](#gra) |
 | `include` | lista ID modułów | dodatkowe moduły po ID, routing po tagach |
 | `integrations` | lista | zewnętrzne narzędzia, zob. niżej |
 | `targets`, `agents` | bloki | modele agentów. Zob. [Modele agentów](modele-agentow.md) |
@@ -54,6 +55,23 @@ integrations:
 | `merge` | blok | ścieżki chronione (`protected`, lista globów) i tryb (`protected_mode`: `review` \| `human`) dla `kit-ai gates` i `issue-run`, zob. niżej |
 | `parallel` | liczba ≥ 1 | włącza fale równoległe w `issue-run` i ogranicza liczbę sesji naraz; brak = tickety po kolei. Zob. [`issue-run`](../komendy/issue-run.md#fale-rownolegle) |
 | `gates` | lista `{paths, run, host?}` | bramki po ścieżkach przed pushem (`kit-ai gates --run`), zob. niżej |
+
+## Gra
+
+```yaml title=".ai/project.profile.yaml"
+domains: [gamedev]
+backend: none
+web: none
+mobile: none
+codegen: none
+commands: [git, config, tasks]
+```
+
+`domains: [gamedev]` włącza moduł `domain:gamedev`: struktura kodu gry, przewodnik stylu, źródła modeli 3D z licencjami i sprawdzanie wyglądu. Modułu nie ma w Bundle'ach `backend`, `frontend` i `architecture`. Agent czyta go na żądanie przez `get_module("domain:gamedev")`, a w Brief jest o tym jedna linia. Profil bez tej domeny nie ma ani modułu, ani linii.
+
+`/kit-ai:kit-project-begin` pyta o to najpierw („Czy to gra?”). Po „tak” proponuje Tiery i `codegen` równe `none` oraz lekki zestaw komend; o grupę `autonomous` pyta osobno. Do Profilu trafiają jawne wartości, jak wyżej. Później zmienisz je przez `/kit-ai:kit-project-edit`.
+
+Moduł podaje serwer MCP kita, więc działa lokalnie i w T3 Code. Wątki w chmurze Claude nie uruchamiają tego serwera.
 
 ## Wybór komend i skilli
 

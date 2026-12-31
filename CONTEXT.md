@@ -45,7 +45,7 @@ _Avoid_: channel, transport, delivery
 ### Configuration
 
 **Profile**:
-The full set of choices that determines which Instruction Modules a repo gets: its Language, Clients, the Stack in each Tier, Capabilities, Patterns and Decisions. Lives in the Workspace and is committed with it; the Kit ships no ready-made Profiles. A Profile that chooses nothing gets the core modules only. Model Targets sit in the same file but choose models, not Instruction Modules.
+The full set of choices that determines which Instruction Modules a repo gets: its Language, Clients, the Stack in each Tier, Capabilities, Domains, Patterns and Decisions. Lives in the Workspace and is committed with it; the Kit ships no ready-made Profiles. A Profile that chooses nothing gets the core modules only. Model Targets sit in the same file but choose models, not Instruction Modules.
 _Avoid_: config, settings, preset
 
 **Tier**:
@@ -63,6 +63,10 @@ _Avoid_: key, category, dimension
 **Capability**:
 A cross-cutting feature a product either has or hasn't — authentication, file storage, payments. Distinct from a Slot: a Capability is present or absent, a Slot is filled with one of several technologies.
 _Avoid_: feature, module
+
+**Domain**:
+The kind of product a repo builds, when that brings rules of its own that no Stack covers — today only games (`gamedev`). Its Instruction Module stays out of the Stack Bundles and is read on demand; the Brief carries one line saying when. Distinct from a Capability: a Capability is a feature the product has, a Domain is what the product is.
+_Avoid_: genre, project type, preset
 
 **Variant**:
 A more specific Instruction Module that accompanies a general one when a Decision narrows it — `capability:auth:jwt` alongside `capability:auth`. The general module stays. A Stack always carries one Variant: the bare Stack name means its current approach (`react`), an older one is named explicitly after `@` (`react@legacy`).
