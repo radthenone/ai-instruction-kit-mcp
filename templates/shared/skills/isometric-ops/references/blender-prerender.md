@@ -295,8 +295,7 @@ invocation (`blender -b -P assets/blender-iso-rig.py -- --help`), and exits with
 protocol's `5` (PRECONDITION — environment issue, wrong interpreter) rather than an
 uncaught exception. `--help` (run under either interpreter, since argument parsing
 should not itself require `bpy`) prints the usage above plus worked EXAMPLES per the
-first-comment-block contract in
-[`SKILL-RESOURCE-PROTOCOL.md`](../../../docs/SKILL-RESOURCE-PROTOCOL.md).
+first-comment-block contract in the Skill Resource Protocol.
 
 ---
 

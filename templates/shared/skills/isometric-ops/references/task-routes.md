@@ -50,7 +50,7 @@ three.js scene.
    exact-rotation idiom (`camera.rotation.order='YXZ'; y=-π/4; x=atan(-1/√2)`),
    frustum sizing with the resize-recompute gotcha, pixel-perfect world→CSS-px mapping,
    render-to-target sprite export at 1×/2×/4×, constrained `OrbitControls`, and 8-direction
-   sprite baking in the browser. General scene scaffolding → [`genart-ops`](../../genart-ops/SKILL.md).
+   sprite baking in the browser (using your existing three.js scene setup).
 4. **Feed the tileset pipeline.** Baked sprites re-enter Route B at step 3 (validate) → 4
    (pack) → 5 (engine).
 

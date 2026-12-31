@@ -97,9 +97,8 @@ offset.
 Generate each ladder as a **perceptually uniform ramp in OKLCH** (equal lightness steps,
 controlled chroma, held hue) rather than naive RGB/HSL interpolation, which produces
 muddy or unevenly-spaced midtones. Full OKLCH mechanics, the `oklch()` CSS syntax,
-gamut/P3 handling, and ramp-generation recipes are owned by
-[`color-ops`](../../color-ops/SKILL.md) — **use it directly** rather than duplicating
-color science here. The isometric-specific rule this guide adds on top:
+gamut/P3 handling, and ramp-generation recipes live outside this skill rather than
+being duplicated here. The isometric-specific rule this guide adds on top:
 
 - Derive the three-tone shading steps (top/mid/dark) as **fixed lightness deltas within
   one hue's OKLCH ramp**, not as independently chosen colours. A typical delta is
@@ -327,7 +326,5 @@ communities/docs for that — Adobe Community, the Affinity forum, project GitHu
   a material ladder, and one accent ladder" palette doctrine, and the canonical learning
   sequence "grid logic → primitive solids → plane switching → material and shadow
   logic → scene composition → typography and annotations → export discipline."
-- [color-ops SKILL.md](../../color-ops/SKILL.md) — OKLCH mechanics, perceptual ramp
-  generation, gamut handling (cross-linked, not restated here).
 - [rsms.me/inter](https://rsms.me/inter/) — Inter font family and license.
 - [fonts.floriankarsten.com/space-grotesk](https://fonts.floriankarsten.com/space-grotesk) — Space Grotesk font family and license.

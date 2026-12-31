@@ -8,11 +8,10 @@ lighting/shadows, and baking 8-direction sprites from a scene.
 **Boundary — cross-link, do not duplicate:**
 - General three.js scaffolding (minimal scene, animation loop, `OrbitControls` basics,
   three-point lighting, `InstancedMesh`, post-processing/bloom, custom `ShaderMaterial`)
-  lives in the sibling **`genart-ops`** skill (§1 "Three.js — Scene Scaffolding"). This
-  file assumes you already have a `renderer`, `scene`, and render loop from there.
+  is outside this skill; this file assumes you already have a `renderer`, `scene`, and render loop.
 - App/game-scale three.js (GLTF asset pipeline, react-three-fiber, `InstancedMesh` for
-  large maps, draw-call budgeting) is the sibling **`threejs-ops`** skill's territory.
-- Directional-light colour ramps and perceptual palette work belong to **`color-ops`**;
+  large maps, draw-call budgeting) is likewise outside this skill.
+- Directional-light colour ramps and perceptual palette work live outside this skill;
   the three-tone plane doctrine referenced here is codified in
   `references/style-guide.md`.
 - The projection constants (35.264°, 81.65 %, √(3/2), the rig-angle table) are derived in
@@ -61,7 +60,7 @@ Place the camera on the scene diagonal and aim it at the origin. Simple, forgivi
 what most CodePen iso demos use.
 
 ```js
-// genart-ops gives you renderer + scene; this is the iso camera on top of that.
+// Assumes an existing renderer + scene; this sets up the iso camera on top.
 const aspect = container.clientWidth / container.clientHeight;
 const d = 60;                                   // half-height of the frustum in world units
 const camera = new THREE.OrthographicCamera(
@@ -252,7 +251,7 @@ the alternative to Blender in `references/blender-prerender.md`).*
 
 ## 5. Constraining OrbitControls to keep the iso feel
 
-`OrbitControls` (general setup is in `genart-ops` §1) will happily let the user drag the
+`OrbitControls` will happily let the user drag the
 camera out of iso and re-introduce perspective-looking angles. To let users *orbit* while
 preserving the isometric character, **lock the polar angle** and (optionally) **snap the
 azimuth to 45° steps** — the four/eight canonical iso viewpoints.
@@ -341,8 +340,8 @@ Doctrine points:
   shadow sprite.
 - **Tighten the shadow ortho camera** to the map footprint — a loose shadow frustum wastes
   resolution and produces chunky shadow edges on the flat iso faces.
-- Directional-light *colour* (warm key / cool fill temperature ramps) is a `color-ops`
-  concern — cross-link, don't tune colour science here.
+- Directional-light *colour* (warm key / cool fill temperature ramps) lives in your
+  project's lighting/style guide rather than in this geometry reference.
 
 ---
 
@@ -407,13 +406,8 @@ atlas pivot maps cleanly into Godot/Unity (`references/engine-integration.md`).
 
 ---
 
-## Related skills & references
+## Related references
 
-- **`genart-ops`** — general three.js scene scaffolding (renderer, loop, controls, lighting,
-  InstancedMesh, post-processing). Start there; this file is the iso overlay.
-- **`threejs-ops`** — app/game-scale three.js (GLTF pipeline, react-three-fiber,
-  InstancedMesh at map scale).
-- **`color-ops`** — light/palette colour science; directional-light temperature ramps.
 - `references/projection-math.md` — where 35.264°, 54.736°, 81.65 %, √(3/2) are derived.
 - `references/blender-prerender.md` — the Blender counterpart to §7's sprite bake (both rigs).
 - `references/coordinates-depth.md` — feet-anchor + depth-sort the baked frames feed into.

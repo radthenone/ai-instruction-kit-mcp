@@ -284,8 +284,8 @@ Prefer the CSS routes (either 3D or 2D-affine) over `<canvas>`/WebGL for:
   thousands of independently-transformed elements the way an instanced WebGL draw
   call does.
 
-Prefer canvas/WebGL (see `genart-ops` for general three.js scaffolding,
-`references/threejs-orthographic.md` for the iso-specific delta) once you need:
+Prefer canvas/WebGL (see `references/threejs-orthographic.md` for the iso-specific
+three.js camera delta) once you need:
 hundreds+ of independently-positioned tiles/sprites, per-pixel effects (lighting,
 shadows, particle systems), or a real camera/scene graph for a game rather than a
 static or lightly-interactive layout.
@@ -339,8 +339,6 @@ static or lightly-interactive layout.
   transformed DOM element.
 - `references/coordinates-depth.md` — tile↔screen math and draw-order/y-sort doctrine
   for when CSS tiles become an actual game-like grid rather than a static layout.
-- `skills/genart-ops/SKILL.md` — general three.js/creative-coding scaffolding
-  (canvas/WebGL route, out of scope here).
 
 ## Sources
 

@@ -280,6 +280,5 @@ offset applied uniformly at import time rather than a per-tile lookup.
 - [asset-sourcing.md](asset-sourcing.md) — Kenney and other CC0 packs used above as
   known-good reference rigs for Unity/Tiled.
 - `scripts/sheet-pack.py` — produces the atlas format consumed in §6.
-- `threejs-ops` skill — for a real-time 3D engine target instead of a 2D
-  tile engine; see [threejs-orthographic.md](threejs-orthographic.md) for the iso-camera
-  delta this skill owns on top of that sibling skill's general three.js scaffolding.
+- [threejs-orthographic.md](threejs-orthographic.md) — for a real-time 3D three.js
+  orthographic camera target instead of a 2D tile engine.

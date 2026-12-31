@@ -6,11 +6,9 @@ constants derived here. Get the projection *decision* right at step zero and the
 pipeline aligns; get it wrong and you inherit the single most common isometric bug —
 tiles that don't tessellate.
 
-> **Sibling boundaries.** General three.js scaffolding lives in
-> [`genart-ops`](../../genart-ops/SKILL.md); app/game-scale three.js (GLTF, r3f,
-> `InstancedMesh`) lives in the `threejs-ops` skill. Colour science / perceptual ramps
-> live in [`color-ops`](../../color-ops/SKILL.md). This file owns **projection
-> geometry only** — it cross-links, it does not restate.
+> **Scope boundary.** General three.js scaffolding, app/game-scale three.js
+> (GLTF, r3f, `InstancedMesh`), and colour science / perceptual ramps live outside
+> this skill. This file owns **projection geometry only**.
 
 ---
 

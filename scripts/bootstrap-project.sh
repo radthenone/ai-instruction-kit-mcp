@@ -81,6 +81,8 @@ ALL_SKILLS="$SHARED_SKILLS"
 SELECTED_COMMANDS=""
 # Skille z `domain_skills` w manifeście zablokowane brakiem domeny w Profilu, po spacji (#868).
 BLOCKED_DOMAIN_SKILLS=""
+# Wszystkie nazwy skilli z `domain_skills` (do ochrony w `kit-ai remove` i `prune_client`).
+ALL_DOMAIN_SKILLS=""
 # Wybrane komendy, które naprawdę się instalują (bez pominiętych przez Tier i klientów). Ważne tylko
 # przy niepustym SELECTED_COMMANDS; wtedy puste = żadna.
 INSTALLED_COMMANDS=""
@@ -289,6 +291,10 @@ kit_rm() {
   [[ -e "$TARGET/$rel" || -L "$TARGET/$rel" ]] || return 0
   dir_in_target "$(dirname "$rel")" || return 0
   if deselected_command_file "$rel"; then return 0; fi
+  if domain_skill_file_unverified "$rel"; then
+    echo "  ! $rel zostaje: brak zgodnego wpisu w stampie (skill z domain_skills)"
+    return 0
+  fi
   rm -f "$TARGET/$rel"
   echo "  - $rel"
   dir="$(dirname "$rel")"
@@ -357,6 +363,7 @@ prune_legacy_opencode_commands() {
 prune_client() {
   local id="$1" files rel name
   client_present "$id" || return 0
+  load_all_domain_skills
   files="$(kit_files "$id")"
   while IFS= read -r rel; do
     [[ -n "$rel" ]] || continue
@@ -820,6 +827,28 @@ command_selected() {
     [[ " $SELECTED_COMMANDS " == *" $name "* ]] && return 0
   done
   return 1
+}
+
+# Czy plik `rel` leży pod nazwą z `domain_skills` i nie ma zgodnego hasha w stampie (#868).
+domain_skill_file_unverified() {
+  local rel="$1" name
+  [[ -n "$ALL_DOMAIN_SKILLS" ]] || return 1
+  case "$rel" in
+    .claude/skills/*/* | .codex/skills/*/* | .agents/skills/*/*) name="${rel#*/skills/}" ;;
+    .opencode/commands/kit-ai/*.md) name="${rel##*/}"; name="${name%.md}" ;;
+    *) return 1 ;;
+  esac
+  name="${name%%/*}"
+  [[ " $ALL_DOMAIN_SKILLS " == *" $name "* ]] || return 1
+  ! PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection is-stamped-copy "$TARGET" "$rel"
+}
+
+# Załaduj wszystkie nazwy z `domain_skills` do ochrony przy usuwaniu plików po nazwie (#868).
+load_all_domain_skills() {
+  [[ -z "$ALL_DOMAIN_SKILLS" ]] || return 0
+  ALL_DOMAIN_SKILLS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection domain-all "$KIT_ROOT" 2>/dev/null || true)"
+  ALL_DOMAIN_SKILLS="${ALL_DOMAIN_SKILLS//$'\r'/}"
+  ALL_DOMAIN_SKILLS="${ALL_DOMAIN_SKILLS//$'\n'/ }"
 }
 
 # Czy skill nie jest zablokowany warunkiem domeny (`domain_skills` w manifeście, #868).

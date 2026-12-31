@@ -420,4 +420,4 @@ Ch. 6 recommendations.
 - [`projection-math.md`](projection-math.md) — the projection decision that precedes every prompt.
 - [`style-guide.md`](style-guide.md) — three-tone shading, one light direction, scale grammar the prompts enforce.
 - [`asset-sourcing.md`](asset-sourcing.md) — per-library licences + the AI-training-clause audit gating §5/§7.
-- Colour ramps / perceptual palettes: cross-link the **color-ops** skill (don't restate colour science here).
+- Colour ramps / perceptual palettes: keep colour science in the project's style guide or palette tooling (not restated here).

@@ -16,7 +16,7 @@
     },
     "usage": "top/left/right map directly to the plane-shading recipes in references/projection-math.md (SSR, Figma-hack, CSS/SVG plane transforms) and to references/ai-generation.md prompt color-language. left is conventionally the plane nearer the fixed light direction from style-guide.md; right is the plane away from it — swap left/right consistently across a whole set if your light comes from the other side, never per-asset.",
     "verification": "top must be the highest-luminance fill of the three per preset (checked via WCAG relative-luminance, not raw hex-string comparison) — mirrored left/right (light-from-the-other-side) is a valid variant, top-is-not-lightest is not.",
-    "related": "references/style-guide.md (doctrine + inspiration canon), color-ops skill (OKLCH ramp construction, perceptual palette theory — this file supplies fixed instances, not the color-science derivation)"
+    "related": "references/style-guide.md (doctrine + inspiration canon; this file supplies fixed preset instances)"
   },
   "presets": [
     {

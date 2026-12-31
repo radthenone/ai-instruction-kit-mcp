@@ -47,6 +47,10 @@ build-backend = "hatchling.build"
 [tool.ty.environment]
 extra-paths = ["tests", "scripts"]
 
+# Skrypty skopiowane z zewnętrznych skilli (Blender/Pillow) — kopie upstreamu bez zmian.
+[tool.ty.src]
+exclude = ["templates/shared/skills/**"]
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/guides"]
 

@@ -24,9 +24,12 @@ from test_bootstrap import _BootstrapTestCase, _snapshot  # noqa: E402
 
 from guides import cli  # noqa: E402
 from guides.command_selection import (  # noqa: E402
+    SelectionError,
     blocked_domain_skills,
+    installed_commands,
     parse_domains,
     read_domain_skills,
+    selected_commands,
     skipped_commands,
 )
 from guides.manifest import load_manifest  # noqa: E402
@@ -72,6 +75,18 @@ FORBIDDEN_REFS = (
     "SKILL-RESOURCE-PROTOCOL.md",
 )
 
+GAME_COMMANDS_NINE = {
+    "git-start",
+    "git-check",
+    "git-commit",
+    "git-end",
+    "cleanup",
+    "kit-project-begin",
+    "kit-project-edit",
+    "create-task",
+    "review-bugbot",
+}
+
 
 def _run_cli(*argv: str) -> tuple[int, str]:
     out = io.StringIO()
@@ -85,16 +100,20 @@ def _skill_files(name: str) -> set[str]:
     return {p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()}
 
 
-def _set_domains(app: Path, line: str) -> None:
+def _set_profile_line(app: Path, key: str, line: str) -> None:
     profile = app / ".ai" / "project.profile.yaml"
     kept = [
         row
         for row in profile.read_text(encoding="utf-8").splitlines()
-        if not row.startswith("domains:")
+        if not row.startswith(f"{key}:")
     ]
     if line:
         kept.append(line)
     profile.write_text("\n".join(kept) + "\n", encoding="utf-8", newline="\n")
+
+
+def _set_domains(app: Path, line: str) -> None:
+    _set_profile_line(app, "domains", line)
 
 
 class TestGamedevSkillSources(unittest.TestCase):
@@ -118,13 +137,23 @@ class TestGamedevSkillSources(unittest.TestCase):
                 self.assertIn(name, sources_text)
                 self.assertIn(meta["commit"], sources_text)
 
-    def test_no_uninstalled_skill_references_in_skill_md(self) -> None:
+    def test_no_uninstalled_skill_references_in_docs_and_presets(self) -> None:
         for name in GAMEDEV_SKILLS:
             text = (SKILLS_ROOT / name / "SKILL.md").read_text(encoding="utf-8")
             with self.subTest(skill=name):
                 for forbidden in FORBIDDEN_REFS:
                     self.assertNotIn(forbidden, text)
                 self.assertIsNone(re.search(r"\.\./", text), f"martwy link ../ w {name}/SKILL.md")
+        iso_root = SKILLS_ROOT / "isometric-ops"
+        doc_files = [
+            *sorted((iso_root / "references").glob("*.md")),
+            iso_root / "assets" / "palettes" / "three-tone-presets.json",
+        ]
+        for path in doc_files:
+            text = path.read_text(encoding="utf-8")
+            with self.subTest(file=path.relative_to(iso_root).as_posix()):
+                for forbidden in FORBIDDEN_REFS:
+                    self.assertNotIn(forbidden, text)
 
     def test_isometric_ops_states_project_docs_precedence(self) -> None:
         text = (SKILLS_ROOT / "isometric-ops" / "SKILL.md").read_text(encoding="utf-8")
@@ -148,19 +177,22 @@ class TestGamedevSkillSources(unittest.TestCase):
                     self.assertIn(rel, msg, f"brak {rel} w ostrzeżeniu OpenCode dla {name}")
                 self.assertTrue((Path(tmp) / f"{name}.md").is_file())
 
-    def test_domain_helpers_parse_and_block(self) -> None:
+    def test_domain_helpers_parse_validate_and_combine_with_commands(self) -> None:
         self.assertEqual(parse_domains("name: x\n"), set())
         self.assertEqual(parse_domains("domains:\nweb: none\n"), set())
         self.assertEqual(parse_domains("domains: gamedev\n"), {"gamedev"})
         self.assertEqual(parse_domains("domains: [gamedev]\n"), {"gamedev"})
-        self.assertEqual(
-            blocked_domain_skills("name: x\n", KIT_ROOT),
-            set(GAMEDEV_SKILLS),
-        )
-        self.assertEqual(
-            blocked_domain_skills("domains: [gamedev]\n", KIT_ROOT),
-            set(),
-        )
+        for bad in ("domains: []\n", "domains: [gamedev\nweb: none\n", "domains:\n  gamedev: true\n", "domains: all\n"):
+            with self.subTest(bad=bad), self.assertRaises(SelectionError):
+                parse_domains(bad)
+        self.assertEqual(blocked_domain_skills("name: x\n", KIT_ROOT), set(GAMEDEV_SKILLS))
+        self.assertEqual(blocked_domain_skills("domains: [gamedev]\n", KIT_ROOT), set())
+
+        game_profile = "name: game\nclients: claude\ndomains: [gamedev]\ncommands: [git, config, tasks]\n"
+        expected = GAME_COMMANDS_NINE | set(GAMEDEV_SKILLS)
+        self.assertEqual(selected_commands(game_profile, KIT_ROOT), expected)
+        self.assertEqual(installed_commands(game_profile, KIT_ROOT), expected)
+
         skipped = skipped_commands(
             ["scripting-blender-scenes", "git-commit"],
             "name: x\nclients: claude\n",
@@ -196,7 +228,7 @@ class TestGamedevSkillSources(unittest.TestCase):
 
 
 class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
-    """Instalacja, .gitignore, stamp i sprzątanie po usunięciu domeny ``gamedev``."""
+    """Instalacja, profil z commands:, ochrona po stampie przy reload/remove i walidacja domains:."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -256,7 +288,6 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
             self.assertIn(f"!.agents/skills/{name}/", gitignore_game)
             self.assertIn(f".claude/skills/{name}/SKILL.md", stamp_game["copies"])
             self.assertIn(f".codex/skills/{name}/SKILL.md", stamp_game["copies"])
-            # Ostrzeżenie OpenCode wymienia pliki spoza scripts/references/assets.
             self.assertIn(f"UWAGA: skill {name} traci", out)
         self.assertIn("examples/sample_model.json", out)
         self.assertIn("modeling.md", out)
@@ -265,7 +296,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         own_skill = self.app / ".codex" / "skills" / "isometric-ops" / "SKILL.md"
         own_skill.write_text("moje lokalne zmiany\n", encoding="utf-8")
 
-        # Usunięcie `gamedev` i reload sprząta wszystkie kopie kita, własny plik zostawia.
+        # Usunięcie `gamedev` i reload sprząta wszystkie kopie kita, własny plik zostawia z komunikatem.
         _set_domains(self.app, "")
         code, out = _run_cli("reload", str(self.app))
         self.assertEqual(code, 0, out)
@@ -275,6 +306,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
             (self.app / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8")
         )
         self.assertEqual(own_skill.read_text(encoding="utf-8"), "moje lokalne zmiany\n")
+        self.assertIn("brak domeny `gamedev` w Profilu", out)
         for name in GAMEDEV_SKILLS:
             self.assertNotIn(name, gitignore_after)
             self.assertFalse((self.app / ".claude" / "skills" / name).exists())
@@ -283,6 +315,64 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
             self.assertFalse(any(name in path for path in stamp_after["copies"]))
             if name != "isometric-ops":
                 self.assertFalse((self.app / ".codex" / "skills" / name).exists())
+
+    def test_recommended_game_profile_with_commands_gets_all_four_skills(self) -> None:
+        code, out = _run_cli(
+            "install", str(self.app), "--language", "pl", "--clients", "claude,codex,antigravity",
+            "--commands", "git,config,tasks",
+        )
+        self.assertEqual(code, 0, out)
+        _set_domains(self.app, "domains: [gamedev]")
+        code, out = _run_cli("reload", str(self.app))
+        self.assertEqual(code, 0, out)
+
+        for name in GAMEDEV_SKILLS:
+            with self.subTest(skill=name):
+                for rel_dir in (".claude/skills", ".codex/skills", ".agents/skills"):
+                    self.assertTrue((self.app / rel_dir / name / "SKILL.md").is_file())
+                self.assertIn(f"!.claude/skills/{name}/", (self.app / ".gitignore").read_text(encoding="utf-8"))
+        # Ponowny reload niczego nie sprząta.
+        code, out = _run_cli("reload", str(self.app))
+        self.assertEqual(code, 0, out)
+        for name in GAMEDEV_SKILLS:
+            self.assertTrue((self.app / ".claude" / "skills" / name / "SKILL.md").is_file())
+
+    def test_reload_and_remove_keep_unstamped_user_domain_skills(self) -> None:
+        code, out = _run_cli("install", str(self.app), "--language", "pl", "--clients", "claude,codex")
+        self.assertEqual(code, 0, out)
+
+        # Użytkownik sam zainstalował skille z upstreamu (jeden identyczny z kitem, drugi własny).
+        identical = self.app / ".claude" / "skills" / "scripting-blender-scenes" / "SKILL.md"
+        identical.parent.mkdir(parents=True, exist_ok=True)
+        identical.write_bytes((SKILLS_ROOT / "scripting-blender-scenes" / "SKILL.md").read_bytes())
+        custom = self.app / ".codex" / "skills" / "gd-economy-balance" / "SKILL.md"
+        custom.parent.mkdir(parents=True, exist_ok=True)
+        custom.write_text("mój własny skill z upstreamu\n", encoding="utf-8")
+
+        # Reload bez `gamedev` nie usuwa żadnego z nich (brak wpisu w stampie).
+        code, out = _run_cli("reload", str(self.app))
+        self.assertEqual(code, 0, out)
+        self.assertTrue(identical.is_file())
+        self.assertTrue(custom.is_file())
+        self.assertIn("brak domeny `gamedev` w Profilu", out)
+        self.assertIn("brak wpisu w stampie", out)
+
+        # `kit-ai remove` też ich nie usuwa.
+        code, out = _run_cli("remove", str(self.app))
+        self.assertEqual(code, 0, out)
+        self.assertTrue(identical.is_file())
+        self.assertTrue(custom.is_file())
+        self.assertIn("zostaje: brak zgodnego wpisu w stampie", out)
+
+    def test_invalid_domains_stops_reload_before_writing(self) -> None:
+        code, out = _run_cli("install", str(self.app), "--language", "pl", "--clients", "claude")
+        self.assertEqual(code, 0, out)
+        _set_domains(self.app, "domains: []")
+        before = _snapshot(self.app)
+        code, out = _run_cli("reload", str(self.app))
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("domains:", out)
+        self.assertEqual(_snapshot(self.app), before)
 
 
 if __name__ == "__main__":

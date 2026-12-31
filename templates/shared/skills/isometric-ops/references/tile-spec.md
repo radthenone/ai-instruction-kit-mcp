@@ -141,7 +141,7 @@ Reference a named palette (a preset from
 or a project token set) and the **maximum colour count** per tile. A pinned `max_colors`
 is both an aesthetic guardrail and a machine check: AI-generated tiles routinely smuggle
 in hundreds of near-duplicate colours and anti-aliased fringes. Palette ramp construction
-(perceptual OKLCH ladders) is [`color-ops`](../../color-ops/SKILL.md) territory; the
+(perceptual OKLCH ladders) lives outside this skill; the
 three-tone plane assignment (top lightest → sides mid/dark) is in
 [`style-guide.md`](style-guide.md).
 

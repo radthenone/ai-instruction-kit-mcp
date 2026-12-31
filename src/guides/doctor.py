@@ -46,6 +46,7 @@ from guides.agent_classes import MATCHER_KEY, procedure_agents
 from guides import kit_copies
 from guides.clients import expand_clients, parse_clients
 from guides.command_selection import (
+    blocked_domain_skills,
     DOCTOR_FIX_COMMAND,
     DOCTOR_MANUAL_FIX,
     SelectionError,
@@ -1510,6 +1511,7 @@ def run_doctor(
         if kit_root is not None:
             try:
                 selected_commands(profile_content, kit_root)
+                blocked_domain_skills(profile_content, kit_root)
             except SelectionError as err:
                 findings.append(
                     Finding("warning", ".ai/project.profile.yaml", None, f"Profil: {err}", "invalid-commands-config")
