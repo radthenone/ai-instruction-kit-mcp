@@ -14,6 +14,9 @@ from dataclasses import dataclass, field
 from datetime import datetime, timezone
 from pathlib import Path
 
+from guides.command_selection import has_command
+from guides.manifest import find_kit_root
+
 # Próg propozycji z #338 (część (c)): znalezisko w co najmniej tylu sesjach albo tylu repo.
 REPORT_SESSION_THRESHOLD = 3
 REPORT_REPO_THRESHOLD = 2
@@ -258,7 +261,13 @@ def _proposal_lines(group: Group) -> list[str]:
     return lines
 
 
-def report_command(workspace: Path, *, cache_root: Path, gh_run: GhRun | None = None) -> str:
+def report_command(
+    workspace: Path,
+    *,
+    cache_root: Path,
+    gh_run: GhRun | None = None,
+    kit_root: Path | None = None,
+) -> str:
     """Tekst ``kit-ai retro report``: propozycje ponad progami, bez znalezisk z issue z markerem."""
     findings = read_findings(cache_root)
     if not findings:
@@ -279,8 +288,19 @@ def report_command(workspace: Path, *, cache_root: Path, gh_run: GhRun | None = 
     for group in proposals:
         lines += _proposal_lines(group)
     if proposals:
+        resolved_kit_root = kit_root
+        if resolved_kit_root is None:
+            try:
+                resolved_kit_root = find_kit_root()
+            except FileNotFoundError:
+                resolved_kit_root = None
+        project_route = (
+            "/kit-ai:kit-project-edit"
+            if has_command(workspace, resolved_kit_root, "kit-project-edit")
+            else "ręczna edycja"
+        )
         lines.append(
             "Karty zakłada człowiek po akceptacji: /kit-ai:create-task (zmiana kitu) albo "
-            "/kit-ai:kit-project-edit (zmiana w projekcie). Raport niczego nie zakłada."
+            f"{project_route} (zmiana w projekcie). Raport niczego nie zakłada."
         )
     return "\n".join(lines)
