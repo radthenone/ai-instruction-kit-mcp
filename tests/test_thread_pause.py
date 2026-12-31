@@ -86,13 +86,36 @@ class ThreadPauseTests(unittest.TestCase):
                 rendered = manifest.command_prefix(client).resolve(card)
                 pattern = re.search(rf"`(\^\S*{name}\S*)`", rendered).group(1)
                 for form in forms:
-                    with self.subTest(client=client, form=form):
-                        self.assertRegex(f"{form} abc", pattern)
-                for wrong in (f"nie rób {name}", f"/{name}-x", f"/inny:{name}"):
+                    for target in ("T1", "[Wątek A](t3-thread://env/env%3AT1)"):
+                        with self.subTest(client=client, form=form, target=target):
+                            match = re.match(pattern, f"{form} {target}")
+                            self.assertIsNotNone(match)
+                            self.assertEqual(match.group(match.lastindex), target)
+                for wrong in (
+                    f"nie rób {name}", f"{name} nie działa dla T1, dlaczego?", f"{name} T1",
+                    f"/{name}", f"/{name}-x T1", f"/inny:{name} T1", f"/kit-ai:{name} A, ale nie ruszaj T1",
+                ):
                     with self.subTest(client=client, wrong=wrong):
                         self.assertNotRegex(wrong, pattern)
 
-    def test_watchdog_needs_matching_run_context(self) -> None:
+    def test_direct_command_and_freshness_use_original_message(self) -> None:
         for verb in ("pause", "resume"):
             card = (AGENTS / f"thread-{verb}.md").read_text(encoding="utf-8")
-            self.assertIn("`kit-ai run watchdog --ctx <CTX>` z tym CTX i ID celu", card)
+            gate = card[:card.index("1. ")]
+            for token in ("bez `senderThreadId`", "czas oryginału ostatniego przyjętego",
+                          "polecenia pauzy lub wznowienia", "czas oryginału w historii"):
+                self.assertIn(token, gate)
+
+    def test_paused_thread_ignores_wakeups_in_later_turns(self) -> None:
+        card = (AGENTS / "thread-pause.md").read_text(encoding="utf-8")
+        for token in ("Pauza działa od odczytania polecenia", "Nie zaczynaj kolejnej", "ignoruj ticki",
+                      "Wyjątek to jawne polecenie użytkownika `thread-resume`", "w kolejnych turach"):
+            self.assertIn(token, card)
+        self.assertLess(card.index("ignoruj ticki"), card.index("PAUSING"))
+
+    def test_watchdog_needs_matching_run_context(self) -> None:
+        source = (ROOT / "src/guides/issue_run.py").read_text(encoding="utf-8")
+        self.assertIn("`kit-ai run watchdog --ctx {ctx} --status <thread.status>`", source)
+        for verb in ("pause", "resume"):
+            card = (AGENTS / f"thread-{verb}.md").read_text(encoding="utf-8")
+            self.assertIn("`kit-ai run watchdog --ctx <CTX> --status` z pełną ścieżką tego CTX", card)
