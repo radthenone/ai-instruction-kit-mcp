@@ -152,6 +152,10 @@ skills-lock.json
 !.agents/skills/teacher-agent/**
 !.agents/skills/teacher-architecture/
 !.agents/skills/teacher-architecture/**
+!.agents/skills/thread-pause/
+!.agents/skills/thread-pause/**
+!.agents/skills/thread-resume/
+!.agents/skills/thread-resume/**
 !.agents/skills/wave-run/
 !.agents/skills/wave-run/**
 skills-lock.json

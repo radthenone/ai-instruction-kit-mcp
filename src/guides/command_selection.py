@@ -35,6 +35,7 @@ REQUIREMENTS: dict[str, tuple[str, ...]] = {
     "issue-run": ("issue-run-ticket", *ISSUE_RUN_REVIEWERS),
     "wave-run": ("issue-run", "issue-run-ticket", *ISSUE_RUN_REVIEWERS),
     "night-run": ("issue-run",),
+    "thread-pause": ("thread-resume",),
     "create-prompt": ("issue-run",),
     "design-audit": ("design-files",),
 }
