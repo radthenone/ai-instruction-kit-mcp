@@ -31,6 +31,10 @@ class TestCanvasHandoff(unittest.TestCase):
                 self.assertIn("zachowaj", write)
                 self.assertIn("konflikt", write)
 
+    def test_audit_states_handoff_read_once(self) -> None:
+        text = _read(AGENTS / "design-audit.md")
+        self.assertEqual(text.count("`read_file` dla `project/HANDOFF.md`"), 1)
+
     def test_audit_limits_each_entry_to_its_canvas(self) -> None:
         self.assertIn("tylko z tego canvasu", _read(AGENTS / "design-audit.md"))
 
