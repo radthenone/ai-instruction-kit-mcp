@@ -313,7 +313,7 @@ DEPTH_SUBDIR = "depth"
 NORMAL_SUBDIR = "normal"
 
 
-def enable_controlnet_passes(bpy, out_dir):
+def enable_controlnet_passes(bpy, out_dir, cam=None):
     """Wire a compositor graph that writes a normalized-depth pass and a
     camera-space normal pass to their OWN files, via dedicated File Output
     nodes, WITHOUT touching the beauty render.
@@ -374,10 +374,8 @@ def enable_controlnet_passes(bpy, out_dir):
             depth_out = tree.nodes.new("CompositorNodeOutputFile")
             depth_out.name = DEPTH_OUTPUT_NODE
             depth_out.label = "Iso Depth (Z)"
-        _ensure_outfile_slot(depth_out, "FLOAT", "depth_")
-        depth_out.format.file_format = "PNG"
-        depth_out.format.color_mode = "BW"
-        depth_out.format.color_depth = "16"
+        depth_slot = _ensure_outfile_slot(depth_out, "FLOAT", "depth_")
+        _configure_outfile_png(depth_out, depth_slot, color_mode="BW")
 
         if "Depth" in rl.outputs:
             norm = tree.nodes.new("CompositorNodeNormalize")  # depth -> [0,1]
@@ -394,24 +392,13 @@ def enable_controlnet_passes(bpy, out_dir):
             normal_out = tree.nodes.new("CompositorNodeOutputFile")
             normal_out.name = NORMAL_OUTPUT_NODE
             normal_out.label = "Iso Normal (camera-space)"
-        _ensure_outfile_slot(normal_out, "RGBA", "normal_")
-        normal_out.format.file_format = "PNG"
-        normal_out.format.color_mode = "RGB"
-        normal_out.format.color_depth = "16"
+        normal_slot = _ensure_outfile_slot(normal_out, "RGBA", "normal_")
+        _configure_outfile_png(normal_out, normal_slot, color_mode="RGB")
 
         if "Normal" in rl.outputs:
-            # World-space normals -> camera space so the map is view-consistent.
-            vt = tree.nodes.new("CompositorNodeVecTransform")
-            vt.vector_type = "NORMAL"
-            vt.convert_from = "WORLD"
-            vt.convert_to = "CAMERA"
-            tree.links.new(rl.outputs["Normal"], vt.inputs[0])
-
-            # Remap components from [-1,1] to [0,1] (n * 0.5 + 0.5) so the PNG is
-            # a standard ControlNet normal map.
-            mul_out = _add_mix_color(tree, "MULTIPLY", vt.outputs[0], (0.5, 0.5, 0.5, 1.0))
-            add_out = _add_mix_color(tree, "ADD", mul_out, (0.5, 0.5, 0.5, 1.0))
-            tree.links.new(add_out, normal_out.inputs[0])
+            active_cam = cam if cam is not None else getattr(scene, "camera", None)
+            normal_encoded = _build_camera_normal_socket(tree, rl.outputs["Normal"], active_cam, bpy=bpy)
+            tree.links.new(normal_encoded, normal_out.inputs[0])
         else:
             print("warning: Render-Layers has no 'Normal' output; normal pass skipped",
                   file=sys.stderr)
@@ -436,6 +423,81 @@ def _get_compositor_tree(bpy, scene):
         return tree, True
     scene.use_nodes = True
     return scene.node_tree, False
+
+
+def _configure_outfile_png(out_node, slot, color_mode):
+    """Configure File Output node to write raw 16-bit PNG data (no sRGB/view transform)."""
+    # Blender 5.0+ defaults to MULTI_LAYER_IMAGE / OPEN_EXR_MULTILAYER; switch
+    # media_type to IMAGE before selecting PNG.
+    if hasattr(out_node.format, "media_type"):
+        out_node.format.media_type = "IMAGE"
+    out_node.format.file_format = "PNG"
+    out_node.format.color_mode = color_mode
+    out_node.format.color_depth = "16"
+    # Prevent Blender 5.x from prepending the .blend filename.
+    if hasattr(out_node, "file_name"):
+        out_node.file_name = ""
+    # Save passes as linear data without view transform / sRGB encoding
+    # (neutral background normal 0.5 stays ~32768 in 16-bit / ~128 in 8-bit).
+    if hasattr(out_node.format, "color_management"):
+        try:
+            out_node.format.color_management = "OVERRIDE"
+        except Exception:
+            pass
+    if slot is not None and hasattr(slot, "save_as_render"):
+        slot.save_as_render = False
+    view_settings = getattr(out_node.format, "view_settings", None)
+    if view_settings is not None:
+        for candidate in ("Raw", "NONE"):
+            try:
+                view_settings.view_transform = candidate
+                break
+            except Exception:
+                continue
+
+
+def _build_camera_normal_socket(tree, normal_socket, cam, bpy=None):
+    """Transform world-space normals to camera space and remap [-1,1] -> [0,1].
+
+    Uses ``CompositorNodeVecTransform`` on Blender <=4.5 and falls back to
+    explicit ``ShaderNodeVectorMath`` DOT_PRODUCT projections onto the camera
+    world basis axes on Blender 5.0+ (where VecTransform was removed).
+    """
+    try:
+        vt = tree.nodes.new("CompositorNodeVecTransform")
+        vt.vector_type = "NORMAL"
+        vt.convert_from = "WORLD"
+        vt.convert_to = "CAMERA"
+        tree.links.new(normal_socket, vt.inputs[0])
+        mul_out = _add_mix_color(tree, "MULTIPLY", vt.outputs[0], (0.5, 0.5, 0.5, 1.0))
+        return _add_mix_color(tree, "ADD", mul_out, (0.5, 0.5, 0.5, 1.0))
+    except Exception:
+        if cam is None:
+            raise RuntimeError("camera required for Blender 5.0+ camera-space normal conversion")
+        if bpy is not None and getattr(bpy.context, 'view_layer', None) is not None:
+            bpy.context.view_layer.update()
+        cam_mat = cam.matrix_world.to_3x3()
+        axes = [
+            tuple(cam_mat.col[0]),  # camera right (+X)
+            tuple(cam_mat.col[1]),  # camera up (+Y)
+            tuple(cam_mat.col[2]),  # camera back (+Z toward viewer)
+        ]
+        combine = tree.nodes.new("CompositorNodeCombineColor")
+        for idx, axis in enumerate(axes):
+            dot = tree.nodes.new("ShaderNodeVectorMath")
+            dot.operation = "DOT_PRODUCT"
+            tree.links.new(normal_socket, dot.inputs[0])
+            dot.inputs[1].default_value = axis
+            remap = tree.nodes.new("ShaderNodeMath")
+            remap.operation = "MULTIPLY_ADD"
+            value_out = dot.outputs["Value"] if "Value" in dot.outputs else dot.outputs[1]
+            tree.links.new(value_out, remap.inputs[0])
+            remap.inputs[1].default_value = 0.5
+            remap.inputs[2].default_value = 0.5
+            tree.links.new(remap.outputs[0], combine.inputs[idx])
+        if len(combine.inputs) > 3:
+            combine.inputs[3].default_value = 1.0
+        return combine.outputs[0]
 
 
 def _add_mix_color(tree, blend_type, src_socket, color_value):
@@ -491,6 +553,19 @@ def _set_outfile_dir(out_node, directory):
         out_node.base_path = directory
     elif hasattr(out_node, "directory"):
         out_node.directory = directory
+
+
+def _resolve_pass_file(pass_dir, stem, frame_suffix):
+    """Locate the written pass PNG across Blender 4.x (frame suffix) and 5.x (no suffix)."""
+    candidates = (
+        os.path.join(pass_dir, stem + frame_suffix + ".png"),
+        os.path.join(pass_dir, stem + ".png"),
+        os.path.join(pass_dir, stem.rstrip("_") + ".png"),
+    )
+    for candidate in candidates:
+        if os.path.isfile(candidate):
+            return os.path.abspath(candidate)
+    return None
 
 
 def _set_outfile_slot_name(slot, stem):
@@ -574,16 +649,20 @@ def render_directions(bpy, args, out_dir, depth_out=None, normal_out=None):
 
         written.append(os.path.abspath(frame_path))
         print("rendered %s" % frame_path, file=sys.stderr)
-        if depth_path is not None:
-            if os.path.isfile(depth_path):
-                depth_written.append(depth_path)
-                print("  depth  %s" % depth_path, file=sys.stderr)
+        if depth_out is not None:
+            stem = "%s_dir%02d_" % (args.name_prefix, i)
+            found_depth = _resolve_pass_file(depth_dir, stem, frame_suffix)
+            if found_depth is not None:
+                depth_written.append(found_depth)
+                print("  depth  %s" % found_depth, file=sys.stderr)
             else:
                 print("error: missing expected depth pass file %s" % depth_path, file=sys.stderr)
-        if normal_path is not None:
-            if os.path.isfile(normal_path):
-                normal_written.append(normal_path)
-                print("  normal %s" % normal_path, file=sys.stderr)
+        if normal_out is not None:
+            stem = "%s_dir%02d_" % (args.name_prefix, i)
+            found_normal = _resolve_pass_file(normal_dir, stem, frame_suffix)
+            if found_normal is not None:
+                normal_written.append(found_normal)
+                print("  normal %s" % found_normal, file=sys.stderr)
             else:
                 print("error: missing expected normal pass file %s" % normal_path, file=sys.stderr)
 
@@ -714,7 +793,7 @@ def main():
     configure_render(bpy, args)
     depth_out = normal_out = None
     if args.passes:
-        depth_out, normal_out = enable_controlnet_passes(bpy, out_dir)
+        depth_out, normal_out = enable_controlnet_passes(bpy, out_dir, cam=cam)
         if depth_out is None or normal_out is None:
             msg = "requested --passes could not be configured in compositor"
             if args.json:

@@ -53,3 +53,5 @@ Before the first build, list the sub-problems (each hard shape, each material, l
 | Ending a job: turning its lessons into skill changes | `learning-loop.md` |
 | A Blender error | `bpy-pitfalls.md`, at the matching section |
 | A render failing on one machine only | `render-server.md` |
+
+<!-- instruction-kit:managed domain-skill -->

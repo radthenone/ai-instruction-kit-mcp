@@ -210,3 +210,5 @@ Standalone zero-dependency app (github.com/0xDarkMatter/iso-studio), run with `n
 
 `scripting-blender-scenes` (headless Blender scripting and verification) ·
 `web-game-playtest` (headless browser playtest and screenshot verification).
+
+<!-- instruction-kit:managed domain-skill -->

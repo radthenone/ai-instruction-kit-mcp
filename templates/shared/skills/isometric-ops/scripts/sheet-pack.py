@@ -246,8 +246,10 @@ def main() -> int:
         err(args.json, "NOT_FOUND", f"not a directory: {tiles_dir}", EXIT_NOT_FOUND)
 
     out_base = Path(args.out).resolve()
-    sheet_path = out_base.with_suffix(".png")
-    atlas_path = out_base.with_suffix(".json")
+    if out_base.suffix.lower() in {".png", ".json"}:
+        out_base = out_base.with_suffix("")
+    sheet_path = out_base.with_name(out_base.name + ".png")
+    atlas_path = out_base.with_name(out_base.name + ".json")
     if not args.force:
         for p in (sheet_path, atlas_path):
             if p.exists():
@@ -354,7 +356,7 @@ def main() -> int:
             sheet.paste(crop, (f["x"], f["y"]))
 
         sheet_path.parent.mkdir(parents=True, exist_ok=True)
-        tmp_sheet = sheet_path.with_suffix(sheet_path.suffix + ".tmp")
+        tmp_sheet = sheet_path.with_name(sheet_path.name + ".tmp")
         sheet.save(tmp_sheet, format="PNG")
         tmp_sheet.replace(sheet_path)
     finally:
@@ -393,7 +395,7 @@ def main() -> int:
         },
         "frames": atlas_frames,
     }
-    tmp_atlas = atlas_path.with_suffix(atlas_path.suffix + ".tmp")
+    tmp_atlas = atlas_path.with_name(atlas_path.name + ".tmp")
     tmp_atlas.write_text(json.dumps(atlas, indent=2) + "\n", encoding="utf-8")
     tmp_atlas.replace(atlas_path)
 

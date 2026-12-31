@@ -12,7 +12,7 @@ Użycie (z ``scripts/bootstrap-project.sh``)::
     python -m guides.command_selection domain-all KIT_ROOT
     python -m guides.command_selection domain-blocked KIT_ROOT PROFIL
     python -m guides.command_selection has-deselected KIT_ROOT PROFIL REPO
-    python -m guides.command_selection unverified-domain-files KIT_ROOT REPO
+    python -m guides.command_selection unverified-domain-files KIT_ROOT REPO [WZORZEC]
     python -m guides.command_selection prune KIT_ROOT PROFIL REPO WZORZEC
     python -m guides.command_selection installed KIT_ROOT PROFIL KLIENCI
     python -m guides.command_selection filter KIT_ROOT PROFIL PLIK KLIENCI
@@ -28,12 +28,13 @@ import sys
 from collections.abc import Iterable, Mapping
 from pathlib import Path
 
-from guides.bootstrap import GITIGNORE_BEGIN, GITIGNORE_END, detect_profile_tiers
+from guides.bootstrap import detect_profile_tiers
 from guides.clients import expand_clients, parse_clients
 from guides.kit_copies import STAMP_REL, copy_hash
 
 GROUPS_SECTION = "command_groups"
 DOMAIN_SKILLS_SECTION = "domain_skills"
+DOMAIN_SKILL_MARKER = "<!-- instruction-kit:managed domain-skill -->"
 # Agenci review kita z ``guides.issue_run.DEFAULT_SIZES`` (tamten moduł wymaga PyYAML);
 # zgodność pilnuje tests/test_command_selection.py.
 ISSUE_RUN_REVIEWERS = ("review-bugbot", "review-edge")
@@ -73,7 +74,7 @@ _DIR_SURFACES = (
 
 
 class SelectionError(ValueError):
-    """Niepoprawna wartość ``commands:`` albo ``domains:``."""
+    """Niepoprawna wartość ``commands:``, ``domains:`` albo brak pliku ``extends:``."""
 
 
 def _split(value: str) -> list[str]:
@@ -271,7 +272,7 @@ def effective_domains(
         set[str]: Unia domen (małe litery) z całego łańcucha ``extends:``.
 
     Raises:
-        SelectionError: Niepoprawna składnia ``domains:`` albo cykliczne ``extends:``.
+        SelectionError: Niepoprawna składnia ``domains:``, cykliczne albo brakujące ``extends:``.
     """
     seen = set(visited or ())
     if profile_path is not None:
@@ -290,7 +291,7 @@ def effective_domains(
     if base_path in seen:
         raise SelectionError(f"domains: cykliczne extends w profilu: {base_path}")
     if not base_path.is_file():
-        return own
+        raise SelectionError(f"extends: nie znaleziono pliku profilu bazowego: {base_path}")
     base_text = base_path.read_text(encoding="utf-8")
     return effective_domains(base_text, kit_root, profile_path=base_path, visited=seen) | own
 
@@ -608,7 +609,7 @@ def filter_references(text: str, installed: set[str] | None, known: set[str]) ->
     return "".join(lines)
 
 
-# ─── Sprzątanie odznaczonych ─────────────────────────────
+# ─── Sprzątanie i pochodzenie plików skilli domeny ───────
 
 
 def _load_stamp_copies(target: Path) -> dict[str, str]:
@@ -618,6 +619,16 @@ def _load_stamp_copies(target: Path) -> dict[str, str]:
     except (OSError, ValueError, AttributeError):
         return {}
     return copies if isinstance(copies, dict) else {}
+
+
+def _has_domain_marker(path: Path) -> bool:
+    """Czy plik zawiera trwały znacznik pochodzenia kita."""
+    if not path.is_file() or path.is_symlink():
+        return False
+    try:
+        return DOMAIN_SKILL_MARKER in path.read_text(encoding="utf-8")
+    except (OSError, UnicodeDecodeError):
+        return False
 
 
 def _domain_skill_from_rel(rel: str, domain_names: set[str]) -> str | None:
@@ -633,17 +644,39 @@ def _domain_skill_from_rel(rel: str, domain_names: set[str]) -> str | None:
     return None
 
 
-def unverified_domain_files(kit_root: Path, target: Path, rels: Iterable[str]) -> list[str]:
+def _domain_container_managed(target: Path, rel: str, domain_names: set[str]) -> bool:
+    """Czy katalog skilla / plik komendy OpenCode pod ``rel`` niesie znacznik kita."""
+    norm = Path(rel).as_posix()
+    for prefix in (".claude/skills/", ".codex/skills/", ".agents/skills/"):
+        if norm.startswith(prefix):
+            name = norm[len(prefix) :].split("/", 1)[0]
+            if name in domain_names:
+                return _has_domain_marker(target / f"{prefix}{name}/SKILL.md")
+    if norm.startswith(".opencode/commands/kit-ai/") and norm.endswith(".md"):
+        name = norm[len(".opencode/commands/kit-ai/") : -3]
+        if name in domain_names:
+            return _has_domain_marker(target / norm)
+    return False
+
+
+def unverified_domain_files(
+    kit_root: Path, target: Path, rels: Iterable[str], *, reference: Path | None = None
+) -> list[str]:
     """
-    Spośród ``rels`` zwróć pliki należące do ``domain_skills`` bez zgodnego wpisu w stampie.
+    Spośród ``rels`` zwróć pliki z ``domain_skills``, których nie wolno usunąć.
+
+    Jedna reguła pochodzenia wszędzie: plik wolno usunąć wyłącznie wtedy, gdy jego
+    kontener (``SKILL.md`` albo komenda OpenCode) ma znacznik ``DOMAIN_SKILL_MARKER``
+    oraz treść zgadza się ze stampem albo z pełnym renderem wzorcowym ``reference``.
 
     Args:
         kit_root: Root kita.
         target: Repo aplikacji.
         rels: Ścieżki względne do sprawdzenia.
+        reference: Opcjonalny katalog z pełnym renderem wzorcowym.
 
     Returns:
-        list[str]: Ścieżki, których nie wolno usuwać po samej nazwie.
+        list[str]: Ścieżki do pozostawienia z komunikatem.
     """
     domain_names = set(skill_domains(kit_root))
     if not domain_names:
@@ -658,49 +691,18 @@ def unverified_domain_files(kit_root: Path, target: Path, rels: Iterable[str]) -
         if not path.is_file() or path.is_symlink():
             flagged.append(rel_clean)
             continue
-        norm = Path(rel_clean).as_posix()
-        if copies.get(norm) != copy_hash(path.read_bytes()):
+        if not _domain_container_managed(target, rel_clean, domain_names):
             flagged.append(rel_clean)
+            continue
+        norm = Path(rel_clean).as_posix()
+        digest = copy_hash(path.read_bytes())
+        rendered = reference / norm if reference is not None else None
+        if copies.get(norm) == digest or (
+            rendered is not None and rendered.is_file() and copy_hash(rendered.read_bytes()) == digest
+        ):
+            continue
+        flagged.append(rel_clean)
     return flagged
-
-
-def managed_domain_skills_in_gitignore(target: Path, domain_names: Iterable[str]) -> set[str]:
-    """
-    Skille z ``domain_names`` obecne w zarządzanej sekcji kita w ``target/.gitignore``.
-
-    Czytane przed przepisaniem ``.gitignore``, żeby świeży klon / worktree bez stampu
-    rozpoznał skille zainstalowane wcześniej przez kit.
-    """
-    names = set(domain_names)
-    if not names:
-        return set()
-    gitignore = target / ".gitignore"
-    try:
-        text = gitignore.read_text(encoding="utf-8")
-    except OSError:
-        return set()
-    if GITIGNORE_BEGIN not in text or GITIGNORE_END not in text:
-        return set()
-    _, _, rest = text.partition(GITIGNORE_BEGIN)
-    section, _, _ = rest.partition(GITIGNORE_END)
-    found: set[str] = set()
-    for raw in section.splitlines():
-        line = raw.strip()
-        for prefix in ("!.claude/skills/", "!.agents/skills/"):
-            if line.startswith(prefix) and line.endswith("/"):
-                candidate = line[len(prefix) : -1]
-                if candidate in names:
-                    found.add(candidate)
-    return found
-
-
-def is_stamped_copy(target: Path, rel: str) -> bool:
-    """Czy plik ``rel`` w ``target`` ma zgodny hash w Bootstrap Stamp."""
-    path = target / rel
-    if not path.is_file() or path.is_symlink():
-        return False
-    copies = _load_stamp_copies(target)
-    return copies.get(Path(rel).as_posix()) == copy_hash(path.read_bytes())
 
 
 def _candidate_files(target: Path, name: str) -> list[Path]:
@@ -743,34 +745,31 @@ def prune_deselected(
     reference: Path,
     deselected: Iterable[str],
     *,
-    stamp_only: Iterable[str] = (),
-    stamp_only_reasons: Mapping[str, str] | None = None,
-    managed_in_gitignore: Iterable[str] = (),
+    domain_names: Iterable[str] = (),
+    domain_reasons: Mapping[str, str] | None = None,
 ) -> list[str]:
     """
-    Usuń pliki kita odznaczonych komend. Pliki użytkownika zostają.
+    Usuń pliki kita odznaczonych komend i wyłączonych skilli domeny. Pliki użytkownika zostają.
 
-    Plik należy do kita, gdy jego treść zgadza się z hashem w Bootstrap Stamp albo
-    z bieżącym renderem kita. Dla ``stamp_only`` (skille blokowane domeną) zgodność
-    z renderem wystarcza tylko wtedy, gdy skill znajduje się też w zarządzanej sekcji
-    kita w ``.gitignore`` — bez stampu i bez wpisu w ``.gitignore`` plik zostaje.
+    Dla ``domain_names`` obowiązuje trwały znacznik ``DOMAIN_SKILL_MARKER``:
+    - katalog / plik bez znacznika: kolizja — kit niczego w nim nie usuwa;
+    - katalog / plik ze znacznikiem: usuwa tylko swoje niezmienione pliki (zgodne ze
+      stampem albo pełnym renderem), zmienione i obce zostają z komunikatem.
 
     Args:
         target: Repo aplikacji.
         reference: Katalog z pełnym renderem kita (wszystkie komendy, wszyscy klienci).
         deselected: Nazwy komend i skilli spoza wyboru.
-        stamp_only: Nazwy, dla których render wymaga też wpisu w sekcji kita ``.gitignore``.
-        stamp_only_reasons: Powód w komunikacie dla nazw z ``stamp_only``.
-        managed_in_gitignore: Nazwy z ``stamp_only`` obecne w zarządzanej sekcji ``.gitignore``.
+        domain_names: Nazwy skilli objętych regułą znacznika domeny.
+        domain_reasons: Powód w komunikacie dla nazw z ``domain_names``.
 
     Returns:
         list[str]: Linie raportu dla reloadu.
     """
     copies = _load_stamp_copies(target)
     names = set(deselected)
-    strict_names = set(stamp_only)
-    managed_names = set(managed_in_gitignore)
-    reasons = stamp_only_reasons or {}
+    managed_domain_names = set(domain_names)
+    reasons = domain_reasons or {}
     paths: list[tuple[Path, str]] = [
         (path, name) for name in sorted(names) for path in _candidate_files(target, name)
     ]
@@ -782,31 +781,45 @@ def prune_deselected(
     for path, name in paths:
         aliases.setdefault(path.resolve(), []).append((path, name))
 
-    def is_kit_copy(path: Path, digest: str, *, allow_render: bool) -> bool:
+    def is_kit_copy(path: Path, digest: str) -> bool:
         rel = path.relative_to(target).as_posix()
         if copies.get(rel) == digest:
             return True
-        if not allow_render:
-            return False
         rendered = reference / rel
         return rendered.is_file() and copy_hash(rendered.read_bytes()) == digest
 
+    # Wyznacz znaczniki przed usuwaniem: skasowanie `SKILL.md` nie może pozbawić
+    # znacznika pozostałych plików tego samego katalogu (np. `references/`, `scripts/`).
+    marked_aliases: dict[Path, bool] = {
+        resolved: any(
+            _domain_container_managed(target, alias.relative_to(target).as_posix(), managed_domain_names)
+            for alias, _ in same_file
+        )
+        for resolved, same_file in aliases.items()
+    }
     report: list[str] = []
-    for same_file in aliases.values():
+    warned_unmarked: set[str] = set()
+    for resolved, same_file in aliases.items():
         path = same_file[0][0]
         rel = path.relative_to(target).as_posix()
+        domain_name = next((n for _, n in same_file if n in managed_domain_names), None)
+        if domain_name is not None:
+            reason = reasons.get(domain_name, "brak domeny w Profilu")
+            is_marked = marked_aliases[resolved]
+            if not is_marked:
+                container = _domain_container_label(rel, domain_name)
+                if container not in warned_unmarked:
+                    warned_unmarked.add(container)
+                    report.append(
+                        f"! {container} zostaje: kolizja — brak znacznika kita ({reason})"
+                    )
+                continue
         digest = copy_hash(path.read_bytes())
-        strict = all(name in strict_names for _, name in same_file)
-        if strict:
-            allow_render = any(name in managed_names for _, name in same_file)
-        else:
-            allow_render = True
-        if not any(is_kit_copy(alias, digest, allow_render=allow_render) for alias, _ in same_file):
-            if strict:
-                name = next((n for _, n in same_file if n in strict_names), "")
-                reason = reasons.get(name, "brak domeny w Profilu")
+        if not any(is_kit_copy(alias, digest) for alias, _ in same_file):
+            if domain_name is not None:
+                reason = reasons.get(domain_name, "brak domeny w Profilu")
                 report.append(
-                    f"! {rel} zostaje: treść inna niż kopia kita lub brak wpisu w stampie ({reason})"
+                    f"! {rel} zostaje: treść inna niż kopia kita ({reason})"
                 )
             else:
                 report.append(
@@ -824,6 +837,14 @@ def prune_deselected(
     return report
 
 
+def _domain_container_label(rel: str, name: str) -> str:
+    """Czytelna nazwa katalogu skilla albo pliku komendy OpenCode."""
+    for prefix in (".claude/skills/", ".codex/skills/", ".agents/skills/"):
+        if rel.startswith(f"{prefix}{name}/"):
+            return f"{prefix}{name}"
+    return rel
+
+
 def main(argv: list[str]) -> int:
     """Wejście z bootstrapu; błąd wyboru = kod 1 i komunikat na stderr."""
     if len(argv) < 3:
@@ -838,10 +859,11 @@ def main(argv: list[str]) -> int:
         for name in sorted(skill_domains(Path(argv[2]))):
             print(name)
         return 0
-    if action == "is-stamped-copy" and len(argv) == 4:
-        return 0 if is_stamped_copy(Path(argv[2]), argv[3]) else 1
-    if action == "unverified-domain-files" and len(argv) == 4:
-        for rel in unverified_domain_files(Path(argv[2]), Path(argv[3]), sys.stdin.read().splitlines()):
+    if action == "unverified-domain-files" and len(argv) in (4, 5):
+        ref = Path(argv[4]) if len(argv) == 5 else None
+        for rel in unverified_domain_files(
+            Path(argv[2]), Path(argv[3]), sys.stdin.read().splitlines(), reference=ref
+        ):
             print(rel)
         return 0
     if len(argv) < 4:
@@ -874,14 +896,12 @@ def main(argv: list[str]) -> int:
             reasons = {
                 name: _domain_reason(domains_by_skill[name]) for name in blocked
             }
-            managed = managed_domain_skills_in_gitignore(target, blocked)
             for line in prune_deselected(
                 target,
                 Path(argv[5]),
                 deselected,
-                stamp_only=blocked,
-                stamp_only_reasons=reasons,
-                managed_in_gitignore=managed,
+                domain_names=blocked,
+                domain_reasons=reasons,
             ):
                 print(f"  {line}")
         return 0

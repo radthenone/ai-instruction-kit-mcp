@@ -1,4 +1,4 @@
-"""Testy skilli domeny ``gamedev``: kopie, licencje, odsyłacze, degradacja OpenCode i instalacja (#868)."""
+"""Testy skilli domeny ``gamedev``: kopie, licencje, znacznik pochodzenia, OpenCode i skrypty (#868)."""
 
 from __future__ import annotations
 
@@ -6,12 +6,16 @@ import contextlib
 import importlib.util
 import io
 import json
+import os
 import re
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import types
 import unittest
+import zlib
 from pathlib import Path
 from unittest import mock
 
@@ -22,16 +26,22 @@ if str(TESTS_DIR) not in sys.path:
 if str(KIT_ROOT / "scripts") not in sys.path:
     sys.path.insert(0, str(KIT_ROOT / "scripts"))
 
-from install_shared_skills import dropped_files, install_degraded, install_native  # noqa: E402
+from frontmatter import parse_frontmatter  # noqa: E402
+from install_shared_skills import (  # noqa: E402
+    DOMAIN_SKILL_MARKER as INSTALL_MARKER,
+    dropped_files,
+    install_degraded,
+    install_native,
+)
 from test_bootstrap import _BootstrapTestCase, _snapshot  # noqa: E402
 
 from guides import cli  # noqa: E402
 from guides.command_selection import (  # noqa: E402
+    DOMAIN_SKILL_MARKER as SELECT_MARKER,
     SelectionError,
     blocked_domain_skills,
     effective_domains,
     installed_commands,
-    managed_domain_skills_in_gitignore,
     parse_domains,
     prune_deselected,
     read_domain_skills,
@@ -39,6 +49,7 @@ from guides.command_selection import (  # noqa: E402
     skipped_commands,
     unverified_domain_files,
 )
+from guides.doctor import run_doctor  # noqa: E402
 from guides.manifest import load_manifest  # noqa: E402
 
 SKILLS_ROOT = KIT_ROOT / "templates" / "shared" / "skills"
@@ -104,7 +115,11 @@ def _run_cli(*argv: str) -> tuple[int, str]:
 
 def _skill_files(name: str) -> set[str]:
     base = SKILLS_ROOT / name
-    return {p.relative_to(base).as_posix() for p in base.rglob("*") if p.is_file()}
+    return {
+        p.relative_to(base).as_posix()
+        for p in base.rglob("*")
+        if p.is_file() and "__pycache__" not in p.parts and p.suffix != ".pyc"
+    }
 
 
 def _set_profile_line(app: Path, key: str, line: str) -> None:
@@ -131,8 +146,85 @@ def _load_script(path: Path, module_name: str):
     return mod
 
 
+def _find_blender() -> str | None:
+    env_path = os.environ.get("BLENDER_PATH")
+    if env_path and Path(env_path).is_file():
+        return env_path
+    return shutil.which("blender")
+
+
+def _read_png_pixels(path: Path) -> tuple[int, int, int, int, list[list[tuple[int, ...]]]]:
+    raw = path.read_bytes()
+    pos = 8
+    idat = b""
+    w = h = bd = ct = 0
+    while pos < len(raw):
+        ln, typ = struct.unpack(">I4s", raw[pos : pos + 8])
+        data = raw[pos + 8 : pos + 8 + ln]
+        pos += 12 + ln
+        if typ == b"IHDR":
+            w, h, bd, ct = struct.unpack(">IIBB", data[:10])
+        elif typ == b"IDAT":
+            idat += data
+    dec = zlib.decompress(idat)
+    ch = {0: 1, 2: 3, 4: 2, 6: 4}[ct]
+    bpp = ch * (bd // 8)
+    stride = w * bpp
+    rows: list[bytearray] = []
+    i = 0
+    for _ in range(h):
+        flt = dec[i]
+        i += 1
+        row = bytearray(dec[i : i + stride])
+        i += stride
+        if flt == 1:
+            for x in range(bpp, stride):
+                row[x] = (row[x] + row[x - bpp]) & 255
+        elif flt == 2 and rows:
+            for x in range(stride):
+                row[x] = (row[x] + rows[-1][x]) & 255
+        elif flt == 3:
+            for x in range(stride):
+                a = row[x - bpp] if x >= bpp else 0
+                b = rows[-1][x] if rows else 0
+                row[x] = (row[x] + ((a + b) >> 1)) & 255
+        elif flt == 4:
+            for x in range(stride):
+                a = row[x - bpp] if x >= bpp else 0
+                b = rows[-1][x] if rows else 0
+                c = rows[-1][x - bpp] if (rows and x >= bpp) else 0
+                p = a + b - c
+                pa, pb, pc = abs(p - a), abs(p - b), abs(p - c)
+                pr = a if (pa <= pb and pa <= pc) else (b if pb <= pc else c)
+                row[x] = (row[x] + pr) & 255
+        rows.append(row)
+    pixels: list[list[tuple[int, ...]]] = []
+    for y in range(h):
+        line: list[tuple[int, ...]] = []
+        for x in range(w):
+            off = x * bpp
+            if bd == 16:
+                line.append(
+                    tuple(struct.unpack(">H", rows[y][off + k * 2 : off + k * 2 + 2])[0] for k in range(ch))
+                )
+            else:
+                line.append(tuple(rows[y][off : off + ch]))
+        pixels.append(line)
+    return w, h, bd, ct, pixels
+
+
 class TestGamedevSkillSources(unittest.TestCase):
-    """Kopie, licencje, spis źródeł, odsyłacze, ostrzeżenie OpenCode i skrypty."""
+    """Kopie, licencje, znacznik pochodzenia, odsyłacze, OpenCode i skrypty."""
+
+    def test_markers_match_and_preserve_frontmatter(self) -> None:
+        self.assertEqual(INSTALL_MARKER, SELECT_MARKER)
+        for name in GAMEDEV_SKILLS:
+            text = (SKILLS_ROOT / name / "SKILL.md").read_text(encoding="utf-8")
+            with self.subTest(skill=name):
+                self.assertIn(INSTALL_MARKER, text)
+                meta, body = parse_frontmatter(text)
+                self.assertEqual(meta["name"], name)
+                self.assertIn(INSTALL_MARKER, body)
 
     def test_manifest_domain_skills_matches_loader(self) -> None:
         raw = read_domain_skills(KIT_ROOT)
@@ -151,6 +243,7 @@ class TestGamedevSkillSources(unittest.TestCase):
                     self.assertTrue((skill_dir / lic).is_file(), f"brak {name}/{lic}")
                 self.assertIn(name, sources_text)
                 self.assertIn(meta["commit"], sources_text)
+                self.assertIn("compositing_node_group", sources_text)
 
     def test_no_uninstalled_skill_references_in_docs_and_presets(self) -> None:
         for name in GAMEDEV_SKILLS:
@@ -211,6 +304,20 @@ class TestGamedevSkillSources(unittest.TestCase):
             self.assertEqual(effective_domains(child_text, KIT_ROOT, profile_path=child), {"gamedev"})
             self.assertEqual(blocked_domain_skills(child_text, KIT_ROOT, profile_path=child), set())
 
+            # Brakujący plik w `extends:` jest błędem.
+            missing = Path(tmp) / "missing.yaml"
+            with self.assertRaisesRegex(SelectionError, "extends:"):
+                effective_domains(f"name: c\nextends: {missing}\n", KIT_ROOT, profile_path=child)
+
+            # Doctor też zgłasza błąd brakującego `extends:`.
+            ws = Path(tmp) / "ws"
+            (ws / ".ai").mkdir(parents=True)
+            (ws / ".ai/project.profile.yaml").write_text(
+                f"name: t\nextends: {missing}\n", encoding="utf-8"
+            )
+            kinds = {f.kind for f in run_doctor(ws, KIT_ROOT, clients="claude").findings}
+            self.assertIn("invalid-commands-config", kinds)
+
         self.assertEqual(blocked_domain_skills("name: x\n", KIT_ROOT), set(GAMEDEV_SKILLS))
         self.assertEqual(blocked_domain_skills("domains: []\n", KIT_ROOT), set(GAMEDEV_SKILLS))
         self.assertEqual(blocked_domain_skills("domains: [gamedev]\n", KIT_ROOT), set())
@@ -229,92 +336,157 @@ class TestGamedevSkillSources(unittest.TestCase):
         self.assertIn("gamedev", skipped["scripting-blender-scenes"])
         self.assertNotIn("git-commit", skipped)
 
-    def test_unverified_domain_files_checks_batch_in_one_call(self) -> None:
+    def test_unverified_domain_files_uses_marker_and_render(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            app = Path(tmp)
-            skill = app / ".claude/skills/isometric-ops/SKILL.md"
-            skill.parent.mkdir(parents=True)
-            skill.write_text("moje\n", encoding="utf-8")
-            other = app / ".claude/agents/git-start.md"
-            other.parent.mkdir(parents=True)
-            other.write_text("kit\n", encoding="utf-8")
-            rels = [".claude/skills/isometric-ops/SKILL.md", ".claude/agents/git-start.md"]
+            app = Path(tmp) / "app"
+            ref = Path(tmp) / "ref"
+            # Bez znacznika -> zostaje nawet gdy treść zgodna z renderem.
+            unmarked = app / ".claude/skills/isometric-ops/SKILL.md"
+            unmarked.parent.mkdir(parents=True)
+            unmarked.write_text("obcy\n", encoding="utf-8")
+            ref_file = ref / ".claude/skills/isometric-ops/SKILL.md"
+            ref_file.parent.mkdir(parents=True)
+            ref_file.write_text("obcy\n", encoding="utf-8")
             self.assertEqual(
-                unverified_domain_files(KIT_ROOT, app, rels),
+                unverified_domain_files(
+                    KIT_ROOT, app, [".claude/skills/isometric-ops/SKILL.md"], reference=ref
+                ),
                 [".claude/skills/isometric-ops/SKILL.md"],
             )
+            # Ze znacznikiem i zgodny z renderem -> wolno usunąć.
+            marked_text = f"tresc\n\n{INSTALL_MARKER}\n"
+            unmarked.write_text(marked_text, encoding="utf-8")
+            ref_file.write_text(marked_text, encoding="utf-8")
+            self.assertEqual(
+                unverified_domain_files(
+                    KIT_ROOT, app, [".claude/skills/isometric-ops/SKILL.md"], reference=ref
+                ),
+                [],
+            )
 
-    def test_install_protects_existing_domain_skill_files(self) -> None:
+    def test_install_marker_rule_updates_keeps_extra_and_blocks_unmarked(self) -> None:
         skill_dir = SKILLS_ROOT / "isometric-ops"
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
+            # 1. Istniejący katalog BEZ znacznika -> kolizja, nic nie zapisuje, wpisuje do skip_log.
+            skip_log = root / "skipped.txt"
             native_dest = root / ".claude/skills"
-            extra = native_dest / "isometric-ops/custom-note.md"
-            extra.parent.mkdir(parents=True)
-            extra.write_text("moje notatki\n", encoding="utf-8")
+            foreign = native_dest / "isometric-ops/custom-note.md"
+            foreign.parent.mkdir(parents=True)
+            foreign.write_text("moje notatki\n", encoding="utf-8")
             err = io.StringIO()
             with contextlib.redirect_stderr(err):
-                install_native(skill_dir, native_dest, "claude", root=root, protect_existing=True)
-            self.assertEqual(extra.read_text(encoding="utf-8"), "moje notatki\n")
+                install_native(
+                    skill_dir, native_dest, "claude", root=root, protect_existing=True, skip_log=skip_log
+                )
+            self.assertEqual(foreign.read_text(encoding="utf-8"), "moje notatki\n")
             self.assertFalse((native_dest / "isometric-ops/SKILL.md").exists())
             self.assertIn("kolizja", err.getvalue())
+            self.assertIn(".claude/skills/isometric-ops", skip_log.read_text(encoding="utf-8"))
 
+            # 2. Istniejący katalog ZE znacznikiem -> aktualizuje swoje pliki, dodatkowe zostają.
+            (native_dest / "isometric-ops/SKILL.md").write_text(
+                f"stary\n\n{INSTALL_MARKER}\n", encoding="utf-8"
+            )
+            install_native(skill_dir, native_dest, "claude", root=root, protect_existing=True)
+            self.assertEqual(foreign.read_text(encoding="utf-8"), "moje notatki\n")
+            self.assertIn(
+                "Isometric Operations",
+                (native_dest / "isometric-ops/SKILL.md").read_text(encoding="utf-8"),
+            )
+
+            # 3. Komenda OpenCode BEZ znacznika -> kolizja, nie nadpisuje.
             oc_dest = root / ".opencode/commands/kit-ai"
             oc_file = oc_dest / "isometric-ops.md"
             oc_dest.mkdir(parents=True)
             oc_file.write_text("moja komenda opencode\n", encoding="utf-8")
             err_oc = io.StringIO()
             with contextlib.redirect_stderr(err_oc):
-                install_degraded(skill_dir, oc_dest, "opencode", root=root, protect_existing=True)
+                install_degraded(
+                    skill_dir, oc_dest, "opencode", root=root, protect_existing=True, skip_log=skip_log
+                )
             self.assertEqual(oc_file.read_text(encoding="utf-8"), "moja komenda opencode\n")
             self.assertIn("kolizja", err_oc.getvalue())
 
-    def test_prune_without_stamp_uses_managed_gitignore_section(self) -> None:
+            # 4. Komenda OpenCode ZE znacznikiem -> aktualizuje normalnie.
+            oc_file.write_text(f"stara\n\n{INSTALL_MARKER}\n", encoding="utf-8")
+            install_degraded(skill_dir, oc_dest, "opencode", root=root, protect_existing=True)
+            self.assertIn("Isometric Operations", oc_file.read_text(encoding="utf-8"))
+
+    def test_copytree_ignores_pycache_and_pyc(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "src" / "demo"
+            (src / "__pycache__").mkdir(parents=True)
+            (src / "SKILL.md").write_text("---\nname: demo\ndescription: x\n---\n\nbody\n", encoding="utf-8")
+            (src / "__pycache__" / "a.cpython-312.pyc").write_bytes(b"pyc")
+            (src / "loose.pyc").write_bytes(b"pyc")
+            dest = Path(tmp) / "dest"
+            dest.mkdir()
+            install_native(src, dest, "claude")
+            copied = [p.relative_to(dest / "demo").as_posix() for p in (dest / "demo").rglob("*") if p.is_file()]
+            self.assertEqual(copied, ["SKILL.md"])
+
+    def test_prune_marked_removes_unmodified_and_keeps_unmarked_or_modified(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / "app"
             ref = Path(tmp) / "ref"
-            rel = ".claude/skills/isometric-ops/SKILL.md"
+            rel_ok = ".claude/skills/isometric-ops/SKILL.md"
+            rel_extra = ".claude/skills/isometric-ops/user-notes.md"
+            marked = f"tresc kita\n\n{INSTALL_MARKER}\n"
             for base in (root, ref):
-                p = base / rel
+                p = base / rel_ok
                 p.parent.mkdir(parents=True, exist_ok=True)
-                p.write_text("tresc kita\n", encoding="utf-8")
-            # Brak wpisu w .gitignore i brak stampu: plik zostaje.
-            report_keep = prune_deselected(
+                p.write_text(marked, encoding="utf-8")
+            (root / rel_extra).write_text("notatki użytkownika\n", encoding="utf-8")
+            # Bez stampu, ale ZE znacznikiem: niezmieniony SKILL.md znika, plik użytkownika zostaje.
+            report = prune_deselected(
                 root, ref, ["isometric-ops"],
-                stamp_only=["isometric-ops"],
-                stamp_only_reasons={"isometric-ops": "brak domeny `gamedev` w Profilu"},
-                managed_in_gitignore=managed_domain_skills_in_gitignore(root, ["isometric-ops"]),
+                domain_names=["isometric-ops"],
+                domain_reasons={"isometric-ops": "brak domeny `gamedev` w Profilu"},
             )
-            self.assertTrue((root / rel).is_file())
-            self.assertTrue(any("brak wpisu w stampie" in line for line in report_keep))
+            self.assertFalse((root / rel_ok).exists())
+            self.assertTrue((root / rel_extra).is_file())
+            self.assertTrue(any("treść inna niż kopia kita" in line for line in report))
 
-            # Jest wpis w zarządzanej sekcji kita w .gitignore: niezmieniona kopia znika.
-            (root / ".gitignore").write_text(
-                "# >>> instruction-kit >>>\n!.claude/skills/isometric-ops/\n# <<< instruction-kit <<<\n",
-                encoding="utf-8",
+            # Bez znacznika w katalogu: nic nie znika.
+            unmarked_dir = root / ".codex/skills/gd-economy-balance"
+            unmarked_dir.mkdir(parents=True)
+            unmarked_skill = unmarked_dir / "SKILL.md"
+            unmarked_skill.write_text("obcy skill\n", encoding="utf-8")
+            report_unmarked = prune_deselected(
+                root, ref, ["gd-economy-balance"],
+                domain_names=["gd-economy-balance"],
+                domain_reasons={"gd-economy-balance": "brak domeny `gamedev` w Profilu"},
             )
-            managed = managed_domain_skills_in_gitignore(root, ["isometric-ops"])
-            self.assertEqual(managed, {"isometric-ops"})
-            prune_deselected(
-                root, ref, ["isometric-ops"],
-                stamp_only=["isometric-ops"],
-                stamp_only_reasons={"isometric-ops": "brak domeny `gamedev` w Profilu"},
-                managed_in_gitignore=managed,
-            )
-            self.assertFalse((root / rel).exists())
+            self.assertTrue(unmarked_skill.is_file())
+            self.assertTrue(any("brak znacznika" in line for line in report_unmarked))
 
-    def test_sheet_pack_preserves_semitransparent_rgba_without_mask(self) -> None:
+    def test_sheet_pack_preserves_semitransparent_rgba_and_dotted_out_name(self) -> None:
         sheet_pack = (SKILLS_ROOT / "isometric-ops" / "scripts" / "sheet-pack.py").read_text(
             encoding="utf-8"
         )
         self.assertIn('sheet.paste(crop, (f["x"], f["y"]))', sheet_pack)
         self.assertNotIn('sheet.paste(crop, (f["x"], f["y"]), crop)', sheet_pack)
+        self.assertIn('out_base.with_name(out_base.name + ".png")', sheet_pack)
+        self.assertIn('out_base.with_name(out_base.name + ".json")', sheet_pack)
+        self.assertIn('sheet_path.with_name(sheet_path.name + ".tmp")', sheet_pack)
+        self.assertIn('atlas_path.with_name(atlas_path.name + ".tmp")', sheet_pack)
 
-    def test_blender_iso_rig_supports_blender5_and_fails_on_missing_passes(self) -> None:
+    def test_blender_iso_rig_strict_mock_and_missing_passes(self) -> None:
         rig = _load_script(
             SKILLS_ROOT / "isometric-ops" / "assets" / "blender-iso-rig.py",
             "blender_iso_rig_test",
         )
+        allowed_nodes = {
+            "CompositorNodeRLayers",
+            "CompositorNodeOutputFile",
+            "CompositorNodeNormalize",
+            "ShaderNodeMix",
+            "ShaderNodeVectorMath",
+            "ShaderNodeMath",
+            "CompositorNodeCombineColor",
+            "NodeGroupOutput",
+        }
 
         class _Socket:
             def __init__(self, name: str) -> None:
@@ -326,7 +498,7 @@ class TestGamedevSkillSources(unittest.TestCase):
                 self._items: list[types.SimpleNamespace] = []
 
             def new(self, socket_type: str, name: str):
-                item = types.SimpleNamespace(socket_type=socket_type, name=name)
+                item = types.SimpleNamespace(socket_type=socket_type, name=name, save_as_render=True)
                 self._items.append(item)
                 return item
 
@@ -336,24 +508,52 @@ class TestGamedevSkillSources(unittest.TestCase):
             def __getitem__(self, idx: int):
                 return self._items[idx]
 
+        class _Format:
+            def __init__(self) -> None:
+                self.media_type = "MULTI_LAYER_IMAGE"
+                self._file_format = "OPEN_EXR_MULTILAYER"
+                self.color_mode = ""
+                self.color_depth = ""
+                self.color_management = "FOLLOW_SCENE"
+                self.view_settings = types.SimpleNamespace(view_transform="AgX")
+
+            @property
+            def file_format(self) -> str:
+                return self._file_format
+
+            @file_format.setter
+            def file_format(self, value: str) -> None:
+                if value == "PNG" and self.media_type != "IMAGE":
+                    raise ValueError("PNG requires media_type = 'IMAGE'")
+                self._file_format = value
+
         class _Node:
             def __init__(self, bl_idname: str) -> None:
                 self.bl_idname = bl_idname
                 self.name = bl_idname
                 self.label = ""
-                self.outputs = {"Image": _Socket("Image"), "Depth": _Socket("Depth"), "Normal": _Socket("Normal"), 0: _Socket("0"), 2: _Socket("2")}
+                self.outputs = {
+                    "Image": _Socket("Image"),
+                    "Depth": _Socket("Depth"),
+                    "Normal": _Socket("Normal"),
+                    "Value": _Socket("Value"),
+                    0: _Socket("0"),
+                    1: _Socket("1"),
+                    2: _Socket("2"),
+                }
                 self.inputs = [_Socket(str(i)) for i in range(8)]
-                self.format = types.SimpleNamespace(file_format="", color_mode="", color_depth="")
+                self.format = _Format()
                 self.file_output_items = _OutputItems()
                 self.directory = ""
+                self.file_name = "blend_default_"
 
         class _Nodes(list):
             def get(self, name: str):
                 return next((n for n in self if n.name == name), None)
 
             def new(self, bl_idname: str):
-                if bl_idname == "CompositorNodeMixRGB":
-                    raise RuntimeError("removed in Blender 5.0")
+                if bl_idname not in allowed_nodes:
+                    raise RuntimeError(f"Node type {bl_idname} undefined in Blender 5.x")
                 node = _Node(bl_idname)
                 self.append(node)
                 return node
@@ -375,15 +575,23 @@ class TestGamedevSkillSources(unittest.TestCase):
             created_groups.append(grp)
             return grp
 
+        fake_mat = types.SimpleNamespace(col=((1.0, 0.0, 0.0), (0.0, 1.0, 0.0), (0.0, 0.0, 1.0)))
+        fake_cam = types.SimpleNamespace(
+            data=types.SimpleNamespace(ortho_scale=4.0),
+            matrix_world=types.SimpleNamespace(to_3x3=lambda: fake_mat),
+        )
         scene = types.SimpleNamespace(
             compositing_node_group=None,
+            camera=fake_cam,
             view_layers=[types.SimpleNamespace(use_pass_z=False, use_pass_normal=False)],
             frame_current=1,
             render=types.SimpleNamespace(filepath=""),
         )
         fake_bpy = types.SimpleNamespace(
-            app=types.SimpleNamespace(version=(5, 0, 0), background=True),
-            context=types.SimpleNamespace(scene=scene),
+            app=types.SimpleNamespace(version=(5, 3, 1), background=True),
+            context=types.SimpleNamespace(
+                scene=scene, view_layer=types.SimpleNamespace(update=lambda: None)
+            ),
             data=types.SimpleNamespace(
                 node_groups=types.SimpleNamespace(new=_new_group),
                 objects={"RenderPlatform": types.SimpleNamespace(rotation_euler=(0.0, 0.0, 0.0))},
@@ -391,13 +599,17 @@ class TestGamedevSkillSources(unittest.TestCase):
             ops=types.SimpleNamespace(render=types.SimpleNamespace(render=lambda write_still=True: None)),
         )
         with tempfile.TemporaryDirectory() as tmp:
-            depth_out, normal_out = rig.enable_controlnet_passes(fake_bpy, tmp)
+            depth_out, normal_out = rig.enable_controlnet_passes(fake_bpy, tmp, cam=fake_cam)
             self.assertIsNotNone(depth_out)
             self.assertIsNotNone(normal_out)
+            assert depth_out is not None and normal_out is not None
+            self.assertEqual(depth_out.format.media_type, "IMAGE")
+            self.assertEqual(normal_out.format.media_type, "IMAGE")
+            self.assertEqual(normal_out.file_name, "")
+            self.assertFalse(normal_out.file_output_items[0].save_as_render)
             self.assertEqual(len(created_groups), 1)
             self.assertIs(scene.compositing_node_group, created_groups[0])
 
-            fake_cam = types.SimpleNamespace(data=types.SimpleNamespace(ortho_scale=4.0))
             with (
                 mock.patch.dict(sys.modules, {"bpy": fake_bpy, "mathutils": types.ModuleType("mathutils")}),
                 mock.patch.object(rig, "build_rig", return_value=(fake_cam, None)),
@@ -410,6 +622,55 @@ class TestGamedevSkillSources(unittest.TestCase):
                     rig.main()
                 self.assertEqual(caught.exception.code, rig.EXIT_NOTHING)
                 self.assertIn("MISSING_PASSES", out.getvalue())
+
+    def test_blender_iso_rig_real_blender_passes(self) -> None:
+        blender = _find_blender()
+        if not blender:
+            self.skipTest("brak BLENDER_PATH ani blender w PATH")
+        rig_path = SKILLS_ROOT / "isometric-ops" / "assets" / "blender-iso-rig.py"
+        with tempfile.TemporaryDirectory() as tmp:
+            res = subprocess.run(
+                [
+                    blender,
+                    "-b",
+                    "--factory-startup",
+                    "--python-exit-code",
+                    "1",
+                    "-P",
+                    str(rig_path),
+                    "--",
+                    "--projection",
+                    "dimetric21",
+                    "--directions",
+                    "1",
+                    "--resolution",
+                    "64",
+                    "--passes",
+                    "--out",
+                    tmp,
+                    "--json",
+                ],
+                capture_output=True,
+                text=True,
+                timeout=120,
+                check=False,
+            )
+            self.assertEqual(res.returncode, 0, res.stderr + res.stdout)
+            start = res.stdout.find("{")
+            self.assertGreaterEqual(start, 0, res.stdout)
+            payload = json.loads(res.stdout[start:])
+            depth_file = Path(payload["meta"]["passes"]["depth"][0])
+            normal_file = Path(payload["meta"]["passes"]["normal"][0])
+            self.assertTrue(depth_file.is_file())
+            self.assertTrue(normal_file.is_file())
+            _, _, bd, _, pixels = _read_png_pixels(normal_file)
+            scale = 257 if bd == 16 else 1
+            corner = tuple(round(v / scale) for v in pixels[0][0])
+            top = tuple(round(v / scale) for v in pixels[16][32])
+            self.assertEqual(corner, (128, 128, 128))
+            self.assertAlmostEqual(top[0], 128, delta=3)
+            self.assertAlmostEqual(top[1], 238, delta=3)
+            self.assertAlmostEqual(top[2], 191, delta=3)
 
     def test_bundled_offline_scripts_run(self) -> None:
         sim = SKILLS_ROOT / "gd-economy-balance" / "scripts" / "economy_sim.py"
@@ -437,7 +698,7 @@ class TestGamedevSkillSources(unittest.TestCase):
 
 
 class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
-    """Instalacja, profil z commands:, legacy OpenCode, extends, domains [] i ochrona po stampie."""
+    """Instalacja, profil z commands:, znacznik pochodzenia, extends, domains [] i remove."""
 
     def setUp(self) -> None:
         super().setUp()
@@ -497,8 +758,9 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         self.assertIn("examples/sample_model.json", out)
         self.assertIn("modeling.md", out)
 
-        own_skill = self.app / ".codex" / "skills" / "isometric-ops" / "SKILL.md"
-        own_skill.write_text("moje lokalne zmiany\n", encoding="utf-8")
+        # Własny plik użytkownika w katalogu ze znacznikiem zostaje, a niezmienione pliki kita znikają.
+        own_extra = self.app / ".codex" / "skills" / "isometric-ops" / "custom.md"
+        own_extra.write_text("moje lokalne zmiany\n", encoding="utf-8")
 
         _set_domains(self.app, "")
         code, out = _run_cli("reload", str(self.app))
@@ -508,7 +770,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         stamp_after = json.loads(
             (self.app / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8")
         )
-        self.assertEqual(own_skill.read_text(encoding="utf-8"), "moje lokalne zmiany\n")
+        self.assertEqual(own_extra.read_text(encoding="utf-8"), "moje lokalne zmiany\n")
         self.assertIn("brak domeny `gamedev` w Profilu", out)
         for name in GAMEDEV_SKILLS:
             self.assertNotIn(name, gitignore_after)
@@ -539,45 +801,48 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         for name in GAMEDEV_SKILLS:
             self.assertTrue((self.app / ".claude" / "skills" / name / "SKILL.md").is_file())
 
-    def test_reload_and_remove_keep_legacy_opencode_and_unstamped_user_skills(self) -> None:
+    def test_collision_preserves_user_dirs_legacy_opencode_and_stamp_entries(self) -> None:
         code, out = _run_cli("install", str(self.app), "--language", "pl", "--clients", "claude,codex,opencode")
         self.assertEqual(code, 0, out)
 
-        identical = self.app / ".claude" / "skills" / "scripting-blender-scenes" / "SKILL.md"
-        identical.parent.mkdir(parents=True, exist_ok=True)
-        identical.write_bytes((SKILLS_ROOT / "scripting-blender-scenes" / "SKILL.md").read_bytes())
+        # Użytkownik ma własny katalog bez znacznika + starą komendę OpenCode + katalog w .codex/agents.
         custom = self.app / ".codex" / "skills" / "gd-economy-balance" / "SKILL.md"
         custom.parent.mkdir(parents=True, exist_ok=True)
         custom.write_text("mój własny skill z upstreamu\n", encoding="utf-8")
         legacy_oc = self.app / ".opencode" / "command" / "isometric-ops.md"
         legacy_oc.parent.mkdir(parents=True, exist_ok=True)
         legacy_oc.write_text("moja stara komenda\n", encoding="utf-8")
+        codex_agents_dir = self.app / ".codex" / "agents" / "isometric-ops" / "keep.md"
+        codex_agents_dir.parent.mkdir(parents=True, exist_ok=True)
+        codex_agents_dir.write_text("katalog użytkownika\n", encoding="utf-8")
 
-        code, out = _run_cli("reload", str(self.app))
-        self.assertEqual(code, 0, out)
-        self.assertTrue(identical.is_file())
-        self.assertTrue(custom.is_file())
-        self.assertTrue(legacy_oc.is_file())
-        self.assertIn("brak domeny `gamedev` w Profilu", out)
-        self.assertIn("brak wpisu w stampie", out)
+        # Symulujemy istniejący wpis w stampie dla pominiętego skilla — nie może zginąć.
+        stamp_path = self.app / ".ai" / ".kit-bootstrap.json"
+        stamp_data = json.loads(stamp_path.read_text(encoding="utf-8"))
+        stamp_data["copies"][".codex/skills/gd-economy-balance/SKILL.md"] = "zachowaj-mnie"
+        stamp_path.write_text(json.dumps(stamp_data), encoding="utf-8")
 
-        # Włączenie `gamedev`: nie kasuje starej komendy OpenCode użytkownika ani jego katalogu.
         _set_domains(self.app, "domains: [gamedev]")
         code, out = _run_cli("reload", str(self.app))
         self.assertEqual(code, 0, out)
         self.assertTrue(legacy_oc.is_file())
         self.assertEqual(custom.read_text(encoding="utf-8"), "mój własny skill z upstreamu\n")
         self.assertIn("kolizja", out)
+        stamp_after = json.loads(stamp_path.read_text(encoding="utf-8"))
+        self.assertEqual(
+            stamp_after["copies"].get(".codex/skills/gd-economy-balance/SKILL.md"),
+            "zachowaj-mnie",
+        )
 
-        # `kit-ai remove` też nie usuwa żadnego z tych plików użytkownika.
+        # `kit-ai remove` też nie usuwa żadnego z tych plików/katalogów użytkownika.
         _set_domains(self.app, "domains: []")
         code, out = _run_cli("remove", str(self.app))
         self.assertEqual(code, 0, out)
         self.assertTrue(custom.is_file())
         self.assertTrue(legacy_oc.is_file())
-        self.assertIn("zostaje: brak zgodnego wpisu w stampie", out)
+        self.assertTrue(codex_agents_dir.is_file())
 
-    def test_empty_domains_means_none_and_bad_syntax_stops_reload(self) -> None:
+    def test_empty_domains_means_none_and_missing_extends_stops_reload(self) -> None:
         code, out = _run_cli("install", str(self.app), "--language", "pl", "--clients", "claude")
         self.assertEqual(code, 0, out)
         _set_domains(self.app, "domains: []")
@@ -593,7 +858,16 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         self.assertIn("domains:", out)
         self.assertEqual(_snapshot(self.app), before)
 
-    def test_extends_inherited_gamedev_installs_and_removes_skills(self) -> None:
+        _set_domains(self.app, "")
+        missing = self.app / ".ai" / "nie-ma.yaml"
+        _set_profile_line(self.app, "extends", f"extends: {missing}")
+        before_ext = _snapshot(self.app)
+        code, out = _run_cli("reload", str(self.app))
+        self.assertNotEqual(code, 0, out)
+        self.assertIn("extends:", out)
+        self.assertEqual(_snapshot(self.app), before_ext)
+
+    def test_extends_inherited_gamedev_installs_skills(self) -> None:
         code, out = _run_cli("install", str(self.app), "--language", "pl", "--clients", "claude")
         self.assertEqual(code, 0, out)
         base = self.app / ".ai" / "base.yaml"

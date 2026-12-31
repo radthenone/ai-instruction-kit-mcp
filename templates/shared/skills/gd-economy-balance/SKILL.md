@@ -63,3 +63,5 @@ Spreadsheet numbers are only hypotheses. Playtesting is needed to confirm them (
 - [ ] Every source has a matching sink; carry-over does not inflate
 - [ ] Numbers come from code with file:line, and the sim was rerun after changes
 - [ ] Monetization does not break pillars: no pay-to-win, odds are disclosed
+
+<!-- instruction-kit:managed domain-skill -->

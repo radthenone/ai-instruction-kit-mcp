@@ -107,3 +107,5 @@ one of those packages and its Chromium browser or installed Chrome or Edge.
 [Browser contexts](https://playwright.dev/docs/browser-contexts)
 
 <!-- Modified by ai-instruction-kit-mcp: removed references to uninstalled skills from description (see templates/shared/skills/SOURCES.md). -->
+
+<!-- instruction-kit:managed domain-skill -->
