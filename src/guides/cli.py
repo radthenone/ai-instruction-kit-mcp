@@ -572,6 +572,7 @@ def _plan_report(plan: BootstrapPlan) -> str:
             lines.extend(f"  - {path}" for path in paths)
     if not plan.touches_disk:
         lines.append("Nic by się nie zmieniło.")
+    lines.extend(line for line in plan.script_output.splitlines() if "! commands:" in line)
     return "\n".join(lines)
 
 

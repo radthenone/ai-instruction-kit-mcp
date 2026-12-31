@@ -279,6 +279,24 @@ class TestCommandSelection(_BootstrapTestCase, unittest.TestCase):
         self.assertEqual(code, 0, out)
         self.assertEqual(_installed(self.app)["claude"], {"git-commit", "review-backend"})
 
+    def test_reload_dry_run_reports_skipped_commands(self) -> None:
+        """Dry run pokazuje te same ostrzeżenia o pominiętych komendach co reload (#889)."""
+        code, out = _install(self.app, "git-commit,review-backend,headless", clients="claude")
+        self.assertEqual(code, 0, out)
+
+        def warnings(text: str) -> list[str]:
+            return [line.strip() for line in text.splitlines() if "! commands:" in line]
+
+        before = _snapshot(self.app)
+        code, dry = _run("reload", str(self.app), "--dry-run")
+        self.assertEqual(code, 0, dry)
+        self.assertEqual(_snapshot(self.app), before)
+
+        code, out = _run("reload", str(self.app))
+        self.assertEqual(code, 0, out)
+        self.assertTrue(warnings(out), out)
+        self.assertEqual(warnings(dry), warnings(out))
+
     def test_installed_list_matches_files_of_every_client(self) -> None:
         names = sorted(known_commands(KIT_ROOT))
         for clients in (CLIENTS, "codex"):
