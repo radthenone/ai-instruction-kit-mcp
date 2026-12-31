@@ -84,13 +84,17 @@ class ThreadPauseTests(unittest.TestCase):
             ]
             for client in ("claude", "codex", "antigravity", "opencode"):
                 rendered = manifest.command_prefix(client).resolve(card)
-                pattern = re.search(rf"`(\^\S*{name}\S*)`", rendered).group(1)
+                found = re.search(rf"`(\^\S*{name}\S*)`", rendered)
+                if found is None:
+                    self.fail(f"brak wzorca komendy w karcie {name}")
+                pattern = found.group(1)
                 for form in forms:
                     for target in ("T1", "[Wątek A](t3-thread://env/env%3AT1)"):
                         with self.subTest(client=client, form=form, target=target):
                             match = re.match(pattern, f"{form} {target}")
-                            self.assertIsNotNone(match)
-                            self.assertEqual(match.group(match.lastindex), target)
+                            if match is None:
+                                self.fail("wzorzec nie przyjął poprawnej komendy")
+                            self.assertEqual(match.groups()[-1], target)
                 for wrong in (
                     f"nie rób {name}", f"{name} nie działa dla T1, dlaczego?", f"{name} T1",
                     f"/{name}", f"/{name}-x T1", f"/inny:{name} T1", f"/kit-ai:{name} A, ale nie ruszaj T1",
