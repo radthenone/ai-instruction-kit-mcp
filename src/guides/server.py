@@ -338,7 +338,7 @@ def get_council() -> str:
 @mcp.tool()
 def list_questions() -> str:
     """
-    Katalog pytań o projekt (Tiery, warianty, codegen, architektura, ścieżki).
+    Katalog pytań o projekt (domena, Tiery, warianty, codegen, architektura, ścieżki).
 
     Warunki ocenione na bieżącym Profilu; sygnały wykrywania (glob + regex treści)
     sprawdza agent w plikach repo. Zawiera też podpowiedź układu katalogów dla
@@ -348,8 +348,14 @@ def list_questions() -> str:
         str: Markdown — aktywne pytania z opcjami, domyślnymi, miejscem zapisu i sygnałami.
     """
     resolved = _get_resolved()
-    values = {**resolved.tiers, "codegen": resolved.codegen}
-    return render_catalog(load_manifest(_kit_root), values)
+    manifest = load_manifest(_kit_root)
+    domains = tuple(
+        name
+        for name, module_id in manifest.mappings.domains.items()
+        if module_id in resolved.enabled_module_ids
+    )
+    values = {**resolved.tiers, "codegen": resolved.codegen, "domains": domains}
+    return render_catalog(manifest, values)
 
 
 @mcp.tool()

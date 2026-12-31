@@ -6,17 +6,17 @@ Ten moduł tylko wybiera pytania aktualne dla Profilu i podpowiedź układu kata
 
 from __future__ import annotations
 
-from guides.manifest import LayoutHint, Manifest, Question
+from guides.manifest import LayoutHint, Manifest, ProfileValues, Question
 
 _PROFILE_KEYS = ("backend", "web", "mobile", "codegen")
 
 
-def active_questions(manifest: Manifest, values: dict[str, str]) -> list[Question]:
+def active_questions(manifest: Manifest, values: ProfileValues) -> list[Question]:
     """Pytania, których ``when:`` jest spełnione dla Profilu (kolejność z manifestu)."""
     return [q for q in manifest.questions.values() if q.when.holds(values)]
 
 
-def layout_hints(manifest: Manifest, values: dict[str, str]) -> list[LayoutHint]:
+def layout_hints(manifest: Manifest, values: ProfileValues) -> list[LayoutHint]:
     """Podpowiedzi układu pasujące do Tierów (backend i klient mają osobne wpisy)."""
     return [hint for hint in manifest.layouts if hint.when.holds(values)]
 
@@ -32,13 +32,25 @@ def _target(question: Question) -> str:
     return f"przy `yes` dopisz do `.ai/project.profile.yaml`: {actions}"
 
 
-def render_catalog(manifest: Manifest, values: dict[str, str]) -> str:
+def _current(question: Question, values: ProfileValues) -> str | None:
+    """Obecna wartość z Profilu: klucz z ``sets`` albo lista z ``on_yes`` obecna w ``values``."""
+    if question.sets in _PROFILE_KEYS:
+        return f"{values.get(question.sets, 'none')}"
+    for key in question.on_yes:
+        value = values.get(key)
+        if isinstance(value, tuple):
+            return f"{key}: [{', '.join(value)}]"
+    return None
+
+
+def render_catalog(manifest: Manifest, values: ProfileValues) -> str:
     """
     Katalog pytań jako Markdown dla agenta /kit-ai:kit-project-begin.
 
     Args:
         manifest: Manifest z sekcjami ``questions`` i ``layouts``.
-        values: Bieżący Profil — Tiery (``none`` dla pustych) i efektywny ``codegen``.
+        values: Bieżący Profil — Tiery (``none`` dla pustych), efektywny ``codegen``
+            i ``domains``.
 
     Returns:
         str: Aktywne pytania z opcjami, domyślnymi i sygnałami, lista pominiętych,
@@ -52,8 +64,8 @@ def render_catalog(manifest: Manifest, values: dict[str, str]) -> str:
         "",
         "Dla każdego pytania najpierw sprawdź `Wykrywanie` w plikach repo (glob od roota, "
         "regex w treści pliku); pytaj tylko o to, czego nie wykryłeś — z numerem, opcjami "
-        "i domyślną. Warunki zależą od Profilu: po zapisaniu Tierów wywołaj `list_questions` "
-        "ponownie.",
+        "i domyślną. Warunki zależą od Profilu: po zapisaniu `domains:` i po zapisaniu "
+        "Tierów wywołaj `list_questions` ponownie.",
         "",
     ]
     active = active_questions(manifest, values)
@@ -63,8 +75,9 @@ def render_catalog(manifest: Manifest, values: dict[str, str]) -> str:
         if question.options:
             lines.append(f"- Opcje: {' | '.join(f'`{o}`' for o in question.options)}")
         lines.append(f"- Domyślnie: `{question.default_for(values)}`")
-        if question.sets in _PROFILE_KEYS:
-            lines.append(f"- Teraz w Profilu: `{values.get(question.sets, 'none')}`")
+        current = _current(question, values)
+        if current is not None:
+            lines.append(f"- Teraz w Profilu: `{current}`")
         lines.append(f"- Zapis: {_target(question)}")
         if question.detect:
             signals = "; ".join(
@@ -74,7 +87,15 @@ def render_catalog(manifest: Manifest, values: dict[str, str]) -> str:
             lines.append(f"- Wykrywanie: {signals}")
         lines.append("")
 
-    skipped = [q.question_id for q in manifest.questions.values() if q not in active]
+    skipped_questions = [q for q in manifest.questions.values() if q not in active]
+    skipped = [q.question_id for q in skipped_questions]
+    # Pominięte pytanie z `defaults:` pasującym do Profilu (np. codegen gry bez Tierów):
+    # bez zapisu zostałaby stara wartość ze świeżego Profilu.
+    forced = [
+        f"- `{q.sets}: {value}`"
+        for q in skipped_questions
+        if q.sets in _PROFILE_KEYS and (value := q.override_for(values)) is not None
+    ]
     if skipped:
         lines.extend(
             [
@@ -84,6 +105,8 @@ def render_catalog(manifest: Manifest, values: dict[str, str]) -> str:
                 "",
             ]
         )
+    if forced:
+        lines.extend(["## Zapisz bez pytania (pytanie pominięte)", "", *forced, ""])
 
     lines.extend(
         [

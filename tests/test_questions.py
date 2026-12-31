@@ -53,6 +53,8 @@ class TestCatalog(unittest.TestCase):
                 self.assertIn(module_id, self.manifest.modules, question.question_id)
             for pattern in question.on_yes.get("patterns", ()):
                 self.assertIn(pattern, mappings.patterns, question.question_id)
+            for domain in question.on_yes.get("domains", ()):
+                self.assertIn(domain, mappings.domains, question.question_id)
             if question.sets in mappings.tiers:
                 for option in question.options:
                     self.assertTrue(option == "none" or option in mappings.tiers[question.sets],

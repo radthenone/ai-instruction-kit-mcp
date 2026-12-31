@@ -1153,6 +1153,18 @@ def revert_lean_settings(applied: dict[str, Any]) -> None:
         _write_json(path, current)
 
 
+# Flagi `run start`, które działają tylko przy budowie planu; wznowienie je pomija z ostrzeżeniem (#887).
+PLAN_FLAGS = {
+    "with_client": "--with",
+    "impl": "--impl",
+    "review": "--review",
+    "local_env": "--local-env",
+    "host": "--host",
+    "parallel": "--parallel",
+    "sessions": "--sessions",
+}
+
+
 def start_night(
     workspace: Path,
     numbers: list[int] | None = None,
@@ -1195,7 +1207,7 @@ def start_night(
         **plan_kwargs: Parametry dla ``build_plan``.
 
     Returns:
-        dict: ``{"ctx", "resumed", "state"}``.
+        dict: ``{"ctx", "resumed", "state"}``; wznowienie ma też ``warnings`` z flagami planu, które pominęło (#887).
 
     Raises:
         ValueError: Trwa noc z tym samym sufiksem, a ``numbers`` różnią się od jej ticketów, albo zły limit sesji.
@@ -1223,7 +1235,12 @@ def start_night(
                 changed = True
             if changed:
                 write_state(ctx, state)
-            return {"ctx": str(ctx), "resumed": True, "state": state}
+            given = plan_kwargs | {"parallel": parallel, "sessions": sessions}
+            ignored = [flag for key, flag in PLAN_FLAGS.items() if given.get(key)]
+            warnings = (
+                [f"wznowiona noc {ctx.name} zachowuje swój plan, pominięte flagi: {', '.join(ignored)}"] if ignored else []
+            )
+            return {"ctx": str(ctx), "resumed": True, "state": state, "warnings": warnings}
     busy = {
         int(num): ctx.name
         for ctx, state in active
