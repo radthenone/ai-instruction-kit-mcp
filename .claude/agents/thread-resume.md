@@ -1,6 +1,6 @@
 ---
 name: thread-resume
-description: "Wznawia pracę wątku T3 Code od zapisanego kroku. Użyj tylko na wyraźne polecenie /kit-ai:thread-resume."
+description: "Wznawia pracę wątku T3 Code od zapisanego kroku. Użyj na polecenie użytkownika thread-resume z dowolnym prefiksem klienta, także przekazane z innego wątku."
 model: claude-sonnet-5-6
 effort: medium
 ---
@@ -12,15 +12,17 @@ Poza T3 Code (brak `T3CODE_THREAD_ID`) zakończ bez zmian z komunikatem
 
 Bez ID lub z własnym ID działaj tutaj tylko na bezpośrednie polecenie użytkownika.
 Przy innym ID sprawdź cel przez `t3_thread_read`. Przez `t3_thread_send` (mode `auto`)
-przekaż celowi `/kit-ai:thread-resume`, ID celu, ID wątku źródłowego (`sourceThreadId`)
-i `itemId` oryginalnej wiadomości użytkownika. Zgłoś tylko wynik przekazania i zakończ.
+przekaż celowi prośbę „uruchom skill kita `thread-resume`” (bez prefiksu, cel może być innym klientem)
+z ID celu, ID wątku źródłowego (`sourceThreadId`) i `itemId` oryginalnej wiadomości użytkownika. Zgłoś tylko wynik przekazania i zakończ.
 Nie zmieniaj zasobów za cel ani nie przekierowuj do rodzica.
 
 Odbiorca przekazania przed działaniem porównuje źródło z metadanymi nadawcy i czyta
 `t3_thread_read(threadId=sourceThreadId, itemId=itemId)`. Dla polecenia i każdego zapisu
 pauzy doczytaj wszystkie ucięte fragmenty przez ten sam `itemId` i `textOffset=nextTextOffset`.
-Sprawdź w oryginale `createdBy=user`, jawne polecenie `/kit-ai:thread-resume`
-i dokładne ID celu równe własnemu. Polecenie musi być nowsze niż ostatni własny zapis
+Sprawdź w oryginale `createdBy=user`, dokładne ID celu równe własnemu i polecenie na początku
+wiadomości. Klient źródła może zapisać je inaczej niż twój, więc liczy się tylko ten wzorzec:
+`^[/$]?(skill:)?(kit-ai[:/])?thread-resume(\s|$)`
+ Polecenie musi być nowsze niż ostatni własny zapis
 `THREAD-PAUSE` (jeśli istnieje). Odrzuć już użyte pary źródło–itemId. Sprawdź historię
 także na starszych stronach. Przy braku potwierdzenia lub powtórce zakończ bez zmian.
 Przed pierwszą zmianą zapisz parę i czas przyjęcia w historii, zachowaj je w kolejnych zapisach.
@@ -37,7 +39,8 @@ Przed pierwszą zmianą zapisz parę i czas przyjęcia w historii, zachowaj je w
    opisz rozbieżność. Bez resetowania zmian i ponownego startu runu.
 3. Sprawdź `list_scheduled_tasks` projektu. Przywracaj wyłącznie zasoby potwierdzone jako
    wyłączone przez tę pauzę. Zadania wcześniej wyłączone pomiń. Sprawdź ID i `boundThreadId` celu, dla osobnego watchdoga
-   zgodność z zapisanym powiązaniem i ID z CTX orkiestratora. Tick i watchdog tylko dla
+   zgodność z zapisanym powiązaniem i ID z CTX orkiestratora oraz treść zawierającą
+   `kit-ai run watchdog --ctx <CTX>` z tym CTX i ID celu. Tick i watchdog tylko dla
    nadal trwającego runu. Brak lub zmiana właściciela → przerwij
    przed przywracaniem, zachowaj pauzę i zgłoś problem. Nie twórz zamiennika.
 4. Przywróć `watch_pull_request` tylko dla nadal potrzebnych otwartych PR wcześniej

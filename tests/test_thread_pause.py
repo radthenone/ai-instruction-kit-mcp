@@ -1,9 +1,11 @@
 """Kontrakt ręcznej pauzy T3 i wznowienia (#863)."""
 
+import re
 import unittest
 from pathlib import Path
 
 from guides.command_selection import SelectionError, expand_commands
+from guides.manifest import load_manifest
 
 ROOT = Path(__file__).resolve().parents[1]
 AGENTS = ROOT / "templates/shared/agents"
@@ -68,3 +70,29 @@ class ThreadPauseTests(unittest.TestCase):
         failure = card[card.index("Przy błędzie"):card.index("RESUMED")]
         for token in ("wycofaj", "RESUMING", "zakończ turę", "po pełnym sukcesie"):
             self.assertIn(token, failure)
+
+    def test_command_forms_of_every_client_are_accepted(self) -> None:
+        manifest = load_manifest(ROOT)
+        for verb in ("pause", "resume"):
+            name = f"thread-{verb}"
+            card = (AGENTS / f"{name}.md").read_text(encoding="utf-8")
+            forms = [
+                f"{sigil}{rest}{name}"
+                for sigil, rest in (
+                    ("/", "kit-ai:"), ("$", "kit-ai:"), ("/", "skill:kit-ai:"), ("/", "kit-ai/"), ("/", ""),
+                )
+            ]
+            for client in ("claude", "codex", "antigravity", "opencode"):
+                rendered = manifest.command_prefix(client).resolve(card)
+                pattern = re.search(rf"`(\^\S*{name}\S*)`", rendered).group(1)
+                for form in forms:
+                    with self.subTest(client=client, form=form):
+                        self.assertRegex(f"{form} abc", pattern)
+                for wrong in (f"nie rób {name}", f"/{name}-x", f"/inny:{name}"):
+                    with self.subTest(client=client, wrong=wrong):
+                        self.assertNotRegex(wrong, pattern)
+
+    def test_watchdog_needs_matching_run_context(self) -> None:
+        for verb in ("pause", "resume"):
+            card = (AGENTS / f"thread-{verb}.md").read_text(encoding="utf-8")
+            self.assertIn("`kit-ai run watchdog --ctx <CTX>` z tym CTX i ID celu", card)
