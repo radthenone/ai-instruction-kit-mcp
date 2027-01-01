@@ -194,7 +194,8 @@ def _find_exe(name: str) -> str | None:
     """
     for entry in os.environ.get("PATH", "").split(os.pathsep):
         candidate = Path(entry.strip('"')) / name
-        if candidate.is_absolute() and candidate.is_file():
+        # `Path.is_file` rzuca PermissionError dla wpisu bez prawa odczytu.
+        if candidate.is_absolute() and os.path.isfile(candidate):
             return str(candidate)
     return None
 

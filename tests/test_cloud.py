@@ -199,6 +199,19 @@ class WindowsProgramLookupTest(unittest.TestCase):
                 cloud._git(self.repo, "status")
             self.assertEqual(run.call_args.args[0][0], str(self.bin / "git.exe"))
 
+    def test_unreadable_path_entry_is_skipped(self):
+        (self.bin / "claude.exe").write_bytes(b"MZ")
+        denied, real = str(self.repo), os.stat
+
+        def stat(path, *args, **kwargs):
+            if str(path).startswith(denied):
+                raise PermissionError(13, "Access is denied", str(path))
+            return real(path, *args, **kwargs)
+
+        (self.repo / "claude.exe").unlink()
+        with self.path(denied, str(self.bin)), mock.patch.object(os, "stat", stat):
+            self.assertEqual(cloud._find_claude(), str(self.bin / "claude.exe"))
+
     def close_with_taskkill_failure(self, *, alive_after: bool) -> tuple[str, str]:
         """Zamknij terminal z atrapą, w której `taskkill` zwraca błąd; zwróć program i stderr."""
         terminal, err, state = mock.Mock(_error=RuntimeError), io.StringIO(), {"alive": True}
