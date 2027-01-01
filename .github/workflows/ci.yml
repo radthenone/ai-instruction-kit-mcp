@@ -86,7 +86,7 @@ jobs:
         run: uv sync --locked
 
       - name: Fast unit tests
-        run: uv run --no-sync python -m unittest tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat
+        run: uv run --no-sync python -m unittest tests.test_resolver tests.test_manifest_mappings tests.test_mcp_compat tests.test_cloud
 
       - name: Smoke MCPServer import (mcp 2.x pin)
         run: |

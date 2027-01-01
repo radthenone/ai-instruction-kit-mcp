@@ -100,7 +100,7 @@ Każde polecenie podaj w osobnym cudzysłowie. Startują po kolei, także po nie
 | 3 | nie dało się wystartować, np. commita nie ma na `origin` albo polecenie jest puste |
 | 130 | przerwane przez Ctrl+C; sesja w chmurze działa dalej, komenda podaje jej adres |
 
-- **Wymagania:** `claude` zalogowany na konto claude.ai z dostępem do sesji w chmurze, GitHub podłączony do repo z prawem push, system z pseudoterminalem (Linux, macOS, WSL).
+- **Wymagania:** `claude` zalogowany na konto claude.ai z dostępem do sesji w chmurze, GitHub podłączony do repo z prawem push, Linux, macOS albo Windows 10 1809 lub nowszy (także bez WSL). Na Windows `claude` musi być natywnym `claude.exe`; wrapper `claude.cmd` z npm nie wystarczy.
 - **Commit:** sprawdzany jest commit z `origin` (domyślnie `HEAD`). Niezacommitowane zmiany nie trafiają do chmury.
 - **Koszt:** sesja zużywa limit planu użytkownika. Samo czekanie nie zużywa tokenów.
 - **Widoczność:** wynik (treść poleceń i ostatnie 100 linii każdego z nich) leży na gałęzi `claude/kit-cloud/<id>` do czasu odczytu, potem komenda ją usuwa. W publicznym repo każdy może go w tym czasie przeczytać, więc nie wpisuj sekretów w polecenia i ich nie wypisuj. Po przekroczonym czasie gałąź może pojawić się później; komenda podaje polecenie, którym ją usuniesz.
