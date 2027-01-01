@@ -258,9 +258,11 @@ class TestGamedevSkillSources(unittest.TestCase):
             "Instalacja": ("po zgodzie użytkownika", "`vps`", "niczego nie instaluj", "kit-ai cloud run"),
             "Sprawdzanie": ("gltf-transform validate", "blokują oddanie modelu", "Ostrzeżenia wypisz"),
             "Zmniejszanie": ("wczytuje GLB w trakcie gry", "nowego pliku", "źródło zostaje", "--texture-size",
+                            "extensionsUsed", "--simplify true", "--simplify false", "siatek kolizji",
                             "puste węzły i punkty zaczepienia", "--prune false", "--instance false",
                             "Nazwy węzłów"),
-            "Dekodery": ("dopiero po sprawdzeniu", "--compress false", "Draco", "WebP"),
+            "Dekodery": ("dopiero po sprawdzeniu", "--compress false", "Draco", "WebP",
+                        "extensionsUsed", "EXT_mesh_gpu_instancing", "--instance true", "--instance false"),
         }.items():
             for phrase in phrases:
                 with self.subTest(section=heading, phrase=phrase):
