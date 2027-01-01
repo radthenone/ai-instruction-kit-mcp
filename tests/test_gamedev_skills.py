@@ -307,6 +307,73 @@ class TestGamedevSkillSources(unittest.TestCase):
         text = (SKILLS_ROOT / "isometric-ops" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("project's `docs/` take precedence", text)
 
+    def test_blender_path_rule_and_docs(self) -> None:
+        sbs_text = (SKILLS_ROOT / "scripting-blender-scenes" / "SKILL.md").read_text(encoding="utf-8")
+        iso_text = (SKILLS_ROOT / "isometric-ops" / "SKILL.md").read_text(encoding="utf-8")
+        prerender_text = (
+            SKILLS_ROOT / "isometric-ops" / "references" / "blender-prerender.md"
+        ).read_text(encoding="utf-8")
+        routes_text = (
+            SKILLS_ROOT / "isometric-ops" / "references" / "task-routes.md"
+        ).read_text(encoding="utf-8")
+        docs_text = (KIT_ROOT / "website" / "docs" / "konfiguracja" / "profil.md").read_text(
+            encoding="utf-8"
+        )
+        sources_text = SOURCES_MD.read_text(encoding="utf-8")
+
+        # Jedno źródło reguły w scripting-blender-scenes/SKILL.md.
+        self.assertIn("## Finding the Blender executable", sbs_text)
+        section = sbs_text.split("## Finding the Blender executable", 1)[1].split("\n## ", 1)[0]
+        for phrase in (
+            "BLENDER_PATH",
+            "`blender` in `PATH`",
+            "do not search the disk",
+            "does not exist",
+            "silently falling back",
+            'setx BLENDER_PATH "C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe"',
+            'export BLENDER_PATH="/opt/blender/blender"',
+            'export BLENDER_PATH="/Applications/Blender.app/Contents/MacOS/Blender"',
+            '"$BLENDER_PATH"',
+            "cloud",
+            "`vps`",
+        ):
+            with self.subTest(source="scripting-blender-scenes", phrase=phrase):
+                self.assertIn(phrase, section)
+        self.assertLess(section.index("BLENDER_PATH"), section.index("`blender` in `PATH`"))
+
+        # isometric-ops/SKILL.md i referencje wskazują tę samą kolejność i sekcję.
+        for label, content in (
+            ("isometric-ops/SKILL.md", iso_text),
+            ("isometric-ops/references/blender-prerender.md", prerender_text),
+            ("isometric-ops/references/task-routes.md", routes_text),
+        ):
+            normalized = " ".join(content.split())
+            with self.subTest(source=label):
+                self.assertIn("BLENDER_PATH", normalized)
+                self.assertIn("scripting-blender-scenes", normalized)
+                self.assertIn("Finding the Blender executable", normalized)
+
+        # Dokumentacja domeny gamedev opisuje BLENDER_PATH (Windows, Linux/macOS, chmura, VPS).
+        game_doc = docs_text.split("## Gra", 1)[1].split("\n## ", 1)[0]
+        for phrase in (
+            "BLENDER_PATH",
+            'setx BLENDER_PATH "C:\\Program Files\\Blender Foundation\\Blender 5.3\\blender.exe"',
+            'export BLENDER_PATH="/opt/blender/blender"',
+            'export BLENDER_PATH="/Applications/Blender.app/Contents/MacOS/Blender"',
+            "nieistniejący plik",
+            "przeszukiwania dysku",
+            "chmur",
+            "`vps`",
+        ):
+            with self.subTest(source="website/docs/konfiguracja/profil.md", phrase=phrase):
+                self.assertIn(phrase, game_doc)
+
+        # SOURCES.md odnotowuje zmiany w obu skillach upstreamu.
+        for name in ("scripting-blender-scenes", "isometric-ops"):
+            row = next(line for line in sources_text.splitlines() if line.startswith(f"| `{name}` |"))
+            with self.subTest(source="SOURCES.md", skill=name):
+                self.assertIn("BLENDER_PATH", row)
+
     def test_apache_modified_file_has_notice_comment(self) -> None:
         text = (SKILLS_ROOT / "web-game-playtest" / "SKILL.md").read_text(encoding="utf-8")
         self.assertIn("Modified by ai-instruction-kit-mcp", text)

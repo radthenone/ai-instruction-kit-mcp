@@ -147,6 +147,11 @@ Model by output type, scaffolded prompts, ControlNet structure control, refine, 
 
 ### Route D — Pre-render from 3D (Blender / three.js)
 
+Resolve the Blender executable as `BLENDER_PATH` → `blender` in `PATH` (see
+`scripting-blender-scenes`, "Finding the Blender executable": quote `"$BLENDER_PATH"`,
+report a missing `BLENDER_PATH` target instead of silently falling back, and never search
+the disk).
+
 Ortho rig per projection, bake N-direction sprites (Blender or three.js), re-enter Route B at validate: [task-routes.md](references/task-routes.md).
 
 ### Route E — Compose a scene (iso-studio)

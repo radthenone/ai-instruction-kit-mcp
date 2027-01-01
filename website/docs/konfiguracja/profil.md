@@ -75,6 +75,31 @@ Moduł podaje serwer MCP kita, więc działa lokalnie i w T3 Code. Wątki w chmu
 
 Domena `gamedev` włącza też pięć skilli z `manifest.yaml` (`domain_skills`): `scripting-blender-scenes`, `gd-economy-balance`, `web-game-playtest`, `isometric-ops` i `gltf-models` (dołączane automatycznie również przy zawężonym `commands:`, jak w przykładzie wyżej; projekty bez `gamedev` nie dostają żadnego z nich, a ich nazwy trafiają do `.gitignore` tylko przy `gamedev`). Każdy z pięciu skilli ma w `SKILL.md` (i komendzie OpenCode) trwały znacznik pochodzenia kita: katalog ze znacznikiem jest aktualizowany bez kasowania dodatkowych plików użytkownika (zmienione lokalnie pliki kita są nadpisywane z ostrzeżeniem `UWAGA: nadpisuję zmieniony plik <ścieżka>`), a po usunięciu domeny albo `kit-ai remove` znikają tylko jego niezmienione pliki (zgodne ze stampem albo renderem). Istniejący katalog lub komenda OpenCode bez znacznika nie są nadpisywane ani usuwane — kit zgłasza kolizję i zachowuje dotychczasowe wpisy stampu. W OpenCode skille trafiają jako pojedyncze pliki komend, więc zasoby obok `SKILL.md` przepadają — instalator wypisuje wtedy ostrzeżenie z pełną listą pominiętych plików.
 
+### Ścieżka do Blendera (`BLENDER_PATH`)
+
+Skille `scripting-blender-scenes` i `isometric-ops` szukają Blendera wyłącznie w kolejności:
+zmienna środowiskowa `BLENDER_PATH` → `blender` w `PATH` — bez przeszukiwania dysku. Jeśli
+`BLENDER_PATH` wskazuje nieistniejący plik (np. po aktualizacji Blendera), agent zgłasza to
+wprost zamiast cicho brać inną wersję. Ścieżka różni się między komputerami, więc nie trafia do
+Profilu ani innego pliku w repo; kit nie instaluje Blendera i nie ustawia zmiennej.
+
+Ścieżkę ze spacjami zapisuj i wywołuj w cudzysłowie (np. `"$BLENDER_PATH" -b ...`, PowerShell:
+`& "$env:BLENDER_PATH" -b ...`, cmd: `"%BLENDER_PATH%" -b ...`):
+
+```bat title="Windows (cmd / PowerShell — nowe powłoki)"
+setx BLENDER_PATH "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"
+```
+
+```bash title="Linux / macOS (~/.bashrc, ~/.zshrc albo ~/.profile)"
+export BLENDER_PATH="/opt/blender/blender"
+# macOS:
+export BLENDER_PATH="/Applications/Blender.app/Contents/MacOS/Blender"
+```
+
+W środowisku chmurowym na Linuxie (np. w chmurze Claude) ta sama kolejność działa bez zmian,
+ale Blender nie musi tam być preinstalowany — trzeba go doinstalować w konfiguracji środowiska
+(szczegóły w dokumentacji dostawcy). Na hoście `vps` kit nadal niczego nie instaluje.
+
 ## Wybór komend i skilli
 
 ```yaml title=".ai/project.profile.yaml"
