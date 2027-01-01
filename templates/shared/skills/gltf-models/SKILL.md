@@ -60,7 +60,7 @@ Jeśli modele służą tylko do wyrenderowania obrazków, skończ na sprawdzaniu
 pobiera, więc zmniejszanie nic nie daje, a może pogorszyć render.
 
 1. Obejrzyj model: `npx --no-install gltf-transform inspect model.glb`. Zobaczysz, czy waży
-   geometria, tekstury czy animacje, oraz `extensionsRequired`.
+   geometria, tekstury czy animacje, oraz `extensionsRequired` i `extensionsUsed`.
 2. Zapisz wynik do nowego pliku `.glb`; źródło zostaje bez zmian. Nie podawaj tej samej ścieżki
    dwa razy i nie nadpisuj istniejącego pliku. Wyjście `.gltf` zapisuje też osobne tekstury
    i `.bin`, które mogą nadpisać pliki źródła.
@@ -71,6 +71,8 @@ pobiera, więc zmniejszanie nic nie daje, a może pogorszyć render.
 
    Limit `--texture-size` weź z dokumentacji gry. Gdy go tam nie ma, zacznij od 1024 dla telefonu
    i powiedz, że to założenie. `--texture-compress false` wyłącza także ten limit.
+   Domyślnie `optimize` upraszcza geometrię (`--simplify true`); dla siatek kolizji dodaj
+   `--simplify false`.
 3. Jeśli gra używa węzłów, siatek lub materiałów po nazwie albo model ma puste węzły i punkty
    zaczepienia (np. `muzzle_socket`), dodaj `--flatten false --join false --palette false
    --prune false --instance false`. Domyślnie `optimize` łączy i usuwa węzły, a `validate`
@@ -102,8 +104,10 @@ sama paczka w zależnościach nie wystarcza. Bez dekodera zostań przy `--compre
 | `--texture-compress webp` | WebP: obsługę `EXT_texture_webp` w loaderze i na docelowych urządzeniach |
 | `--texture-compress ktx2` | `GLTFLoader.setKTX2Loader(...)` i dostępny transkoder Basis |
 
-Po zapisie sprawdź w `inspect` pole `extensionsRequired`: każde rozszerzenie z tej listy gra
-musi obsługiwać. `EXT_mesh_gpu_instancing` bez obsługi w silniku wyłączysz przez `--instance false`.
+Po zapisie sprawdź w `inspect` pola `extensionsRequired` i `extensionsUsed`: każde rozszerzenie
+z `extensionsRequired` gra musi obsługiwać, a w `extensionsUsed` wypatruj m.in.
+`EXT_mesh_gpu_instancing` (domyślne `--instance true` dopisuje je tylko tam). Bez obsługi w silniku
+wyłączysz je przez `--instance false`.
 Walidator nie zagląda do danych meshopt i zgłasza wtedy informację `UNSUPPORTED_EXTENSION`,
 więc dla takiego pliku dowodem jest dopiero wczytanie w grze.
 
