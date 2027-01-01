@@ -74,6 +74,12 @@ GAMEDEV_SKILLS = {
     },
 }
 
+# Skille napisane w kicie: bez commita i licencji zewnętrznego repo.
+KIT_GAMEDEV_SKILLS = {"gltf-models"}
+ALL_GAMEDEV_SKILLS = set(GAMEDEV_SKILLS) | KIT_GAMEDEV_SKILLS
+
+GLTF_TRANSFORM_VERSION = "4.5.1"
+
 FORBIDDEN_REFS = (
     "gd-pacing-progression",
     "gd-ux-audit",
@@ -218,7 +224,7 @@ class TestGamedevSkillSources(unittest.TestCase):
 
     def test_markers_match_and_preserve_frontmatter(self) -> None:
         self.assertEqual(INSTALL_MARKER, SELECT_MARKER)
-        for name in GAMEDEV_SKILLS:
+        for name in ALL_GAMEDEV_SKILLS:
             text = (SKILLS_ROOT / name / "SKILL.md").read_text(encoding="utf-8")
             with self.subTest(skill=name):
                 self.assertIn(INSTALL_MARKER, text)
@@ -230,7 +236,7 @@ class TestGamedevSkillSources(unittest.TestCase):
         raw = read_domain_skills(KIT_ROOT)
         loaded = load_manifest(KIT_ROOT).domain_skills
         self.assertEqual(raw, loaded)
-        self.assertEqual(set(raw["gamedev"]), set(GAMEDEV_SKILLS))
+        self.assertEqual(set(raw["gamedev"]), ALL_GAMEDEV_SKILLS)
 
     def test_every_skill_has_licenses_and_sources_entry(self) -> None:
         self.assertTrue(SOURCES_MD.is_file())
@@ -244,6 +250,33 @@ class TestGamedevSkillSources(unittest.TestCase):
                 self.assertIn(name, sources_text)
                 self.assertIn(meta["commit"], sources_text)
                 self.assertIn("compositing_node_group", sources_text)
+
+    def test_gltf_models_states_consent_source_decoder_and_vps_rules(self) -> None:
+        text = (SKILLS_ROOT / "gltf-models" / "SKILL.md").read_text(encoding="utf-8")
+        sections = dict(re.findall(r"^## ([^\n]+)\n(.*?)(?=^## |\Z)", text, re.DOTALL | re.MULTILINE))
+        for heading, phrases in {
+            "Instalacja": ("po zgodzie użytkownika", "`vps`", "niczego nie instaluj", "kit-ai cloud run"),
+            "Sprawdzanie": ("gltf-transform validate", "blokują oddanie modelu", "Ostrzeżenia wypisz"),
+            "Zmniejszanie": ("wczytuje GLB w trakcie gry", "nowego pliku", "źródło zostaje", "--texture-size"),
+            "Dekodery": ("dopiero po sprawdzeniu", "--compress false", "Draco", "WebP"),
+        }.items():
+            for phrase in phrases:
+                with self.subTest(section=heading, phrase=phrase):
+                    self.assertIn(phrase, " ".join(sections[heading].split()))
+
+    def test_gltf_models_package_matches_sources_entry(self) -> None:
+        text = (SKILLS_ROOT / "gltf-models" / "SKILL.md").read_text(encoding="utf-8")
+        rows = [
+            line
+            for line in SOURCES_MD.read_text(encoding="utf-8").splitlines()
+            if line.startswith("| `gltf-models` |")
+        ]
+        self.assertEqual(len(rows), 1)
+        for content in (text, rows[0]):
+            versions = set(re.findall(r"@gltf-transform/cli@(\d+\.\d+\.\d+)", content))
+            self.assertEqual(versions, {GLTF_TRANSFORM_VERSION})
+            self.assertIn("MIT", content)
+            self.assertIn("Node ≥ 20", content)
 
     def test_no_uninstalled_skill_references_in_docs_and_presets(self) -> None:
         for name in GAMEDEV_SKILLS:
@@ -318,12 +351,12 @@ class TestGamedevSkillSources(unittest.TestCase):
             kinds = {f.kind for f in run_doctor(ws, KIT_ROOT, clients="claude").findings}
             self.assertIn("invalid-commands-config", kinds)
 
-        self.assertEqual(blocked_domain_skills("name: x\n", KIT_ROOT), set(GAMEDEV_SKILLS))
-        self.assertEqual(blocked_domain_skills("domains: []\n", KIT_ROOT), set(GAMEDEV_SKILLS))
+        self.assertEqual(blocked_domain_skills("name: x\n", KIT_ROOT), ALL_GAMEDEV_SKILLS)
+        self.assertEqual(blocked_domain_skills("domains: []\n", KIT_ROOT), ALL_GAMEDEV_SKILLS)
         self.assertEqual(blocked_domain_skills("domains: [gamedev]\n", KIT_ROOT), set())
 
         game_profile = "name: game\nclients: claude\ndomains: [gamedev]\ncommands: [git, config, tasks]\n"
-        expected = GAME_COMMANDS_NINE | set(GAMEDEV_SKILLS)
+        expected = GAME_COMMANDS_NINE | ALL_GAMEDEV_SKILLS
         self.assertEqual(selected_commands(game_profile, KIT_ROOT), expected)
         self.assertEqual(installed_commands(game_profile, KIT_ROOT), expected)
 
@@ -740,7 +773,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
 
         gitignore = (self.app / ".gitignore").read_text(encoding="utf-8")
         stamp = json.loads((self.app / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8"))
-        for name in GAMEDEV_SKILLS:
+        for name in ALL_GAMEDEV_SKILLS:
             self.assertNotIn(name, gitignore)
             self.assertFalse((self.app / ".claude" / "skills" / name).exists())
             self.assertFalse((self.app / ".codex" / "skills" / name).exists())
@@ -765,7 +798,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         stamp_game = json.loads(
             (self.app / ".ai" / ".kit-bootstrap.json").read_text(encoding="utf-8")
         )
-        for name in GAMEDEV_SKILLS:
+        for name in ALL_GAMEDEV_SKILLS:
             expected_files = _skill_files(name)
             for rel_dir in (".claude/skills", ".codex/skills", ".agents/skills"):
                 dest = self.app / rel_dir / name
@@ -779,7 +812,8 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
             self.assertIn(f"!.agents/skills/{name}/", gitignore_game)
             self.assertIn(f".claude/skills/{name}/SKILL.md", stamp_game["copies"])
             self.assertIn(f".codex/skills/{name}/SKILL.md", stamp_game["copies"])
-            self.assertIn(f"UWAGA: skill {name} traci", out)
+            if dropped_files(SKILLS_ROOT / name):
+                self.assertIn(f"UWAGA: skill {name} traci", out)
         self.assertIn("examples/sample_model.json", out)
         self.assertIn("modeling.md", out)
 
@@ -797,7 +831,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         )
         self.assertEqual(own_extra.read_text(encoding="utf-8"), "moje lokalne zmiany\n")
         self.assertIn("brak domeny `gamedev` w Profilu", out)
-        for name in GAMEDEV_SKILLS:
+        for name in ALL_GAMEDEV_SKILLS:
             self.assertNotIn(name, gitignore_after)
             self.assertFalse((self.app / ".claude" / "skills" / name).exists())
             self.assertFalse((self.app / ".agents" / "skills" / name).exists())
@@ -806,7 +840,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
             if name != "isometric-ops":
                 self.assertFalse((self.app / ".codex" / "skills" / name).exists())
 
-    def test_recommended_game_profile_with_commands_gets_all_four_skills(self) -> None:
+    def test_recommended_game_profile_with_commands_gets_all_gamedev_skills(self) -> None:
         code, out = _run_cli(
             "install", str(self.app), "--language", "pl", "--clients", "claude,codex,antigravity",
             "--commands", "git,config,tasks",
@@ -816,14 +850,14 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         code, out = _run_cli("reload", str(self.app))
         self.assertEqual(code, 0, out)
 
-        for name in GAMEDEV_SKILLS:
+        for name in ALL_GAMEDEV_SKILLS:
             with self.subTest(skill=name):
                 for rel_dir in (".claude/skills", ".codex/skills", ".agents/skills"):
                     self.assertTrue((self.app / rel_dir / name / "SKILL.md").is_file())
                 self.assertIn(f"!.claude/skills/{name}/", (self.app / ".gitignore").read_text(encoding="utf-8"))
         code, out = _run_cli("reload", str(self.app))
         self.assertEqual(code, 0, out)
-        for name in GAMEDEV_SKILLS:
+        for name in ALL_GAMEDEV_SKILLS:
             self.assertTrue((self.app / ".claude" / "skills" / name / "SKILL.md").is_file())
 
     def test_collision_preserves_user_dirs_legacy_opencode_and_stamp_entries(self) -> None:
@@ -873,7 +907,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         _set_domains(self.app, "domains: []")
         code, out = _run_cli("reload", str(self.app))
         self.assertEqual(code, 0, out)
-        for name in GAMEDEV_SKILLS:
+        for name in ALL_GAMEDEV_SKILLS:
             self.assertFalse((self.app / ".claude" / "skills" / name).exists())
 
         _set_domains(self.app, "domains: all")
@@ -900,7 +934,7 @@ class TestGamedevSkillsBootstrap(_BootstrapTestCase, unittest.TestCase):
         _set_profile_line(self.app, "extends", f"extends: {base}")
         code, out = _run_cli("reload", str(self.app))
         self.assertEqual(code, 0, out)
-        for name in GAMEDEV_SKILLS:
+        for name in ALL_GAMEDEV_SKILLS:
             self.assertTrue((self.app / ".claude" / "skills" / name / "SKILL.md").is_file())
 
 
