@@ -18,6 +18,12 @@ w zadaniu, i tylko gdy gra wczytuje je w trakcie działania. Nie przerabiaj hurt
 Narzędzie: `@gltf-transform/cli@4.5.1` (licencja MIT, Node ≥ 20). Zawiera glTF-Validator,
 więc osobny walidator jest zbędny.
 
+Najpierw sprawdź host przez `kit-ai host`. Na hoście `vps` niczego nie instaluj, nawet za zgodą:
+sprawdzenie robi CI gry albo `kit-ai cloud run`. Chmura zwraca tylko wynik, pliki z niej nie
+wracają do repo, więc zmniejszony model trzeba przygotować na komputerze użytkownika.
+
+Na pozostałych hostach:
+
 1. Sprawdź, czy gra ma je już w zależnościach deweloperskich. Ma, także w innej wersji →
    używaj wersji z projektu i sprawdź jej opcje przez `--help`.
 2. Nie ma → powiedz, co i po co chcesz dodać. Zależność dodaj dopiero po zgodzie użytkownika,
@@ -30,10 +36,6 @@ więc osobny walidator jest zbędny.
 3. Bez zgody nie pobieraj pakietu także przez `npx -y` ani `npm install -g`. Zgłoś, że model
    nie został sprawdzony.
 
-Host sprawdzisz przez `kit-ai host`. Na hoście `vps` niczego nie instaluj, nawet za zgodą:
-sprawdzenie robi CI gry albo `kit-ai cloud run`. Chmura zwraca tylko wynik, pliki z niej nie
-wracają do repo, więc zmniejszony model trzeba przygotować na komputerze użytkownika.
-
 Komendy niżej uruchamiaj z katalogu gry przez `npx --no-install`, które niczego nie dociąga
 (w pnpm, yarn i bun użyj odpowiednika).
 
@@ -43,8 +45,8 @@ Komendy niżej uruchamiaj z katalogu gry przez `npx --no-install`, które niczeg
 npx --no-install gltf-transform validate model.glb
 ```
 
-- Błędy (sekcja `ERROR`, kod wyjścia 1) blokują oddanie modelu. Popraw eksport albo źródło
-  i sprawdź ponownie. Nie ukrywaj błędów przez `--ignore`.
+- Błędy (wpisy w sekcji `ERROR`, kod wyjścia 1) blokują oddanie modelu. Sam nagłówek `ERROR`
+  pojawia się zawsze. Popraw eksport albo źródło i sprawdź ponownie. Nie ukrywaj błędów przez `--ignore`.
 - Ostrzeżenia wypisz użytkownikowi z kodem i krótkim znaczeniem. Nie blokują oddania.
 - Komunikat `could not detect glTF format` znaczy, że plik nie jest modelem glTF (np. urwane
   pobieranie albo wskaźnik Git LFS).
@@ -69,10 +71,20 @@ pobiera, więc zmniejszanie nic nie daje, a może pogorszyć render.
 
    Limit `--texture-size` weź z dokumentacji gry. Gdy go tam nie ma, zacznij od 1024 dla telefonu
    i powiedz, że to założenie. `--texture-compress false` wyłącza także ten limit.
-3. Jeśli kod gry szuka węzłów, siatek lub materiałów po nazwie, dodaj `--flatten false
-   --join false --palette false`, bo `optimize` domyślnie łączy je i nazwy mogą zniknąć.
+3. Jeśli gra używa węzłów, siatek lub materiałów po nazwie albo model ma puste węzły i punkty
+   zaczepienia (np. `muzzle_socket`), dodaj `--flatten false --join false --palette false
+   --prune false --instance false`. Domyślnie `optimize` łączy i usuwa węzły, a `validate`
+   tego nie zgłasza. Identyczne siatki i materiały scala nawet z tymi opcjami, więc gdy gra
+   rozróżnia je po nazwie, nie używaj `optimize` dla tego modelu.
 4. Uruchom `validate` na nowym pliku. Błąd → nie podmieniaj modelu.
-5. Porównaj `inspect` obu plików: muszą zostać te same animacje.
+5. Porównaj oba pliki. Animacje w `inspect` muszą być te same. Nazwy węzłów, siatek i materiałów
+   wypisz dla obu plików komendą niżej, bo `inspect` nie pokazuje węzłów (dla źródła `.gltf`
+   odczytaj je wprost z pliku JSON). Brak nazwy, której używa gra → nie podmieniaj modelu.
+
+   ```bash
+   node -e 'const b=require("fs").readFileSync(process.argv[1]);const j=JSON.parse(b.subarray(20,20+b.readUInt32LE(12)));for(const k of ["nodes","meshes","materials"])console.log(k+":",(j[k]||[]).map(x=>x.name).sort().join(", "))' model.glb
+   ```
+
 6. Wczytaj nowy plik w grze i zrób zrzut, np. skillem `web-game-playtest`. Plik większy od
    źródła albo widocznie gorszy odrzuć.
 

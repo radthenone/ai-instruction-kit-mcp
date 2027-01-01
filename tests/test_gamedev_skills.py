@@ -257,12 +257,17 @@ class TestGamedevSkillSources(unittest.TestCase):
         for heading, phrases in {
             "Instalacja": ("po zgodzie użytkownika", "`vps`", "niczego nie instaluj", "kit-ai cloud run"),
             "Sprawdzanie": ("gltf-transform validate", "blokują oddanie modelu", "Ostrzeżenia wypisz"),
-            "Zmniejszanie": ("wczytuje GLB w trakcie gry", "nowego pliku", "źródło zostaje", "--texture-size"),
+            "Zmniejszanie": ("wczytuje GLB w trakcie gry", "nowego pliku", "źródło zostaje", "--texture-size",
+                            "puste węzły i punkty zaczepienia", "--prune false", "--instance false",
+                            "Nazwy węzłów"),
             "Dekodery": ("dopiero po sprawdzeniu", "--compress false", "Draco", "WebP"),
         }.items():
             for phrase in phrases:
                 with self.subTest(section=heading, phrase=phrase):
                     self.assertIn(phrase, " ".join(sections[heading].split()))
+        install = sections["Instalacja"]
+        self.assertLess(install.index("kit-ai host"), install.index("npm install"))
+        self.assertLess(install.index("kit-ai host"), install.index("1. "))
 
     def test_gltf_models_package_matches_sources_entry(self) -> None:
         text = (SKILLS_ROOT / "gltf-models" / "SKILL.md").read_text(encoding="utf-8")
