@@ -16,7 +16,7 @@ STAMP_REL_PATH = ".ai/.kit-bootstrap.json"
 _OVERWRITTEN_GLOBS: tuple[str, ...] = (
     "templates/shared/agents/*.md",
     "templates/shared/guards/*",
-    "templates/shared/skills/*/*.md",
+    "templates/shared/skills/**",
     "templates/*/mcp.json",
     "templates/*/mcp_config.json",
     "templates/codex/config.toml",

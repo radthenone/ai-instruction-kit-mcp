@@ -7,7 +7,7 @@ Dwie luki, które ten moduł zamyka:
    się to dopiero przy `get_module()` u użytkownika.
 2. To repo dogfooduje własny kit: `.claude/agents/` i plugin
    `.claude/skills/kit-ai/` to kopie `templates/shared/agents/`, a `.claude/skills/`
-   to kopia `templates/shared/skills/`. Dodanie agenta albo skilla bez
+   to kopie `templates/shared/skills/`. Dodanie agenta albo skilla bez
    regeneracji kopii przechodziło CI niezauważone.
 
 Parytet kopii sprawdzamy **wywołując prawdziwy bootstrap**, a nie powtarzając tu
@@ -30,6 +30,7 @@ import yaml
 # Jedno źródło wykrywania Git Basha — to samo, którego używa test_shell_suites.
 from _shell import is_ci, posix_path, resolve_bash
 
+from guides.command_selection import blocked_domain_skills
 from guides.manifest import find_kit_root, load_manifest
 
 KIT_ROOT = find_kit_root(Path(__file__))
@@ -251,12 +252,20 @@ class TestDogfoodCopies(unittest.TestCase):
         )
 
     def test_skill_copies_match_bootstrap_output(self) -> None:
-        """Każdy shared skill ma w repo kopię identyczną z wygenerowaną."""
+        """Każdy aktywny shared skill ma w repo kopię identyczną z wygenerowaną; domenowych spoza Profilu brak."""
+        profile_text = (KIT_ROOT / ".ai" / "project.profile.yaml").read_text(encoding="utf-8")
+        blocked = blocked_domain_skills(profile_text, KIT_ROOT)
         stale: list[str] = []
         for skill in self._shared_skills():
             rel = f"{DOGFOOD_SKILL_DIR}/{skill.name}/SKILL.md"
             in_repo = KIT_ROOT / rel
             expected = self.generated / rel
+            if skill.name in blocked:
+                if expected.is_file():
+                    stale.append(f"{rel} — bootstrap zainstalował skill zablokowany domeną")
+                if in_repo.is_file():
+                    stale.append(f"{rel} — kopia skilla spoza domen Profilu")
+                continue
             self.assertTrue(expected.is_file(), msg=f"bootstrap nie zainstalował {rel}")
             if not in_repo.is_file():
                 stale.append(f"{rel} — brak kopii w repo")

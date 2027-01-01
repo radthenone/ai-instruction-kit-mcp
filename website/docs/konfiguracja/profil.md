@@ -73,6 +73,8 @@ commands: [git, config, tasks]
 
 Moduł podaje serwer MCP kita, więc działa lokalnie i w T3 Code. Wątki w chmurze Claude nie uruchamiają tego serwera.
 
+Domena `gamedev` włącza też cztery skille z `manifest.yaml` (`domain_skills`): `scripting-blender-scenes`, `gd-economy-balance`, `web-game-playtest` i `isometric-ops` (dołączane automatycznie również przy zawężonym `commands:`, jak w przykładzie wyżej; projekty bez `gamedev` nie dostają żadnego z nich, a ich nazwy trafiają do `.gitignore` tylko przy `gamedev`). Każdy z czterech skilli ma w `SKILL.md` (i komendzie OpenCode) trwały znacznik pochodzenia kita: katalog ze znacznikiem jest aktualizowany bez kasowania dodatkowych plików użytkownika (zmienione lokalnie pliki kita są nadpisywane z ostrzeżeniem `UWAGA: nadpisuję zmieniony plik <ścieżka>`), a po usunięciu domeny albo `kit-ai remove` znikają tylko jego niezmienione pliki (zgodne ze stampem albo renderem). Istniejący katalog lub komenda OpenCode bez znacznika nie są nadpisywane ani usuwane — kit zgłasza kolizję i zachowuje dotychczasowe wpisy stampu. W OpenCode skille trafiają jako pojedyncze pliki komend, więc zasoby obok `SKILL.md` przepadają — instalator wypisuje wtedy ostrzeżenie z pełną listą pominiętych plików.
+
 ## Wybór komend i skilli
 
 ```yaml title=".ai/project.profile.yaml"

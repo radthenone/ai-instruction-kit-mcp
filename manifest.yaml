@@ -934,6 +934,11 @@ command_groups:
   tasks: [create-task, review-bugbot]
   autonomous: [create-prompt, issue-run, issue-run-ticket, review-edge, review-security]
 
+# ─── Skille zależne od domeny (#868, ADR 0001) ──────────
+# Jedna domena = jedna linia: src/guides/command_selection.py czyta te linie bez PyYAML.
+domain_skills:
+  gamedev: [scripting-blender-scenes, gd-economy-balance, web-game-playtest, isometric-ops]
+
 # ─── Prefiks komend per klient (#525, ADR 0001) ──────────
 # sigil: znak wywołania (`/` albo `$`). namespace: przestrzeń w treści (@KIT_CMD_PREFIX@).
 # name_prefix: przestrzeń w frontmatter `name:` (@KIT_NAME_PREFIX@).

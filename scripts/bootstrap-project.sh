@@ -79,6 +79,14 @@ SHARED_SKILLS="$KIT_ROOT/templates/shared/skills"
 ALL_SKILLS="$SHARED_SKILLS"
 # Komendy z `commands:` Profilu, po spacji (#866). Puste = wszystkie.
 SELECTED_COMMANDS=""
+# Skille z `domain_skills` w manifeście zablokowane brakiem domeny w Profilu, po spacji (#868).
+BLOCKED_DOMAIN_SKILLS=""
+# Wszystkie nazwy skilli z `domain_skills` (do ochrony w `kit-ai remove` i `prune_client`).
+ALL_DOMAIN_SKILLS=""
+# Pliki z `domain_skills` wyliczone jednym wywołaniem Pythona jako niezweryfikowane znacznikiem / treścią.
+UNVERIFIED_DOMAIN_FILES=""
+# Tymczasowy plik z listą ścieżek skilli pominiętych przez kolizję (do zachowania wpisów w stampie).
+SKIPPED_DOMAIN_PATHS=""
 # Wybrane komendy, które naprawdę się instalują (bez pominiętych przez Tier i klientów). Ważne tylko
 # przy niepustym SELECTED_COMMANDS; wtedy puste = żadna.
 INSTALLED_COMMANDS=""
@@ -227,8 +235,8 @@ client_enabled() {
 # Pełny render klienta: wszystkie Tiery, komendy i skille, bez wyboru z Profilu.
 render_full_client() {
   local id="$1" sandbox="$2" staged="$3"
-  ( SELECTED_COMMANDS=""; SHARED_AGENTS="$ALL_AGENTS"; PROFILE_TIERS="backend client"; HEADLESS=1; CLIENTS_LIST=("$id"); stage_shared_agents "$staged" ) >/dev/null 2>&1 \
-    && ( SELECTED_COMMANDS=""; TARGET="$sandbox" SHARED_AGENTS="$staged" SHARED_SKILLS="$ALL_SKILLS" SKIP_AGENTS=0; "install_$id" ) >/dev/null 2>&1
+  ( SELECTED_COMMANDS=""; BLOCKED_DOMAIN_SKILLS=""; SHARED_AGENTS="$ALL_AGENTS"; PROFILE_TIERS="backend client"; HEADLESS=1; CLIENTS_LIST=("$id"); stage_shared_agents "$staged" ) >/dev/null 2>&1 \
+    && ( SELECTED_COMMANDS=""; BLOCKED_DOMAIN_SKILLS=""; TARGET="$sandbox" SHARED_AGENTS="$staged" SHARED_SKILLS="$ALL_SKILLS" SKIP_AGENTS=0; "install_$id" ) >/dev/null 2>&1
 }
 
 kit_files() {
@@ -260,7 +268,7 @@ dir_in_target() {
 # należy do użytkownika. Mapa ścieżek 1:1 z `_FILE_SURFACES` i `_DIR_SURFACES` w command_selection.py.
 deselected_command_file() {
   local rel="$1" name
-  [[ -n "$SELECTED_COMMANDS" ]] || return 1
+  [[ -n "$SELECTED_COMMANDS" || -n "$BLOCKED_DOMAIN_SKILLS" ]] || return 1
   case "$rel" in
     .opencode/plugins/kit-loop.js) ! command_selected goal loop; return ;;
     .claude/skills/kit-ai/skills/*/*) name="${rel#.claude/skills/kit-ai/skills/}" ;;
@@ -275,7 +283,7 @@ deselected_command_file() {
   name="${name%%/*}"
   [[ -f "$ALL_AGENTS/$name.md" || -d "$ALL_SKILLS/$name" \
     || -f "$KIT_ROOT/templates/opencode/commands/kit-ai/$name.md" ]] || return 1
-  ! command_selected "$name"
+  ! domain_skill_allowed "$name" || ! command_selected "$name"
 }
 
 # Usuń jeden plik kita (ścieżka względem $TARGET) i puste katalogi nad nim, aż do $TARGET.
@@ -287,6 +295,10 @@ kit_rm() {
   [[ -e "$TARGET/$rel" || -L "$TARGET/$rel" ]] || return 0
   dir_in_target "$(dirname "$rel")" || return 0
   if deselected_command_file "$rel"; then return 0; fi
+  if domain_skill_file_unverified "$rel"; then
+    echo "  ! $rel zostaje: kolizja lub zmieniony plik (skill z domain_skills)"
+    return 0
+  fi
   rm -f "$TARGET/$rel"
   echo "  - $rel"
   dir="$(dirname "$rel")"
@@ -341,9 +353,13 @@ prune_legacy_opencode_commands() {
   for name in "${LEGACY_COMMAND_NAMES[@]}"; do
     kit_rm ".opencode/command/${name}.md"
   done
+  load_all_domain_skills
   if compgen -G "$SHARED_SKILLS/*/SKILL.md" >/dev/null; then
+    local skill_name
     for name in "$SHARED_SKILLS"/*/; do
-      kit_rm ".opencode/command/$(basename "$name").md"
+      skill_name="$(basename "$name")"
+      [[ " $ALL_DOMAIN_SKILLS " == *" $skill_name "* ]] && continue
+      kit_rm ".opencode/command/${skill_name}.md"
     done
   fi
   # Skill sprzed zmiany nazwy (`retro` → `kit-retro`, #422) znika tylko z markerem kita.
@@ -355,11 +371,29 @@ prune_legacy_opencode_commands() {
 prune_client() {
   local id="$1" files rel name
   client_present "$id" || return 0
+  local ref_dir="" ref_staged=""
+  load_all_domain_skills
   files="$(kit_files "$id")"
+  if [[ -n "$files" ]]; then
+    ref_dir="$(mktemp -d)"
+    ref_staged="$(mktemp -d)"
+    render_full_client "$id" "$ref_dir" "$ref_staged" || true
+    rm -rf "$ref_staged"
+    if ! UNVERIFIED_DOMAIN_FILES="$(printf '%s\n' "$files" | PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection unverified-domain-files "$KIT_ROOT" "$TARGET" "$ref_dir")"; then
+      rm -rf "$ref_dir"
+      echo "Nie udało się zweryfikować plików skilli domenowych — przerywam." >&2
+      exit 1
+    fi
+    UNVERIFIED_DOMAIN_FILES="${UNVERIFIED_DOMAIN_FILES//$'\r'/}"
+    rm -rf "$ref_dir"
+  else
+    UNVERIFIED_DOMAIN_FILES=""
+  fi
   while IFS= read -r rel; do
     [[ -n "$rel" ]] || continue
     kit_rm "$rel"
   done <<< "$files"
+  UNVERIFIED_DOMAIN_FILES=""
   # Kitowe skille spod nazw sprzed zmiany (#422) — lista wyżej zna tylko nowe nazwy.
   # Mapa katalogów 1:1 z wywołaniami copy_shared_skills.
   local skills_dir=""
@@ -820,11 +854,38 @@ command_selected() {
   return 1
 }
 
-# Skille z `commands:` do katalogu przejściowego — z niego czytają instalator i .gitignore.
+# Czy plik `rel` został oznaczony przez `unverified-domain-files` jako niezweryfikowany stampem (#868).
+domain_skill_file_unverified() {
+  local rel="$1"
+  [[ -n "$UNVERIFIED_DOMAIN_FILES" ]] || return 1
+  [[ $'\n'"$UNVERIFIED_DOMAIN_FILES"$'\n' == *$'\n'"$rel"$'\n'* ]]
+}
+
+# Załaduj wszystkie nazwy z `domain_skills` do ochrony przy usuwaniu plików po nazwie (#868).
+load_all_domain_skills() {
+  [[ -z "$ALL_DOMAIN_SKILLS" ]] || return 0
+  if ! ALL_DOMAIN_SKILLS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection domain-all "$KIT_ROOT")"; then
+    echo "Nie udało się odczytać domain_skills z manifest.yaml — przerywam." >&2
+    exit 1
+  fi
+  ALL_DOMAIN_SKILLS="${ALL_DOMAIN_SKILLS//$'\r'/}"
+  ALL_DOMAIN_SKILLS="${ALL_DOMAIN_SKILLS//$'\n'/ }"
+}
+
+# Czy skill nie jest zablokowany warunkiem domeny (`domain_skills` w manifeście, #868).
+domain_skill_allowed() {
+  local name="$1"
+  [[ -n "$BLOCKED_DOMAIN_SKILLS" ]] || return 0
+  [[ " $BLOCKED_DOMAIN_SKILLS " != *" $name "* ]]
+}
+
+# Skille z `commands:` i domen do katalogu przejściowego — z niego czytają instalator i .gitignore.
 stage_shared_skills() {
-  local dest="$1" skill
+  local dest="$1" skill name
   for skill in "$ALL_SKILLS"/*/; do
-    [[ -d "$skill" ]] && command_selected "$(basename "$skill")" || continue
+    [[ -d "$skill" ]] || continue
+    name="$(basename "$skill")"
+    domain_skill_allowed "$name" && command_selected "$name" || continue
     cp -R "$skill" "$dest/"
   done
 }
@@ -835,7 +896,9 @@ stage_shared_skills() {
 # więc kopia z własnym modelem nie zgadzałaby się z wzorcem (świeży klon nie ma stampu).
 prune_deselected_commands() {
   local profile_before="$1" reference id staged rc=0
-  [[ -n "$SELECTED_COMMANDS" ]] || return 0
+  [[ -n "$SELECTED_COMMANDS" || -n "$BLOCKED_DOMAIN_SKILLS" ]] || return 0
+  PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection has-deselected \
+    "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$TARGET" || return 0
   reference="$(mktemp -d)"
   mkdir -p "$reference/.ai"
   cp "$profile_before" "$reference/.ai/project.profile.yaml"
@@ -925,8 +988,10 @@ copy_shared_skills() {
   if ! compgen -G "$SHARED_SKILLS/*/SKILL.md" >/dev/null; then
     return 0
   fi
+  local extra_args=()
+  [[ -n "$SKIPPED_DOMAIN_PATHS" ]] && extra_args=(--skip-log "$SKIPPED_DOMAIN_PATHS")
   "$PYTHON_BIN" "$KIT_ROOT/scripts/install_shared_skills.py" \
-    "$client" "$SHARED_SKILLS" "$dest_dir"
+    "$client" "$SHARED_SKILLS" "$dest_dir" "$TARGET" ${extra_args[@]+"${extra_args[@]}"} 2>&1
   echo "  + $dest_dir (shared skills, $client)"
 }
 
@@ -934,11 +999,14 @@ copy_shared_skills() {
 # .agents/skills — tam lądują też skille instalowane spoza kita). Kasujemy więc
 # po nazwach ze źródła, nigdy całego katalogu.
 prune_shared_skills() {
-  local dest_dir="$1" skill
+  local dest_dir="$1" skill skill_name
   [[ -d "$dest_dir" ]] || return 0
+  load_all_domain_skills
   for skill in "$SHARED_SKILLS"/*/; do
     [[ -d "$skill" ]] || continue
-    rm -rf "${dest_dir:?}/$(basename "$skill")"
+    skill_name="$(basename "$skill")"
+    [[ " $ALL_DOMAIN_SKILLS " == *" $skill_name "* ]] && continue
+    rm -rf "${dest_dir:?}/$skill_name"
   done
   rmdir "$dest_dir" 2>/dev/null || true
 }
@@ -1368,6 +1436,10 @@ SELECTED_COMMANDS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_
   "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml")"
 SELECTED_COMMANDS="${SELECTED_COMMANDS//$'\r'/}"
 SELECTED_COMMANDS="${SELECTED_COMMANDS//$'\n'/ }"
+BLOCKED_DOMAIN_SKILLS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection domain-blocked \
+  "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml")"
+BLOCKED_DOMAIN_SKILLS="${BLOCKED_DOMAIN_SKILLS//$'\r'/}"
+BLOCKED_DOMAIN_SKILLS="${BLOCKED_DOMAIN_SKILLS//$'\n'/ }"
 
 # Ścieżki projektu żyją w `paths:` Profilu (#777): stara sekcja `## Ścieżki` overlayu
 # przechodzi tam raz, przed renderem `BUGBOT.md`. Niepoprawne `paths:` zatrzymuje reload.
@@ -1403,14 +1475,17 @@ BRIEF_FILE="$(mktemp)"
 BRIEF_RULES_FILE="$(mktemp)"
 # Znacznik startu przebiegu: stamp bierze Kit Copy z plików przepisanych po jego założeniu (#613).
 KIT_RUN_MARK="$(mktemp "$TARGET/.ai/.kit-run.XXXXXX")"
-trap 'rm -rf "$PROFILE_BEFORE" "$STAGED_AGENTS" "$STAGED_SKILLS" "$BRIEF_FILE" "$BRIEF_RULES_FILE" "$KIT_RUN_MARK"' EXIT
+SKIPPED_DOMAIN_PATHS="$(mktemp)"
+trap 'rm -rf "$PROFILE_BEFORE" "$STAGED_AGENTS" "$STAGED_SKILLS" "$BRIEF_FILE" "$BRIEF_RULES_FILE" "$KIT_RUN_MARK" "$SKIPPED_DOMAIN_PATHS"' EXIT
 SKIPPED_AGENTS="$(stage_shared_agents "$STAGED_AGENTS")"
 # Python na Windowsie kończy linie `\r\n` — `\r` przykleja się do nazwy i `rm -f` chybia.
 SKIPPED_AGENTS="${SKIPPED_AGENTS//$'\r'/}"
 SHARED_AGENTS="$STAGED_AGENTS"
-if [[ -n "$SELECTED_COMMANDS" ]]; then
+if [[ -n "$SELECTED_COMMANDS" || -n "$BLOCKED_DOMAIN_SKILLS" ]]; then
   stage_shared_skills "$STAGED_SKILLS"
   SHARED_SKILLS="$STAGED_SKILLS"
+fi
+if [[ -n "$SELECTED_COMMANDS" ]]; then
   echo "  commands=${INSTALLED_COMMANDS:-brak}"
 fi
 echo "  tiers=${PROFILE_TIERS:-brak} (agenci Tierów: backend → *-backend, client → *-frontend, review-ui)"
@@ -1520,18 +1595,35 @@ BOOTSTRAPPED_AT="$BOOTSTRAPPED_AT" \
 LANGUAGE="$LANGUAGE" \
 CLIENTS_ARG="$CLIENTS_ARG" \
 KIT_COPIES_JSON="$KIT_COPIES_JSON" \
-"$PYTHON_BIN" - "$TARGET/.ai/.kit-bootstrap.json" <<'PY'
+SKIPPED_DOMAIN_PATHS="$SKIPPED_DOMAIN_PATHS" \
+"$PYTHON_BIN" - "$TARGET/.ai/.kit-bootstrap.json" "$TARGET" <<'PY'
 import json
 import os
 import sys
 from pathlib import Path
 
+stamp_path = Path(sys.argv[1])
+target_root = Path(sys.argv[2])
 try:
     copies = json.loads(os.environ.get("KIT_COPIES_JSON") or "{}")
 except json.JSONDecodeError:
     copies = {}
 if not isinstance(copies, dict):
     copies = {}
+skip_file = os.environ.get("SKIPPED_DOMAIN_PATHS") or ""
+if skip_file and Path(skip_file).is_file() and stamp_path.is_file():
+    skipped = [line.strip() for line in Path(skip_file).read_text(encoding="utf-8").splitlines() if line.strip()]
+    if skipped:
+        try:
+            old_copies = json.loads(stamp_path.read_text(encoding="utf-8")).get("copies") or {}
+        except (OSError, ValueError, AttributeError):
+            old_copies = {}
+        if isinstance(old_copies, dict):
+            for rel, digest in old_copies.items():
+                if rel in copies:
+                    continue
+                if any(rel == s or rel.startswith(s + "/") for s in skipped) and (target_root / rel).is_file():
+                    copies[rel] = digest
 
 stamp = {
     "kit_commit": os.environ["KIT_COMMIT"],
