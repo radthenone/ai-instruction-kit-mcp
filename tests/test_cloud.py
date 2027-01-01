@@ -9,6 +9,7 @@ import os
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -41,7 +42,120 @@ print("\\x1b[1mView: {url}\\x1b[0m?m=0")
 """
 
 
-@unittest.skipIf(cloud.pty is None, "wymaga pty")
+# Zapisuje argumenty i PID-y, żeby test sprawdził cytowanie i sprzątanie drzewa procesów.
+FAKE_TERMINAL_CLAUDE = """
+import json, os, subprocess, sys, time
+mode, log = sys.argv[1:3]
+child = subprocess.Popen([sys.executable, "-c", "import time; time.sleep(60)"]) if mode == "hang" else None
+with open(log + ".tmp", "w", encoding="utf-8") as file:
+    json.dump({"args": sys.argv[3:], "tty": sys.stdout.isatty(), "cwd": os.getcwd(),
+               "pids": [os.getpid()] + ([child.pid] if child else [])}, file)
+os.replace(log + ".tmp", log)
+if mode == "login":
+    print("Please run /login")
+    sys.exit(1)
+if mode != "hang":
+    print("x" * 300 + " \\x1b[1mView: %s\\x1b[0m?m=0" % "URL", flush=True)
+if mode != "url":
+    time.sleep(60)
+""".replace("URL", URL)
+
+
+def process_alive(pid: int) -> bool:
+    """Czy proces działa (`os.kill(pid, 0)` na Windows zabija proces, stąd `tasklist`)."""
+    if sys.platform == "win32":
+        listed = subprocess.run(["tasklist", "/FI", f"PID eq {pid}", "/NH", "/FO", "CSV"],
+                                check=True, capture_output=True).stdout
+        return f'"{pid}"'.encode() in listed
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    return True
+
+
+class StartSessionTest(unittest.TestCase):
+    """Prawdziwy pseudoterminal systemu (ConPTY albo pty) z atrapą `claude` (#897)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
+        self.addCleanup(tmp.cleanup)
+        self.root = Path(tmp.name).resolve()
+        self.log = self.root / "log.json"
+        self.fake = self.root / "fake.py"
+        self.fake.write_text(FAKE_TERMINAL_CLAUDE, encoding="utf-8")
+
+    def start(self, mode: str, prompt: str = "x", launch_seconds: float = 30) -> str:
+        real = cloud._Terminal
+
+        def terminal(argv, cwd):
+            return real([sys.executable, str(self.fake), mode, str(self.log), *argv[1:]], cwd)
+
+        with (
+            mock.patch.object(cloud, "_Terminal", terminal),
+            mock.patch.object(cloud, "_find_claude", return_value="claude"),
+            mock.patch.object(cloud, "_EXIT_GRACE_SECONDS", 1),
+        ):
+            return cloud.start_session(self.root, prompt, launch_seconds=launch_seconds)
+
+    def logged(self) -> dict:
+        return json.loads(self.log.read_text(encoding="utf-8"))
+
+    def assert_dead(self, pids: list[int]) -> None:
+        deadline = time.monotonic() + 10
+        while alive := [pid for pid in pids if process_alive(pid)]:
+            self.assertLess(time.monotonic(), deadline, f"osierocone procesy: {alive}")
+            time.sleep(0.2)
+
+    def test_reads_url_and_passes_the_prompt_unchanged(self):
+        prompt = cloud.build_prompt("a" * 40, ['echo "it\'s" \\ %PATH% ^& zażółć', "C:\\dir\\"], "id")
+        self.assertEqual(self.start("url", prompt), URL)
+        logged = self.logged()
+        self.assertEqual(logged["args"], ["--cloud", prompt])
+        self.assertTrue(logged["tty"])
+        self.assertEqual(Path(logged["cwd"]).resolve(), self.root)
+
+    def test_process_that_stays_after_url_is_stopped(self):
+        self.assertEqual(self.start("url-then-hang"), URL)
+        self.assert_dead(self.logged()["pids"])
+
+    def test_time_limit_stops_the_process(self):
+        with self.assertRaisesRegex(cloud.CloudError, "nie podał adresu"):
+            self.start("hang", launch_seconds=5)
+        pids = self.logged()["pids"]
+        if sys.platform != "win32":
+            # Na POSIX zatrzymywany jest sam `claude`; potomka atrapy sprząta test.
+            os.kill(pids.pop(), 9)
+        self.assert_dead(pids)
+
+    def test_output_without_url_is_shown(self):
+        with self.assertRaisesRegex(cloud.CloudError, "Please run /login"):
+            self.start("login")
+
+    def test_program_that_cannot_start_is_reported(self):
+        with (
+            mock.patch.object(cloud, "_find_claude", return_value=str(self.root / "missing.exe")),
+            self.assertRaisesRegex(cloud.CloudError, "nie dało się uruchomić"),
+        ):
+            cloud.start_session(self.root, "x")
+
+    @unittest.skipUnless(sys.platform == "win32", "ConPTY")
+    def test_missing_pywinpty_is_reported(self):
+        with mock.patch.dict(sys.modules, {"winpty": None}), self.assertRaisesRegex(
+            cloud.CloudError, "pywinpty"
+        ):
+            self.start("url")
+
+    @unittest.skipUnless(sys.platform == "win32", "wrapper .cmd")
+    def test_cmd_wrapper_is_rejected(self):
+        (self.root / "claude.cmd").write_text("@exit /b 0\n", encoding="utf-8")
+        with mock.patch.dict(os.environ, {"PATH": str(self.root)}), self.assertRaisesRegex(
+            cloud.CloudError, r"claude\.exe"
+        ):
+            cloud.start_session(self.root, "x")
+
+
+@unittest.skipIf(sys.platform == "win32", "atrapa `claude` i skrypt z chmury wymagają basha z POSIX")
 class CloudRunTest(unittest.TestCase):
     def setUp(self):
         tmp = tempfile.TemporaryDirectory()
@@ -170,12 +284,6 @@ class CloudRunTest(unittest.TestCase):
             code, _, err = self.run_cli("--", "true")
         self.assertEqual(code, 3)
         self.assertIn("claude", err)
-
-    def test_missing_pty(self):
-        with mock.patch.object(cloud, "pty", None):
-            code, _, err = self.run_cli("--", "true")
-        self.assertEqual(code, 3)
-        self.assertIn("pty", err)
 
     def test_claude_without_session_url_shows_its_output(self):
         code, _, err = self.run_cli("--", "true", mode="no-session")

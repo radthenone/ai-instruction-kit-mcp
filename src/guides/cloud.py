@@ -12,7 +12,6 @@ import json
 import os
 import re
 import secrets
-import select
 import shutil
 import subprocess
 import sys
@@ -20,13 +19,13 @@ import time
 from pathlib import Path
 from typing import Any, NoReturn
 
-try:
+# Warunek na `sys.platform`, nie `try`: type checker pomija gałąź drugiego systemu.
+if sys.platform != "win32":
     import fcntl
     import pty
+    import select
     import struct
     import termios
-except ImportError:  # Windows
-    pty = None
 
 EXIT_OK = 0
 EXIT_FAILED = 1
@@ -40,6 +39,9 @@ TAIL_LINES = 100
 
 _POLL_SECONDS = 10.0
 _LAUNCH_SECONDS = 180.0
+_READ_WAIT_SECONDS = 0.2
+# Szeroki terminal: zawinięty wiersz rozciąłby adres sesji.
+_TERMINAL_COLUMNS, _TERMINAL_ROWS = 1000, 50
 # Po wypisaniu adresu sesja już istnieje; `claude` dostaje chwilę na własne zakończenie.
 _EXIT_GRACE_SECONDS = 15.0
 _GIT_TIMEOUT_SECONDS = 120
@@ -259,6 +261,142 @@ def build_prompt(sha: str, commands: list[str], run_id: str) -> str:
     )
 
 
+if sys.platform == "win32":
+
+    class _Terminal:
+        """Proces w pseudoterminalu Windows (ConPTY)."""
+
+        def __init__(self, argv: list[str], cwd: Path) -> None:
+            """
+            Uruchom proces.
+
+            Args:
+                argv: Ścieżka programu `.exe` i argumenty.
+                cwd: Katalog roboczy.
+
+            Raises:
+                CloudError: Brak `pywinpty` albo proces nie wystartował.
+            """
+            try:
+                # Import tutaj: uszkodzony `pywinpty` nie może zablokować pozostałych komend kita.
+                import winpty
+            except ImportError as exc:
+                raise CloudError(f"brak pseudoterminala: nie działa pakiet pywinpty ({exc})") from exc
+            self._error = winpty.WinptyError
+            try:
+                self._pty = winpty.PTY(
+                    _TERMINAL_COLUMNS, _TERMINAL_ROWS, backend=winpty.Backend.ConPTY
+                )
+                # `cmdline` to same argumenty: nazwę programu dokleja winpty.
+                self._pty.spawn(argv[0], " " + subprocess.list2cmdline(argv[1:]), cwd=str(cwd))
+            except (OSError, self._error) as exc:
+                raise CloudError(f"nie dało się uruchomić `claude`: {exc}") from exc
+
+        def read(self) -> bytes | None:
+            """Kolejna porcja wyjścia, ``b""`` gdy jeszcze jej nie ma, ``None`` po końcu procesu."""
+            # Stan sprawdzany przed odczytem i przerwą: końcówka wyjścia dochodzi po końcu procesu.
+            alive = self._pty.isalive()
+            try:
+                text = self._pty.read(blocking=False)
+                if not text:
+                    time.sleep(_READ_WAIT_SECONDS)
+                    text = self._pty.read(blocking=False)
+            except (OSError, self._error):
+                return None
+            if text:
+                return text.encode("utf-8", "replace")
+            return b"" if alive else None
+
+        def close(self) -> None:
+            """Zakończ proces razem z potomkami i zwolnij terminal."""
+            deadline = time.monotonic() + 1
+            while self._pty.isalive() and time.monotonic() < deadline:
+                time.sleep(0.05)
+            if self._pty.isalive():
+                try:
+                    subprocess.run(
+                        ["taskkill", "/T", "/F", "/PID", str(self._pty.pid)],
+                        stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
+                    )
+                except (OSError, subprocess.TimeoutExpired) as exc:
+                    print(
+                        f"uwaga: nie zatrzymano `claude` (PID {self._pty.pid}): {exc}",
+                        file=sys.stderr, flush=True,
+                    )
+            try:
+                self._pty.cancel_io()
+            except (OSError, self._error):
+                pass  # terminal jest już zamknięty
+
+    def _find_claude() -> str:
+        """Ścieżka `claude.exe`; wrapper `.cmd` z npm ucina wielolinijkowe polecenie."""
+        claude = shutil.which("claude.exe")
+        if claude:
+            return claude
+        wrapper = shutil.which("claude")
+        if wrapper:
+            raise CloudError(f"potrzebny natywny `claude.exe` w PATH, a jest tylko {wrapper}")
+        raise CloudError("brak programu `claude` w PATH")
+
+else:
+
+    class _Terminal:
+        """Proces w pseudoterminalu POSIX."""
+
+        def __init__(self, argv: list[str], cwd: Path) -> None:
+            """
+            Uruchom proces.
+
+            Args:
+                argv: Program i argumenty.
+                cwd: Katalog roboczy.
+
+            Raises:
+                CloudError: Proces nie wystartował.
+            """
+            self._master, slave = pty.openpty()
+            try:
+                size = struct.pack("HHHH", _TERMINAL_ROWS, _TERMINAL_COLUMNS, 0, 0)
+                fcntl.ioctl(slave, termios.TIOCSWINSZ, size)
+                self._process = subprocess.Popen(
+                    argv, cwd=cwd, stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
+                )
+            except OSError as exc:
+                os.close(self._master)
+                raise CloudError(f"nie dało się uruchomić `claude`: {exc}") from exc
+            finally:
+                os.close(slave)
+
+        def read(self) -> bytes | None:
+            """Kolejna porcja wyjścia, ``b""`` gdy jeszcze jej nie ma, ``None`` po końcu procesu."""
+            if not select.select([self._master], [], [], _READ_WAIT_SECONDS)[0]:
+                return b"" if self._process.poll() is None else None
+            try:
+                return os.read(self._master, 65536) or None
+            except OSError:  # Linux zgłasza EIO po zamknięciu drugiej strony
+                return None
+
+        def close(self) -> None:
+            """Zakończ proces i zwolnij terminal."""
+            try:
+                self._process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                self._process.terminate()
+                try:
+                    self._process.wait(timeout=5)
+                except subprocess.TimeoutExpired:
+                    self._process.kill()
+                    self._process.wait()
+            os.close(self._master)
+
+    def _find_claude() -> str:
+        """Ścieżka programu `claude`."""
+        claude = shutil.which("claude")
+        if claude is None:
+            raise CloudError("brak programu `claude` w PATH")
+        return claude
+
+
 def start_session(repo: Path, prompt: str, *, launch_seconds: float = _LAUNCH_SECONDS) -> str:
     """
     Wystartuj `claude --cloud` w pseudoterminalu i odczytaj adres sesji.
@@ -272,43 +410,19 @@ def start_session(repo: Path, prompt: str, *, launch_seconds: float = _LAUNCH_SE
         str: Adres sesji.
 
     Raises:
-        CloudError: Brak `pty` albo `claude`, albo `claude` nie podał adresu.
+        CloudError: Brak pseudoterminala albo `claude`, albo `claude` nie podał adresu.
     """
-    if pty is None:
-        raise CloudError("brak pseudoterminala (pty) na tym systemie; użyj Linuksa, macOS albo WSL")
-    claude = shutil.which("claude")
-    if claude is None:
-        raise CloudError("brak programu `claude` w PATH")
-
-    master, slave = pty.openpty()
-    try:
-        # Szeroki terminal: zawinięty wiersz rozciąłby adres sesji.
-        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", 50, 1000, 0, 0))
-        process = subprocess.Popen(
-            [claude, "--cloud", prompt],
-            cwd=repo, stdin=slave, stdout=slave, stderr=slave, start_new_session=True,
-        )
-    except OSError as exc:
-        os.close(master)
-        raise CloudError(f"nie dało się uruchomić `claude`: {exc}") from exc
-    finally:
-        os.close(slave)
-
+    terminal = _Terminal([_find_claude(), "--cloud", prompt], repo)
     raw = b""
     url = None
     deadline = time.monotonic() + launch_seconds
     try:
         while time.monotonic() < deadline:
-            if not select.select([master], [], [], 0.2)[0]:
-                if process.poll() is not None:
-                    break
-                continue
-            try:
-                chunk = os.read(master, 65536)
-            except OSError:  # Linux zgłasza EIO po zamknięciu drugiej strony
+            chunk = terminal.read()
+            if chunk is None:
                 break
             if not chunk:
-                break
+                continue
             raw += chunk
             if url is None:
                 found = _SESSION_URL_RE.search(_ANSI_RE.sub("", raw.decode("utf-8", "replace")))
@@ -316,16 +430,7 @@ def start_session(repo: Path, prompt: str, *, launch_seconds: float = _LAUNCH_SE
                     url = found[1]
                     deadline = min(deadline, time.monotonic() + _EXIT_GRACE_SECONDS)
     finally:
-        try:
-            process.wait(timeout=1)
-        except subprocess.TimeoutExpired:
-            process.terminate()
-            try:
-                process.wait(timeout=5)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
-        os.close(master)
+        terminal.close()
 
     text = _ANSI_RE.sub("", raw.decode("utf-8", "replace"))
     found = _SESSION_URL_RE.search(text + "\n")
