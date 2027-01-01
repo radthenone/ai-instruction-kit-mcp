@@ -31,6 +31,8 @@ pochodzenia kita (``DOMAIN_SKILL_MARKER``) w ``SKILL.md`` / komendzie OpenCode:
 
 from __future__ import annotations
 
+import hashlib
+import json
 import os
 import re
 import shutil
@@ -43,6 +45,8 @@ from render_agent_commands import RENDERERS
 
 MANIFEST = Path(__file__).resolve().parents[1] / "manifest.yaml"
 DOMAIN_SKILL_MARKER = "<!-- instruction-kit:managed domain-skill -->"
+STAMP_REL = ".ai/.kit-bootstrap.json"
+_PROJECT_BLOCK = re.compile(r"(<!-- project:[\w-]+ -->)(.*?)(<!-- /project:[\w-]+ -->)", re.DOTALL)
 _GROUP_LINE = re.compile(r"^  ([A-Za-z0-9_-]+): \[([^\]]*)\]\s*(?:#.*)?$")
 _IGNORE_PATTERNS = shutil.ignore_patterns("__pycache__", "*.pyc")
 
@@ -175,15 +179,75 @@ def _resolve_for_client(raw: str, client: str) -> str:
     return text
 
 
-def _sync_managed_files(skill_dir: Path, dest: Path, client: str) -> None:
+def _copy_hash(data: bytes) -> str:
+    """Hash treści zgodny z ``guides.kit_copies.copy_hash`` (LF, bez Project Blocks)."""
+    text = data.decode("utf-8", errors="surrogateescape").replace("\r\n", "\n")
+    text = _PROJECT_BLOCK.sub(lambda match: match.group(1) + match.group(3), text)
+    return hashlib.sha256(text.encode("utf-8", errors="surrogateescape")).hexdigest()
+
+
+def _load_stamp_copies(root: Path | None) -> dict[str, str]:
+    if root is None:
+        return {}
+    try:
+        copies = json.loads((root / STAMP_REL).read_text(encoding="utf-8")).get("copies")
+    except (OSError, ValueError, AttributeError):
+        return {}
+    return copies if isinstance(copies, dict) else {}
+
+
+def _rendered_file_hash(src: Path, client: str) -> str:
+    raw = src.read_bytes()
+    if src.suffix == ".md":
+        text = raw.decode("utf-8")
+        resolved = _resolve_for_client(text, client)
+        if resolved != text:
+            return _copy_hash(resolved.encode("utf-8"))
+    return _copy_hash(raw)
+
+
+def _has_link_between(dest: Path, target: Path) -> bool:
+    """Czy którykolwiek katalog/plik między ``dest`` a ``target`` (włącznie) jest linkiem/junctionem."""
+    current = dest
+    for part in target.relative_to(dest).parts:
+        current = current / part
+        if _is_link(current):
+            return True
+    return False
+
+
+def _display_rel(target: Path, root: Path | None) -> str:
+    if root is not None:
+        try:
+            return target.relative_to(root).as_posix()
+        except ValueError:
+            pass
+    return target.as_posix()
+
+
+def _sync_managed_files(skill_dir: Path, dest: Path, client: str, *, root: Path | None = None) -> None:
     """Nadpisz wyłącznie pliki pochodzące z ``skill_dir``; dodatkowe pliki użytkownika zostają."""
+    copies = _load_stamp_copies(root)
     for src in sorted(skill_dir.rglob("*")):
         if not src.is_file() or _is_ignored_file(src):
             continue
         rel = src.relative_to(skill_dir)
         target = dest / rel
-        if _is_link(target):
+        rel_label = _display_rel(target, root)
+        if _has_link_between(dest, target):
+            print(
+                f"UWAGA: pomijam plik {rel_label} — dowiązanie w ścieżce",
+                file=sys.stderr,
+            )
             continue
+        if target.is_file():
+            digest = _copy_hash(target.read_bytes())
+            rendered_digest = _rendered_file_hash(src, client)
+            if copies.get(rel_label) != digest and digest != rendered_digest:
+                print(
+                    f"UWAGA: nadpisuję zmieniony plik {rel_label}",
+                    file=sys.stderr,
+                )
         target.parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(src, target)
         if target.suffix == ".md":
@@ -217,7 +281,7 @@ def install_native(
             _record_skipped(skip_log, dest, root)
             return
         # Katalog ze znacznikiem kita: aktualizuj tylko pliki skilla, własne pliki użytkownika zostają.
-        _sync_managed_files(skill_dir, dest, client)
+        _sync_managed_files(skill_dir, dest, client, root=root)
         return
     if _is_link(dest):
         _remove_link(dest)

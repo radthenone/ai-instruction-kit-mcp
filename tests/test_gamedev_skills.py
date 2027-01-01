@@ -384,16 +384,41 @@ class TestGamedevSkillSources(unittest.TestCase):
             self.assertIn("kolizja", err.getvalue())
             self.assertIn(".claude/skills/isometric-ops", skip_log.read_text(encoding="utf-8"))
 
-            # 2. Istniejący katalog ZE znacznikiem -> aktualizuje swoje pliki, dodatkowe zostają.
+            # 2. Istniejący katalog ZE znacznikiem -> aktualizuje swoje pliki, dodatkowe zostają,
+            # a nadpisanie zmienionego pliku wypisuje ostrzeżenie.
             (native_dest / "isometric-ops/SKILL.md").write_text(
                 f"stary\n\n{INSTALL_MARKER}\n", encoding="utf-8"
             )
-            install_native(skill_dir, native_dest, "claude", root=root, protect_existing=True)
+            err_ow = io.StringIO()
+            with contextlib.redirect_stderr(err_ow):
+                install_native(skill_dir, native_dest, "claude", root=root, protect_existing=True)
             self.assertEqual(foreign.read_text(encoding="utf-8"), "moje notatki\n")
+            self.assertIn("UWAGA: nadpisuję zmieniony plik .claude/skills/isometric-ops/SKILL.md", err_ow.getvalue())
             self.assertIn(
                 "Isometric Operations",
                 (native_dest / "isometric-ops/SKILL.md").read_text(encoding="utf-8"),
             )
+
+            # 2b. Dowiązanie / junction na podkatalogu `references/` -> pomija zapis i nie psuje celu.
+            outside = root / "outside_refs"
+            outside.mkdir()
+            sentinel = outside / "projection-math.md"
+            sentinel.write_text("spoza repo\n", encoding="utf-8")
+            refs_link = native_dest / "isometric-ops/references"
+            shutil.rmtree(refs_link)
+            if sys.platform == "win32":
+                subprocess.run(
+                    ["cmd", "/c", "mklink", "/J", str(refs_link), str(outside)],
+                    check=True,
+                    capture_output=True,
+                )
+            else:
+                refs_link.symlink_to(outside, target_is_directory=True)
+            err_lnk = io.StringIO()
+            with contextlib.redirect_stderr(err_lnk):
+                install_native(skill_dir, native_dest, "claude", root=root, protect_existing=True)
+            self.assertEqual(sentinel.read_text(encoding="utf-8"), "spoza repo\n")
+            self.assertIn("dowiązanie w ścieżce", err_lnk.getvalue())
 
             # 3. Komenda OpenCode BEZ znacznika -> kolizja, nie nadpisuje.
             oc_dest = root / ".opencode/commands/kit-ai"

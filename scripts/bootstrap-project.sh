@@ -991,7 +991,7 @@ copy_shared_skills() {
   local extra_args=()
   [[ -n "$SKIPPED_DOMAIN_PATHS" ]] && extra_args=(--skip-log "$SKIPPED_DOMAIN_PATHS")
   "$PYTHON_BIN" "$KIT_ROOT/scripts/install_shared_skills.py" \
-    "$client" "$SHARED_SKILLS" "$dest_dir" "$TARGET" "${extra_args[@]}" 2>&1
+    "$client" "$SHARED_SKILLS" "$dest_dir" "$TARGET" ${extra_args[@]+"${extra_args[@]}"} 2>&1
   echo "  + $dest_dir (shared skills, $client)"
 }
 
