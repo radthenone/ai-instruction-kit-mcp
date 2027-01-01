@@ -180,6 +180,25 @@ def timeout_minutes(raw: str) -> float:
     return value
 
 
+def _find_exe(name: str) -> str | None:
+    """
+    Znajdź program Windows tylko w bezwzględnych wpisach `PATH`.
+
+    `shutil.which` i `CreateProcess` zaczynają od bieżącego katalogu, czyli od plików repo.
+
+    Args:
+        name: Nazwa pliku z rozszerzeniem.
+
+    Returns:
+        str | None: Ścieżka bezwzględna albo ``None``.
+    """
+    for entry in os.environ.get("PATH", "").split(os.pathsep):
+        candidate = Path(entry.strip('"')) / name
+        if candidate.is_absolute() and candidate.is_file():
+            return str(candidate)
+    return None
+
+
 def _git(repo: Path, *args: str, stdin: str | None = None) -> str:
     """
     Uruchom gita bez pytań o hasło.
@@ -195,9 +214,12 @@ def _git(repo: Path, *args: str, stdin: str | None = None) -> str:
     Raises:
         CloudError: Brak gita, przekroczony czas albo niezerowy kod.
     """
+    git = _find_exe("git.exe") if sys.platform == "win32" else "git"
+    if git is None:
+        raise CloudError("brak programu `git` w PATH")
     try:
         done = subprocess.run(
-            ["git", "-C", str(repo), *args],
+            [git, "-C", str(repo), *args],
             input=stdin if stdin is not None else "",
             capture_output=True,
             encoding="utf-8",
@@ -313,14 +335,20 @@ if sys.platform == "win32":
             while self._pty.isalive() and time.monotonic() < deadline:
                 time.sleep(0.05)
             if self._pty.isalive():
+                problem = None
+                system_root = os.environ.get("SystemRoot", r"C:\Windows")
                 try:
-                    subprocess.run(
-                        ["taskkill", "/T", "/F", "/PID", str(self._pty.pid)],
+                    done = subprocess.run(
+                        [rf"{system_root}\System32\taskkill.exe", "/T", "/F", "/PID", str(self._pty.pid)],
                         stdin=subprocess.DEVNULL, capture_output=True, timeout=15,
                     )
+                    if done.returncode and self._pty.isalive():
+                        problem = f"taskkill: kod {done.returncode}"
                 except (OSError, subprocess.TimeoutExpired) as exc:
+                    problem = str(exc)
+                if problem:
                     print(
-                        f"uwaga: nie zatrzymano `claude` (PID {self._pty.pid}): {exc}",
+                        f"uwaga: nie zatrzymano `claude` (PID {self._pty.pid}): {problem}",
                         file=sys.stderr, flush=True,
                     )
             try:
@@ -330,10 +358,10 @@ if sys.platform == "win32":
 
     def _find_claude() -> str:
         """Ścieżka `claude.exe`; wrapper `.cmd` z npm ucina wielolinijkowe polecenie."""
-        claude = shutil.which("claude.exe")
+        claude = _find_exe("claude.exe")
         if claude:
             return claude
-        wrapper = shutil.which("claude")
+        wrapper = _find_exe("claude.cmd")
         if wrapper:
             raise CloudError(f"potrzebny natywny `claude.exe` w PATH, a jest tylko {wrapper}")
         raise CloudError("brak programu `claude` w PATH")

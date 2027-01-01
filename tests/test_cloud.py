@@ -155,6 +155,76 @@ class StartSessionTest(unittest.TestCase):
             cloud.start_session(self.root, "x")
 
 
+@unittest.skipUnless(sys.platform == "win32", "wyszukiwanie programów Windows")
+class WindowsProgramLookupTest(unittest.TestCase):
+    """Programy z bieżącego katalogu (repo) nie mogą zostać uruchomione (#897)."""
+
+    def setUp(self):
+        tmp = tempfile.TemporaryDirectory()
+        self.addCleanup(tmp.cleanup)
+        root = Path(tmp.name).resolve()
+        self.repo, self.bin = root / "repo", root / "bin"
+        for directory in (self.repo, self.bin):
+            directory.mkdir()
+        for name in ("claude.exe", "git.exe"):
+            (self.repo / name).write_bytes(b"MZ")
+        self.addCleanup(os.chdir, os.getcwd())
+        os.chdir(self.repo)
+
+    @contextlib.contextmanager
+    def path(self, *entries: str):
+        with mock.patch.dict(os.environ, {"PATH": os.pathsep.join(entries)}):
+            # Sesja agenta ustawia tę zmienną i ukrywa wyszukiwanie w bieżącym katalogu.
+            os.environ.pop("NoDefaultCurrentDirectoryInExePath", None)
+            yield
+
+    def test_programs_from_current_directory_are_ignored(self):
+        with self.path("", ".", "..\\repo", str(self.bin)):
+            with self.assertRaisesRegex(cloud.CloudError, "brak programu `claude`"):
+                cloud._find_claude()
+            with (
+                mock.patch.object(cloud.subprocess, "run") as run,
+                self.assertRaisesRegex(cloud.CloudError, "brak programu `git`"),
+            ):
+                cloud._git(self.repo, "status")
+            run.assert_not_called()
+
+    def test_absolute_path_entry_is_used(self):
+        for name in ("claude.exe", "git.exe"):
+            (self.bin / name).write_bytes(b"MZ")
+        with self.path(".", f'"{self.bin}"'):
+            self.assertEqual(cloud._find_claude(), str(self.bin / "claude.exe"))
+            with mock.patch.object(cloud.subprocess, "run") as run:
+                run.return_value = subprocess.CompletedProcess([], 0, "", "")
+                cloud._git(self.repo, "status")
+            self.assertEqual(run.call_args.args[0][0], str(self.bin / "git.exe"))
+
+    def close_with_taskkill_failure(self, *, alive_after: bool) -> tuple[str, str]:
+        """Zamknij terminal z atrapą, w której `taskkill` zwraca błąd; zwróć program i stderr."""
+        terminal, err, state = mock.Mock(_error=RuntimeError), io.StringIO(), {"alive": True}
+        terminal._pty.pid = 4321
+        terminal._pty.isalive.side_effect = lambda: state["alive"]
+
+        def taskkill(argv, **kwargs):
+            state["alive"] = alive_after
+            return subprocess.CompletedProcess(argv, 1, b"", b"")
+
+        with (
+            mock.patch.object(cloud.subprocess, "run", side_effect=taskkill) as run,
+            contextlib.redirect_stderr(err),
+        ):
+            cloud._Terminal.close(terminal)
+        return run.call_args.args[0][0], err.getvalue()
+
+    def test_failed_taskkill_warns_only_when_process_survives(self):
+        program, err = self.close_with_taskkill_failure(alive_after=True)
+        self.assertEqual(
+            program.lower(), rf"{os.environ['SystemRoot']}\System32\taskkill.exe".lower()
+        )
+        self.assertIn("PID 4321", err)
+        self.assertEqual(self.close_with_taskkill_failure(alive_after=False)[1], "")
+
+
 @unittest.skipIf(sys.platform == "win32", "atrapa `claude` i skrypt z chmury wymagają basha z POSIX")
 class CloudRunTest(unittest.TestCase):
     def setUp(self):
