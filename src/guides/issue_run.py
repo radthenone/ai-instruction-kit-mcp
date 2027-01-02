@@ -13,6 +13,7 @@ import hashlib
 import json
 import locale
 import os
+import random
 import re
 import shlex
 import shutil
@@ -945,10 +946,15 @@ def _limit_key(target: dict[str, Any]) -> str:
     return f"{instance}/{vendor}" if slash and instance.startswith("opencode") else instance
 
 
+def _limits_lock() -> contextlib.AbstractContextManager[None]:
+    """Blokada pliku limitów między nocami."""
+    return _file_lock(limits_path().with_suffix(".lock"))
+
+
 @contextlib.contextmanager
-def _limits_lock() -> Generator[None]:
-    """Blokada systemowa pliku limitów między nocami; system zwalnia ją także po śmierci procesu."""
-    with limits_path().with_suffix(".lock").open("ab") as handle:
+def _file_lock(path: Path) -> Generator[None]:
+    """Blokada systemowa na pliku ``path`` między procesami; system zwalnia ją także po śmierci procesu."""
+    with path.open("ab") as handle:
         if sys.platform == "win32":
             import msvcrt
 
@@ -1262,6 +1268,10 @@ def start_night(
                     f"`kit-ai run set --ctx {ctx} finished=now`; wznowienie → bez numerów"
                 )
             changed = _add_session(state, os.environ.get(SESSION_ENV))
+            if state.get("halt"):
+                # Ręczne wznowienie zatrzymanej nocy (#907): sufit i pauzy tick liczy od nowa, grupa wraca do koloru pracy.
+                state |= {"halt": None, "resumes": 0}
+                changed = True
             if state.get("parallel") and not os.environ.get("T3CODE_THREAD_ID"):
                 state["parallel"] = None
                 changed = True
@@ -1860,6 +1870,8 @@ def tick(ctx: Path, *, clock: Clock = _now, fp: Callable[[str], str] = fingerpri
 BRIEF_ROLES = ("implement", "review", "resume", "fallback", "tick", "watchdog", "group")
 TICK_EVERY_MS = 3_600_000
 WATCHDOG_EVERY_MS = 1_800_000
+# Kolory ikon T3 na czas pracy (#907): bez zieleni, żółci i czerwieni wyniku oraz ich bliskich odcieni.
+GROUP_COLORS = ("blue", "violet", "orange", "cyan", "pink", "teal", "indigo", "fuchsia", "sky", "purple")
 _CLAUDE_ALIAS = re.compile(r"^claude-(haiku|opus|sonnet|fable)\b")
 
 
@@ -1960,26 +1972,71 @@ def _schedule(state: dict[str, Any], role: str, ctx: Path) -> dict[str, Any]:
         "freshSession": True,
         "prompt": (
             f"Watchdog nocy. Najpierw swój wątek do grupy runu: pola z `kit-ai run brief --ctx {ctx} --role group` → "
-            "`t3_thread_group` bez `threadId` (błąd pomijasz). "
+            "`t3_thread_group` bez `threadId` (inna grupa → najpierw `ungroup`; błąd pomijasz). "
             f"Potem `t3_thread_read(threadId: {thread}, limit: 1)` i "
             f"`kit-ai run watchdog --ctx {ctx} --status <thread.status>`: `ok` → jedna linia; `resume (…)` → "
             f"`t3_thread_send(threadId: {thread}, mode: \"auto\", message: „Wznów noc: `kit-ai run show --ctx {ctx}` "
-            f"i kontynuuj wg {night}”)`; `halt`/`koniec` → `delete_scheduled_task` ticku i tego watchdoga."
+            f"i kontynuuj wg {night}”)`; `halt`/`koniec` → `delete_scheduled_task` ticku i tego watchdoga, "
+            "potem „Koniec grupy” z `.ai/issue-run-t3.md` §0."
         ),
     }
 
 
-def _thread_group(state: dict[str, Any], ctx: Path) -> dict[str, Any]:
-    """Pola ``t3_thread_group`` runu (#826): id i nazwa wynikają ze stanu startu, więc są stałe po wznowieniu."""
+def _work_color(ctx: Path, taken: Sequence[str]) -> str:
+    """Kolor grupy w trakcie pracy (#907): wylosowany raz i zapisany w stanie nocy.
+
+    Args:
+        ctx: Katalog nocy.
+        taken: Kolory pozostałych grup w T3; kolory trwających nocy z cache (wszystkich repo) dochodzą same.
+
+    Returns:
+        str: Kolor z ``GROUP_COLORS``; po wyczerpaniu puli może się powtórzyć.
+    """
+    root = ctx.resolve().parent
+    # Losowanie i zapis pod jedną blokadą: dwie noce startujące naraz nie wezmą tego samego koloru.
+    with _file_lock(root / ".issue-run-colors.lock"):
+        state = read_state(ctx)
+        if not state.get("color"):
+            used = {*taken, *(other.get("color") for _, other in _active_nights(root, "*"))}
+            state["color"] = random.choice([color for color in GROUP_COLORS if color not in used] or GROUP_COLORS)
+            write_state(ctx, state)
+        return state["color"]
+
+
+def _group_result(state: dict[str, Any]) -> tuple[str, bool] | None:
+    """Kolor wyniku i zgoda na ``settle`` (#907); ``None`` = noc trwa."""
+    if not (state.get("finished") or state.get("halt")):
+        return None
+    statuses = [ticket.get("status") for ticket in state["tickets"].values()]
+    if "needs-human" in statuses:
+        return "yellow", False
+    if statuses and all(status == "merged" for status in statuses):
+        return "green", not state.get("halt")
+    return "red", False
+
+
+def _thread_group(state: dict[str, Any], ctx: Path, taken: Sequence[str] = ()) -> dict[str, Any]:
+    """Pola ``t3_thread_group`` runu (#826): id i nazwa wynikają ze stanu startu, więc są stałe po wznowieniu.
+
+    Args:
+        state: Stan nocy.
+        ctx: Katalog nocy.
+        taken: Kolory zajęte przez inne grupy w T3 (pierwsze losowanie koloru pracy).
+
+    Returns:
+        dict: ``action`` i ``group``; po końcu albo halt kolor wyniku i ``settle`` (czy zamknąć wątki grupy).
+    """
     seed = f"{state.get('ctx') or ctx}|{state['started']}"
+    result = _group_result(state)
+    color = result[0] if result else _work_color(ctx, taken)
     return {
         "action": "group",
         "group": {
             "id": str(uuid.uuid5(uuid.NAMESPACE_URL, seed)),
             "name": " ".join(["issue-run", *(f"#{num}" for num in state["tickets"])]),
-            "icon": {"kind": "lucide", "name": "list-checks", "color": "blue"},
+            "icon": {"kind": "lucide", "name": "list-checks", "color": color},
         },
-    }
+    } | ({"settle": result[1]} if result else {})
 
 
 def _inline_handoffs(ctx: Path, numbers: list[int]) -> str:
@@ -2008,6 +2065,7 @@ def brief(
     workspace: Path,
     goal: str | None = None,
     agent: str | None = None,
+    taken: Sequence[str] = (),
     clock: Clock = _now,
 ) -> dict[str, Any]:
     """Gotowe pola ``delegate_task`` / ``Agent`` / ``schedule_task`` / ``t3_thread_group`` dla kroku nocy (#799).
@@ -2020,6 +2078,7 @@ def brief(
         workspace: Repo aplikacji (język z Profilu).
         goal: Polecenia z tekstu celu dla tego ticketu.
         agent: Agent review z ``reviews`` ticketu (rola ``review``; bez niego tylko przy jednym agencie).
+        taken: Kolory pozostałych grup w T3 (rola ``group``).
         clock: Zegar (testy).
 
     Returns:
@@ -2027,7 +2086,7 @@ def brief(
             wznowienia w znanym worktree ticketu, inaczej ``worktree``), ``target`` (``options`` jako
             obiekt), ``alias`` (model ``Agent`` poza T3) i ``task``; review z ``agent``, bez ``title``,
             ``clientRequestId`` i ``isolation``; ``tick``/``watchdog``: pola ``schedule_task``;
-            ``group``: pola ``t3_thread_group`` bez ``threadId``. Cały łańcuch na limicie: ``verdict``
+            ``group``: pola ``t3_thread_group`` bez ``threadId``, po końcu nocy z ``settle``. Cały łańcuch na limicie: ``verdict``
             jak w ``limit`` (``paused`` albo ``halt``) zamiast pól sesji.
 
     Raises:
@@ -2040,7 +2099,7 @@ def brief(
     if role in ("tick", "watchdog"):
         return _schedule(state, role, ctx)
     if role == "group":
-        return _thread_group(state, ctx)
+        return _thread_group(state, ctx, taken)
     if number is None:
         raise ValueError(f"rola {role}: podaj ticket #N")
     ticket = state["tickets"].get(str(number))
