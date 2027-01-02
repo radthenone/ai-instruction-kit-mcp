@@ -9,6 +9,7 @@ from pathlib import Path
 from typing import Any
 
 STAMP_REL_PATH = ".ai/.kit-bootstrap.json"
+PROFILE_REL_PATH = ".ai/project.profile.yaml"
 
 # Ścieżki które bootstrap-project.sh **nadpisuje** przy każdym przebiegu. Zmiana
 # któregokolwiek z tych plików w kicie znaczy: re-bootstrap wciągnie ją sam.
@@ -25,8 +26,9 @@ _OVERWRITTEN_GLOBS: tuple[str, ...] = (
     "templates/opencode/opencode.json",
     "templates/opencode/commands/kit-ai/*.md",
     "templates/opencode/plugins/*.js",
-    # BUGBOT.md jest renderowany na nowo przy każdym reloadzie, ale blok
-    # `project:rules` przechodzi bez zmian — stąd „nadpisywany”, nie „ręczny”.
+    # AGENTS.md i BUGBOT.md są renderowane na nowo przy każdym reloadzie, ale bloki
+    # `project:agents` / `project:rules` przechodzą bez zmian — stąd „nadpisywane”, nie „ręczne”.
+    "templates/AGENTS.md",
     "templates/BUGBOT.md",
     "scripts/bootstrap-project.sh",
     "scripts/bugbot_md.py",
@@ -44,7 +46,6 @@ _OVERWRITTEN_GLOBS: tuple[str, ...] = (
 # Rozdzielenie od listy wyżej jest po to, żeby status nie obiecywał nadpisania,
 # którego bootstrap nie zrobi.
 _MANUAL_GLOBS: tuple[str, ...] = (
-    "templates/AGENTS.md",
     "templates/project.md",
     "templates/project.profile.yaml",
 )
@@ -72,6 +73,33 @@ def installed_kit_commit() -> str | None:
     """Commit kita z metadanych instalacji z gita; ``None`` przy instalacji z pliku/ścieżki."""
     vcs = direct_url_info().get("vcs_info") or {}
     return str(vcs["commit_id"]) if vcs.get("vcs") == "git" and vcs.get("commit_id") else None
+
+
+def _blocked_domain_skills(kit_root: Path, workspace_root: Path) -> set[str]:
+    """Skille domen nieobecnych w Profilu workspace; pusty zbiór gdy brak manifestu lub Profilu."""
+    profile_path = workspace_root / PROFILE_REL_PATH
+    if not (kit_root / "manifest.yaml").is_file() or not profile_path.is_file():
+        return set()
+    # Import lokalny: `command_selection` -> `bootstrap` -> `kit_status`.
+    from guides.command_selection import SelectionError, blocked_domain_skills
+
+    try:
+        profile_text = profile_path.read_text(encoding="utf-8")
+        return blocked_domain_skills(profile_text, kit_root, profile_path=profile_path)
+    except (OSError, UnicodeDecodeError, SelectionError):
+        return set()
+
+
+def _is_blocked_skill_path(rel_path: str, blocked: set[str]) -> bool:
+    """Czy ścieżka ``templates/shared/skills/<skill>/...`` należy do wyłączonej domeny."""
+    if not blocked:
+        return False
+    parts = rel_path.split("/")
+    return (
+        len(parts) >= 5
+        and parts[:3] == ["templates", "shared", "skills"]
+        and parts[3] in blocked
+    )
 
 
 def _read_stamp(workspace_root: Path) -> dict | None:
@@ -245,7 +273,10 @@ def check_kit_updates(kit_root: Path, workspace_root: Path) -> str:
                 found.extend(line for line in out.splitlines() if line)
         return sorted(set(found))
 
-    overwritten = changed(_OVERWRITTEN_GLOBS)
+    blocked_skills = _blocked_domain_skills(kit_root, workspace_root)
+    overwritten = [
+        path for path in changed(_OVERWRITTEN_GLOBS) if not _is_blocked_skill_path(path, blocked_skills)
+    ]
     manual = changed(_MANUAL_GLOBS)
 
     lines = [
