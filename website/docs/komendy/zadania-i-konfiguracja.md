@@ -94,7 +94,7 @@ Zmiana dla **wszystkich** projektów nie idzie tą drogą. Agent proponuje szkic
 
 ## `kit-check`
 
-Jedna komenda po aktualizacji kita. Sprawdza gałąź bazową i wersję lokalnego klonu (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia doctora oraz sekcję „ręcznie” bez czekania na akceptację podglądu i dowozi zmiany osobnym PR-em `chore: sync kit files` z review i mergem.
+Jedna komenda po aktualizacji kita. Sprawdza gałąź bazową i wersję lokalnego klonu (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia doctora oraz sekcję „ręcznie” bez czekania na akceptację podglądu i otwiera osobny PR `chore: sync kit files` po review i bramkach (bez automatycznego merge — merge wykonuje człowiek po zielonym CI).
 
 ```text
 /kit-ai:kit-check

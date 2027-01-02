@@ -8,6 +8,7 @@ import json
 import re
 import subprocess
 import sys
+import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -82,19 +83,25 @@ def _init_app_repo(tmp: Path, *, with_origin: bool = True) -> tuple[Path, Path |
     return app, origin
 
 
-def _can_resume_sync_pr(pr: dict, *, me: str, base: str) -> bool:
-    """Kontrakt z kroku 1.6 szablonu `kit-check.md`: bezpieczne dokończenie otwartego PR."""
-    return (
-        bool(me)
-        and pr.get("isCrossRepository") is False
-        and isinstance(pr.get("author"), dict)
-        and pr["author"].get("login") == me
-        and pr.get("baseRefName") == base
-    )
+def _make_tar_bytes(entries: list[tuple[str, str, bytes | str]]) -> bytes:
+    """Zbuduj archiwum tar w pamięci: (nazwa, typ 'file'|'symlink', zawartość/cel)."""
+    buf = io.BytesIO()
+    with tarfile.open(fileobj=buf, mode="w:") as tar:
+        for name, kind, payload in entries:
+            info = tarfile.TarInfo(name=name)
+            if kind == "symlink":
+                info.type = tarfile.SYMTYPE
+                info.linkname = str(payload)
+                tar.addfile(info)
+            else:
+                data = payload if isinstance(payload, bytes) else payload.encode("utf-8")
+                info.size = len(data)
+                tar.addfile(info, io.BytesIO(data))
+    return buf.getvalue()
 
 
 class TestKitCheckTemplate(unittest.TestCase):
-    """Sprawdzenie kontraktu szablonu `kit-check` i spójności opisów doctora."""
+    """Sprawdzenie kontraktu szablonu `kit-check` (wariant b) i opisów doctora."""
 
     def test_in_config_group(self) -> None:
         self.assertIn("kit-check", read_groups(KIT_ROOT)["config"])
@@ -109,9 +116,23 @@ class TestKitCheckTemplate(unittest.TestCase):
         self.assertIn("kit-ai gates --base <BASE> --run", text)
         self.assertIn("kit-ai gates --base <BASE> --format json", text)
 
+    def test_template_variant_b_has_no_auto_merge_or_branch_delete(self) -> None:
+        text = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-check.md").read_text(encoding="utf-8")
+        for forbidden in (
+            "gh pr merge",
+            "git push origin --delete",
+            "git branch -d",
+            "--delete-branch",
+            "stamp_commit",
+            "albo zostaw PR otwarty bez merge",
+            "or leave PR open",
+            "zmerguj",
+        ):
+            with self.subTest(forbidden=forbidden):
+                self.assertNotIn(forbidden, text)
+
     def test_template_covers_required_steps(self) -> None:
         text = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-check.md").read_text(encoding="utf-8")
-        self.assertNotIn("stamp_commit", text)
         for needle in (
             "name: @KIT_NAME_PREFIX@kit-check",
             "Użyj TYLKO, gdy użytkownik wprost nazywa @KIT_CMD_PREFIX@kit-check.",
@@ -120,14 +141,10 @@ class TestKitCheckTemplate(unittest.TestCase):
             "git pull --ff-only",
             "kit-ai reload --check-dirty",
             "SYNC_FILES",
-            "git add -- <SYNC_FILES>",
-            "isCrossRepository",
-            "baseRefName",
-            "author.login",
-            "gh api user --jq .login",
-            "git branch -d <branch>",
-            "git push origin --delete <branch>",
-            "git diff origin/<BASE> -- <SYNC_FILES>",
+            "git add -A -- <SYNC_FILES>",
+            "gh api --paginate",
+            "STOP z linkiem do PR",
+            "git diff --name-status origin/<BASE> -- <SYNC_FILES>",
             "kit_commit",
             "Nigdy nie aktualizuj klonu sam",
             "klon nie ma skonfigurowanego upstreamu",
@@ -135,6 +152,8 @@ class TestKitCheckTemplate(unittest.TestCase):
             "kit-ai status",
             "kit-ai reload",
             "kit-ai doctor --json",
+            "NOT_PLANNED",
+            "--state all",
             "Nigdy nie zapisuj `merge:`",
             "nie zmieniaj `run`",
             "chore: sync kit files",
@@ -205,7 +224,10 @@ class TestKitCheckBehavior(_BootstrapTestCase):
             old_cmd.write_text("# old command\n", encoding="utf-8")
             settings_path = app / ".claude" / "settings.json"
             settings_path.parent.mkdir(parents=True, exist_ok=True)
-            settings_path.write_text(json.dumps({"permissions": {"allow": ["Bash(ls)"]}}, indent=2) + "\n", encoding="utf-8")
+            settings_path.write_text(
+                json.dumps({"permissions": {"allow": ["Bash(ls)"]}}, indent=2) + "\n",
+                encoding="utf-8",
+            )
             _git(app, "add", "-A")
             _git(app, "commit", "-m", "chore: old kit state")
 
@@ -227,12 +249,107 @@ class TestKitCheckBehavior(_BootstrapTestCase):
             self.assertIn(".claude/agents/kit-check.md", files)
 
             # Dokładnie komenda z kroku 6.2 szablonu stage'uje też usunięty plik.
-            _git(app, "add", "--", *files)
+            _git(app, "add", "-A", "--", *files)
             staged = set(_git(app, "diff", "--cached", "--name-only").stdout.splitlines())
             self.assertIn(".claude/commands/git-start.md", staged)
             self.assertIn(".claude/settings.json", staged)
             self.assertIn("CLAUDE.md", staged)
             self.assertIn(".claude/agents/kit-check.md", staged)
+
+    def test_check_dirty_rejects_staged_user_edit_with_clean_worktree(self) -> None:
+        """Regresja MM: staged zmiana użytkownika w pliku scalanym nie może zwrócić `clean: true`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app, _ = _init_app_repo(Path(tmp))
+            settings_path = app / ".claude" / "settings.json"
+            settings_path.parent.mkdir(parents=True, exist_ok=True)
+            settings_path.write_text(
+                json.dumps({"permissions": {"allow": ["Bash(ls)"]}}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            _git(app, "add", "-A")
+            _git(app, "commit", "-m", "chore: old settings")
+
+            # Użytkownik staguje własną zmianę w .claude/settings.json, potem uruchamia reload (MM).
+            staged_data = {"permissions": {"allow": ["Bash(ls)"]}, "env": {"USER_STAGED": "1"}}
+            settings_path.write_text(json.dumps(staged_data, indent=2) + "\n", encoding="utf-8")
+            _git(app, "add", ".claude/settings.json")
+            # Przywróć dysk do HEAD, żeby reload nadpisał go czystym wynikiem bez USER_STAGED.
+            _git(app, "show", "HEAD:.claude/settings.json")
+            settings_path.write_text(
+                json.dumps({"permissions": {"allow": ["Bash(ls)"]}}, indent=2) + "\n",
+                encoding="utf-8",
+            )
+            code, out, err = _run_cli("reload", str(app))
+            self.assertEqual(code, 0, f"{out}\n{err}")
+
+            status = _git(app, "status", "--porcelain", "--", ".claude/settings.json").stdout
+            self.assertTrue(status.startswith("MM "), f"oczekiwano MM, otrzymano: {status!r}")
+
+            code, out, _ = _run_cli("reload", "--check-dirty", str(app))
+            self.assertEqual(code, 1)
+            result = json.loads(out)
+            self.assertFalse(result["clean"])
+            self.assertIn(".claude/settings.json", result["unexpected"])
+
+    def test_check_dirty_ignores_tracked_stamp_timestamp_only_and_rejects_other_edits(self) -> None:
+        """Śledzony `.ai/.kit-bootstrap.json` (`git add -f`): sam `bootstrapped_at` nie jest błędem."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app, _ = _init_app_repo(Path(tmp))
+            code, out, err = _run_cli("reload", str(app))
+            self.assertEqual(code, 0, f"{out}\n{err}")
+            _git(app, "add", "-A")
+            _git(app, "add", "-f", ".ai/.kit-bootstrap.json")
+            _git(app, "commit", "-m", "chore: track stamp")
+
+            # Ręczna zmiana wyłącznie `bootstrapped_at` (jak po kolejnym reloadzie).
+            stamp_path = app / ".ai" / ".kit-bootstrap.json"
+            stamp_data = json.loads(stamp_path.read_text(encoding="utf-8"))
+            stamp_data["bootstrapped_at"] = "2099-01-01T00:00:00Z"
+            stamp_path.write_text(json.dumps(stamp_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+            code, out, err = _run_cli("reload", "--check-dirty", str(app))
+            self.assertEqual(code, 0, f"{out}\n{err}")
+            self.assertEqual(json.loads(out), {"clean": True, "files": [], "unexpected": []})
+
+            # Zmiana innego pola w śledzonym stampie musi zostać odrzucona.
+            stamp_data["language"] = "en"
+            stamp_path.write_text(json.dumps(stamp_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
+
+            code, out, _ = _run_cli("reload", "--check-dirty", str(app))
+            self.assertEqual(code, 1)
+            result = json.loads(out)
+            self.assertFalse(result["clean"])
+            self.assertIn(".ai/.kit-bootstrap.json", result["unexpected"])
+
+    def test_safe_extract_tar_fallback_rejects_traversal_and_escaping_symlink(self) -> None:
+        """Fallback bez `tarfile.data_filter` (Python 3.11) odrzuca wpisy i symlinki uciekające z temp."""
+        cases = (
+            ("../escape.txt", "file", b"bad"),
+            ("sub/../../escape.txt", "file", b"bad"),
+            ("link_abs", "symlink", "/etc/passwd"),
+            ("sub/link_rel", "symlink", "../../../etc/passwd"),
+        )
+        for name, kind, payload in cases:
+            with self.subTest(name=name, kind=kind):
+                raw = _make_tar_bytes([(name, kind, payload)])
+                with tempfile.TemporaryDirectory() as tmp:
+                    dest = Path(tmp) / "out"
+                    dest.mkdir()
+                    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
+                        with self.assertRaises(cli.SetupError):
+                            cli._safe_extract_tar(tar, dest, use_data_filter=False)
+
+        good_raw = _make_tar_bytes([
+            ("a/file.txt", "file", b"ok"),
+            ("a/link_ok", "symlink", "file.txt"),
+        ])
+        with tempfile.TemporaryDirectory() as tmp:
+            dest = Path(tmp) / "out"
+            dest.mkdir()
+            with tarfile.open(fileobj=io.BytesIO(good_raw), mode="r:") as tar:
+                cli._safe_extract_tar(tar, dest, use_data_filter=False)
+            self.assertEqual((dest / "a" / "file.txt").read_bytes(), b"ok")
+            self.assertTrue((dest / "a" / "link_ok").is_symlink())
 
     def test_check_dirty_rejects_user_edit_in_merged_file_and_project_block(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -299,10 +416,10 @@ class TestKitCheckBehavior(_BootstrapTestCase):
             self.assertFalse(result["clean"])
             self.assertIn("AGENTS.md", result["unexpected"])
 
-    def test_second_run_after_merge_ignores_merged_branch_and_blocks_unmerged(self) -> None:
+    def test_second_run_after_merge_sees_clean_repo(self) -> None:
+        """Drugie uruchomienie `reload --check-dirty` po zmergowaniu PR-a zwraca pusty wynik."""
         with tempfile.TemporaryDirectory() as tmp:
             app, _ = _init_app_repo(Path(tmp))
-            # Pierwszy przebieg: branch sync -> commit -> push -> merge do dev -> push dev.
             _git(app, "switch", "-c", "chore/sync-kit-files", "--no-track", "origin/dev")
             code, out, err = _run_cli("reload", str(app))
             self.assertEqual(code, 0, f"{out}\n{err}")
@@ -313,50 +430,13 @@ class TestKitCheckBehavior(_BootstrapTestCase):
             _git(app, "merge", "--no-ff", "chore/sync-kit-files", "-m", "Merge chore/sync-kit-files")
             _git(app, "push", "origin", "dev")
 
-            # Drugi przebieg (krok 1.6): zdalna gałąź istnieje, ale rev-list jest puste -> nie blokuje.
-            remote_lines = _git(app, "ls-remote", "--heads", "origin", "chore/sync-kit-files*").stdout.splitlines()
-            branches = [line.split("refs/heads/", 1)[1] for line in remote_lines if "refs/heads/" in line]
-            self.assertEqual(branches, ["chore/sync-kit-files"])
-            for branch in branches:
-                _git(app, "fetch", "origin", f"+refs/heads/{branch}:refs/remotes/origin/{branch}")
-                ahead = _git(app, "rev-list", f"origin/dev..origin/{branch}").stdout.strip()
-                self.assertEqual(ahead, "", "zmergowana gałąź nie powinna blokować")
+            # Stara zmergowana gałąź zdalna nie jest wyżej niż origin/dev.
+            _git(app, "fetch", "origin", "+refs/heads/chore/sync-kit-files:refs/remotes/origin/chore/sync-kit-files")
+            self.assertEqual(_git(app, "rev-list", "origin/dev..origin/chore/sync-kit-files").stdout.strip(), "")
 
-            # Krok 6.7: sprzątanie własnej zmergowanej gałęzi.
-            _git(app, "branch", "-d", "chore/sync-kit-files")
-            _git(app, "push", "origin", "--delete", "chore/sync-kit-files")
-            self.assertEqual(_git(app, "ls-remote", "--heads", "origin", "chore/sync-kit-files*").stdout.strip(), "")
-
-            # Drugi przebieg po merge nie widzi żadnych zmian do zacommitowania.
             code, out, err = _run_cli("reload", "--check-dirty", str(app))
             self.assertEqual(code, 0, f"{out}\n{err}")
             self.assertEqual(json.loads(out), {"clean": True, "files": [], "unexpected": []})
-
-            # Gałąź z niezmergowanymi commitami spoza origin/dev -> rev-list niepuste (blokuje).
-            _git(app, "switch", "-c", "chore/sync-kit-files-wip", "--no-track", "origin/dev")
-            (app / "src" / "extra.py").write_text("X = 1\n", encoding="utf-8")
-            _git(app, "add", "src/extra.py")
-            _git(app, "commit", "-m", "chore: pending")
-            _git(app, "push", "-u", "origin", "chore/sync-kit-files-wip")
-            _git(app, "switch", "dev")
-            ahead_wip = _git(app, "rev-list", "origin/dev..origin/chore/sync-kit-files-wip").stdout.strip()
-            self.assertTrue(ahead_wip, "gałąź z commitami spoza origin/dev musi blokować")
-
-    def test_resume_pr_guard_requires_same_repo_author_and_base(self) -> None:
-        base_pr = {
-            "number": 10,
-            "title": "chore: sync kit files",
-            "headRefName": "chore/sync-kit-files",
-            "baseRefName": "dev",
-            "isCrossRepository": False,
-            "author": {"login": "alice"},
-            "url": "https://example.invalid/pr/10",
-        }
-        self.assertTrue(_can_resume_sync_pr(base_pr, me="alice", base="dev"))
-        self.assertFalse(_can_resume_sync_pr(base_pr | {"isCrossRepository": True}, me="alice", base="dev"))
-        self.assertFalse(_can_resume_sync_pr(base_pr | {"author": {"login": "bob"}}, me="alice", base="dev"))
-        self.assertFalse(_can_resume_sync_pr(base_pr | {"baseRefName": "main"}, me="alice", base="dev"))
-        self.assertFalse(_can_resume_sync_pr(base_pr, me="", base="dev"))
 
 
 class TestKitCheckGeneration(_BootstrapTestCase):

@@ -28,6 +28,8 @@ import yaml
 
 from guides import configure_logging, get_version
 from guides.bootstrap import (
+    _STAMP_REL,
+    _STAMP_TIME,
     KIT_SURFACE,
     BootstrapError,
     BootstrapPlan,
@@ -711,6 +713,79 @@ def _entry_state(path: Path) -> tuple[str, bytes]:
     return ("other", b"")
 
 
+def _index_state(workspace: Path, rel: str) -> tuple[str, bytes]:
+    """Stan wpisu w indeksie gita (do wykrywania staged zmian użytkownika, np. ``MM``)."""
+    staged = subprocess.run(
+        ["git", "-C", str(workspace), "ls-files", "--stage", "-z", "--", rel],
+        capture_output=True,
+        check=False,
+    )
+    if staged.returncode != 0:
+        detail = staged.stderr.decode("utf-8", errors="replace").strip() or f"kod {staged.returncode}"
+        raise SetupError(f"git ls-files --stage nie powiódł się w `{workspace}`: {detail}")
+    entries = [item for item in staged.stdout.decode("utf-8", errors="surrogateescape").split("\0") if item]
+    if not entries:
+        return ("missing", b"")
+    if len(entries) > 1:
+        # Konflikt (stage 1/2/3) — zawsze traktuj jako obcy stan.
+        return ("conflict", b"")
+    meta, _, _ = entries[0].partition("\t")
+    parts = meta.split()
+    if len(parts) < 2:
+        return ("other", b"")
+    mode, oid = parts[0], parts[1]
+    if mode not in {"100644", "100755", "120000"}:
+        return ("other", b"")
+    blob = subprocess.run(
+        ["git", "-C", str(workspace), "cat-file", "blob", oid],
+        capture_output=True,
+        check=False,
+    )
+    if blob.returncode != 0:
+        detail = blob.stderr.decode("utf-8", errors="replace").strip() or f"kod {blob.returncode}"
+        raise SetupError(f"git cat-file blob nie powiódł się w `{workspace}`: {detail}")
+    kind = "symlink" if mode == "120000" else "file"
+    return (kind, blob.stdout)
+
+
+def _normalise_state(rel: str, state: tuple[str, bytes]) -> tuple[str, bytes]:
+    """Dla śledzonego stampu ignoruj ``bootstrapped_at``, tak jak ``plan_bootstrap``."""
+    if rel == _STAMP_REL and state[0] == "file":
+        return ("file", _STAMP_TIME.sub(b"", state[1]))
+    return state
+
+
+def _safe_extract_tar(tar: tarfile.TarFile, dest: Path, *, use_data_filter: bool = True) -> None:
+    """Rozpakuj archiwum tar wyłącznie w obrębie ``dest`` (z bezpiecznym fallbackiem dla Pythona 3.11)."""
+    if use_data_filter and hasattr(tarfile, "data_filter"):
+        tar.extractall(dest, filter="data")
+        return
+    dest_root = dest.resolve()
+    members = tar.getmembers()
+    for member in members:
+        member_path = Path(member.name)
+        if member_path.is_absolute() or ".." in member_path.parts or member.isdev() or member.isfifo():
+            raise SetupError(f"niebezpieczny wpis w archiwum HEAD: `{member.name}`")
+        target = (dest_root / member_path).resolve()
+        if not target.is_relative_to(dest_root):
+            raise SetupError(f"wpis wychodzi poza katalog tymczasowy: `{member.name}`")
+        if member.issym():
+            link_path = Path(member.linkname)
+            if link_path.is_absolute():
+                raise SetupError(f"absolutny symlink w archiwum HEAD: `{member.name}`")
+            link_target = (target.parent / link_path).resolve()
+            if not link_target.is_relative_to(dest_root):
+                raise SetupError(f"symlink wychodzi poza katalog tymczasowy: `{member.name}`")
+        elif member.islnk():
+            link_path = Path(member.linkname)
+            if link_path.is_absolute() or ".." in link_path.parts:
+                raise SetupError(f"niebezpieczny hardlink w archiwum HEAD: `{member.name}`")
+            link_target = (dest_root / link_path).resolve()
+            if not link_target.is_relative_to(dest_root):
+                raise SetupError(f"hardlink wychodzi poza katalog tymczasowy: `{member.name}`")
+    tar.extractall(dest, members=members)
+
+
 def _extract_head_surface(workspace: Path, dest: Path) -> None:
     """Rozpakuj do ``dest`` istniejące w ``HEAD`` wpisy ``KIT_SURFACE`` bez dotykania drzewa."""
     listed = subprocess.run(
@@ -733,10 +808,7 @@ def _extract_head_surface(workspace: Path, dest: Path) -> None:
         detail = archive.stderr.decode("utf-8", errors="replace").strip() or f"kod {archive.returncode}"
         raise SetupError(f"git archive HEAD nie powiódł się w `{workspace}`: {detail}")
     with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as tar:
-        if hasattr(tarfile, "data_filter"):
-            tar.extractall(dest, filter="data")
-        else:
-            tar.extractall(dest)
+        _safe_extract_tar(tar, dest)
 
 
 def check_dirty_reload(workspace: Path, kit_root: Path) -> dict[str, Any]:
@@ -809,10 +881,15 @@ def check_dirty_reload(workspace: Path, kit_root: Path) -> dict[str, Any]:
         )
 
         for rel in on_surface:
-            head_state = _entry_state(head_dir / rel)
-            sandbox_state = _entry_state(sandbox / rel)
-            work_state = _entry_state(workspace / rel)
-            if sandbox_state != head_state and work_state == sandbox_state:
+            head_state = _normalise_state(rel, _entry_state(head_dir / rel))
+            sandbox_state = _normalise_state(rel, _entry_state(sandbox / rel))
+            work_state = _normalise_state(rel, _entry_state(workspace / rel))
+            index_state = _normalise_state(rel, _index_state(workspace, rel))
+            index_ok = index_state in (head_state, sandbox_state)
+            if rel == _STAMP_REL and sandbox_state == head_state and work_state == sandbox_state and index_ok:
+                # Śledzony stamp różni się wyłącznie polem `bootstrapped_at`.
+                continue
+            if sandbox_state != head_state and work_state == sandbox_state and index_ok:
                 files.append(rel)
             else:
                 unexpected.append(rel)

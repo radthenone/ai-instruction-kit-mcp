@@ -99,7 +99,7 @@ FORBIDDEN_REFS = (
     "SKILL-RESOURCE-PROTOCOL.md",
 )
 
-GAME_COMMANDS_NINE = {
+GAME_COMMANDS_TEN = {
     "git-start",
     "git-check",
     "git-commit",
@@ -107,6 +107,7 @@ GAME_COMMANDS_NINE = {
     "cleanup",
     "kit-project-begin",
     "kit-project-edit",
+    "kit-check",
     "create-task",
     "review-bugbot",
 }
@@ -430,7 +431,7 @@ class TestGamedevSkillSources(unittest.TestCase):
         self.assertEqual(blocked_domain_skills("domains: [gamedev]\n", KIT_ROOT), set())
 
         game_profile = "name: game\nclients: claude\ndomains: [gamedev]\ncommands: [git, config, tasks]\n"
-        expected = GAME_COMMANDS_NINE | ALL_GAMEDEV_SKILLS
+        expected = GAME_COMMANDS_TEN | ALL_GAMEDEV_SKILLS
         self.assertEqual(selected_commands(game_profile, KIT_ROOT), expected)
         self.assertEqual(installed_commands(game_profile, KIT_ROOT), expected)
 
