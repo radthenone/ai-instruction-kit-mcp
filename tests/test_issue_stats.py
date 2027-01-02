@@ -816,5 +816,76 @@ class TestSizeLabelAndScopeResolution(unittest.TestCase):
         self.assertIn("zależne od wykluczonego #1", json.dumps(plan, ensure_ascii=False))
 
 
+from unittest import mock
+
+
+class TestCloudRestIssueStats(unittest.TestCase):
+    """Ścieżka REST dla ``issue_stats`` i ``issue waves`` w chmurze Claude (#906)."""
+
+    def test_waves_reads_issues_sub_issues_and_deps_via_rest_in_cloud(self) -> None:
+        calls: list[list[str]] = []
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            calls.append(argv)
+            if argv[1] != "api":
+                raise AssertionError(f"non-REST call in cloud: {argv}")
+            if "issues?state=open" in argv[2]:
+                return json.dumps([
+                    {"number": 1, "title": "Parent", "labels": [], "body": "## Zakres\n- `src/a.py`", "state": "open"},
+                    {"number": 2, "title": "Task", "labels": [{"name": "ready-for-agent"}], "body": "## Zakres\n- `src/b.py`\n\nwymaga #99", "state": "open"},
+                    {"number": 3, "title": "PR", "labels": [], "body": "", "state": "open", "pull_request": {}},
+                ])
+            if argv[2] == "repos/{owner}/{repo}/issues/99":
+                return json.dumps({"state": "closed", "pull_request": {"merged_at": "2026-01-01T00:00:00Z"}})
+            if "issues/1/sub_issues" in argv[2]:
+                return json.dumps([{"number": 2, "state": "open"}])
+            if "issues/2/sub_issues" in argv[2]:
+                return json.dumps([])
+            raise AssertionError(f"unexpected endpoint: {argv}")
+
+        import os
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            plan = json.loads(issue_waves_command(Path(tmp), gh_run=gh_run, fmt="json"))
+        self.assertEqual(plan["ordered"], [2])
+        self.assertFalse(any(call[1:3] == ["api", "graphql"] for call in calls))
+
+    def test_detect_merged_issues_uses_rest_pulls_in_cloud(self) -> None:
+        import os
+        from guides.issue_stats import IssueInfo, detect_merged_issues
+
+        issues = [IssueInfo(number=12, title="A"), IssueInfo(number=13, title="B")]
+        calls: list[list[str]] = []
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            calls.append(argv)
+            return json.dumps([
+                {"number": 50, "title": "feat: done (#12)", "base": {"ref": "dev"}, "head": {"ref": "feat/12-a", "sha": "s"}, "body": "", "merged_at": "2026-01-01T00:00:00Z"},
+                {"number": 51, "title": "chore: closed (#13)", "base": {"ref": "dev"}, "head": {"ref": "chore/13-b", "sha": "s2"}, "body": "", "merged_at": None},
+            ])
+
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "proxy-injected"}, clear=False):
+            detect_merged_issues(issues, Path("."), gh_run=gh_run)
+        self.assertTrue(issues[0].merged_pr)
+        self.assertFalse(issues[1].merged_pr)
+        self.assertEqual(len(calls), 1)
+
+    def test_attach_sub_issues_falls_back_to_rest_on_graphql_403(self) -> None:
+        import os
+        from guides.issue_stats import IssueInfo, attach_sub_issues
+
+        issues = [IssueInfo(number=7, title="Epic")]
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            if argv[1:3] == ["api", "graphql"]:
+                raise RuntimeError("HTTP 403: GitHub GraphQL is not available from Claude Code sessions")
+            if "issues/7/sub_issues" in argv[2]:
+                return json.dumps([{"number": 8, "state": "open"}])
+            raise AssertionError(argv)
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "", "GH_TOKEN": ""}, clear=False):
+            attach_sub_issues(issues, Path("."), gh_run=gh_run)
+        self.assertEqual(issues[0].sub_issues, {8: "open"})
+
+
 if __name__ == "__main__":
     unittest.main()

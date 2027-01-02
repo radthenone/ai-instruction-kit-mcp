@@ -359,5 +359,46 @@ class TestBaseAndFailingChecks(unittest.TestCase):
         self.assertNotIn("… +", render_pr_report([pr]))
 
 
+class TestCloudRestPRStats(unittest.TestCase):
+    """Ścieżka REST dla ``pr_stats`` w chmurze Claude (#906)."""
+
+    def test_pr_stats_reads_prs_checks_and_reviews_via_rest_in_cloud(self) -> None:
+        import os
+        calls: list[list[str]] = []
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            calls.append(argv)
+            if argv[1] != "api":
+                raise AssertionError(f"non-REST call in cloud: {argv}")
+            if "pulls?state=open" in argv[2]:
+                return json.dumps([{
+                    "number": 10,
+                    "title": "feat: rest",
+                    "base": {"ref": "dev"},
+                    "head": {"ref": "feat/10-rest", "sha": "deadbeef"},
+                    "user": {"login": "alice"},
+                    "state": "open",
+                    "draft": False,
+                    "mergeable": True,
+                }])
+            if "commits/deadbeef/check-runs" in argv[2]:
+                return json.dumps({"check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]})
+            if "commits/deadbeef/status" in argv[2]:
+                return json.dumps({"statuses": [{"context": "legacy", "state": "success"}]})
+            if "pulls/10/reviews" in argv[2]:
+                return json.dumps([
+                    {"user": {"login": "bob"}, "state": "APPROVED"},
+                    {"user": {"login": "bob"}, "state": "COMMENTED"},
+                ])
+            raise AssertionError(f"unexpected endpoint: {argv}")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False), mock.patch("guides.pr_stats.base_branch", return_value=("dev", "")):
+            report = pr_stats_command(Path(tmp), gh_run=gh_run)
+        self.assertIn("✓2", report)
+        self.assertIn("approved:1", report)
+        self.assertIn("LOW", report)
+        self.assertTrue(all(call[1] == "api" for call in calls))
+
+
 if __name__ == "__main__":
     unittest.main()
