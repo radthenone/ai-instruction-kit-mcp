@@ -34,10 +34,12 @@ def _target(question: Question) -> str:
             return (
                 f"`{question.sets}` (mapa `game:`) w `.ai/project.profile.yaml`: "
                 "lista to suma wyborów ze wszystkich grup dla tego klucza "
-                "— id usuwasz tylko, gdy odznaczone w każdej grupie, w której występuje; "
-                "id, których żadna pokazana grupa nie zawiera, zostają w liście bez zmian; "
+                "— zapis zmienia tylko id z grup pokazanych użytkownikowi: "
+                "id usuwasz tylko, gdy odznaczone w każdej pokazanej grupie, w której występuje, "
+                "a id spoza pokazanych grup zostają w liście bez zmian; "
                 "grupy bez opcji pomijasz; pusta grupa nie czyści listy; "
-                "niepusta lista z Profilu jest propozycją (także przy `--yes`)"
+                "niepusta lista z Profilu jest propozycją (także przy `--yes`); "
+                "klucz usuwasz albo zapisujesz `[]` dopiero, gdy po scaleniu nie zostało żadne id"
             )
         return f"`{question.sets}` (mapa `game:`) w `.ai/project.profile.yaml`"
     if question.sets:
