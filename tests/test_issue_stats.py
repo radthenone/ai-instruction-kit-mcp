@@ -69,7 +69,17 @@ def _body_with_criteria(n: int = 2) -> str:
     return f"## Kryteria akceptacji\n\n{criteria_lines}\n"
 
 
-class TestFetchIssues(unittest.TestCase):
+class _NonCloudTestCase(unittest.TestCase):
+    """Czyści zmienne sesji chmury, by testy klasycznej ścieżki ``gh`` były niezależne od hosta."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        env = mock.patch.dict("os.environ", {"CLAUDE_CODE_REMOTE": "", "GH_TOKEN": "", "GITHUB_TOKEN": ""}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+
+
+class TestFetchIssues(_NonCloudTestCase):
     """Testy parsowania odpowiedzi ``gh issue list``."""
 
     def _fetch(self, data: list[dict]) -> list[IssueInfo]:
@@ -241,7 +251,7 @@ class TestRenderReport(unittest.TestCase):
         self.assertTrue(pos_a != -1 and pos_b != -1)
 
 
-class TestIssueStatsCommand(unittest.TestCase):
+class TestIssueStatsCommand(_NonCloudTestCase):
     """Integracyjny test komendy ``issue_stats_command``."""
 
     def test_command_returns_four_sections(self) -> None:
@@ -278,7 +288,7 @@ class TestIssueStatsCommand(unittest.TestCase):
         self.assertIn("Błąd GitHub CLI", result)
 
 
-class TestWavePlanner(unittest.TestCase):
+class TestWavePlanner(_NonCloudTestCase):
     """Planner fal: graf blocked_by, kolizje ścieżek, host, komendy."""
 
     def test_criteria_count_includes_abbreviated_plan(self) -> None:
@@ -517,7 +527,7 @@ class TestWavePlanner(unittest.TestCase):
         self.assertEqual(data["host"], "local")
 
 
-class TestReviewRound2Fixes(unittest.TestCase):
+class TestReviewRound2Fixes(_NonCloudTestCase):
     """Findingi review #708 runda 2: spec-placeholder, globy, brakujące numery (#708)."""
 
     def test_spec_section_placeholder_is_not_a_spec(self) -> None:
@@ -661,7 +671,7 @@ class TestReviewRound2Fixes(unittest.TestCase):
         self.assertEqual(IssueInfo(1, "A", body="Blocked by #5").dependencies, [5])
 
 
-class TestIssueWavesCliNumbers(unittest.TestCase):
+class TestIssueWavesCliNumbers(_NonCloudTestCase):
     """Nieprawidłowe numery CLI zgłaszają błąd zamiast planować backlog (#708)."""
 
     def test_invalid_number_tokens_raise_system_exit(self) -> None:
@@ -692,7 +702,7 @@ class TestIssueWavesCliNumbers(unittest.TestCase):
         self.assertEqual(result, 0)
 
 
-class TestTierFiltering(unittest.TestCase):
+class TestTierFiltering(_NonCloudTestCase):
     """Review domenowy tylko dla tierów != none."""
 
     def test_no_backend_frontend_review_when_tiers_none(self) -> None:
@@ -709,7 +719,7 @@ class TestTierFiltering(unittest.TestCase):
         self.assertNotIn("review-frontend", report)
 
 
-class TestSizeLabelAndScopeResolution(unittest.TestCase):
+class TestSizeLabelAndScopeResolution(_NonCloudTestCase):
     """Etykieta ``size:``, ścieżki zakresu względem repo i zamknięte blokady."""
 
     REPO = RepoFiles(["README.md", "src/guides/issue_run.py", "a/x.md", "b/x.md", "docs/README.md"])
@@ -814,6 +824,111 @@ class TestSizeLabelAndScopeResolution(unittest.TestCase):
         self.assertEqual(plan["ordered"], [2])
         self.assertIn("otwarte sub-issues: #2", json.dumps(plan, ensure_ascii=False))
         self.assertIn("zależne od wykluczonego #1", json.dumps(plan, ensure_ascii=False))
+
+
+from unittest import mock
+
+
+class TestCloudRestIssueStats(unittest.TestCase):
+    """Ścieżka REST dla ``issue_stats`` i ``issue waves`` w chmurze Claude (#906)."""
+
+    def test_waves_reads_issues_sub_issues_and_deps_via_rest_in_cloud(self) -> None:
+        calls: list[list[str]] = []
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            calls.append(argv)
+            if argv[1] != "api":
+                raise AssertionError(f"non-REST call in cloud: {argv}")
+            if "issues?state=open" in argv[2]:
+                return json.dumps([
+                    {"number": 1, "title": "Parent", "labels": [], "body": "## Zakres\n- `src/a.py`", "state": "open"},
+                    {"number": 2, "title": "Task", "labels": [{"name": "ready-for-agent"}], "body": "## Zakres\n- `src/b.py`\n\nwymaga #99", "state": "open"},
+                    {"number": 3, "title": "PR", "labels": [], "body": "", "state": "open", "pull_request": {}},
+                ])
+            if argv[2] == "repos/{owner}/{repo}/issues/99":
+                return json.dumps({"state": "closed", "pull_request": {"merged_at": "2026-01-01T00:00:00Z"}})
+            if "issues/1/sub_issues" in argv[2]:
+                return json.dumps([{"number": 2, "state": "open"}])
+            if "issues/2/sub_issues" in argv[2]:
+                return json.dumps([])
+            raise AssertionError(f"unexpected endpoint: {argv}")
+
+        import os
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            plan = json.loads(issue_waves_command(Path(tmp), gh_run=gh_run, fmt="json"))
+        self.assertEqual(plan["ordered"], [2])
+        self.assertFalse(any(call[1:3] == ["api", "graphql"] for call in calls))
+
+    def test_detect_merged_issues_uses_rest_pulls_in_cloud(self) -> None:
+        import os
+        from guides.issue_stats import IssueInfo, detect_merged_issues
+
+        issues = [IssueInfo(number=12, title="A"), IssueInfo(number=13, title="B")]
+        calls: list[list[str]] = []
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            calls.append(argv)
+            return json.dumps([
+                {"number": 50, "title": "feat: done (#12)", "base": {"ref": "dev"}, "head": {"ref": "feat/12-a", "sha": "s"}, "body": "", "merged_at": "2026-01-01T00:00:00Z"},
+                {"number": 51, "title": "chore: closed (#13)", "base": {"ref": "dev"}, "head": {"ref": "chore/13-b", "sha": "s2"}, "body": "", "merged_at": None},
+            ])
+
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "proxy-injected"}, clear=False):
+            detect_merged_issues(issues, Path("."), gh_run=gh_run)
+        self.assertTrue(issues[0].merged_pr)
+        self.assertFalse(issues[1].merged_pr)
+        self.assertEqual(len(calls), 1)
+
+    def test_attach_sub_issues_falls_back_to_rest_on_graphql_403(self) -> None:
+        import os
+        from guides.issue_stats import IssueInfo, attach_sub_issues
+
+        issues = [IssueInfo(number=7, title="Epic")]
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            if argv[1:3] == ["api", "graphql"]:
+                raise RuntimeError("HTTP 403: GitHub GraphQL is not available from Claude Code sessions")
+            if "issues/7/sub_issues" in argv[2]:
+                return json.dumps([{"number": 8, "state": "open"}])
+            raise AssertionError(argv)
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "", "GH_TOKEN": ""}, clear=False):
+            attach_sub_issues(issues, Path("."), gh_run=gh_run)
+        self.assertEqual(issues[0].sub_issues, {8: "open"})
+
+
+    def test_detect_merged_issues_paginates_past_100_and_reports_truncation(self) -> None:
+        import os
+        from guides.issue_stats import _MERGED_PRS_CLOUD_LIMIT, IssueInfo, detect_merged_issues
+
+        issues = [IssueInfo(number=420, title="Old merged")]
+        def _closed_pr(num: int, title: str = "chore: other", head: str = "chore/x", merged: str | None = "2026-01-01T00:00:00Z") -> dict:
+            return {"number": num, "title": title, "base": {"ref": "dev"}, "head": {"ref": head, "sha": f"s{num}"}, "body": "", "merged_at": merged}
+
+        pages_seen: list[str] = []
+
+        def gh_run_two_pages(argv: list[str], cwd: Path) -> str:
+            pages_seen.append(argv[2])
+            if argv[2].endswith("&page=1"):
+                return json.dumps([_closed_pr(i) for i in range(1, 101)])
+            return json.dumps([_closed_pr(420, title="feat: old (#420)", head="feat/420-old")])
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            truncated = detect_merged_issues(issues, Path("."), gh_run=gh_run_two_pages)
+        self.assertFalse(truncated)
+        self.assertTrue(issues[0].merged_pr)
+        self.assertEqual(len(pages_seen), 2)
+
+        def gh_run_full(argv: list[str], cwd: Path) -> str:
+            if "issues?state=open" in argv[2]:
+                return json.dumps([{"number": 900, "title": "Open", "labels": [], "body": "", "state": "open"}])
+            if "pulls?state=closed" in argv[2]:
+                return json.dumps([_closed_pr(i, merged=None) for i in range(100)])
+            return "[]"
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            report = issue_stats_command(Path(tmp), gh_run=gh_run_full)
+        self.assertIn(f"pierwsze {_MERGED_PRS_CLOUD_LIMIT}", report)
 
 
 if __name__ == "__main__":

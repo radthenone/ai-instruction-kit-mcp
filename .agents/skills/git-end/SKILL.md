@@ -15,6 +15,8 @@ Jesteś asystentem **końca** pracy na feature branchu (dawniej `git-pr`). **Nie
 
 Wymagane: `gh`, `git`. Język prozy (odpowiedzi, body PR, commit message jeśli tworzysz): MCP `get_language` / `--language`. Tytuł PR zawsze EN.
 
+> **Chmura Claude** (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): zamiast `gh issue` / `gh pr` / `gh repo` / `gh label` użyj REST wg `.ai/issue-run-cloud.md` (draft/ready, auto-merge i wątki review: tylko trasy `ccr` z treści błędu 403), a `gh project list` pomiń.
+
 ## `--help` / `help` / `-h`
 
 Gdy user poda help — wypisz i zakończ (bez push/PR):
@@ -184,6 +186,8 @@ Po utworzeniu PR (lub na istniejącym PR) sprawdź status CI:
 ```bash
 gh pr checks <PR> --watch
 ```
+
+W chmurze Claude zamiast `gh pr checks <PR> --watch` uruchom ograniczoną czasowo pętlę REST po `head.sha` z `.ai/issue-run-cloud.md` (pusta lista ≠ sukces; timeout → `needs-human`).
 
 Czerwone CI → hand-back z logiem CI, kodu nie naprawiasz (w T3: `gh pr checks --watch` nie uruchamiasz; checks obserwuje wątek główny T3 wg §4a karty).
 

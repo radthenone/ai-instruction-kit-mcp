@@ -17,6 +17,8 @@ Jesteś asystentem startu pracy w repo. **Nie implementujesz feature’a** — t
 
 Wymagane: `gh` (zalogowany), `git`. Język prozy z MCP `get_language` / `--language` (domyślnie PL). **Tytuły issue i nazwy branchy zawsze po angielsku**; body issue w języku ustawienia.
 
+> **Chmura Claude** (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): zamiast `gh issue` / `gh pr` / `gh repo` / `gh label` użyj REST wg `.ai/issue-run-cloud.md`, zamiast `gh issue develop` użyj `git checkout --no-track -b`, a `gh project list` pomiń.
+
 ## `--help` / `help` / `-h`
 
 Gdy user poda `--help`, `help` lub `-h` (samodzielnie albo z `@KIT_CMD_PREFIX@git-start`), **nie twórz** issue ani brancha — wypisz poniższą pomoc i zakończ.

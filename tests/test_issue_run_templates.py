@@ -155,5 +155,20 @@ class IssueRunTemplatesTest(unittest.TestCase):
         self.assertLessEqual(refs, headings, f"brak sekcji karty: {sorted(refs - headings)}")
 
 
+    def test_cloud_rest_card_is_linked_from_issue_run_and_git_commands(self) -> None:
+        card = _read(CARDS / "cloud.md")
+        for needle in ("CLAUDE_CODE_REMOTE=true", "GH_TOKEN=proxy-injected", "repos/{owner}/{repo}/", "ccr", "HTTP 403", "GH_REPO", "check-runs?per_page=100", "Agent"):
+            self.assertIn(needle, card)
+        for line in card.splitlines():
+            if line.startswith("|"):
+                self.assertNotIn(r"\|", line, f"escape potoku jq w tabeli cloud.md: {line}")
+        for name in ("issue-run.md", "issue-run-ticket.md", "git-start.md", "git-check.md", "git-end.md"):
+            with self.subTest(agent=name):
+                self.assertIn(".ai/issue-run-cloud.md", _read(AGENTS / name))
+        for name in ("git-start.md", "git-end.md"):
+            req_line = next(line for line in _read(AGENTS / name).splitlines() if line.startswith("Wymagane:"))
+            self.assertIn("get_language", req_line)
+
+
 if __name__ == "__main__":
     unittest.main()

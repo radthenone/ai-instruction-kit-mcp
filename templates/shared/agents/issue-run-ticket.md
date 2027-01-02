@@ -18,6 +18,7 @@ z `<CTX>` czytasz nagłówek (`context.md`) i wskazane handoffy, nic więcej.
 ## Kroki
 
 Zlecenie z linią `Host wykonania: local` → najpierw `kit-ai host`; wynik `vps` → hand-back needs-human bez zmian w repo.
+Chmura Claude (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): użyj REST wg `.ai/issue-run-cloud.md`.
 
 1. **Branch.** `git fetch origin` (błąd → needs-human). W worktree z T3: pusty `git status --porcelain`
    (inaczej needs-human); gdy `HEAD` jest przodkiem `origin/<BASE>` → `git merge --ff-only origin/<BASE>`;
@@ -57,7 +58,7 @@ Zlecenie z linią `Host wykonania: local` → najpierw `kit-ai host`; wynik `vps
    (`gh label list --limit 200 --json name -q '.[].name'`; domyślne 30 gubi etykiety). Body: co i
    dlaczego, testy, tabela Spec, założenia Q/A, odroczone uwagi, `Refs #<N>`.
    T3: `link_pull_request` i hand-back `pr` z URL (bez `watch_pull_request`, bez merge — robi to wątek
-   główny, karta §4–§4a). Poza T3: `gh pr checks <PR> --watch` w tle wzorcem z kroku 4, wynik w hand-backu.
+   główny, karta §4–§4a). Poza T3: `gh pr checks <PR> --watch` (chmura: pętla REST z `.ai/issue-run-cloud.md`) w tle wzorcem z kroku 4, wynik w hand-backu.
    Zlecenie z linią `Sprawdzenie w chmurze` → `.ai/issue-run-reference.md` §10 po każdym pushu (limit zadania
    45 min; T3: `t3_background_wait` z id zadania i koniec tury). Logu nie edytujesz. Hand-back dopiero po wyniku; bez zielonego wyniku dla ostatniego commita nie ma merge.
 8. **Czerwone CI** (log od orkiestratora albo z własnej obserwacji): poprawka + test, kroki 4–5, jeden push.

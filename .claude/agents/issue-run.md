@@ -47,9 +47,8 @@ idzie szeregowo z linią `Tryb:` w raporcie.
 
 ## Start nocy
 
-1. **Transport:** T3 Code = zmienna `T3CODE_THREAD_ID` ustawiona i plik `.ai/issue-run-t3.md` istnieje →
-   karta T3 zastępuje transport (delegacja, PR, merge, tick). Bez T3 — sekcja
-   „Poza T3”.
+1. **Transport:** T3 (`T3CODE_THREAD_ID` + `.ai/issue-run-t3.md`) → karta T3; bez → „Poza T3”.
+   Chmura (`CLAUDE_CODE_REMOTE=true`): REST wg `.ai/issue-run-cloud.md`.
 2. `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] [--pauses <N>] --client <klient sesji> [--impl …] [--review …] [--with <klient>] [--parallel]`.
    T3, `kit-ai host` = `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
    - `resumed: true` → wznawiasz: tickety o stanie innym niż `merged`/`needs-human`/`skipped` kończysz

@@ -30,6 +30,12 @@ import yaml
 
 from guides.clients import CLIENT_ALIASES
 from guides.council import ProfileError  # ładuje scripts/model_tiers.py na sys.path (#515)
+from guides.github_api import (
+    fetch_rest_pages,
+    is_cloud_session,
+    map_rest_issue,
+    map_rest_issue_state,
+)
 from guides.host_profile import VPS_PROFILE, get_host_profile
 from guides.issue_stats import (
     SIZE_PREFIX,
@@ -414,7 +420,25 @@ def _issue_from(item: dict[str, Any]) -> IssueInfo:
 
 
 def fetch_plan_issues(workspace: Path, numbers: list[int] | None, gh_run: GhRun = _gh_run) -> list[IssueInfo]:
-    """Issue z listy (także zamknięte) albo kolejka ``ready-for-agent``."""
+    """Issue z listy (także zamknięte) albo kolejka ``ready-for-agent`` (w chmurze REST)."""
+    if is_cloud_session():
+        if numbers:
+            return [
+                _issue_from(
+                    map_rest_issue(
+                        json.loads(gh_run(["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{num}"], workspace))
+                    )
+                )
+                for num in numbers
+            ]
+        items = fetch_rest_pages(
+            gh_run,
+            workspace,
+            "repos/{owner}/{repo}/issues?state=open&labels=ready-for-agent",
+            limit=100,
+            exclude_prs=True,
+        )
+        return [_issue_from(map_rest_issue(item)) for item in items]
     fields = "number,title,labels,body,state"
     if numbers:
         return [
@@ -468,10 +492,15 @@ def _tokens_pending(spec: str, workspace: Path, gh_run: GhRun) -> int | None:
             section.append(line)
     for ref in re.findall(r"#(\d+)", "\n".join(section)):
         try:
-            state = json.loads(gh_run(["gh", "issue", "view", ref, "--json", "state"], workspace))["state"]
+            if is_cloud_session():
+                state = map_rest_issue_state(
+                    json.loads(gh_run(["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{ref}"], workspace))
+                )
+            else:
+                state = json.loads(gh_run(["gh", "issue", "view", ref, "--json", "state"], workspace))["state"]
         except (RuntimeError, ValueError, KeyError, TypeError):
             state = "OPEN"
-        if str(state).upper() != "CLOSED":
+        if str(state).upper() not in ("CLOSED", "MERGED"):
             return int(ref)
     return None
 
@@ -651,8 +680,9 @@ def build_plan(
     blockers = {issue.number: _blockers(workspace, issue, gh_run) for issue in candidates}
     taken = _order(candidates, blockers, listed, skipped)
     waves: list[list[int]] = []
+    merged_truncated = False
     if parallel and taken:
-        detect_merged_issues(taken, workspace, gh_run)
+        merged_truncated = detect_merged_issues(taken, workspace, gh_run)
         waves, taken = _waves(workspace, taken, blockers, skipped, host="local" if local_env else host)
     tickets = []
     missing: list[str] = []
@@ -719,6 +749,8 @@ def build_plan(
         for label in issue.labels
         if label.startswith(SIZE_PREFIX) and label[len(SIZE_PREFIX) :] not in SIZES
     ]
+    if merged_truncated:
+        warnings.append("w sesji chmury sprawdzono pierwsze 1000 zamkniętych PR-ów — starsze scalone PR-y mogły nie zostać wykryte")
     return {
         "base": base,
         "base_reason": base_reason,

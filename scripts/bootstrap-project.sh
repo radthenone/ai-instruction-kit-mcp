@@ -720,6 +720,7 @@ install_night_run_reference() {
   kit_rm .ai/night-run-reference.md
   if [[ "$SKIP_AGENTS" -ne 0 ]] || ! command_selected issue-run issue-run-ticket wave-run; then
     kit_rm .ai/issue-run-reference.md
+    kit_rm .ai/issue-run-cloud.md
     return 0
   fi
   copy_prefixed shared "$KIT_ROOT/templates/shared/issue-run/reference.md" "$TARGET/.ai/issue-run-reference.md"
@@ -739,6 +740,8 @@ p = Path(sys.argv[1])
 p.write_text(filter_client_blocks(p.read_text(encoding="utf-8"), sys.argv[2]), encoding="utf-8", newline="\n")
 ' "$ref_win" "$ref_client")
   echo "  + .ai/issue-run-reference.md (referencje /kit-ai:issue-run)"
+  copy_prefixed shared "$KIT_ROOT/templates/shared/issue-run/cloud.md" "$TARGET/.ai/issue-run-cloud.md"
+  echo "  + .ai/issue-run-cloud.md (ścieżka REST chmury Claude)"
 }
 
 # Watchdog bash nocy (#249) zastąpił `kit-ai run tick` (#753): reload sprząta stary plik.
@@ -1391,6 +1394,7 @@ remove_kit() {
   PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" "$KIT_ROOT/scripts/render_integrations.py" \
     --remove "$TARGET" "$TARGET/.ai/project.profile.yaml" "$KIT_ROOT" || true
   kit_rm .ai/issue-run-reference.md
+  kit_rm .ai/issue-run-cloud.md
   kit_rm .ai/night-run-watchdog.sh
   kit_rm .ai/night-run-t3.md
   kit_rm .ai/night-run-reference.md

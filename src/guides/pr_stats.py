@@ -10,14 +10,21 @@ from __future__ import annotations
 
 import json
 import subprocess
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
+from guides.github_api import (
+    GhRun,
+    fetch_rest_pages,
+    gh_env,
+    is_cloud_session,
+    map_check_runs,
+    map_commit_statuses,
+    map_latest_reviews,
+    map_rest_pr,
+)
 from guides.night_ctx import base_branch
-
-GhRun = Callable[[list[str], Path], str]
 
 PR_SECTION_HEADERS = [
     "## 1. Tabela PR",
@@ -65,6 +72,7 @@ class PRInfo:
     checks: list[CheckRun] = field(default_factory=list)
     reviews: list[Review] = field(default_factory=list)
     mergeable: str = "UNKNOWN"  # MERGEABLE | CONFLICTING | UNKNOWN
+    head_sha: str = ""
 
     @property
     def clean_title(self) -> str:
@@ -150,6 +158,7 @@ def _gh_run(argv: list[str], cwd: Path) -> str:
         proc = subprocess.run(
             argv,
             cwd=cwd,
+            env=gh_env(cwd),
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -170,25 +179,36 @@ def _is_bot(login: str) -> bool:
 
 
 def fetch_prs(workspace: Path, gh_run: GhRun = _gh_run) -> tuple[list[PRInfo], bool]:
-    """Pobierz otwarte PR-y przez ``gh pr list``. Zwraca (prs, is_partial)."""
-    raw = gh_run(
-        [
-            "gh", "pr", "list",
-            "--state", "open",
-            "--limit", "100",
-            "--json",
-            "number,title,baseRefName,headRefName,author,state,isDraft,mergeable",
-        ],
-        workspace,
-    )
-    if not raw.strip():
-        return [], False
-    try:
-        data: Any = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        return [], False
-    if not isinstance(data, list):
-        return [], False
+    """Pobierz otwarte PR-y przez ``gh pr list`` (w chmurze REST). Zwraca (prs, is_partial)."""
+    if is_cloud_session():
+        data: Any = [
+            map_rest_pr(item)
+            for item in fetch_rest_pages(
+                gh_run,
+                workspace,
+                "repos/{owner}/{repo}/pulls?state=open",
+                limit=100,
+            )
+        ]
+    else:
+        raw = gh_run(
+            [
+                "gh", "pr", "list",
+                "--state", "open",
+                "--limit", "100",
+                "--json",
+                "number,title,baseRefName,headRefName,author,state,isDraft,mergeable",
+            ],
+            workspace,
+        )
+        if not raw.strip():
+            return [], False
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return [], False
+        if not isinstance(data, list):
+            return [], False
 
     prs: list[PRInfo] = []
     for item in data:
@@ -209,6 +229,7 @@ def fetch_prs(workspace: Path, gh_run: GhRun = _gh_run) -> tuple[list[PRInfo], b
             state=str(item.get("state", "open")),
             is_draft=bool(item.get("isDraft", False)),
             mergeable=str(item.get("mergeable", "UNKNOWN")),
+            head_sha=str(item.get("headSha", "")),
         )
         prs.append(pr)
     is_partial = len(prs) >= 100
@@ -216,25 +237,59 @@ def fetch_prs(workspace: Path, gh_run: GhRun = _gh_run) -> tuple[list[PRInfo], b
 
 
 def fetch_pr_checks(pr: PRInfo, workspace: Path, gh_run: GhRun = _gh_run) -> None:
-    """Uzupełnij check runy PR za pomocą obsługiwanych pól name,state,bucket."""
-    try:
-        raw = gh_run(
-            [
-                "gh", "pr", "checks", str(pr.number),
-                "--json", "name,state,bucket",
-            ],
-            workspace,
-        )
-    except RuntimeError:
-        return
-    if not raw.strip():
-        return
-    try:
-        data: Any = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        return
-    if not isinstance(data, list):
-        return
+    """Uzupełnij check runy PR (``gh pr checks``, w chmurze REST check-runs + status)."""
+    if is_cloud_session():
+        if not pr.head_sha or pr.mergeable == "UNKNOWN":
+            try:
+                pr_detail = map_rest_pr(
+                    json.loads(gh_run(["gh", "api", f"repos/{{owner}}/{{repo}}/pulls/{pr.number}"], workspace))
+                )
+                if not pr.head_sha:
+                    pr.head_sha = pr_detail["headSha"]
+                if pr.mergeable == "UNKNOWN":
+                    pr.mergeable = pr_detail["mergeable"]
+            except (RuntimeError, ValueError, KeyError, TypeError):
+                if not pr.head_sha:
+                    return
+        if not pr.head_sha:
+            return
+        data: Any = []
+        try:
+            runs_raw = gh_run(
+                ["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{pr.head_sha}/check-runs?per_page=100"],
+                workspace,
+            )
+            if runs_raw.strip():
+                data.extend(map_check_runs(json.loads(runs_raw)))
+            status_raw = gh_run(
+                ["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{pr.head_sha}/status"],
+                workspace,
+            )
+            if status_raw.strip():
+                data.extend(map_commit_statuses(json.loads(status_raw)))
+        except (RuntimeError, ValueError):
+            # Przy błędzie któregokolwiek źródła nie zapisujemy częściowych checków
+            # (inaczej zielone statusy ukryłyby błąd check-runs).
+            return
+    else:
+        try:
+            raw = gh_run(
+                [
+                    "gh", "pr", "checks", str(pr.number),
+                    "--json", "name,state,bucket",
+                ],
+                workspace,
+            )
+        except RuntimeError:
+            return
+        if not raw.strip():
+            return
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return
+        if not isinstance(data, list):
+            return
     pr.checks = [
         CheckRun(
             name=str(c.get("name", "")),
@@ -247,26 +302,38 @@ def fetch_pr_checks(pr: PRInfo, workspace: Path, gh_run: GhRun = _gh_run) -> Non
 
 
 def fetch_pr_reviews(pr: PRInfo, workspace: Path, gh_run: GhRun = _gh_run) -> None:
-    """Uzupełnij recenzje PR na podstawie latestReviews (aktualny stan, nie historia)."""
-    try:
-        raw = gh_run(
-            [
-                "gh", "pr", "view", str(pr.number),
-                "--json", "latestReviews",
-            ],
-            workspace,
-        )
-    except RuntimeError:
-        return
-    if not raw.strip():
-        return
-    try:
-        data: Any = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        return
-    if not isinstance(data, dict):
-        return
-    reviews_raw = data.get("latestReviews") or []
+    """Uzupełnij recenzje PR na podstawie latestReviews (w chmurze REST ``/reviews``)."""
+    if is_cloud_session():
+        try:
+            raw_items = fetch_rest_pages(
+                gh_run,
+                workspace,
+                f"repos/{{owner}}/{{repo}}/pulls/{pr.number}/reviews",
+                limit=100,
+            )
+        except (RuntimeError, ValueError):
+            return
+        reviews_raw = map_latest_reviews(raw_items)
+    else:
+        try:
+            raw = gh_run(
+                [
+                    "gh", "pr", "view", str(pr.number),
+                    "--json", "latestReviews",
+                ],
+                workspace,
+            )
+        except RuntimeError:
+            return
+        if not raw.strip():
+            return
+        try:
+            data: Any = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return
+        if not isinstance(data, dict):
+            return
+        reviews_raw = data.get("latestReviews") or []
     pr.reviews = [
         Review(
             author=str((r.get("author") or {}).get("login", "unknown")),

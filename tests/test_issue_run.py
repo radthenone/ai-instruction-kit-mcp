@@ -107,6 +107,8 @@ class NightTestCase(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop(night.SESSION_ENV, None)
+        for var in ("CLAUDE_CODE_REMOTE", "GH_TOKEN", "GITHUB_TOKEN"):
+            os.environ.pop(var, None)
         # Pamięć limitów (#840) nie może trafić do prawdziwego ~/.cache.
         os.environ["XDG_CACHE_HOME"] = str(self.root / "xdg")
         # Start z --with agy w sesji T3 nie może wołać prawdziwego `t3 usage limits`.
@@ -2259,6 +2261,70 @@ class ParallelTest(NightTestCase):
         with mock.patch.object(cli, "start_night", return_value={}) as call, mock.patch("builtins.print"):
             cli.main(["run", "start", "--parallel", "#1", "#2", "--sessions", "3", "--path", str(self.ws)])
         self.assertEqual((call.call_args.kwargs["parallel"], call.call_args.kwargs["sessions"]), (True, 3))
+
+
+class CloudRestPathTest(NightTestCase):
+    """Ścieżka REST dla chmury Claude w ``issue_run`` (#906)."""
+
+    def test_fetch_plan_issues_uses_rest_in_cloud_and_filters_prs(self) -> None:
+        calls: list[list[str]] = []
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            calls.append(argv)
+            if argv[1] == "api" and "labels=ready-for-agent" in argv[2]:
+                return json.dumps([
+                    {"number": 1, "title": "Real issue", "labels": [{"name": "ready-for-agent"}], "body": "x", "state": "open"},
+                    {"number": 2, "title": "PR item", "labels": [{"name": "ready-for-agent"}], "body": "", "state": "open", "pull_request": {}},
+                ])
+            if argv[1] == "api" and argv[2] == "repos/{owner}/{repo}/issues/1":
+                return json.dumps({"number": 1, "title": "One", "labels": [], "body": "b", "state": "closed"})
+            raise AssertionError(f"unexpected gh call: {argv}")
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            queue = night.fetch_plan_issues(self.ws, None, gh_run)
+            single = night.fetch_plan_issues(self.ws, [1], gh_run)
+        self.assertEqual([i.number for i in queue], [1])
+        self.assertEqual(queue[0].state, "open")
+        self.assertEqual(single[0].state, "closed")
+        self.assertTrue(all(call[1] == "api" for call in calls))
+
+    def test_build_plan_uses_rest_for_sub_issues_and_merged_prs_in_cloud(self) -> None:
+        calls: list[list[str]] = []
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            calls.append(argv)
+            if argv[1] == "api" and argv[2] == "repos/{owner}/{repo}/issues/1":
+                return json.dumps({"number": 1, "title": "Parent", "labels": [{"name": "ready-for-agent"}], "body": "", "state": "open"})
+            if argv[1] == "api" and argv[2] == "repos/{owner}/{repo}/issues/2":
+                return json.dumps({"number": 2, "title": "Child", "labels": [{"name": "ready-for-agent"}], "body": "", "state": "open"})
+            if argv[1] == "api" and "issues/1/sub_issues" in argv[2]:
+                return json.dumps([{"number": 2, "state": "open"}])
+            if argv[1] == "api" and "issues/2/sub_issues" in argv[2]:
+                return json.dumps([])
+            if argv[1] == "api" and "dependencies/blocked_by" in argv[2]:
+                return json.dumps([])
+            if argv[1] == "api" and "pulls?state=closed" in argv[2]:
+                return json.dumps([])
+            raise AssertionError(f"unexpected gh call: {argv}")
+
+        with mock.patch.dict(os.environ, {"GH_TOKEN": "proxy-injected"}, clear=False):
+            plan = self.plan(gh_run, [1, 2])
+        self.assertEqual([t["number"] for t in plan["tickets"]], [2])
+        self.assertFalse(any(call[1:3] == ["api", "graphql"] for call in calls))
+
+
+    def test_tokens_pending_uses_rest_state_in_cloud(self) -> None:
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            if argv[1] == "api" and argv[2] == "repos/{owner}/{repo}/issues/9":
+                return json.dumps({"state": "closed", "pull_request": {"merged_at": "2026-01-01T00:00:00Z"}})
+            if argv[1] == "api" and argv[2] == "repos/{owner}/{repo}/issues/10":
+                return json.dumps({"state": "open"})
+            raise AssertionError(f"unexpected gh call: {argv}")
+
+        spec = "## Nowe / zmienione tokeny\n- #9\n- #10\n"
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            pending = night._tokens_pending(spec, self.ws, gh_run)
+        self.assertEqual(pending, 10)
 
 
 if __name__ == "__main__":

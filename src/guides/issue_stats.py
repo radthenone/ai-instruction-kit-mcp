@@ -12,12 +12,20 @@ from __future__ import annotations
 import json
 import re
 import subprocess
-from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-GhRun = Callable[[list[str], Path], str]
+from guides.github_api import (
+    GhRun,
+    fetch_rest_pages,
+    gh_env,
+    is_cloud_session,
+    is_graphql_blocked_error,
+    map_rest_issue,
+    map_rest_issue_state,
+    map_rest_pr,
+)
 
 SECTION_HEADERS = [
     "## 1. Status bieżący: Co faktycznie zostało do zrobienia?",
@@ -582,6 +590,7 @@ def _gh_run(argv: list[str], cwd: Path) -> str:
         proc = subprocess.run(
             argv,
             cwd=cwd,
+            env=gh_env(cwd),
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -596,24 +605,36 @@ def _gh_run(argv: list[str], cwd: Path) -> str:
 
 
 def fetch_issues(workspace: Path, gh_run: GhRun = _gh_run) -> tuple[list[IssueInfo], bool]:
-    """Pobierz otwarte issues przez ``gh issue list``. Zwraca (issues, is_partial)."""
-    raw = gh_run(
-        [
-            "gh", "issue", "list",
-            "--state", "open",
-            "--limit", "100",
-            "--json", "number,title,labels,body,state",
-        ],
-        workspace,
-    )
-    if not raw.strip():
-        return [], False
-    try:
-        data = json.loads(raw)
-    except (json.JSONDecodeError, ValueError):
-        return [], False
-    if not isinstance(data, list):
-        return [], False
+    """Pobierz otwarte issues przez ``gh issue list`` (w chmurze REST). Zwraca (issues, is_partial)."""
+    if is_cloud_session():
+        data = [
+            map_rest_issue(item)
+            for item in fetch_rest_pages(
+                gh_run,
+                workspace,
+                "repos/{owner}/{repo}/issues?state=open",
+                limit=100,
+                exclude_prs=True,
+            )
+        ]
+    else:
+        raw = gh_run(
+            [
+                "gh", "issue", "list",
+                "--state", "open",
+                "--limit", "100",
+                "--json", "number,title,labels,body,state",
+            ],
+            workspace,
+        )
+        if not raw.strip():
+            return [], False
+        try:
+            data = json.loads(raw)
+        except (json.JSONDecodeError, ValueError):
+            return [], False
+        if not isinstance(data, list):
+            return [], False
 
     issues: list[IssueInfo] = []
     for item in data:
@@ -645,8 +666,23 @@ def fetch_issues(workspace: Path, gh_run: GhRun = _gh_run) -> tuple[list[IssueIn
     return issues, is_partial
 
 
+def _attach_sub_issues_rest(issues: list[IssueInfo], workspace: Path, gh_run: GhRun) -> None:
+    """Uzupełnij ``sub_issues`` przez REST ``/issues/{n}/sub_issues`` (sesja chmury)."""
+    for issue in issues:
+        try:
+            nodes = fetch_rest_pages(
+                gh_run,
+                workspace,
+                f"repos/{{owner}}/{{repo}}/issues/{issue.number}/sub_issues",
+                limit=100,
+            )
+            issue.sub_issues = {int(node["number"]): str(node.get("state", "open")).lower() for node in nodes}
+        except (RuntimeError, ValueError, KeyError, TypeError):
+            continue
+
+
 def attach_sub_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
-    """Uzupełnij ``sub_issues`` jednym zapytaniem GraphQL o wszystkie issues naraz (#848).
+    """Uzupełnij ``sub_issues`` jednym zapytaniem GraphQL (w chmurze REST, #848, #906).
 
     Args:
         issues: Issues do sprawdzenia; dostają ``sub_issues``.
@@ -654,6 +690,9 @@ def attach_sub_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = 
         gh_run: Wywołanie ``gh``. Błąd (np. API bez sub-issues) zostawia plan bez zmian.
     """
     if not issues:
+        return
+    if is_cloud_session():
+        _attach_sub_issues_rest(issues, workspace, gh_run)
         return
     # ``issueOrPullRequest``: numer PR na liście nie psuje całego zapytania.
     fields = " ".join(
@@ -671,12 +710,62 @@ def attach_sub_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = 
         for issue in issues:
             nodes = ((repository.get(f"i{issue.number}") or {}).get("subIssues") or {}).get("nodes") or []
             issue.sub_issues = {int(node["number"]): str(node["state"]).lower() for node in nodes}
-    except (RuntimeError, ValueError, KeyError, TypeError, AttributeError):
+    except RuntimeError as err:
+        if is_graphql_blocked_error(str(err)):
+            _attach_sub_issues_rest(issues, workspace, gh_run)
+        return
+    except (ValueError, KeyError, TypeError, AttributeError):
         return
 
 
-def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
-    """Oznacz issues, których powiązane PR zostały faktycznie zmergowane na dev."""
+def _pr_links_issue(issue_number: int, pr: dict[str, Any]) -> bool:
+    """Czy PR jest faktycznie powiązany z issue (nie przypadkowe wspomnienie)."""
+    base = pr.get("baseRefName", "")
+    if not (isinstance(base, str) and base in ("dev", "main", "master")):
+        return False
+    pr_title = str(pr.get("title", ""))
+    pr_head = str(pr.get("headRefName", ""))
+    pr_body = str(pr.get("body", ""))
+    num_pattern = str(issue_number)
+    title_linked = f"#{num_pattern}" in pr_title or f"({num_pattern})" in pr_title
+    branch_linked = bool(re.search(rf"[/-]{num_pattern}(?:[-/]|$)", pr_head))
+    body_linked = bool(
+        re.search(
+            rf"(?i)\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)\s+[:#]?\s*{num_pattern}\b",
+            pr_body,
+        )
+        or re.search(rf"(?i)issues?/{num_pattern}\b", pr_body)
+    )
+    return title_linked or branch_linked or body_linked
+
+
+_MERGED_PRS_CLOUD_LIMIT = 1000
+
+
+def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> bool:
+    """Oznacz issues, których powiązane PR zostały faktycznie zmergowane na dev.
+
+    W sesji chmury pobiera kolejne strony zamkniętych PR-ów przez REST
+    (do wyczerpania albo ``_MERGED_PRS_CLOUD_LIMIT``) i filtruje te z ``merged_at``.
+
+    Returns:
+        bool: ``True``, gdy lista zamkniętych PR-ów w chmurze została obcięta limitem.
+    """
+    if is_cloud_session():
+        try:
+            raw_prs = fetch_rest_pages(
+                gh_run,
+                workspace,
+                "repos/{owner}/{repo}/pulls?state=closed&sort=updated&direction=desc",
+                limit=_MERGED_PRS_CLOUD_LIMIT,
+            )
+        except (RuntimeError, ValueError):
+            return False
+        merged = [map_rest_pr(pr) for pr in raw_prs if pr.get("merged_at")]
+        for issue in issues:
+            if any(_pr_links_issue(issue.number, pr) for pr in merged):
+                issue.merged_pr = True
+        return len(raw_prs) >= _MERGED_PRS_CLOUD_LIMIT
     for issue in issues:
         try:
             raw = gh_run(
@@ -700,34 +789,10 @@ def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun
         if not isinstance(prs, list):
             continue
         for pr in prs:
-            if not isinstance(pr, dict):
-                continue
-            base = pr.get("baseRefName", "")
-            if isinstance(base, str) and base in ("dev", "main", "master"):
-                pr_title = str(pr.get("title", ""))
-                pr_head = str(pr.get("headRefName", ""))
-                pr_body = str(pr.get("body", ""))
-
-                # Weryfikacja rzeczywistego powiązania (a nie przypadkowego wspomnienia)
-                num_pattern = str(issue.number)
-                title_linked = (
-                    f"#{num_pattern}" in pr_title
-                    or f"({num_pattern})" in pr_title
-                )
-                branch_linked = bool(
-                    re.search(rf"[/-]{num_pattern}(?:[-/]|$)", pr_head)
-                )
-                body_linked = bool(
-                    re.search(
-                        rf"(?i)\b(close|closes|closed|fix|fixes|fixed|resolve|resolves|resolved)\s+[:#]?\s*{num_pattern}\b",
-                        pr_body,
-                    )
-                    or re.search(rf"(?i)issues?/{num_pattern}\b", pr_body)
-                )
-
-                if title_linked or branch_linked or body_linked:
-                    issue.merged_pr = True
-                    break
+            if isinstance(pr, dict) and _pr_links_issue(issue.number, pr):
+                issue.merged_pr = True
+                break
+    return False
 
 
 def drop_closed_dependencies(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
@@ -742,8 +807,12 @@ def drop_closed_dependencies(issues: list[IssueInfo], workspace: Path, gh_run: G
     closed: set[int] = set()
     for num in sorted({d for i in issues for d in i.dependencies} - open_numbers):
         try:
-            # Działa też dla numeru PR (stan ``MERGED``).
-            data = json.loads(gh_run(["gh", "issue", "view", str(num), "--json", "state"], workspace))
+            if is_cloud_session():
+                raw = gh_run(["gh", "api", f"repos/{{owner}}/{{repo}}/issues/{num}"], workspace)
+                data = {"state": map_rest_issue_state(json.loads(raw))}
+            else:
+                # Działa też dla numeru PR (stan ``MERGED``).
+                data = json.loads(gh_run(["gh", "issue", "view", str(num), "--json", "state"], workspace))
         except (RuntimeError, ValueError):
             continue
         if isinstance(data, dict) and str(data.get("state", "")).upper() in ("CLOSED", "MERGED"):
@@ -1574,9 +1643,16 @@ def issue_stats_command(workspace: Path, gh_run: GhRun = _gh_run) -> str:
         ]
         return "\n".join(empty_lines)
 
-    detect_merged_issues(issues, workspace, gh_run)
+    merged_truncated = detect_merged_issues(issues, workspace, gh_run)
     drop_closed_dependencies(issues, workspace, gh_run)
-    return render_report(issues, is_partial=is_partial, workspace=workspace)
+    report = render_report(issues, is_partial=is_partial, workspace=workspace)
+    if merged_truncated:
+        note = (
+            f"> [!WARNING] W sesji chmury sprawdzono pierwsze {_MERGED_PRS_CLOUD_LIMIT} "
+            "zamkniętych PR-ów — starsze scalone PR-y mogły nie zostać wykryte.\n\n"
+        )
+        return note + report
+    return report
 
 
 def _parse_issue_dict(item: dict) -> IssueInfo:

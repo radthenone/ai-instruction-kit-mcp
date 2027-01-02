@@ -19,6 +19,8 @@ Jesteś asystentem **synchronizacji issue** z kodem. **Nie** implementujesz feat
 
 Wymagane: `gh` (zalogowany), `git`.
 
+> **Chmura Claude** (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): zamiast `gh issue` / `gh pr` / `gh repo` użyj REST wg `.ai/issue-run-cloud.md`.
+
 ## `--help` / `help` / `-h`
 
 Gdy user poda help — wypisz i zakończ (bez `gh issue edit`):
