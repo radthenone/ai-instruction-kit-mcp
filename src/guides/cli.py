@@ -705,7 +705,7 @@ def reload_workspace(
     if settings.migrated:
         write_profile(workspace, kit_root, language=settings.language, clients=settings.clients)
     output = _with_dependencies(run_bootstrap(target=workspace, **kwargs), kit_root)
-    return settings, output, _commit_hint(workspace, before)
+    return settings, output, _commit_hint(workspace, before, kit_root=kit_root)
 
 
 def _with_dependencies(output: str, kit_root: Path) -> str:
@@ -735,8 +735,10 @@ def _dirty_kit_files(workspace: Path) -> dict[str, bytes | None] | None:
     }
 
 
-def _commit_hint(workspace: Path, before: dict[str, bytes | None] | None) -> str:
-    """Pliki kita, które zmienił ten reload, z podpowiedzią commita przed ``git pull`` (#281)."""
+def _commit_hint(
+    workspace: Path, before: dict[str, bytes | None] | None, *, kit_root: Path | None = None
+) -> str:
+    """Pliki kita, które zmienił ten reload, z podpowiedzią `kit-check` i commita (#281, #914)."""
     after = _dirty_kit_files(workspace)
     if before is None or after is None:
         return ""
@@ -744,7 +746,13 @@ def _commit_hint(workspace: Path, before: dict[str, bytes | None] | None) -> str
     if not changed:
         return ""
     lines = ["Reload zmienił pliki kita:", *(f"  {rel}" for rel in changed)]
-    lines.append('Zacommituj je przed następnym `git pull`, np. `git commit -m "chore: sync kit files"`.')
+    if kit_root is not None and has_command(workspace, kit_root, "kit-check"):
+        lines.append(
+            "Uruchom `/kit-ai:kit-check`, żeby dowieźć je osobnym PR-em, "
+            'albo zacommituj przed następnym `git pull`, np. `git commit -m "chore: sync kit files"`.'
+        )
+    else:
+        lines.append('Zacommituj je przed następnym `git pull`, np. `git commit -m "chore: sync kit files"`.')
     return "\n".join(lines)
 
 
@@ -1029,17 +1037,24 @@ def reload_doctor(
         return f"doctor: błąd {type(exc).__name__}: {exc}", 0
     # Tylko zgłoszenia, które tryb C naprawia — inaczej przypomnienie wraca po każdym reloadzie.
     count = len(report.fixable)
-    mode_c = has_command(workspace, own_kit_root(workspace, kit_root), "kit-project-edit")
+    resolved_kit = own_kit_root(workspace, kit_root)
+    mode_c = has_command(workspace, resolved_kit, "kit-project-edit")
+    check_cmd = has_command(workspace, resolved_kit, "kit-check")
     if not dry_run:
         state = workspace / DOCTOR_STATE
         try:
             if count:
                 state.parent.mkdir(parents=True, exist_ok=True)
                 content = report.to_json()
+                extra: dict[str, bool] = {}
                 if not mode_c:
-                    content = json.dumps(
-                        {"manual_fix": True, **json.loads(content)}, ensure_ascii=False, indent=2
-                    )
+                    extra["manual_fix"] = True
+                if not check_cmd:
+                    extra["has_kit_check"] = False
+                elif not mode_c:
+                    extra["has_kit_check"] = True
+                if extra:
+                    content = json.dumps({**extra, **json.loads(content)}, ensure_ascii=False, indent=2)
                 state.write_text(content + "\n", encoding="utf-8", newline="\n")
             else:
                 state.unlink(missing_ok=True)

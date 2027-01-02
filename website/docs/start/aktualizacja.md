@@ -1,13 +1,20 @@
 # Aktualizacja kita
 
-Aktualizacja to dwa kroki: nowa wersja narzędzia i odświeżenie plików w projekcie.
+Aktualizacja to nowa wersja narzędzia i jedno wywołanie `/kit-ai:kit-check` w projekcie:
 
 ```bash title="Git Bash · bash"
-uv tool upgrade guides-mcp      # nowa wersja kita
-kit-ai reload                   # odśwież pliki kita w projekcie
+uv tool upgrade guides-mcp      # nowa wersja kita (dla lokalnego klonu: git -C <klon> pull)
 ```
 
-Inny ref, np. `dev`: `uv tool install --force git+https://github.com/radthenone/ai-instruction-kit-mcp@dev`, a potem `kit-ai reload`.
+```text
+/kit-ai:kit-check               # status, reload, doctor, jednoznaczne poprawki i PR chore: sync kit files
+```
+
+Komenda `kit-check` działa na gałęzi bazowej bez pytań o akceptację podglądu (wyjątek od trybu C `kit-project-edit` dotyczy wyłącznie jej): sprawdza, czy lokalny klon kita nie jest za `origin` (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia oraz sekcję „ręcznie”, a zmiany dowozi osobnym PR-em `chore: sync kit files` z review i mergem. Niejednoznaczne zgłoszenia trafiają do issue w projekcie (obszary bezpieczeństwa i danych zawsze jako `ready-for-human`).
+
+Ręcznie w terminalu (bez agenta): `kit-ai reload`, a potem `kit-ai status` i `kit-ai doctor`.
+
+Inny ref, np. `dev`: `uv tool install --force git+https://github.com/radthenone/ai-instruction-kit-mcp@dev`, a potem `/kit-ai:kit-check` albo `kit-ai reload`.
 
 ## Wersje i tagi
 

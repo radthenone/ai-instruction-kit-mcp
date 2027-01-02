@@ -575,8 +575,24 @@ class TestReloadCommitHint(_BootstrapTestCase):
 
             self.assertEqual(code, 0, out)
             self.assertTrue(out.rstrip().endswith(f'"{self.HINT}"`.'), out[-300:])
-            self.assertIn(self.HOOK, self._hint_section(out))
+            hint = self._hint_section(out)
+            self.assertIn("/kit-ai:kit-check", hint)
+            self.assertIn(self.HOOK, hint)
             self.assertNotIn("src/app.py", out)
+
+    def test_reload_hint_omits_kit_check_when_deselected(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = self._installed_repo(tmp)
+            profile = app / ".ai" / "project.profile.yaml"
+            profile.write_text(profile.read_text(encoding="utf-8") + "\ncommands: git,tasks\n", encoding="utf-8")
+            (app / self.HOOK).write_text("// stara wersja kita\n", encoding="utf-8")
+
+            code, out = _quiet_main("reload", str(app))
+
+            self.assertEqual(code, 0, out)
+            hint = self._hint_section(out)
+            self.assertNotIn("/kit-ai:kit-check", hint)
+            self.assertIn(self.HINT, hint)
 
     def test_reload_lists_file_dirty_before_and_overwritten(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

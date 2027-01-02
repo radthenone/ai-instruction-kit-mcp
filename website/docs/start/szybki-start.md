@@ -4,36 +4,36 @@ Cykl życia kita w projekcie to trzy kroki. Szczegóły każdego są na osobnych
 
 Zaczynasz od pustego repo? Zamiast kroków 1–2 wklej [prompt startowy](nowe-repo.md).
 
-## 1. Instalacja
+## 1. Nowy projekt
+
+Pełna ścieżka od pustego repo (4 komendy):
 
 ```bash title="Git Bash · bash"
 uv tool install git+https://github.com/radthenone/ai-instruction-kit-mcp
 cd /m/projects/moja-appka          # repo aplikacji, nie repo kita
-kit-ai install
-# albo kopiuj wspólne ustawienia Profilu (klienci, targets, sizes, council, integrations…) z innego projektu:
-kit-ai install --from ../inny-projekt
+kit-ai install                     # opcjonalnie: --from ../inny-projekt
 ```
 
-Bez `@` instalujesz gałąź domyślną (`master`). Nowsze, jeszcze nie wydane zmiany są na `dev`: dopisz ref, np. `…/ai-instruction-kit-mcp@dev`. Pełne kroki: [Instalacja](instalacja.md).
-
-## 2. Konfiguracja
-
-Zrestartuj IDE albo CLI, a potem w kliencie AI. Komenda podana w formie Claude Code. W innych klientach inny przedrostek, zob. [Przegląd komend](../komendy/przeglad.md).
+Potem zrestartuj IDE albo CLI i w kliencie AI uruchom jedną komendę (forma Claude Code; w innych klientach inny przedrostek, zob. [Przegląd komend](../komendy/przeglad.md)):
 
 ```text
-/kit-ai:kit-project-begin      # pierwszy raz: pytania o stack, karta Profilu i .ai/project.md
-/kit-ai:kit-project-edit "…"   # później: jedna zmiana, np. "zmień web na angular"
+/kit-ai:kit-project-begin          # pytania o stack, karta Profilu i .ai/project.md
 ```
 
-Po zapisie zrestartuj klienta jeszcze raz. Szczegóły: [Pierwsza konfiguracja](pierwsza-konfiguracja.md).
+Po zapisie zrestartuj klienta jeszcze raz. Bez `@` instalujesz gałąź domyślną (`master`); nowsze zmiany są na `dev` (`…/ai-instruction-kit-mcp@dev`). Późniejsza pojedyncza zmiana: `/kit-ai:kit-project-edit "…"`. Szczegóły: [Instalacja](instalacja.md), [Pierwsza konfiguracja](pierwsza-konfiguracja.md).
 
-## 3. Aktualizacja
+## 2. Aktualizacja
+
+Pełna ścieżka po zmianie wersji kita (2 komendy):
 
 ```bash title="Git Bash · bash"
-uv tool upgrade guides-mcp     # nowa wersja kita
-kit-ai reload                  # odśwież pliki kita w projekcie
-kit-ai status                  # w agencie: narzędzie check_kit_status
-kit-ai doctor                  # ścieżki i komendy w regułach vs repo
+uv tool upgrade guides-mcp         # nowa wersja kita (dla lokalnego klonu: git -C <klon> pull)
+```
+
+Potem w kliencie AI:
+
+```text
+/kit-ai:kit-check                  # status, reload, doctor, jednoznaczne poprawki i PR chore: sync kit files
 ```
 
 Szczegóły i tabela tego, co nadpisywane: [Aktualizacja](aktualizacja.md).

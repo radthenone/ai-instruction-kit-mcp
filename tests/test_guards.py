@@ -958,6 +958,7 @@ class KitDoctorReminderTest(unittest.TestCase):
     """#269: SessionStart przypomina o otwartej partii doctora; bez pliku — cisza."""
 
     MODE_C = '@KIT_CMD_PREFIX@kit-project-edit "napraw zgłoszenia doctora"'
+    KIT_CHECK = "@KIT_CMD_PREFIX@kit-check"
 
     def test_reminds_when_doctor_state_exists(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -965,8 +966,32 @@ class KitDoctorReminderTest(unittest.TestCase):
             (Path(tmp) / ".ai" / ".kit-doctor.json").write_text('{"warnings": 2}', encoding="utf-8")
             out = run_guard("kit-doctor-reminder.mjs", {}, {"CLAUDE_PROJECT_DIR": tmp})
             self.assertEqual(out.get("hookEventName"), "SessionStart")
-            self.assertIn(".ai/.kit-doctor.json", out.get("additionalContext", ""))
-            self.assertIn(self.MODE_C, out.get("additionalContext", ""))
+            context = out.get("additionalContext", "")
+            self.assertIn(".ai/.kit-doctor.json", context)
+            self.assertIn(self.KIT_CHECK, context)
+            self.assertIn(self.MODE_C, context)
+
+    def test_reminds_kit_check_when_edit_command_absent(self) -> None:
+        """#914: bez `kit-project-edit`, ale z `kit-check`, przypomnienie wskazuje `kit-check`."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".ai").mkdir()
+            (Path(tmp) / ".ai" / ".kit-doctor.json").write_text(
+                '{"warnings": 2, "manual_fix": true, "has_kit_check": true}', encoding="utf-8"
+            )
+            context = run_guard("kit-doctor-reminder.mjs", {}, {"CLAUDE_PROJECT_DIR": tmp})["additionalContext"]
+            self.assertIn(self.KIT_CHECK, context)
+            self.assertNotIn("kit-project-edit", context)
+
+    def test_reminds_mode_c_when_kit_check_absent(self) -> None:
+        """#914: bez `kit-check` przypomnienie odsyła wyłącznie do trybu C."""
+        with tempfile.TemporaryDirectory() as tmp:
+            (Path(tmp) / ".ai").mkdir()
+            (Path(tmp) / ".ai" / ".kit-doctor.json").write_text(
+                '{"warnings": 2, "has_kit_check": false}', encoding="utf-8"
+            )
+            context = run_guard("kit-doctor-reminder.mjs", {}, {"CLAUDE_PROJECT_DIR": tmp})["additionalContext"]
+            self.assertIn(self.MODE_C, context)
+            self.assertNotIn("kit-check", context)
 
     def test_manual_fix_without_edit_command(self) -> None:
         """#866: bez `kit-project-edit` w `commands:` przypomnienie nie odsyła do tej komendy."""
@@ -978,6 +1003,7 @@ class KitDoctorReminderTest(unittest.TestCase):
             context = run_guard("kit-doctor-reminder.mjs", {}, {"CLAUDE_PROJECT_DIR": tmp})["additionalContext"]
             self.assertIn("kit-ai reload", context)
             self.assertNotIn("kit-project-edit", context)
+            self.assertNotIn("kit-check", context)
 
     def test_silent_without_doctor_state(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -990,7 +1016,7 @@ class KitDoctorReminderTest(unittest.TestCase):
             (Path(tmp) / ".ai").mkdir()
             (Path(tmp) / ".ai" / ".kit-doctor.json").write_text("{}", encoding="utf-8")
             out = run_guard("kit-doctor-reminder.mjs", {"cwd": tmp}, {"CLAUDE_PROJECT_DIR": ""})
-            self.assertIn(self.MODE_C, out.get("additionalContext", ""))
+            self.assertIn(self.KIT_CHECK, out.get("additionalContext", ""))
 
     def test_registered_once_per_session_for_each_client(self) -> None:
         """Tylko SessionStart (raz na sesję) — nie przy każdym prompcie."""

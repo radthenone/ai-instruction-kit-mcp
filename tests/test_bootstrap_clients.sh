@@ -178,15 +178,15 @@ for p in .claude/agents/night-run.md .claude/skills/kit-ai/skills/night-run/SKIL
          .agents/skills/night-run/SKILL.md .opencode/commands/kit-ai/night-run.md; do
   test -f "$TMP/skills/$p" || { echo "FAIL brak $p" >&2; exit 1; }
 done
-# kit-project-begin / kit-project-edit (#124): konfiguracja projektu u każdego klienta.
-for name in kit-project-begin kit-project-edit; do
+# kit-project-begin / kit-project-edit / kit-check (#124, #914): konfiguracja projektu u każdego klienta.
+for name in kit-project-begin kit-project-edit kit-check; do
   for p in .claude/agents/$name.md .claude/skills/kit-ai/skills/$name/SKILL.md \
            .codex/skills/$name/SKILL.md \
            .agents/skills/$name/SKILL.md .opencode/commands/kit-ai/$name.md; do
     test -f "$TMP/skills/$p" || { echo "FAIL brak $p" >&2; exit 1; }
   done
 done
-echo "OK  kit-project-begin/edit u wszystkich klientów"
+echo "OK  kit-project-begin/edit/check u wszystkich klientów"
 # Plik u klienta, nie template — template ma jeszcze `model-tier:`, który wycina staging.
 keys="$(awk '/^---$/{n++; next} n==1{print $1}' "$TMP/skills/.codex/skills/night-run/SKILL.md" | tr '\n' ' ')"
 test "$keys" = "name: description: " || { echo "FAIL night-run frontmatter: $keys" >&2; exit 1; }

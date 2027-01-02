@@ -91,3 +91,17 @@ Jedna zmiana bez całego wywiadu. Działa w trzech trybach:
 ```
 
 Zmiana dla **wszystkich** projektów nie idzie tą drogą. Agent proponuje szkic `create-task` w repo kita. Komenda nigdy nie edytuje `modules/`.
+
+## `kit-check`
+
+Jedna komenda po aktualizacji kita. Sprawdza gałąź bazową i wersję lokalnego klonu (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia doctora oraz sekcję „ręcznie” bez czekania na akceptację podglądu i dowozi zmiany osobnym PR-em `chore: sync kit files` z review i mergem.
+
+```text
+/kit-ai:kit-check
+/kit-ai:kit-check --help
+```
+
+- Niejednoznaczne zgłoszenia trafiają do issue w projekcie (po sprawdzeniu duplikatów).
+- Auth, płatności, migracje i usuwanie danych: zawsze issue `ready-for-human`, bez automatycznych zmian.
+- Zmiana Profilu w PR-ze wymaga `review-security`.
+- Brak zmian po `reload` i brak zgłoszeń: komenda kończy bez brancha, PR i issue.

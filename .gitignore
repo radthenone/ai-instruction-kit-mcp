@@ -124,6 +124,8 @@ skills-lock.json
 !.agents/skills/issue-run-ticket/**
 !.agents/skills/issue-stats/
 !.agents/skills/issue-stats/**
+!.agents/skills/kit-check/
+!.agents/skills/kit-check/**
 !.agents/skills/kit-project-begin/
 !.agents/skills/kit-project-begin/**
 !.agents/skills/kit-project-edit/

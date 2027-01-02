@@ -239,7 +239,7 @@ class TestTemplatesSharedPlaceholders(unittest.TestCase):
     """Kryteria akceptacji #529: placeholdery w templates/shared/**."""
 
     EXACT_COMMANDS = (
-        "kit-project-begin", "kit-project-edit", "design-link", "design-audit", "design-spec", "design-files",
+        "kit-project-begin", "kit-project-edit", "kit-check", "design-link", "design-audit", "design-spec", "design-files",
         "review-architecture", "review-backend", "review-bugbot", "review-edge",
         "review-frontend", "review-security", "review-tests", "review-ui",
         "teacher-architecture", "teacher-backend", "teacher-frontend", "teacher-agent",
