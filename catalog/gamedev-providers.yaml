@@ -319,10 +319,10 @@ providers:
         license: Commercial (modele prywatne, bez wymogu atrybucji)
         commercial: true
         public_repo: false
-        rights_after_cancel: retained
+        rights_after_cancel: unverified
         terms_url: https://www.meshy.ai/terms-of-use
         checked_at: "2027-01-02"
-        notes: Modele prywatne zachowują prawa po rezygnacji; redystrybucja w publicznym repo wymaga sprawdzenia ryzyka prawnego AI-assetów (wersja ostrzejsza).
+        notes: Prawa do modeli prywatnych po rezygnacji niezweryfikowane; redystrybucja w publicznym repo wymaga sprawdzenia ryzyka prawnego AI-assetów (wersja ostrzejsza).
 
   - id: tripo
     name: Tripo 3D
@@ -547,10 +547,10 @@ providers:
         license: ElevenLabs Sound Effects Terms (komercyjne w grze, zakaz sprzedaży jako samodzielna paczka SFX)
         commercial: true
         public_repo: false
-        rights_after_cancel: retained
+        rights_after_cancel: unverified
         terms_url: https://elevenlabs.io/sound-effects-terms
         checked_at: "2027-01-02"
-        notes: "Pliki muszą być wygenerowane i pobrane w trakcie aktywnej subskrypcji. Zakaz redystrybucji jako samodzielnej biblioteki dźwięków (public_repo: false)."
+        notes: "Pliki muszą być wygenerowane i pobrane w trakcie aktywnej subskrypcji. Prawa po rezygnacji niezweryfikowane. Zakaz redystrybucji jako samodzielnej biblioteki dźwięków (public_repo: false)."
       - name: paid-music
         paid: true
         license: Eleven Music Model-Specific Terms (ograniczenia dla gier Studio / Indie zależnie od planu)
@@ -559,7 +559,7 @@ providers:
         rights_after_cancel: unverified
         terms_url: https://elevenlabs.io/eleven-music-model-specific-terms
         checked_at: "2027-01-02"
-        notes: Na większości planów część gier komercyjnych jest wyłączona — sprawdź próg Indie vs Studio przed użyciem w grze.
+        notes: Na większości planów część gier komercyjnych jest wyłączona — sprawdź próg Indie vs Studio przed użyciem w grze; prawa po rezygnacji niezweryfikowane.
 
   - id: suno
     name: Suno
@@ -588,10 +588,10 @@ providers:
         license: Commercial (dla utworów wygenerowanych i pobranych w trakcie aktywnego płatnego planu)
         commercial: true
         public_repo: false
-        rights_after_cancel: retained
+        rights_after_cancel: unverified
         terms_url: https://suno.com/terms
         checked_at: "2027-01-02"
-        notes: Prawa zachowane bezterminowo wg Suno Help Center; nie commituj surowych plików muzycznych do publicznego repo bez sprawdzenia warunków redystrybucji.
+        notes: Prawa po rezygnacji niezweryfikowane (brak sprawdzonego źródła); nie commituj surowych plików muzycznych do publicznego repo bez sprawdzenia warunków redystrybucji.
 
   # ─── Animacja i rigging (kind: generator) ───────────────
 

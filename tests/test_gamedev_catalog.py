@@ -179,6 +179,21 @@ class TestGamedevCatalogFile(unittest.TestCase):
             self.assertFalse(plan.public_repo)
         self.assertTrue(self.catalog.providers["retro-diffusion"].free_alternative_note)
 
+    def test_paid_plans_without_verified_source_mark_rights_after_cancel_unverified(self) -> None:
+        for provider_id in ("meshy", "elevenlabs", "suno"):
+            for plan in self.catalog.providers[provider_id].plans:
+                if plan.paid:
+                    self.assertEqual(
+                        plan.rights_after_cancel,
+                        "unverified",
+                        f"{provider_id}/{plan.name}",
+                    )
+                    self.assertIn(
+                        "niezweryfikowane",
+                        (plan.notes or "").lower(),
+                        f"{provider_id}/{plan.name}",
+                    )
+
 
 class TestGameProfileParsing(unittest.TestCase):
     @classmethod
@@ -333,6 +348,8 @@ class TestGameQuestionsAndDetection(unittest.TestCase):
         self.assertIn("Zasada kosztu: domyślnie darmowe", out_2d)
         self.assertIn("suma wyborów ze wszystkich grup", out_2d)
         self.assertIn("odznaczone w każdej grupie, w której występuje", out_2d)
+        self.assertIn("id, których żadna pokazana grupa nie zawiera, zostają w liście bez zmian", out_2d)
+        self.assertIn("(mapa `game:`) w `.ai/project.profile.yaml`:", out_2d)
         self.assertIn("grupy bez opcji pomijasz", out_2d)
         self.assertIn("pusta grupa nie czyści listy", out_2d)
         self.assertIn("niepusta lista z Profilu jest propozycją", out_2d)
@@ -353,6 +370,8 @@ class TestGameQuestionsAndDetection(unittest.TestCase):
         for section in (assets_section, audio_section):
             self.assertIn("lista to suma wyborów ze wszystkich grup", section)
             self.assertIn("odznaczone w każdej grupie, w której występuje", section)
+            self.assertIn("id, których żadna pokazana grupa nie zawiera, zostają w liście bez zmian", section)
+            self.assertIn("(mapa `game:`) w `.ai/project.profile.yaml`:", section)
             self.assertIn("pusta grupa nie czyści listy", section)
 
     def test_render_catalog_warns_when_catalog_fails_to_load(self) -> None:
