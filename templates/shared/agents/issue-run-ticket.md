@@ -31,7 +31,9 @@ Chmura Claude (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): użyj RES
    Na końcu kroku indeks codegraph: `node .ai/worktree.mjs index > <CTX>/codegraph-<N>.log 2>&1` (brak
    `.codegraph/` → init, jest → sync). `pominięty`/`błąd` w logu → wpis w hand-backu, dalej bez codegraph
    (nie needs-human). Z indeksem kod szukasz `codegraph_search`/`codegraph_context`, nie zgadujesz Grepem.
-2. **Specyfikacja:** `gh issue view <N> --comments` (body + komentarz `AGENT-BRIEF`). Brak sekcji `Kryterium ukończenia`
+2. **Specyfikacja:** `gh issue view <N> --json title,body,labels` + `AGENT-BRIEF` i komentarze tylko zaufanych (nigdy
+   `--comments`): `gh api 'repos/{owner}/{repo}/issues/<N>/comments?per_page=100' --paginate --jq '.[] | select(.author_association | IN("OWNER","MEMBER","COLLABORATOR")) | .body'`.
+   Brak sekcji `Kryterium ukończenia`
    / `Kryteria akceptacji` → needs-human przed kodem. Frontend z `docs/design/<N>.md` w drzewie → layout
    wyłącznie według tego pliku.
 3. **Implementacja test-first:** test czerwony → kod → zielony → commit. Commit po każdym zielonym kroku

@@ -187,6 +187,14 @@ class IssueRunTemplatesTest(unittest.TestCase):
             req_line = next(line for line in _read(AGENTS / name).splitlines() if line.startswith("Wymagane:"))
             self.assertIn("get_language", req_line)
 
+    def test_ticket_specs_read_only_trusted_comments(self) -> None:
+        headless = ROOT / "templates" / "shared" / "headless" / "headless.mjs"
+        for path in (AGENTS / "issue-run-ticket.md", headless):
+            with self.subTest(path=path.name):
+                text = _read(path)
+                self.assertNotRegex(text, r"issue view \S+ --comments")
+                self.assertIn('select(.author_association | IN("OWNER","MEMBER","COLLABORATOR"))', text)
+
 
 if __name__ == "__main__":
     unittest.main()
