@@ -12,13 +12,14 @@ Instalowana jako `.ai/issue-run-t3.md`. Zastępuje transport `/issue-run` i
   → fallback `acp-mcp-call` przez `T3_ACP_MCP_NODE`; obie ścieżki zawodzą → needs-human. Bez `sleep`,
   `gh pr checks --watch` i pętli odpytywania.
 - Grupa wątków runu: raz po `kit-ai run start` weź `action` i `group` z `kit-ai run brief --ctx <CTX> --role group
-  --taken <kolory>` (kolory ikon grup z `t3_thread_list(allProjects: true, settled: false)`, po przecinku) i wołaj z nimi
+  --taken <kolory>` (kolory ikon grup ze wszystkich stron `t3_thread_list(allProjects: true, settled: false)`, po przecinku) i wołaj z nimi
   `t3_thread_group`: na starcie bez `threadId` (wątek orkiestratora), po każdym `delegate_task` (ticket, review, fallback,
   resume) z `threadId: <childThreadId>`. Wątek w innej grupie → najpierw `action: "ungroup"`. Po wznowieniu te same pola
   na każdym wątku grupy. Błąd albo brak tego narzędzia pomijasz, bez needs-human.
 - **Koniec grupy** (po `finished=now` albo halt): `kit-ai run brief --ctx <CTX> --role group` daje kolor wyniku i `settle`.
-  Ustaw go przez `t3_thread_group` na każdym wątku z `t3_thread_list(allProjects: true, includeSubagents: true)` z tym
-  `group.id` (wszystkie strony). `settle: true` → na każdym z nich `t3_thread_organize(action: "settle")`, orkiestrator
+  Zbierz `threadId` z tym `group.id` z `t3_thread_list(allProjects: true, includeSubagents: true)`: sortuje po
+  `updatedAt`, skończ na pierwszym `updatedAt` < `started` nocy (nie `createdAt`). Potem ustaw kolor przez
+  `t3_thread_group` na każdym. `settle: true` → na każdym `t3_thread_organize(action: "settle")`, orkiestrator
   ostatni; `settle: false` → bez `settle`.
 - PR obserwuje **wątek główny** (orkiestrator albo sesja interaktywna, która otworzyła PR): po
   `link_pull_request` woła `watch_pull_request` przed końcem tury. **Dziecko delegowane nigdy nie woła
