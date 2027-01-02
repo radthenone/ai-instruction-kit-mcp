@@ -211,7 +211,8 @@ if (command.trim()) {
   }
 }
 
-if (!file) emit("allow", "sensitive-files-guard: brak ścieżki");
+// Brak dopasowania = cisza, nie `allow` (ADR-0006).
+if (!file) process.exit(0);
 
 // Read = odczyt. Payload bez tool_name, ale z `content`, to też odczyt.
 const toolName = String(payload.tool_name || "");
@@ -239,4 +240,4 @@ if (!isRead && LOCKFILES.has(name.toLowerCase())) {
   emit("deny", `sensitive-files-guard: ${name} jest generowany — nie edytuj ręcznie, uruchom menedżer pakietów`);
 }
 
-emit("allow", "sensitive-files-guard: ok");
+process.exit(0);

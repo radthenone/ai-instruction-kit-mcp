@@ -6,7 +6,7 @@
  * `cmd`, `cmd.exe` — jako pierwszy token albo po separatorze (`;`, `&&`, `||`, `|`).
  * Bez wyjątku na `-File`: skrypt .ps1 też ma iść przez Git Basha albo wcale.
  *
- * Tylko win32. Na innych platformach zawsze allow — tam pwsh to świadomy wybór,
+ * Tylko win32. Na innych platformach zawsze bez decyzji — tam pwsh to świadomy wybór,
  * nie domyślna powłoka, i nie ma czego pilnować.
  *
  * Narzędzie `PowerShell` (osobne od Bash) NIE jest blokowane — decyzja z #60.
@@ -27,7 +27,8 @@ const emit = (permissionDecision, permissionDecisionReason) => {
 };
 
 const platform = process.env.GUARD_PLATFORM || process.platform;
-if (platform !== "win32") emit("allow", "bash-guard: nie Windows");
+// Brak dopasowania = cisza, nie `allow` (ADR-0006).
+if (platform !== "win32") process.exit(0);
 
 let raw = "";
 try {
@@ -55,4 +56,4 @@ if (SHELLS.test(cmd)) {
   emit("deny", "bash-guard: na Windows używaj Git Basha — pwsh/powershell/cmd z narzędzia Bash są zablokowane");
 }
 
-emit("allow", "bash-guard: ok");
+process.exit(0);

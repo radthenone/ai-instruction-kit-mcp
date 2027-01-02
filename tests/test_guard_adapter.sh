@@ -35,18 +35,18 @@ expect_claude() {
   out=$(printf '{"tool_input":{"command":"%s"}}' "$cmd" | node "$ADAPTER" git-guard.mjs)
   perm=$(printf '%s' "$out" | field permissionDecision)
   [[ "$perm" == "$expect" ]] || fail "claude: expected=$expect got=${perm:-empty} cmd=$cmd out=$out"
-  echo "OK  [claude/$expect] $cmd"
+  echo "OK  [claude/${expect:-bez decyzji}] $cmd"
 }
 
 # --- polityka w kontrakcie Claude ----------------------------------------
-for pair in "git status:allow" "git reset --hard:deny" "git stash:allow" "git push origin feat/x:allow" "git push origin main:deny"; do
+for pair in "git status:" "git reset --hard:deny" "git stash:" "git push origin feat/x:" "git push origin main:deny"; do
   cmd="${pair%:*}"
   want="${pair##*:}"
   expect_claude "$cmd" "$want"
 done
 
 # --- domyslny format to Claude (bez --to) -----------------------------------
-out=$(printf '{"tool_input":{"command":"git status"}}' | node "$ADAPTER" git-guard.mjs)
+out=$(printf '{"tool_input":{"command":"git reset --hard"}}' | node "$ADAPTER" git-guard.mjs)
 printf '%s' "$out" | grep -q 'hookSpecificOutput' || fail "domyslny format nie jest kontraktem Claude: $out"
 echo "OK  [claude] domyslny format bez --to"
 
@@ -69,7 +69,7 @@ echo "OK  [exit0] adapter konczy zerem takze przy fail-closed"
 for cmd in "git stash" "git restore x" "rm -rf node_modules" "git commit --no-verify -m x"; do
   out=$(printf '{"tool_input":{"command":"%s"}}' "$cmd" | node "$ADAPTER" git-guard.mjs)
   perm=$(printf '%s' "$out" | field permissionDecision)
-  [[ "$perm" == "allow" ]] || fail "zero-ask: $cmd powinno byc allow, jest ${perm:-empty}"
+  [[ -z "$out" ]] || fail "zero-ask: $cmd powinno przejsc bez decyzji, jest $out"
 done
 echo "OK  [claude] polityka bez ask (ADR 0006)"
 

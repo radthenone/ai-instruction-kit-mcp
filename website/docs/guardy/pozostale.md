@@ -12,7 +12,7 @@ Blokuje (`deny`):
 - rekursywne `rm` na szerokiej ścieżce: `~`, `/`, `..`, katalogi domowe,
 - mutację i przekierowanie do `~/.ssh`, `/etc`, `C:\Windows`, `Program Files`, `~/.claude/settings*.json`.
 
-Reszta przechodzi (`allow`): `git stash`, `git restore`, `find -delete`, `rm -rf` w repo.
+Reszta przechodzi bez decyzji guarda: `git stash`, `git restore`, `find -delete`, `rm -rf` w repo.
 
 ## sensitive-files-guard
 

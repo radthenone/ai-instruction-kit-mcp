@@ -81,7 +81,7 @@ class CodexInvokeHookAdapterTest(unittest.TestCase):
             "git-guard.mjs",
             _codex("shell", {"command": ["bash", "-lc", "git push origin feat/x"]}),
         )
-        self.assertEqual(out.get("permissionDecision"), "allow")
+        self.assertEqual(out, {})  # cisza, nie auto-approve
 
     def test_sensitive_guard_denies_shell_read_of_env(self) -> None:
         # Codex `shell` z argv trafia do guarda jako Bash — odczyt sekretu musi być deny.
@@ -110,7 +110,7 @@ class CodexInvokeHookAdapterTest(unittest.TestCase):
     def test_apply_patch_src_allowed(self) -> None:
         patch = _patch("*** Update File: src/app.py", "*** Add File: src/new.py")
         out = _run_hook("sensitive-files-guard.mjs", _codex("apply_patch", {"command": patch}))
-        self.assertEqual(out.get("permissionDecision"), "allow")
+        self.assertEqual(out, {})  # cisza, nie auto-approve
 
     def test_apply_patch_without_paths_denied(self) -> None:
         out = _run_hook("sensitive-files-guard.mjs", _codex("apply_patch", {"command": "garbage"}))
