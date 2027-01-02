@@ -69,31 +69,52 @@ gh api 'repos/{owner}/{repo}/actions/jobs/<job_id>/logs'
 ### Obserwacja checks (zamiennik `gh pr checks <PR> --watch`)
 
 Pusta lista checków to **nie** sukces (checki mogą rejestrować się z opóźnieniem albo nie istnieć).
-Ograniczona czasowo pętla po `head.sha`:
+Ograniczona czasowo pętla po `head.sha`, licząca po stronie `gh api --jq` (bez `--argjson` i bez
+osobnego `jq`) oraz objęta subshell `( ... )`, żeby `exit` nie zamykał powłoki przed `EXIT=`:
 
 ```bash
-PR=<PR>
-DEADLINE=$(( $(date +%s) + 1800 ))  # 30 min
-SHA=$(gh api "repos/{owner}/{repo}/pulls/$PR" --jq .head.sha)
-while true; do
-  RUNS=$(gh api "repos/{owner}/{repo}/commits/$SHA/check-runs?per_page=100") || exit 1
-  STATUS=$(gh api "repos/{owner}/{repo}/commits/$SHA/status") || exit 1
-  TOTAL=$(jq -n --argjson r "$RUNS" --argjson s "$STATUS" '($r.check_runs | length) + ($s.statuses | length)')
-  FAIL=$(jq -n --argjson r "$RUNS" --argjson s "$STATUS" '
-    ([$r.check_runs[] | select(.status=="completed" and (.conclusion | IN("failure","timed_out","action_required","cancelled","startup_failure","stale")))] | length)
-    + ([$s.statuses[] | select(.state | IN("failure","error"))] | length)')
-  PENDING=$(jq -n --argjson r "$RUNS" --argjson s "$STATUS" '
-    ([$r.check_runs[] | select(.status!="completed")] | length)
-    + ([$s.statuses[] | select(.state=="pending")] | length)')
-  [ "$FAIL" -gt 0 ] && { echo "CI FAIL ($FAIL)"; exit 1; }
-  [ "$TOTAL" -gt 0 ] && [ "$PENDING" -eq 0 ] && { echo "CI OK ($TOTAL)"; exit 0; }
-  [ "$(date +%s)" -ge "$DEADLINE" ] && { echo "CI TIMEOUT (TOTAL=$TOTAL, PENDING=$PENDING) -> needs-human"; exit 2; }
-  sleep 20
-done
+(
+  PR=<PR>
+  DEADLINE=$(( $(date +%s) + 1800 ))  # 30 min
+  SHA=$(gh api "repos/{owner}/{repo}/pulls/$PR" --jq '.head.sha // empty' 2>/dev/null) || SHA=""
+  if [ -z "$SHA" ]; then
+    echo "CI API ERROR (brak head.sha) -> needs-human"
+    exit 3
+  fi
+  while true; do
+    if ! RUNS_COUNTS=$(gh api "repos/{owner}/{repo}/commits/$SHA/check-runs?per_page=100" --jq '
+      (.check_runs | length),
+      ([.check_runs[] | select(.status=="completed" and (.conclusion | IN("failure","timed_out","action_required","cancelled","startup_failure","stale")))] | length),
+      ([.check_runs[] | select(.status!="completed")] | length)' 2>/dev/null)       || ! STATUS_COUNTS=$(gh api "repos/{owner}/{repo}/commits/$SHA/status" --jq '
+      (.statuses | length),
+      ([.statuses[] | select(.state | IN("failure","error"))] | length),
+      ([.statuses[] | select(.state=="pending")] | length)' 2>/dev/null); then
+      if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+        echo "CI API ERROR (błąd odczytu checków po deadline) -> needs-human"
+        exit 3
+      fi
+      sleep 20
+      continue
+    fi
+    { read -r R_TOTAL; read -r R_FAIL; read -r R_PENDING; } <<< "$RUNS_COUNTS"
+    { read -r S_TOTAL; read -r S_FAIL; read -r S_PENDING; } <<< "$STATUS_COUNTS"
+    TOTAL=$(( R_TOTAL + S_TOTAL ))
+    FAIL=$(( R_FAIL + S_FAIL ))
+    PENDING=$(( R_PENDING + S_PENDING ))
+    [ "$FAIL" -gt 0 ] && { echo "CI FAIL ($FAIL)"; exit 1; }
+    [ "$TOTAL" -gt 0 ] && [ "$PENDING" -eq 0 ] && { echo "CI OK ($TOTAL)"; exit 0; }
+    if [ "$(date +%s)" -ge "$DEADLINE" ]; then
+      echo "CI TIMEOUT (TOTAL=$TOTAL, PENDING=$PENDING) -> needs-human"
+      exit 2
+    fi
+    sleep 20
+  done
+)
 ```
 
-Kod `1` → czerwone CI (pobierz log z `/actions/runs/<id>/jobs`). Kod `2` (timeout albo stale
-pusta lista checków) → `needs-human`, bez merge.
+Kody wyjścia: `0` → zielone CI; `1` → czerwone CI (pobierz log z `/actions/runs/<id>/jobs`);
+`2` → timeout albo stale pusta lista checków (`needs-human`, bez merge);
+`3` → błąd API albo brak `head.sha` (`needs-human`, nie mylić z czerwonym CI).
 
 ## Operacje tylko w GraphQL (trasy `ccr`)
 
