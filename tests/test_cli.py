@@ -19,6 +19,7 @@ from _shell import posix_path, resolve_bash
 from test_bootstrap import KIT_ROOT, _BootstrapTestCase, _snapshot
 
 from guides import cli, get_version, server
+from guides.bootstrap import plan_bootstrap
 from guides.kit_env import server_args
 
 
@@ -92,8 +93,258 @@ class TestInstall(_BootstrapTestCase):
 
             self.assertEqual(code, 1)
             self.assertIn("kit-ai reload", out)
+            self.assertIn("kit-project-edit", out)
             self.assertEqual(
                 (app / ".ai" / "project.profile.yaml").read_text(encoding="utf-8"), "name: app\n"
+            )
+
+
+class TestInstallFrom(_BootstrapTestCase):
+    """`kit-ai install --from <repo>` kopiuje wspólne ustawienia Profilu (#915)."""
+
+    SOURCE_PROFILE = """\
+name: other-project
+language: en
+clients: claude,codex
+backend: fastapi
+web: react
+mobile: expo
+codegen: graphql
+include:
+  - extra:module
+patterns:
+  - custom-pattern
+domains:
+  - gamedev
+commands: [git]
+paths:
+  backend: api/
+codegraph_clients: [claude, codex]
+integrations: [t3code]
+server:
+  guard: off
+cloud_check: true
+merge:
+  protected:
+    - "**/secret/**"
+gates:
+  - paths: ["**/*.py"]
+    run: "pytest"
+agents:
+  tiny: git-start
+  heavy: review-bugbot
+# Komentarz przed sizes w źródle
+sizes:
+  S: { implement: standard, review: standard }
+  M: { implement: heavy, review: standard }
+targets:
+  claude:
+    # Komentarz wewnątrz targets
+    tiny:
+      providerInstanceId: claudeAgent
+      model: claude-haiku-5-5
+      options: [{ id: effort, value: low }]
+    standard:
+      providerInstanceId: claudeAgent
+      model: claude-sonnet-5-6
+      options: [{ id: effort, value: medium }]
+    heavy:
+      providerInstanceId: claudeAgent
+      model: claude-opus-5-6
+      options: [{ id: effort, value: low }]
+council:
+  rounds: 2
+  members:
+    claude:
+      target: claude.heavy
+parallel: 2
+worktree:
+  venv: none
+overlays:
+  - .ai/project.md
+"""
+
+    def _write_source(self, tmp: str, content: str | None = SOURCE_PROFILE) -> Path:
+        src = Path(tmp) / "other-project"
+        src.mkdir(parents=True, exist_ok=True)
+        if content is not None:
+            (src / ".ai").mkdir(parents=True, exist_ok=True)
+            (src / ".ai" / "project.profile.yaml").write_text(content, encoding="utf-8", newline="\n")
+        return src
+
+    def test_install_from_copies_shared_keys_and_reload_is_noop(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._write_source(tmp)
+            app = Path(tmp) / "new-app"
+
+            code, out = _quiet_main("install", str(app), "--from", str(src))
+
+            self.assertEqual(code, 0, out)
+            raw = (app / ".ai" / "project.profile.yaml").read_text(encoding="utf-8")
+            profile = yaml.safe_load(raw)
+            self.assertEqual(profile["name"], "new-app")
+            self.assertEqual(profile["language"], "en")
+            self.assertEqual(profile["clients"], "claude,codex")
+            self.assertEqual(profile["codegraph_clients"], ["claude", "codex"])
+            self.assertEqual(profile["integrations"], ["t3code"])
+            self.assertEqual(profile["parallel"], 2)
+            self.assertEqual(profile["sizes"]["M"], {"implement": "heavy", "review": "standard"})
+            self.assertEqual(profile["targets"]["claude"]["tiny"]["model"], "claude-haiku-5-5")
+            self.assertEqual(profile["council"]["rounds"], 2)
+            self.assertEqual(profile["council"]["members"]["claude"]["target"], "claude.heavy")
+            self.assertIn("git-start", profile["agents"]["tiny"])
+            self.assertIn("review-bugbot", profile["agents"]["heavy"])
+            # Klucze zależne od projektu zostają z szablonu / puste.
+            for tier in ("backend", "web", "mobile"):
+                self.assertEqual(profile[tier], "none")
+            self.assertEqual(profile["codegen"], "orval")
+            for excluded in (
+                "include",
+                "patterns",
+                "domains",
+                "commands",
+                "paths",
+                "gates",
+                "merge",
+                "server",
+                "worktree",
+                "cloud_check",
+            ):
+                self.assertNotIn(excluded, profile)
+            # Komentarze szablonu i komentarz wewnątrz targets zostają; komentarz sekcji sąsiedniej nie.
+            self.assertIn("# Komentarz wewnątrz targets", raw)
+            self.assertNotIn("# Komentarz przed sizes w źródle", raw)
+            for marker in ("# paths:", "# server:", "# targets:", "# sizes:", "# parallel: 2", "# worktree:"):
+                self.assertIn(marker, raw)
+            # Klienci i integracje ze źródła zostały zastosowane.
+            self.assertTrue((app / ".mcp.json").is_file())
+            self.assertTrue((app / ".codex" / "config.toml").is_file())
+            self.assertFalse((app / ".agents").exists())
+            self.assertFalse((app / "opencode.json").exists())
+            self.assertTrue((app / ".ai" / "issue-run-t3.md").is_file())
+            self.assertIn("claude: .mcp.json", out)
+            self.assertIn("codex: .codex/config.toml", out)
+            # Reload zaraz po instalacji nic nie zmienia (poza znacznikiem czasu w stampie).
+            plan = plan_bootstrap(
+                workspace_root=app, kit_root=KIT_ROOT, clients="claude,codex", language="en"
+            )
+            stamp = ".ai/.kit-bootstrap.json"
+            self.assertEqual(plan.created, [])
+            self.assertEqual([p for p in plan.modified if p != stamp], [])
+            self.assertEqual(plan.deleted, [])
+
+    def test_install_from_cli_flags_override_source(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._write_source(tmp)
+            app = Path(tmp) / "new-app"
+
+            code, out = _quiet_main(
+                "install", str(app), "--from", str(src), "--language", "pl", "--clients", "antigravity"
+            )
+
+            self.assertEqual(code, 0, out)
+            profile = yaml.safe_load((app / ".ai" / "project.profile.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(profile["language"], "pl")
+            self.assertEqual(profile["clients"], "antigravity")
+            self.assertEqual(profile["parallel"], 2)
+            self.assertEqual(profile["targets"]["claude"]["tiny"]["model"], "claude-haiku-5-5")
+            self.assertTrue((app / ".agents" / "mcp_config.json").is_file())
+            self.assertFalse((app / ".mcp.json").exists())
+            self.assertFalse((app / ".codex").exists())
+            self.assertIn("antigravity: .agents/mcp_config.json", out)
+
+    def test_install_from_partial_source_uses_template_defaults(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._write_source(
+                tmp,
+                "name: src\nclients:\n  - claude\n  - codex\ncodegraph_clients:\n- claude\nintegrations: []\n",
+            )
+            app = Path(tmp) / "new-app"
+
+            code, out = _quiet_main("install", str(app), "--from", str(src))
+
+            self.assertEqual(code, 0, out)
+            profile = yaml.safe_load((app / ".ai" / "project.profile.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(profile["name"], "new-app")
+            self.assertEqual(profile["language"], "pl")
+            self.assertEqual(profile["clients"], "claude,codex")
+            self.assertEqual(profile["codegraph_clients"], ["claude"])
+            self.assertEqual(profile["integrations"], [])
+            self.assertNotIn("targets", profile)
+            self.assertNotIn("council", profile)
+            self.assertNotIn("parallel", profile)
+
+    def test_install_from_missing_profile_writes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._write_source(tmp, content=None)
+            app = Path(tmp) / "new-app"
+
+            code, out = _quiet_main("install", str(app), "--from", str(src))
+
+            self.assertEqual(code, 1)
+            self.assertIn("Brak Profilu", out)
+            self.assertFalse(app.exists())
+
+    def test_install_from_invalid_yaml_writes_nothing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, bad in (
+                ("syntax", "targets: [unclosed\n"),
+                ("list", "- just\n- a\n- list\n"),
+            ):
+                with self.subTest(case=name):
+                    src = self._write_source(tmp, content=bad)
+                    app = Path(tmp) / f"new-app-{name}"
+
+                    code, out = _quiet_main("install", str(app), "--from", str(src))
+
+                    self.assertEqual(code, 1)
+                    self.assertIn("YAML", out)
+                    self.assertFalse(app.exists())
+
+    def test_install_from_refuses_existing_profile(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._write_source(tmp)
+            app = Path(tmp) / "existing"
+            (app / ".ai").mkdir(parents=True)
+            original = "name: existing\nlanguage: pl\n"
+            (app / ".ai" / "project.profile.yaml").write_text(original, encoding="utf-8")
+
+            code, out = _quiet_main("install", str(app), "--from", str(src))
+
+            self.assertEqual(code, 1)
+            self.assertIn("kit-project-edit", out)
+            self.assertEqual(
+                (app / ".ai" / "project.profile.yaml").read_text(encoding="utf-8"), original
+            )
+
+    def test_read_shared_profile_skips_null_and_checks_types(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._write_source(tmp, "language: en\ntargets:\nparallel: 3\n")
+            shared = cli.read_shared_profile(src)
+            self.assertEqual(shared.language, "en")
+            self.assertIsNone(shared.clients)
+            self.assertNotIn("targets", shared.blocks)
+            self.assertEqual(shared.blocks["parallel"], ["parallel: 3"])
+
+            bad_lang = self._write_source(tmp, "language: [en]\n")
+            with self.assertRaises(cli.SetupError):
+                cli.read_shared_profile(bad_lang)
+
+            bad_clients = self._write_source(tmp, "clients: bogus\n")
+            with self.assertRaises(cli.SetupError):
+                cli.read_shared_profile(bad_clients)
+
+    def test_install_from_skips_interactive_prompts_for_copied_keys(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            src = self._write_source(tmp, "language: en\nclients: claude\n")
+            shared = cli.read_shared_profile(src)
+
+            def _fail(_prompt: str) -> str:
+                raise AssertionError("nie powinno pytać o klucz z --from")
+
+            self.assertEqual(
+                cli.ask_settings(shared.language, shared.clients, interactive=True, input_fn=_fail),
+                ("en", "claude"),
             )
 
 
