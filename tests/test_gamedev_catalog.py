@@ -331,13 +331,29 @@ class TestGameQuestionsAndDetection(unittest.TestCase):
         self.assertNotIn("`blender`", out_2d)
         self.assertIn("brak dostawców dla wymiaru `2d`", out_2d)
         self.assertIn("Zasada kosztu: domyślnie darmowe", out_2d)
-        self.assertIn("usuń odznaczone id", out_2d)
+        self.assertIn("suma wyborów ze wszystkich grup", out_2d)
+        self.assertIn("odznaczone w każdej grupie, w której występuje", out_2d)
+        self.assertIn("grupy bez opcji pomijasz", out_2d)
+        self.assertIn("pusta grupa nie czyści listy", out_2d)
+        self.assertIn("niepusta lista z Profilu jest propozycją", out_2d)
         self.assertIn("- Domyślnie: brak", out_2d)
 
         out_3d = render_catalog(self.manifest, {"domains": ("gamedev",), "game.dimension": "3d"})
         self.assertIn("`blender`", out_3d)
         self.assertIn("`mixamo`", out_3d)
         self.assertIn("`cascadeur`", out_3d)
+
+    def test_provider_appearing_in_two_groups_keeps_union_rule(self) -> None:
+        out = render_catalog(self.manifest, {"domains": ("gamedev",), "game.dimension": "2d"})
+        # `kenney` występuje jednocześnie w `game-assets` (model/sprite/texture) i `game-assets-audio` (audio).
+        assets_section = out.split("`game-assets` —")[1].split("\n## ")[0]
+        audio_section = out.split("`game-assets-audio` —")[1].split("\n## ")[0]
+        self.assertIn("`kenney`", assets_section)
+        self.assertIn("`kenney`", audio_section)
+        for section in (assets_section, audio_section):
+            self.assertIn("lista to suma wyborów ze wszystkich grup", section)
+            self.assertIn("odznaczone w każdej grupie, w której występuje", section)
+            self.assertIn("pusta grupa nie czyści listy", section)
 
     def test_render_catalog_warns_when_catalog_fails_to_load(self) -> None:
         from unittest import mock

@@ -32,8 +32,10 @@ def _target(question: Question) -> str:
     if question.sets.startswith("game."):
         if question.multi:
             return (
-                f"w obrębie tej grupy dopisz zaznaczone i usuń odznaczone id z listy `{question.sets}` "
-                "(mapa `game:`, nie ruszaj innych grup wyboru; brak zaznaczeń → pusta lista albo bez klucza) "
+                f"`{question.sets}` (mapa `game:`): lista to suma wyborów ze wszystkich grup dla tego klucza "
+                "— id usuwasz tylko, gdy odznaczone w każdej grupie, w której występuje; "
+                "grupy bez opcji pomijasz; pusta grupa nie czyści listy; "
+                "niepusta lista z Profilu jest propozycją (także przy `--yes`) "
                 "w `.ai/project.profile.yaml`"
             )
         return f"`{question.sets}` (mapa `game:`) w `.ai/project.profile.yaml`"
