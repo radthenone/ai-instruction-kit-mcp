@@ -36,7 +36,6 @@ class TestInstallBrief(_BootstrapTestCase, unittest.TestCase):
             self.assertEqual([p for p in plan.modified if p != stamp], [])
             self.assertEqual(plan.deleted, [])
 
-
     def test_existing_overlay_is_not_overwritten(self) -> None:
         """Instalacja z overlayem zostawia istniejący ``.ai/project.md``."""
         with tempfile.TemporaryDirectory() as tmp:
