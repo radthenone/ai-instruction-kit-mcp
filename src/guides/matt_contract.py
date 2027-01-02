@@ -181,7 +181,15 @@ def agent_skills_block(workspace: Path) -> str:
     if layout == "multi-context":
         domain = "Multi-context (`CONTEXT-MAP.md` + per-context `CONTEXT.md` and `docs/adr/`)."
     else:
-        domain = "Single-context (`CONTEXT.md` + `docs/adr/`)."
+        existing = [
+            f"`{label}`"
+            for label, present in (
+                ("CONTEXT.md", (workspace / "CONTEXT.md").is_file()),
+                ("docs/adr/", (workspace / "docs" / "adr").is_dir()),
+            )
+            if present
+        ]
+        domain = f"Single-context ({' + '.join(existing)})." if existing else "Single-context."
 
     return (
         f"{AGENT_SKILLS_HEADING}\n\n"
