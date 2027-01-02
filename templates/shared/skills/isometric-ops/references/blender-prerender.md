@@ -251,6 +251,10 @@ every time. Documented here per the Resource Protocol contract; see the script's
 blender -b -P assets/blender-iso-rig.py -- --projection dimetric21|true --directions 8 --out DIR [--resolution N]
 ```
 
+Resolve the Blender executable as `BLENDER_PATH` → `blender` in `PATH` (quote
+`"$BLENDER_PATH"` for paths with spaces; full rule in `scripting-blender-scenes`,
+"Finding the Blender executable").
+
 - Everything **before** the bare `--` is consumed by Blender itself (`-b` = background/
   headless, `-P` = run this Python file); everything **after** `--` is the script's own
   argv — this split is a Blender convention, not a choice this script makes, and it's

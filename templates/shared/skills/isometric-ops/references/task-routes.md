@@ -41,7 +41,9 @@ three.js scene.
 1. **Rig the ortho camera** at the correct rotation for your projection — **both** rigs are
    in [`blender-prerender.md`](blender-prerender.md) §1 (60/0/45 dimetric vs
    54.736/0/45 true iso) with the cube-top verification test.
-2. **Blender route.** Drive it headless:
+2. **Blender route.** Resolve the executable as `BLENDER_PATH` → `blender` in `PATH`
+   (quote `"$BLENDER_PATH"`; full rule in `scripting-blender-scenes`, "Finding the Blender
+   executable"), then drive it headless:
    `blender -b -P assets/blender-iso-rig.py -- --projection dimetric21 --directions 8 --out ./sheet`.
    A parented empty spins the model for N-direction batching; transparent film; one render
    per direction. Add `--passes` for the depth + camera-space normal maps that feed

@@ -31,6 +31,18 @@ Before the first build, list the sub-problems (each hard shape, each material, l
 6. **Don't certify your own work.** Someone else verifies, or the label says nobody did.
 7. **Settle identity before polish.** The parts that define the object (a character's face, a product's silhouette) pass their gate before materials, wear, detail or final renders are graded on them. Until then, run only work that doesn't depend on them.
 
+## Finding the Blender executable
+
+Use this order locally and in Linux cloud environments (always quote paths containing spaces):
+
+1. `BLENDER_PATH` environment variable — if set and non-empty, verify the file exists and invoke it (`"$BLENDER_PATH"` in bash/sh, `& "$env:BLENDER_PATH"` in PowerShell, `"%BLENDER_PATH%"` in cmd). If `BLENDER_PATH` points to a path that does not exist (for example after a Blender upgrade), stop and tell the user that exact path instead of silently falling back to another Blender version.
+2. `blender` in `PATH` — only when `BLENDER_PATH` is unset or empty.
+3. If neither is available, **do not search the disk**. Ask the user for the Blender executable path and give the command to store it once:
+   - Windows (cmd / PowerShell, persistent for new shells): `setx BLENDER_PATH "C:\Program Files\Blender Foundation\Blender 5.3\blender.exe"`
+   - Linux/macOS (shell profile such as `~/.bashrc`, `~/.zshrc`, or `~/.profile`): `export BLENDER_PATH="/opt/blender/blender"` (macOS: `export BLENDER_PATH="/Applications/Blender.app/Contents/MacOS/Blender"`)
+
+In a cloud Linux environment (for example Claude cloud), Blender may not be preinstalled; check the provider's environment-setup documentation to add it. On a `vps` host, never install Blender.
+
 ## Read only what the task needs
 
 | You are… | Read |
