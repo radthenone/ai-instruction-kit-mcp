@@ -16,7 +16,7 @@ import os
 import re
 import sys
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
@@ -46,6 +46,7 @@ from guides.command_selection import (
     selected_commands,
     validate_argument,
 )
+from guides.council import ProfileError
 from guides.doctor import run_doctor
 from guides.host_profile import get_host_profile
 from guides.issue_stats import run_issue_stats, run_issue_waves
@@ -107,8 +108,44 @@ CLIENT_KIT_MARKERS: dict[str, str] = {
 }
 
 
+# Klucze Profilu kopiowane przez `kit-ai install --from <repo>` (#915).
+SHARED_PROFILE_KEYS: tuple[str, ...] = (
+    "language",
+    "clients",
+    "codegraph_clients",
+    "integrations",
+    "targets",
+    "agents",
+    "sizes",
+    "council",
+    "parallel",
+)
+
+# Podzbiór kopiowany jako gotowe bloki YAML (`language` i `clients` mają osobną
+# kolejność: flaga CLI → `--from` → szablon).
+_SHARED_BLOCK_KEYS: tuple[str, ...] = (
+    "codegraph_clients",
+    "integrations",
+    "targets",
+    "agents",
+    "sizes",
+    "council",
+    "parallel",
+)
+
+
 class SetupError(RuntimeError):
     """Instalacja albo odświeżenie kita nie może się wykonać."""
+
+
+@dataclass(frozen=True)
+class SharedProfile:
+    """Wspólne ustawienia Profilu odczytane z innego projektu (``--from``)."""
+
+    language: str | None
+    clients: str | None
+    blocks: dict[str, list[str]]
+    values: dict[str, Any] = field(default_factory=dict)
 
 
 @dataclass(frozen=True)
@@ -227,20 +264,216 @@ def _has_kit(workspace: Path) -> bool:
     )
 
 
-def write_profile(workspace: Path, kit_root: Path, *, language: str, clients: str, commands: str = "all") -> Path:
+def _continues_yaml_block(line: str) -> bool:
+    return not line.strip() or line[0] in " \t#" or line.startswith("- ") or line == "-"
+
+
+def _yaml_block_range(lines: list[str], key: str, *, last: bool = False) -> tuple[int, int] | None:
+    """Zakres linii bloku ``key:`` najwyższego poziomu, bez pustych linii i komentarzy na końcu."""
+    pattern = re.compile(rf"^{re.escape(key)}:(?:[ \t]|$)")
+    matches = [i for i, line in enumerate(lines) if pattern.match(line)]
+    if not matches:
+        return None
+    start = matches[-1] if last else matches[0]
+    end = start + 1
+    while end < len(lines) and _continues_yaml_block(lines[end]):
+        end += 1
+    while end > start + 1 and (not lines[end - 1].strip() or lines[end - 1].startswith("#")):
+        end -= 1
+    return start, end
+
+
+def _yaml_values_equal(left: Any, right: Any) -> bool:
+    """Porównaj wartości YAML bez mieszania ``bool`` z ``int``."""
+    if type(left) is not type(right):
+        return False
+    if isinstance(left, dict):
+        return left.keys() == right.keys() and all(
+            _yaml_values_equal(left[k], right[k]) for k in left
+        )
+    if isinstance(left, list):
+        return len(left) == len(right) and all(
+            _yaml_values_equal(a, b) for a, b in zip(left, right, strict=True)
+        )
+    return bool(left == right)
+
+
+class _ProfileSafeDumper(yaml.SafeDumper):
+    """SafeDumper zgodny z parserem ``model_tiers.py``: wcięte listy, ``options:`` inline, bez aliasów."""
+
+    def increase_indent(self, flow: bool = False, indentless: bool = False) -> Any:
+        return super().increase_indent(flow, False)
+
+    def ignore_aliases(self, data: Any) -> bool:
+        return True
+
+
+def _represent_profile_dict(dumper: _ProfileSafeDumper, data: dict[Any, Any]) -> yaml.MappingNode:
+    items = []
+    for k, v in data.items():
+        key_node = dumper.represent_data(k)
+        if k == "options" and isinstance(v, list):
+            seq_items = [
+                dumper.represent_mapping("tag:yaml.org,2002:map", item.items(), flow_style=True)
+                if isinstance(item, dict)
+                else dumper.represent_data(item)
+                for item in v
+            ]
+            value_node = yaml.SequenceNode("tag:yaml.org,2002:seq", seq_items, flow_style=True)
+        else:
+            value_node = dumper.represent_data(v)
+        items.append((key_node, value_node))
+    return yaml.MappingNode("tag:yaml.org,2002:map", items)
+
+
+_ProfileSafeDumper.add_representer(dict, _represent_profile_dict)
+
+
+def _dump_yaml_block(key: str, value: Any) -> list[str]:
+    dumped = yaml.dump(
+        {key: value},
+        Dumper=_ProfileSafeDumper,
+        allow_unicode=True,
+        sort_keys=False,
+        width=100000,
+    )
+    return dumped.rstrip("\n").splitlines()
+
+
+def _raw_block_matches(raw_block: list[str], key: str, expected: Any) -> bool:
+    try:
+        parsed = yaml.safe_load("\n".join(raw_block))
+    except yaml.YAMLError:
+        return False
+    return isinstance(parsed, dict) and key in parsed and _yaml_values_equal(parsed[key], expected)
+
+
+def _validate_bootstrap_profile(profile_text: str, source_path: Path | None) -> None:
+    """Sprawdź bloki ``targets``/``agents`` tym samym parserem, którego używa Bootstrap."""
+    from model_tiers import parse_profile
+
+    try:
+        parse_profile(profile_text)
+    except ProfileError as exc:
+        where = f" (źródło: `{source_path}`)" if source_path is not None else ""
+        raise SetupError(f"Profil odrzucony przez walidator Bootstrapu{where}: {exc}") from exc
+
+
+def read_shared_profile(source_repo: Path) -> SharedProfile:
     """
-    Zapisz Profil z szablonu kita: wszystkie Tiery ``none`` (sam core).
+    Odczytaj i zwaliduj wspólne ustawienia Profilu z innego projektu (``--from``).
 
     Args:
-        workspace: Repo aplikacji.
-        kit_root: Root kita (szablon ``templates/project.profile.yaml``).
-        language: Język prozy.
-        clients: Wartość ``--clients``.
-        commands: Wartość ``--commands`` (#866); ``all`` nie dopisuje klucza.
+        source_repo: Ścieżka repo źródłowego (katalog zawierający ``.ai/project.profile.yaml``).
 
     Returns:
-        Path: Ścieżka zapisanego Profilu.
+        SharedProfile: Znormalizowane ``language`` / ``clients`` (lub ``None``), linie bloków
+            YAML z :data:`_SHARED_BLOCK_KEYS` oraz ich sparsowane wartości do weryfikacji.
+
+    Raises:
+        SetupError: Brak Profilu w źródle, nieczytelny plik, błędny YAML, niepoprawne typy
+            ``language`` / ``clients`` albo ``targets`` / ``agents`` odrzucone przez Bootstrap.
     """
+    root = source_repo.resolve()
+    profile_path = root / PROFILE_REL_PATH
+    if not profile_path.is_file():
+        raise SetupError(
+            f"Brak Profilu w źródle `{root}` (oczekiwano `{PROFILE_REL_PATH.as_posix()}`). "
+            "Nie zapisano żadnych plików."
+        )
+    try:
+        text = profile_path.read_text(encoding="utf-8-sig")
+    except (OSError, UnicodeDecodeError) as exc:
+        raise SetupError(f"Nie można odczytać Profilu `{profile_path}`: {exc}") from exc
+    try:
+        data = yaml.safe_load(text)
+    except yaml.YAMLError as exc:
+        raise SetupError(f"Nieprawidłowy YAML w `{profile_path}`: {exc}") from exc
+    if not isinstance(data, dict):
+        raise SetupError(
+            f"Nieprawidłowy YAML w `{profile_path}`: Profil musi być mapą klucz: wartość."
+        )
+
+    language: str | None = None
+    if "language" in data and data["language"] is not None:
+        if not isinstance(data["language"], str):
+            raise SetupError(
+                f"Nieprawidłowa wartość `language` w `{profile_path}`: oczekiwano napisu."
+            )
+        language = normalize_language(data["language"])
+
+    clients: str | None = None
+    if "clients" in data and data["clients"] is not None:
+        if not isinstance(data["clients"], (str, list)):
+            raise SetupError(
+                f"Nieprawidłowa wartość `clients` w `{profile_path}`: oczekiwano napisu lub listy."
+            )
+        try:
+            clients = profile_clients_arg(data["clients"])
+        except ValueError as exc:
+            raise SetupError(f"Nieprawidłowe `clients` w `{profile_path}`: {exc}") from exc
+
+    lines = text.splitlines()
+    blocks: dict[str, list[str]] = {}
+    values: dict[str, Any] = {}
+    for key in _SHARED_BLOCK_KEYS:
+        if key not in data or data[key] is None:
+            continue
+        expected = data[key]
+        values[key] = expected
+        span = _yaml_block_range(lines, key, last=True)
+        if span is not None:
+            raw_block = lines[span[0] : span[1]]
+            if _raw_block_matches(raw_block, key, expected):
+                blocks[key] = raw_block
+                continue
+        blocks[key] = _dump_yaml_block(key, expected)
+
+    checked_lines = [*blocks.get("targets", []), *blocks.get("agents", [])]
+    if checked_lines:
+        _validate_bootstrap_profile("\n".join(checked_lines) + "\n", profile_path)
+    return SharedProfile(language=language, clients=clients, blocks=blocks, values=values)
+
+
+def _apply_shared_blocks(lines: list[str], blocks: dict[str, list[str]]) -> list[str]:
+    """Podmień albo wstaw skopiowane bloki YAML z zachowaniem komentarzy szablonu."""
+    result = list(lines)
+    missing: list[list[str]] = []
+    for key in _SHARED_BLOCK_KEYS:
+        block = blocks.get(key)
+        if not block:
+            continue
+        span = _yaml_block_range(result, key)
+        if span is not None:
+            result[span[0] : span[1]] = block
+        else:
+            missing.append(block)
+    if missing:
+        insertion: list[str] = []
+        for block in missing:
+            if insertion:
+                insertion.append("")
+            insertion.extend(block)
+        overlays_span = _yaml_block_range(result, "overlays")
+        if overlays_span is not None:
+            idx = overlays_span[0]
+            result[idx:idx] = [*insertion, ""]
+        else:
+            if result and result[-1].strip():
+                result.append("")
+            result.extend(insertion)
+    return result
+
+
+def _compose_profile_text(
+    workspace: Path,
+    kit_root: Path,
+    *,
+    language: str,
+    clients: str,
+    commands: str,
+    blocks: dict[str, list[str]] | None,
+) -> str:
     lines = []
     template = (kit_root / "templates" / "project.profile.yaml").read_text(encoding="utf-8")
     manifest_path = kit_root / "manifest.yaml"
@@ -258,9 +491,127 @@ def write_profile(workspace: Path, kit_root: Path, *, language: str, clients: st
             if commands != "all":
                 line += f"\ncommands: [{', '.join(commands.split(','))}]"
         lines.append(line)
+    if blocks:
+        lines = _apply_shared_blocks(lines, blocks)
+    return "\n".join(lines) + "\n"
+
+
+def render_profile(
+    workspace: Path,
+    kit_root: Path,
+    *,
+    language: str,
+    clients: str,
+    commands: str = "all",
+    shared: SharedProfile | None = None,
+    shared_blocks: dict[str, list[str]] | None = None,
+    source_path: Path | None = None,
+) -> str:
+    """
+    Złóż i zweryfikuj treść nowego Profilu bez zapisu na dysk.
+
+    Dla ``shared`` (``--from``) parsuje złożony YAML, porównuje każdy kopiowany klucz
+    ze źródłem (przy różnicy lub błędzie zastępuje go przez ``yaml.safe_dump`` i sprawdza
+    ponownie) oraz waliduje bloki ``targets`` / ``agents`` parserem Bootstrapu.
+    """
+    blocks = dict(shared.blocks if shared is not None else (shared_blocks or {}))
+    rendered = _compose_profile_text(
+        workspace,
+        kit_root,
+        language=language,
+        clients=clients,
+        commands=commands,
+        blocks=blocks or None,
+    )
+    if shared is not None and shared.values:
+        try:
+            composed = yaml.safe_load(rendered)
+        except yaml.YAMLError:
+            composed = None
+        if not isinstance(composed, dict):
+            mismatched = list(shared.values)
+        else:
+            mismatched = [
+                key
+                for key, expected in shared.values.items()
+                if key not in composed or not _yaml_values_equal(composed[key], expected)
+            ]
+        if mismatched:
+            for key in mismatched:
+                blocks[key] = _dump_yaml_block(key, shared.values[key])
+            rendered = _compose_profile_text(
+                workspace,
+                kit_root,
+                language=language,
+                clients=clients,
+                commands=commands,
+                blocks=blocks,
+            )
+            try:
+                composed = yaml.safe_load(rendered)
+            except yaml.YAMLError as exc:
+                raise SetupError(
+                    f"Nie można bezpiecznie złożyć Profilu z `{source_path}`: {exc}"
+                ) from exc
+            if not isinstance(composed, dict):
+                raise SetupError(
+                    f"Nie można bezpiecznie złożyć Profilu z `{source_path}`: wynik nie jest mapą YAML."
+                )
+            still_bad = [
+                key
+                for key, expected in shared.values.items()
+                if key not in composed or not _yaml_values_equal(composed[key], expected)
+            ]
+            if still_bad:
+                raise SetupError(
+                    f"Wynikowy Profil różni się od źródła `{source_path}` dla kluczy: "
+                    + ", ".join(still_bad)
+                )
+    if shared is not None:
+        _validate_bootstrap_profile(rendered, source_path)
+    return rendered
+
+
+def write_profile(
+    workspace: Path,
+    kit_root: Path,
+    *,
+    language: str,
+    clients: str,
+    commands: str = "all",
+    shared: SharedProfile | None = None,
+    shared_blocks: dict[str, list[str]] | None = None,
+    source_path: Path | None = None,
+) -> Path:
+    """
+    Zapisz Profil z szablonu kita: wszystkie Tiery ``none`` (sam core).
+
+    Args:
+        workspace: Repo aplikacji.
+        kit_root: Root kita (szablon ``templates/project.profile.yaml``).
+        language: Język prozy.
+        clients: Wartość ``--clients``.
+        commands: Wartość ``--commands`` (#866); ``all`` nie dopisuje klucza.
+        shared: Opcjonalny wynik :func:`read_shared_profile` (``--from``) z weryfikacją YAML.
+        shared_blocks: Opcjonalne bloki YAML (zgodność wsteczna).
+        source_path: Ścieżka Profilu źródłowego do komunikatów błędów.
+
+    Returns:
+        Path: Ścieżka zapisanego Profilu.
+    """
+    rendered = render_profile(
+        workspace,
+        kit_root,
+        language=language,
+        clients=clients,
+        commands=commands,
+        shared=shared,
+        shared_blocks=shared_blocks,
+        source_path=source_path,
+    )
     path = workspace / PROFILE_REL_PATH
     path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text("\n".join(lines) + "\n", encoding="utf-8", newline="\n")
+    path.write_text(rendered, encoding="utf-8", newline="\n")
     return path
 
 
@@ -397,13 +748,30 @@ def _commit_hint(workspace: Path, before: dict[str, bytes | None] | None) -> str
     return "\n".join(lines)
 
 
+def _check_install_target(workspace: Path) -> None:
+    """Sprawdź przed zapisem i pytaniami, czy w ``workspace`` wolno zainstalować kita."""
+    if is_kit_repo(workspace):
+        raise SetupError(f"`{workspace}` to repo kita — instaluj w repo aplikacji.")
+    if (workspace / PROFILE_REL_PATH).is_file():
+        raise SetupError(
+            f"`{workspace}` ma już kita i Profil (`{PROFILE_REL_PATH.as_posix()}`). "
+            f"Zmień ustawienia przez `kit-project-edit` albo edytuj plik i uruchom: kit-ai reload {workspace}"
+        )
+    if _has_kit(workspace):
+        raise SetupError(
+            f"`{workspace}` ma już kita. Zmień język/klientów/Stacki w "
+            f"`{PROFILE_REL_PATH.as_posix()}` i uruchom: kit-ai reload {workspace}"
+        )
+
+
 def install_workspace(
     workspace: Path,
     kit_root: Path,
     *,
-    language: str,
-    clients: str,
+    language: str | None = None,
+    clients: str | None = None,
     commands: str = "all",
+    from_repo: Path | None = None,
 ) -> str:
     """
     Pierwsza instalacja: Profil core + none, Bootstrap, szablon overlayu.
@@ -411,36 +779,47 @@ def install_workspace(
     Args:
         workspace: Repo aplikacji (zostanie utworzone, gdy go brak).
         kit_root: Root kita.
-        language: Język prozy (już znormalizowany).
-        clients: Wartość ``--clients`` (już zwalidowana).
+        language: Język prozy (``None`` → z ``from_repo`` albo ``pl``).
+        clients: Wartość ``--clients`` (``None`` → z ``from_repo`` albo ``all``).
         commands: Wartość ``--commands``: grupy, komendy i skille po przecinku albo ``all``.
+        from_repo: Opcjonalne repo źródłowe z wspólnymi ustawieniami Profilu (``--from``).
 
     Returns:
         str: Stdout Bootstrapu.
 
     Raises:
-        SetupError: Repo już ma kita, to repo samego kita albo ``commands`` jest niepoprawne.
+        SetupError: Repo już ma kita, to repo samego kita, ``commands`` albo Profil w ``from_repo``
+            jest niepoprawny.
         BootstrapError: Skrypt Bootstrapu się nie wykonał.
     """
     workspace = workspace.resolve()
-    if is_kit_repo(workspace):
-        raise SetupError(f"`{workspace}` to repo kita — instaluj w repo aplikacji.")
-    if _has_kit(workspace):
-        raise SetupError(
-            f"`{workspace}` ma już kita. Zmień język/klientów/Stacki w "
-            f"`{PROFILE_REL_PATH.as_posix()}` i uruchom: kit-ai reload {workspace}"
-        )
+    _check_install_target(workspace)
     try:
         commands = validate_argument(commands, kit_root)
     except SelectionError as exc:
         raise SetupError(str(exc)) from exc
-    workspace.mkdir(parents=True, exist_ok=True)
-    write_profile(workspace, kit_root, language=language, clients=clients, commands=commands)
+    shared = read_shared_profile(from_repo) if from_repo is not None else None
+    effective_language = normalize_language(
+        language if language is not None else (shared.language if shared else "pl")
+    )
+    effective_clients = format_clients_arg(
+        parse_clients(clients if clients is not None else (shared.clients if shared else "all"))
+    )
+    source_path = from_repo.resolve() / PROFILE_REL_PATH if from_repo is not None else None
+    write_profile(
+        workspace,
+        kit_root,
+        language=effective_language,
+        clients=effective_clients,
+        commands=commands,
+        shared=shared,
+        source_path=source_path,
+    )
     output = run_bootstrap(
         target=workspace,
         kit_root=kit_root,
-        clients=clients,
-        language=language,
+        clients=effective_clients,
+        language=effective_language,
         from_src=kit_source(kit_root).value,
         with_overlay=True,
     )
@@ -775,6 +1154,14 @@ def main(argv: list[str] | None = None) -> int:
         default="all",
         help="all | grupy z manifestu (git, config, tasks, autonomous) i nazwy komend albo skilli (po przecinku)",
     )
+    install.add_argument(
+        "--from",
+        dest="from_repo",
+        metavar="REPO",
+        help="Kopiuj wspólne ustawienia Profilu z innego projektu ("
+        + ", ".join(SHARED_PROFILE_KEYS)
+        + ")",
+    )
 
     reload = sub.add_parser("reload", help="Odśwież pliki kita z Profilu repo")
     reload.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
@@ -982,12 +1369,24 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "install":
+            from_repo = to_path(args.from_repo) if args.from_repo is not None else None
+            shared = None
+            if from_repo is not None:
+                _check_install_target(workspace)
+                shared = read_shared_profile(from_repo)
             language, clients = ask_settings(
-                args.language, args.clients, interactive=sys.stdin.isatty()
+                args.language if args.language is not None else (shared.language if shared else None),
+                args.clients if args.clients is not None else (shared.clients if shared else None),
+                interactive=sys.stdin.isatty(),
             )
             print(
                 install_workspace(
-                    workspace, kit_root, language=language, clients=clients, commands=args.commands
+                    workspace,
+                    kit_root,
+                    language=language,
+                    clients=clients,
+                    commands=args.commands,
+                    from_repo=from_repo,
                 )
             )
             print(install_summary(workspace, kit_root, language=language, clients=clients))

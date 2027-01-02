@@ -63,6 +63,14 @@ kit-ai install --language pl --clients claude,codex
 
 Domyślnie instalują się wszystkie komendy i skille. Mniejszy zestaw wybierasz flagą `--commands git,config,tasks`. Zob. [Wybór komend i skilli](../konfiguracja/profil.md#wybor-komend-i-skilli).
 
+Aby nie przepisywać ręcznie wspólnych ustawień (modeli, klientów, integracji) z innego projektu, podaj `--from`:
+
+```bash title="bash"
+kit-ai install --from ../inny-projekt
+```
+
+Kopiowane są klucze `language`, `clients`, `codegraph_clients`, `integrations`, `targets`, `agents`, `sizes`, `council` i `parallel`. Klucze zależne od projektu (`name`, Tiery, `codegen`, `paths`, `gates` itd.) zostają z szablonu albo puste. Pierwszeństwo: flagi `--language` / `--clients`, potem `--from`, potem szablon. Brak Profilu w źródle albo błędny YAML kończy się błędem bez zapisywania plików; w repo, które ma już Profil, `install` odsyła do `kit-project-edit` i nie zmienia Profilu.
+
 Co się dzieje:
 
 - powstaje `.ai/project.profile.yaml` (puste Tiery oznaczają sam core) oraz `.ai/project.md` (overlay),

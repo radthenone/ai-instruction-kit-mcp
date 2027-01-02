@@ -10,6 +10,8 @@ Zaczynasz od pustego repo? Zamiast kroków 1–2 wklej [prompt startowy](nowe-re
 uv tool install git+https://github.com/radthenone/ai-instruction-kit-mcp
 cd /m/projects/moja-appka          # repo aplikacji, nie repo kita
 kit-ai install
+# albo kopiuj wspólne ustawienia Profilu (klienci, targets, sizes, council, integrations…) z innego projektu:
+kit-ai install --from ../inny-projekt
 ```
 
 Bez `@` instalujesz gałąź domyślną (`master`). Nowsze, jeszcze nie wydane zmiany są na `dev`: dopisz ref, np. `…/ai-instruction-kit-mcp@dev`. Pełne kroki: [Instalacja](instalacja.md).
