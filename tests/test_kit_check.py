@@ -170,15 +170,18 @@ class TestKitCheckTemplate(unittest.TestCase):
         """Sekcja wersji kita i linia raportu nie zawierają STOP przy downgrade."""
         text = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-check.md").read_text(encoding="utf-8")
         version_match = re.search(r"### 2\. Wersja kita\n(.*?)\n### 3\.", text, re.S)
-        self.assertIsNotNone(version_match, "brak sekcji `### 2. Wersja kita`")
+        if version_match is None:
+            self.fail("brak sekcji `### 2. Wersja kita`")
         version_section = version_match.group(1)
         self.assertNotIn("STOP", version_section)
         self.assertNotIn("merge-base", version_section)
         self.assertIn("nie zatrzymuj przebiegu", version_section)
-        self.assertIn("zapisz ostrzeżenie w raporcie i w body PR", version_section)
+        self.assertIn("ostrzeżenie w raporcie i w body PR", version_section)
+        self.assertIn("Klon jest za `origin` (albo rozbieżny) → zapisz ostrzeżenie w raporcie i w body PR", version_section)
 
         report_match = re.search(r"^- Wersja kita: .*$", text, re.M)
-        self.assertIsNotNone(report_match, "brak linii `- Wersja kita:` w raporcie")
+        if report_match is None:
+            self.fail("brak linii `- Wersja kita:` w raporcie")
         report_line = report_match.group(0)
         self.assertNotIn("STOP", report_line)
         self.assertNotIn("starszy niż BASE", report_line)
@@ -186,16 +189,24 @@ class TestKitCheckTemplate(unittest.TestCase):
         self.assertIn("brak potwierdzenia wersji", report_line)
 
     def test_docs_mention_stop_for_local_commits_on_base(self) -> None:
-        """Dokumentacja `zadania-i-konfiguracja.md` opisuje STOP przy lokalnych commitach na bazie."""
+        """Dokumentacja `zadania-i-konfiguracja.md` i `aktualizacja.md` opisują STOP przy lokalnych commitach na bazie."""
         doc = (KIT_ROOT / "website" / "docs" / "komendy" / "zadania-i-konfiguracja.md").read_text(
             encoding="utf-8"
         )
         section_match = re.search(r"## `kit-check`\n(.*)", doc, re.S)
-        self.assertIsNotNone(section_match, "brak sekcji `kit-check` w dokumentacji")
+        if section_match is None:
+            self.fail("brak sekcji `kit-check` w dokumentacji")
         section = section_match.group(1)
         self.assertIn("lokalnych commitów na gałęzi bazowej", section)
         self.assertIn("zatrzymuje się", section)
+        self.assertIn("cofnij lokalną `<BASE>` do `origin/<BASE>`", section)
         self.assertIn("git pull --ff-only", section)
+
+        update_doc = (KIT_ROOT / "website" / "docs" / "start" / "aktualizacja.md").read_text(
+            encoding="utf-8"
+        )
+        self.assertIn("przy brudnym drzewie wypisuje listę plików", update_doc)
+        self.assertIn("cofnij lokalną `<BASE>` do `origin/<BASE>`", update_doc)
 
     def test_doctor_line_docs_reflect_current_order(self) -> None:
         edit_doc = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-project-edit.md").read_text(

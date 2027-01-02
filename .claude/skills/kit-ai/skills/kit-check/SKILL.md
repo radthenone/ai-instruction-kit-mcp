@@ -69,8 +69,9 @@ Gdy `.ai/.kit-bootstrap.json` wskazuje lokalny klon kita (pole `kit_from`, katal
 - Uruchom `git -C <klon> fetch --quiet` (błąd fetcha tylko odnotuj jako ostrzeżenie).
 - Gdy klon nie ma skonfigurowanego upstreamu (`@{upstream}`) — odnotuj to w raporcie i pracuj dalej
   na obecnej wersji.
-- Klon jest za `origin` (albo rozbieżny) → wypisz to w raporcie z komendą aktualizacji
-  (`git -C <klon> pull`; na VPS według dokumentacji hosta) i **pracuj dalej na obecnej wersji**.
+- Klon jest za `origin` (albo rozbieżny) → zapisz ostrzeżenie w raporcie i w body PR (jeśli PR
+  powstanie) z komendą aktualizacji (`git -C <klon> pull`; na VPS według dokumentacji hosta) i
+  **pracuj dalej na obecnej wersji**.
 - **Nigdy nie aktualizuj klonu sam**, bo może z niego korzystać kilka projektów.
 
 Gdy wersja kita wygląda na starszą albo nie da się jej potwierdzić (np. brak
@@ -185,9 +186,9 @@ Gdy `SYNC_FILES` jest puste (nie ma żadnych zmian do zacommitowania) → przejd
    `merge.protected_mode: human` na ścieżce chronionej albo dowolny wiersz Spec jest `niespełnione`.
    Body (zakładaj repo publiczne — bez sekretów, ścieżek absolutnych i surowego wyjścia narzędzi):
    zaznacz, że PR czeka na ręczny merge; status przed/po, lista plików kita (względne ścieżki),
-   zastosowane poprawki z typem zgłoszenia, ewentualne ostrzeżenia (wersja kita wygląda na starszą
-   lub nie da się jej potwierdzić, albo usunięte pliki kita), wynik bramek i review (oraz
-   `<head_sha>`), założenia Q/A,
+   zastosowane poprawki z typem zgłoszenia, ewentualne ostrzeżenia (klon za `origin` lub rozbieżny,
+   wersja kita wygląda na starszą lub nie da się jej potwierdzić, albo usunięte pliki kita), wynik
+   bramek i review (oraz `<head_sha>`), założenia Q/A,
    założone/istniejące issue w projekcie, propozycje issue dla kita, odroczone uwagi (np. trwały
    zapis listy „ręcznie” przy `reload`).
 6. **Powrót na bazę:** `git switch <BASE>`. Nie merguj PR-a i nie usuwaj brancha lokalnego ani
