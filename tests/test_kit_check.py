@@ -108,6 +108,11 @@ class TestKitCheckTemplate(unittest.TestCase):
             "or leave PR open",
             "zmerguj",
             "wyłącznie `paths`/`host`",
+            "merge-base --is-ancestor",
+            "git -C <klon> rev-parse HEAD",
+            "starszy niż BASE (STOP)",
+            "nie uruchamiaj `reload` i nie cofaj plików kita",
+            "dowód**, że lokalny klon kita jest starszy",
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, text)
@@ -129,8 +134,12 @@ class TestKitCheckTemplate(unittest.TestCase):
             "gh api --paginate",
             ".head.repo != null and .head.repo.full_name == .base.repo.full_name",
             "STOP z linkiem do PR",
-            "merge-base --is-ancestor HEAD <kit_commit>",
-            "rozbieżna historia",
+            "cofnij lokalną `<BASE>` do `origin/<BASE>`",
+            "wygląda na starszą",
+            "nie da się jej potwierdzić",
+            "ostrzeżenie: wygląda na starszą",
+            "ostrzeżenie: brak potwierdzenia wersji",
+            "nie zatrzymuj przebiegu",
             "podpowiedź o commicie z wyjścia `kit-ai reload` pomijasz",
             "Nigdy nie aktualizuj klonu sam",
             "klon nie ma skonfigurowanego upstreamu",
@@ -156,6 +165,37 @@ class TestKitCheckTemplate(unittest.TestCase):
         ):
             with self.subTest(needle=needle):
                 self.assertIn(needle, text)
+
+    def test_downgrade_section_is_warning_only_without_stop(self) -> None:
+        """Sekcja wersji kita i linia raportu nie zawierają STOP przy downgrade."""
+        text = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-check.md").read_text(encoding="utf-8")
+        version_match = re.search(r"### 2\. Wersja kita\n(.*?)\n### 3\.", text, re.S)
+        self.assertIsNotNone(version_match, "brak sekcji `### 2. Wersja kita`")
+        version_section = version_match.group(1)
+        self.assertNotIn("STOP", version_section)
+        self.assertNotIn("merge-base", version_section)
+        self.assertIn("nie zatrzymuj przebiegu", version_section)
+        self.assertIn("zapisz ostrzeżenie w raporcie i w body PR", version_section)
+
+        report_match = re.search(r"^- Wersja kita: .*$", text, re.M)
+        self.assertIsNotNone(report_match, "brak linii `- Wersja kita:` w raporcie")
+        report_line = report_match.group(0)
+        self.assertNotIn("STOP", report_line)
+        self.assertNotIn("starszy niż BASE", report_line)
+        self.assertIn("wygląda na starszą", report_line)
+        self.assertIn("brak potwierdzenia wersji", report_line)
+
+    def test_docs_mention_stop_for_local_commits_on_base(self) -> None:
+        """Dokumentacja `zadania-i-konfiguracja.md` opisuje STOP przy lokalnych commitach na bazie."""
+        doc = (KIT_ROOT / "website" / "docs" / "komendy" / "zadania-i-konfiguracja.md").read_text(
+            encoding="utf-8"
+        )
+        section_match = re.search(r"## `kit-check`\n(.*)", doc, re.S)
+        self.assertIsNotNone(section_match, "brak sekcji `kit-check` w dokumentacji")
+        section = section_match.group(1)
+        self.assertIn("lokalnych commitów na gałęzi bazowej", section)
+        self.assertIn("zatrzymuje się", section)
+        self.assertIn("git pull --ff-only", section)
 
     def test_doctor_line_docs_reflect_current_order(self) -> None:
         edit_doc = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-project-edit.md").read_text(
@@ -255,48 +295,6 @@ class TestKitCheckBehavior(_BootstrapTestCase):
             self.assertEqual(_git(app, "status", "--porcelain").stdout.strip(), "")
             detailed = _git(app, "status", "--porcelain=v1", "-uall").stdout
             self.assertIn("?? notes.tmp", detailed)
-
-    def test_downgrade_check_only_stops_when_head_is_strict_ancestor(self) -> None:
-        """STOP wyłącznie gdy `HEAD` klonu jest ścisłym przodkiem `kit_commit`."""
-        def is_proven_downgrade(repo: Path, kit_commit: str) -> bool:
-            head = _git(repo, "rev-parse", "HEAD").stdout.strip()
-            if head == kit_commit:
-                return False
-            res = _git(repo, "merge-base", "--is-ancestor", "HEAD", kit_commit, check=False)
-            return res.returncode == 0
-
-        with tempfile.TemporaryDirectory() as tmp:
-            kit = Path(tmp) / "kit"
-            kit.mkdir()
-            _git(kit, "init", "-b", "dev")
-            _git(kit, "config", "user.email", "test@example.com")
-            _git(kit, "config", "user.name", "Test")
-            (kit / "f.txt").write_text("v1\n", encoding="utf-8")
-            _git(kit, "add", "f.txt")
-            _git(kit, "commit", "-m", "v1")
-            c1 = _git(kit, "rev-parse", "HEAD").stdout.strip()
-            (kit / "f.txt").write_text("v2\n", encoding="utf-8")
-            _git(kit, "add", "f.txt")
-            _git(kit, "commit", "-m", "v2")
-            c2 = _git(kit, "rev-parse", "HEAD").stdout.strip()
-
-            # Nowszy klon (HEAD=c2, kit_commit=c1) i równy (c2 == c2) -> nie zatrzymuje.
-            self.assertFalse(is_proven_downgrade(kit, c1))
-            self.assertFalse(is_proven_downgrade(kit, c2))
-
-            # Rozbieżna historia (c_side) -> nie zatrzymuje (ostrzeżenie).
-            _git(kit, "switch", "-c", "side", c1)
-            (kit / "s.txt").write_text("side\n", encoding="utf-8")
-            _git(kit, "add", "s.txt")
-            _git(kit, "commit", "-m", "side")
-            self.assertFalse(is_proven_downgrade(kit, c2))
-
-            # Brakujący obiekt -> nie zatrzymuje (ostrzeżenie).
-            self.assertFalse(is_proven_downgrade(kit, "0" * 40))
-
-            # Starszy klon (HEAD=c1, kit_commit=c2) -> STOP.
-            _git(kit, "switch", "--detach", c1)
-            self.assertTrue(is_proven_downgrade(kit, c2))
 
     def test_second_reload_on_dirty_tree_keeps_clean_tree_condition_in_doctor_line(self) -> None:
         """Po drugim `reload` na brudnym drzewie (`_commit_hint` pusty) linia doctora ma warunek czystego drzewa."""

@@ -94,7 +94,7 @@ Zmiana dla **wszystkich** projektów nie idzie tą drogą. Agent proponuje szkic
 
 ## `kit-check`
 
-Jedna komenda po aktualizacji kita (**wymaga czystego worktree**). Sprawdza gałąź bazową i wersję lokalnego klonu (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia doctora oraz sekcję „ręcznie” bez czekania na akceptację podglądu i otwiera osobny PR `chore: sync kit files` po review i bramkach (bez automatycznego merge — merge wykonuje człowiek po zielonym CI). Przy brudnym drzewie roboczym zatrzymuje się z listą plików.
+Jedna komenda po aktualizacji kita (**wymaga czystego worktree bez lokalnych commitów na gałęzi bazowej**). Sprawdza gałąź bazową i wersję lokalnego klonu (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia doctora oraz sekcję „ręcznie” bez czekania na akceptację podglądu i otwiera osobny PR `chore: sync kit files` po review i bramkach (bez automatycznego merge — merge wykonuje człowiek po zielonym CI). Przy brudnym drzewie roboczym albo lokalnych commitach na gałęzi bazowej zatrzymuje się (przy brudnym drzewie wypisuje listę plików) — odłóż zmiany albo dowieź je przez osobny branch, PR i merge, wróć na gałąź bazową i wykonaj `git pull --ff-only`.
 
 ```text
 /kit-ai:kit-check
@@ -102,6 +102,7 @@ Jedna komenda po aktualizacji kita (**wymaga czystego worktree**). Sprawdza gał
 ```
 
 - Niejednoznaczne zgłoszenia trafiają do issue w projekcie (po sprawdzeniu duplikatów).
+- Gdy wersja kita wygląda na starszą albo nie da się jej potwierdzić, komenda nie zatrzymuje się — dodaje ostrzeżenie w raporcie i w body PR.
 - Auth, płatności, migracje i usuwanie danych: zawsze issue `ready-for-human`, bez automatycznych zmian.
 - Zmiana Profilu w PR-ze wymaga `review-security`.
 - Brak zmian po `reload` i brak zgłoszeń: komenda kończy bez brancha, PR i issue.

@@ -42,9 +42,9 @@ Pojedyncza zmiana konfiguracji z podglądem: /kit-ai/kit-project-edit
 3. Sprawdź bieżącą gałąź i wyprzedzenie względem `origin/<BASE>`:
    - Inny branch niż `<BASE>` → **STOP** z komunikatem, niczego nie ruszaj.
    - `git rev-list origin/<BASE>..HEAD` musi być **puste** — niewypchnięte commity lokalnej `<BASE>`
-     → **STOP** z komunikatem (nie mogą trafić do PR `chore: sync kit files`): przenieś je na osobny
-     branch, przejdź przez PR i merge, wróć na `<BASE>`, wykonaj `git pull --ff-only` i dopiero
-     uruchom `/kit-ai/kit-check`.
+     → **STOP** z komunikatem (nie mogą trafić do PR `chore: sync kit files`): utwórz osobny branch
+     z bieżącego `HEAD`, cofnij lokalną `<BASE>` do `origin/<BASE>`, przejdź przez PR i merge, wróć
+     na `<BASE>`, wykonaj `git pull --ff-only` i dopiero uruchom `/kit-ai/kit-check`.
 4. Sprawdź czystość drzewa roboczego i indeksu: `git status --porcelain=v1 -uall` (flaga `-uall`
    nadpisuje `status.showUntrackedFiles=no`).
    - Wynik niepusty (dowolna zmiana, usunięcie, staged zmiana albo nieśledzony plik) → **STOP**:
@@ -64,25 +64,20 @@ Pojedyncza zmiana konfiguracji z podglądem: /kit-ai/kit-project-edit
 
 ### 2. Wersja kita
 
-Sprawdź w `.ai/.kit-bootstrap.json` pola `kit_from` i `kit_commit`. Gdy `kit_from` wskazuje lokalny
-klon kita (katalog z `.git`):
+Gdy `.ai/.kit-bootstrap.json` wskazuje lokalny klon kita (pole `kit_from`, katalog z `.git`):
 
-- Uruchom `git -C <klon> fetch --quiet` (błąd fetcha tylko odnotuj).
+- Uruchom `git -C <klon> fetch --quiet` (błąd fetcha tylko odnotuj jako ostrzeżenie).
 - Gdy klon nie ma skonfigurowanego upstreamu (`@{upstream}`) — odnotuj to w raporcie i pracuj dalej
   na obecnej wersji.
 - Klon jest za `origin` (albo rozbieżny) → wypisz to w raporcie z komendą aktualizacji
   (`git -C <klon> pull`; na VPS według dokumentacji hosta) i **pracuj dalej na obecnej wersji**.
 - **Nigdy nie aktualizuj klonu sam**, bo może z niego korzystać kilka projektów.
-- **Kontrola starszego klonu (downgrade):** gdy lokalny `.ai/.kit-bootstrap.json` zawiera
-  `kit_commit`, sprawdź `git -C <klon> rev-parse HEAD` oraz
-  `git -C <klon> merge-base --is-ancestor HEAD <kit_commit>`.
-  - Tylko gdy `merge-base --is-ancestor HEAD <kit_commit>` zwraca kod `0` **i** `HEAD` różni się od
-    `<kit_commit>` — to **dowód**, że lokalny klon kita jest starszy niż wersja, którą projekt już
-    ma → **STOP** z komunikatem, nie uruchamiaj `reload` i nie cofaj plików kita.
-  - W każdym innym przypadku (nowszy klon, rozbieżna historia, shallow clone, brak obiektu
-    `<kit_commit>`, brak stampu, źródło zdalne albo koło bez `.git`) → nie zatrzymuj przebiegu;
-    odnotuj ostrzeżenie w raporcie i w body PR (jeśli PR powstanie). Nie polegaj na stampie z
-    `<BASE>` (`.ai/.kit-bootstrap.json` jest w `.gitignore`).
+
+Gdy wersja kita wygląda na starszą albo nie da się jej potwierdzić (np. brak
+`.ai/.kit-bootstrap.json` lub `kit_commit`, źródło zdalne, koło bez `.git`, błąd fetcha albo klon
+bez upstreamu) — **nie zatrzymuj przebiegu**; zapisz ostrzeżenie w raporcie i w body PR (jeśli PR
+powstanie), aby człowiek sprawdził diff przed merge. Twarda kontrola przed cofnięciem wersji należy
+do automatycznego merge i jest poza zakresem tej komendy.
 
 ### 3. Odświeżenie
 
@@ -99,8 +94,8 @@ Uruchom kolejno:
 
 Zapisz bieżącą listę zmienionych, usuniętych i nieśledzonych plików z
 `git status --porcelain=v1 -uall` jako `SYNC_FILES`. Zwykłe usunięcie pliku kita w nowej wersji
-nie zatrzymuje pracy — jeśli zaszło bez dowodu starszego klonu z kroku 2, dopisz ostrzeżenie z listą
-usuniętych plików do body PR.
+nie zatrzymuje pracy — dopisz ostrzeżenie z listą usuniętych plików do raportu i do body PR (jeśli
+PR powstanie).
 
 Jeśli `SYNC_FILES` jest puste, status to „aktualny”, doctor nie ma zgłoszeń do naprawy i nie ma
 zmian z sekcji „ręcznie” → **zakończ bez brancha, commita, PR ani issue** (zwięzły raport:
@@ -190,8 +185,9 @@ Gdy `SYNC_FILES` jest puste (nie ma żadnych zmian do zacommitowania) → przejd
    `merge.protected_mode: human` na ścieżce chronionej albo dowolny wiersz Spec jest `niespełnione`.
    Body (zakładaj repo publiczne — bez sekretów, ścieżek absolutnych i surowego wyjścia narzędzi):
    zaznacz, że PR czeka na ręczny merge; status przed/po, lista plików kita (względne ścieżki),
-   zastosowane poprawki z typem zgłoszenia, ewentualne ostrzeżenia (brak dowodu wersji klonu albo
-   usunięte pliki kita), wynik bramek i review (oraz `<head_sha>`), założenia Q/A,
+   zastosowane poprawki z typem zgłoszenia, ewentualne ostrzeżenia (wersja kita wygląda na starszą
+   lub nie da się jej potwierdzić, albo usunięte pliki kita), wynik bramek i review (oraz
+   `<head_sha>`), założenia Q/A,
    założone/istniejące issue w projekcie, propozycje issue dla kita, odroczone uwagi (np. trwały
    zapis listy „ręcznie” przy `reload`).
 6. **Powrót na bazę:** `git switch <BASE>`. Nie merguj PR-a i nie usuwaj brancha lokalnego ani
@@ -201,7 +197,7 @@ Gdy `SYNC_FILES` jest puste (nie ma żadnych zmian do zacommitowania) → przejd
 
 ```markdown
 ## /kit-ai/kit-check — wynik
-- Wersja kita: <aktualny klon / za origin + komenda aktualizacji / klon bez upstreamu / starszy niż BASE (STOP) / brak dowodu wersji / źródło zdalne>
+- Wersja kita: <aktualny klon / za origin + komenda aktualizacji / klon bez upstreamu / ostrzeżenie: wygląda na starszą / ostrzeżenie: brak potwierdzenia wersji / źródło zdalne>
 - Status przed → po: <...> → <...>
 - Lista „ręcznie”: <przeniesione / do issue / lista niedostępna>
 - Reload: <bez zmian | N plików>
