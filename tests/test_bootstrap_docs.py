@@ -8,8 +8,33 @@ from pathlib import Path
 
 from test_bootstrap import KIT_ROOT, _BootstrapTestCase
 
-from guides.bootstrap import run_bootstrap
+from guides.bootstrap import plan_bootstrap, run_bootstrap
 from guides.bugbot_md import extract_brief, extract_brief_rules, extract_rules, is_pristine
+
+
+class TestInstallBrief(_BootstrapTestCase, unittest.TestCase):
+    """Install w pustym repo daje od razu końcowy brief w AGENTS.md (#918)."""
+
+    def test_reload_after_install_with_overlay_changes_nothing(self) -> None:
+        """Dry-run reloadu po instalacji z overlayem nie planuje żadnych zmian."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            run_bootstrap(
+                target=workspace,
+                kit_root=KIT_ROOT,
+                clients="claude",
+                with_overlay=True,
+            )
+
+            plan = plan_bootstrap(
+                workspace_root=workspace, kit_root=KIT_ROOT, clients="claude"
+            )
+
+            # Stamp niesie czas przebiegu i nie jest śledzony przez git.
+            stamp = ".ai/.kit-bootstrap.json"
+            self.assertEqual(plan.created, [])
+            self.assertEqual([p for p in plan.modified if p != stamp], [])
+            self.assertEqual(plan.deleted, [])
 
 
 class TestBugbotProjectRules(_BootstrapTestCase, unittest.TestCase):

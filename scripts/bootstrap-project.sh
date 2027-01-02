@@ -1445,6 +1445,19 @@ BLOCKED_DOMAIN_SKILLS="$(PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.comm
 BLOCKED_DOMAIN_SKILLS="${BLOCKED_DOMAIN_SKILLS//$'\r'/}"
 BLOCKED_DOMAIN_SKILLS="${BLOCKED_DOMAIN_SKILLS//$'\n'/ }"
 
+# Overlay przed migracją ścieżek i renderem briefu: oba go czytają, więc `install` daje
+# od razu końcowy `AGENTS.md` (#918). Istniejącego pliku nie ruszamy.
+if [[ "$WITH_OVERLAY" -eq 1 ]]; then
+  if [[ ! -f "$TARGET/.ai/project.md" ]]; then
+    copy_prefixed shared "$KIT_ROOT/templates/project.md" "$TARGET/.ai/project.md"
+    if [[ -n "$SELECTED_COMMANDS" ]]; then
+      PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection filter \
+        "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$TARGET/.ai/project.md" "$CLIENTS_ARG"
+    fi
+    echo "  + .ai/project.md"
+  fi
+fi
+
 # Ścieżki projektu żyją w `paths:` Profilu (#777): stara sekcja `## Ścieżki` overlayu
 # przechodzi tam raz, przed renderem `BUGBOT.md`. Niepoprawne `paths:` zatrzymuje reload.
 PROFILE="$TARGET/.ai/project.profile.yaml" OVERLAY="$TARGET/.ai/project.md" \
@@ -1537,17 +1550,6 @@ install_night_run_watchdog
 install_night_run_t3
 install_integration_cards
 install_design_handoff
-
-if [[ "$WITH_OVERLAY" -eq 1 ]]; then
-  if [[ ! -f "$TARGET/.ai/project.md" ]]; then
-    copy_prefixed shared "$KIT_ROOT/templates/project.md" "$TARGET/.ai/project.md"
-    if [[ -n "$SELECTED_COMMANDS" ]]; then
-      PYTHONPATH="$KIT_ROOT/src" "$PYTHON_BIN" -m guides.command_selection filter \
-        "$KIT_ROOT" "$TARGET/.ai/project.profile.yaml" "$TARGET/.ai/project.md" "$CLIENTS_ARG"
-    fi
-    echo "  + .ai/project.md"
-  fi
-fi
 
 # Po overlay: CODING_STANDARDS.md wymienia tylko źródła, które naprawdę są w repo.
 install_matt_contract
