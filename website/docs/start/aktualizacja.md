@@ -10,9 +10,9 @@ uv tool upgrade guides-mcp      # nowa wersja kita (dla lokalnego klonu: git -C 
 /kit-ai:kit-check               # status, reload, doctor, jednoznaczne poprawki i PR chore: sync kit files
 ```
 
-W istniejącym projekcie **za pierwszym razem** (gdy komendy `kit-check` jeszcze nie ma) wykonaj najpierw `kit-ai reload`, zrestartuj klienta i dopiero uruchom `/kit-ai:kit-check`.
+W istniejącym projekcie **za pierwszym razem** (gdy komendy `kit-check` jeszcze nie ma) wykonaj najpierw `kit-ai reload`, zrestartuj klienta, dowieź zmiany przez osobny branch, PR i merge, wróć na gałąź bazową (`git pull --ff-only`) i dopiero uruchom `/kit-ai:kit-check`.
 
-Komenda `kit-check` działa na gałęzi bazowej z **czystego worktree** i bez pytań o akceptację podglądu (wyjątek od trybu C `kit-project-edit` dotyczy wyłącznie jej): sprawdza, czy lokalny klon kita nie jest za `origin` (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia oraz sekcję „ręcznie” i otwiera osobny PR `chore: sync kit files` po review i bramkach (bez automatycznego merge — merge wykonuje człowiek po zielonym CI). Niejednoznaczne zgłoszenia trafiają do issue w projekcie (obszary bezpieczeństwa i danych zawsze jako `ready-for-human`). Przy brudnym drzewie roboczym zatrzymuje się z listą plików — najpierw zacommituj albo odłóż zmiany.
+Komenda `kit-check` działa na gałęzi bazowej z **czystego worktree** i bez pytań o akceptację podglądu (wyjątek od trybu C `kit-project-edit` dotyczy wyłącznie jej): sprawdza, czy lokalny klon kita nie jest za `origin` (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia oraz sekcję „ręcznie” i otwiera osobny PR `chore: sync kit files` po review i bramkach (bez automatycznego merge — merge wykonuje człowiek po zielonym CI). Niejednoznaczne zgłoszenia trafiają do issue w projekcie (obszary bezpieczeństwa i danych zawsze jako `ready-for-human`). Przy brudnym drzewie roboczym albo lokalnych commitach na bazie zatrzymuje się z listą plików — odłóż zmiany albo dowieź je przez osobny branch, PR i merge, wróć na gałąź bazową i wykonaj `git pull --ff-only`.
 
 Ręcznie w terminalu (bez agenta): `kit-ai reload`, a potem `kit-ai status` i `kit-ai doctor`.
 

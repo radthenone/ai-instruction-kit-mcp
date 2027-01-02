@@ -33,13 +33,15 @@ try {
 const manual = stateData.manual_fix === true;
 const hasCheck = stateData.has_kit_check === true || (!manual && stateData.has_kit_check !== false);
 
+const cleanReq =
+  "na czystym drzewie bez lokalnych commitów na bazie (zmiany: osobny branch → PR → merge → powrót na bazę i pull, albo je odłóż)";
 let action;
 if (hasCheck && !manual) {
   action =
-    'zaproponuj użytkownikowi `/kit-check` na czystym drzewie po commicie zmian (albo z podglądem: `/kit-project-edit "napraw zgłoszenia doctora"`; nie uruchamiaj `kit-check` sam — po naprawie plik znika).';
+    `zaproponuj użytkownikowi \`/kit-check\` ${cleanReq} (albo z podglądem: \`/kit-project-edit "napraw zgłoszenia doctora"\`; nie uruchamiaj \`kit-check\` sam — po naprawie plik znika).`;
 } else if (hasCheck) {
   action =
-    "zaproponuj użytkownikowi `/kit-check` na czystym drzewie po commicie zmian (nie uruchamiaj `kit-check` sam — po naprawie plik znika).";
+    `zaproponuj użytkownikowi \`/kit-check\` ${cleanReq} (nie uruchamiaj \`kit-check\` sam — po naprawie plik znika).`;
 } else if (!manual) {
   action = 'uruchom `/kit-project-edit "napraw zgłoszenia doctora"` (po naprawie plik znika).';
 } else {

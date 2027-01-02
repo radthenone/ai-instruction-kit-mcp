@@ -479,8 +479,9 @@ def reload_workspace(dry_run: bool = True) -> str:
     if has_command(workspace, resolved_kit, "kit-check"):
         agent_line = (
             f"**Agent:** Zaproponuj użytkownikowi `{DOCTOR_CHECK_COMMAND}` na tej partii "
-            f"({warnings} do naprawy, `.ai/.kit-doctor.json`), po zacommitowaniu zmian "
-            "(`kit-check` wymaga czystego drzewa) — nie uruchamiaj `kit-check` sam."
+            f"({warnings} do naprawy, `.ai/.kit-doctor.json`) — dopiero na czystym drzewie bez "
+            "lokalnych commitów na bazie (zmiany zacommituj na osobnym branchu → PR → merge → "
+            "powrót na bazę i `git pull --ff-only`, albo je odłóż); nie uruchamiaj `kit-check` sam."
         )
     elif has_command(workspace, resolved_kit, "kit-project-edit"):
         agent_line = (

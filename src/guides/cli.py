@@ -750,8 +750,9 @@ def _commit_hint(
     lines = ["Reload zmienił pliki kita:", *(f"  {rel}" for rel in changed)]
     if kit_root is not None and has_command(workspace, kit_root, "kit-check"):
         lines.append(
-            "`kit-check` wymaga czystego drzewa roboczego — najpierw zacommituj te pliki "
-            'przed uruchomieniem `/kit-ai:kit-check`, np. `git commit -m "chore: sync kit files"`.'
+            "`kit-check` wymaga czystego drzewa bez lokalnych commitów na bazie — najpierw "
+            "zacommituj te pliki na osobnym branchu (PR → merge → powrót na bazę i `git pull --ff-only`), "
+            'potem możesz uruchomić `/kit-ai:kit-check`; sam commit np. `git commit -m "chore: sync kit files"`.'
         )
     else:
         lines.append('Zacommituj je przed następnym `git pull`, np. `git commit -m "chore: sync kit files"`.')
@@ -1065,7 +1066,11 @@ def reload_doctor(
     text = report.render()
     if count:
         if check_cmd:
-            target = DOCTOR_CHECK_COMMAND
+            target = (
+                f"{DOCTOR_CHECK_COMMAND} "
+                "(tylko na czystym drzewie bez lokalnych commitów na bazie; "
+                "wcześniej osobny branch → PR → merge → powrót na bazę i pull, albo odłóż zmiany)"
+            )
         elif mode_c:
             target = DOCTOR_FIX_COMMAND
         else:

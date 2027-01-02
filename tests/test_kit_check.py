@@ -98,6 +98,7 @@ class TestKitCheckTemplate(unittest.TestCase):
         text = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-check.md").read_text(encoding="utf-8")
         for forbidden in (
             "--check-dirty",
+            ".head.repo.fork == false",
             "gh pr merge",
             "git push origin --delete",
             "git branch -d",
@@ -106,6 +107,7 @@ class TestKitCheckTemplate(unittest.TestCase):
             "albo zostaw PR otwarty bez merge",
             "or leave PR open",
             "zmerguj",
+            "wyłącznie `paths`/`host`",
         ):
             with self.subTest(forbidden=forbidden):
                 self.assertNotIn(forbidden, text)
@@ -115,19 +117,21 @@ class TestKitCheckTemplate(unittest.TestCase):
         for needle in (
             "name: @KIT_NAME_PREFIX@kit-check",
             "Użyj TYLKO, gdy użytkownik wprost nazywa @KIT_CMD_PREFIX@kit-check.",
+            "git symbolic-ref --short refs/remotes/origin/HEAD",
             "git rev-list origin/<BASE>..HEAD",
             "--no-track origin/<BASE>",
             "git pull --ff-only",
-            "git status --porcelain",
-            "Zacommituj albo odłóż te zmiany",
+            "git status --porcelain=v1 -uall",
+            "status.showUntrackedFiles=no",
+            "osobnym branchu, przejdź przez PR i merge",
             "SYNC_FILES",
             "git add -A -- <SYNC_FILES>",
             "gh api --paginate",
-            ".head.repo.fork == false",
-            ".head.repo.full_name == .base.repo.full_name",
+            ".head.repo != null and .head.repo.full_name == .base.repo.full_name",
             "STOP z linkiem do PR",
-            "merge-base --is-ancestor <kit_commit> HEAD",
-            "Brak dowodu",
+            "merge-base --is-ancestor HEAD <kit_commit>",
+            "rozbieżna historia",
+            "podpowiedź o commicie z wyjścia `kit-ai reload` pomijasz",
             "Nigdy nie aktualizuj klonu sam",
             "klon nie ma skonfigurowanego upstreamu",
             "lista niedostępna",
@@ -136,8 +140,8 @@ class TestKitCheckTemplate(unittest.TestCase):
             "kit-ai doctor --json",
             "NOT_PLANNED",
             "--state all",
-            "Nigdy nie zapisuj `merge:`",
-            "nie zmieniaj `run`",
+            "Nigdy nie zapisuj `merge:` ani nie zmieniaj `gates:`",
+            "dowolne zmiany `gates:`",
             "chore: sync kit files",
             "review-security",
             "domyślnie `ultra`",
@@ -229,7 +233,87 @@ class TestKitCheckBehavior(_BootstrapTestCase):
             # Drugie uruchomienie `reload` na czystym drzewie nie zmienia żadnego pliku.
             code, out, err = _run_cli("reload", str(app))
             self.assertEqual(code, 0, f"{out}\n{err}")
-            self.assertEqual(_git(app, "status", "--porcelain").stdout, "")
+            self.assertEqual(_git(app, "status", "--porcelain=v1", "-uall").stdout, "")
+
+    def test_start_blocks_local_commit_on_base_after_reload(self) -> None:
+        """Commit bezpośrednio na lokalnym `<BASE>` zatrzymuje krok 1.3 (`rev-list` niepuste)."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _init_app_repo(Path(tmp))
+            code, out, err = _run_cli("reload", str(app))
+            self.assertEqual(code, 0, f"{out}\n{err}")
+            _git(app, "add", "-A")
+            _git(app, "commit", "-m", "chore: sync kit files")
+            ahead = _git(app, "rev-list", "origin/dev..HEAD").stdout.strip()
+            self.assertTrue(ahead, "lokalny commit na bazie musi dać niepuste origin/dev..HEAD")
+
+    def test_start_status_uall_catches_untracked_when_show_untracked_is_no(self) -> None:
+        """`-uall` nadpisuje `status.showUntrackedFiles=no` i wykrywa nieśledzony plik użytkownika."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _init_app_repo(Path(tmp))
+            _git(app, "config", "status.showUntrackedFiles", "no")
+            (app / "notes.tmp").write_text("user work\n", encoding="utf-8")
+            self.assertEqual(_git(app, "status", "--porcelain").stdout.strip(), "")
+            detailed = _git(app, "status", "--porcelain=v1", "-uall").stdout
+            self.assertIn("?? notes.tmp", detailed)
+
+    def test_downgrade_check_only_stops_when_head_is_strict_ancestor(self) -> None:
+        """STOP wyłącznie gdy `HEAD` klonu jest ścisłym przodkiem `kit_commit`."""
+        def is_proven_downgrade(repo: Path, kit_commit: str) -> bool:
+            head = _git(repo, "rev-parse", "HEAD").stdout.strip()
+            if head == kit_commit:
+                return False
+            res = _git(repo, "merge-base", "--is-ancestor", "HEAD", kit_commit, check=False)
+            return res.returncode == 0
+
+        with tempfile.TemporaryDirectory() as tmp:
+            kit = Path(tmp) / "kit"
+            kit.mkdir()
+            _git(kit, "init", "-b", "dev")
+            _git(kit, "config", "user.email", "test@example.com")
+            _git(kit, "config", "user.name", "Test")
+            (kit / "f.txt").write_text("v1\n", encoding="utf-8")
+            _git(kit, "add", "f.txt")
+            _git(kit, "commit", "-m", "v1")
+            c1 = _git(kit, "rev-parse", "HEAD").stdout.strip()
+            (kit / "f.txt").write_text("v2\n", encoding="utf-8")
+            _git(kit, "add", "f.txt")
+            _git(kit, "commit", "-m", "v2")
+            c2 = _git(kit, "rev-parse", "HEAD").stdout.strip()
+
+            # Nowszy klon (HEAD=c2, kit_commit=c1) i równy (c2 == c2) -> nie zatrzymuje.
+            self.assertFalse(is_proven_downgrade(kit, c1))
+            self.assertFalse(is_proven_downgrade(kit, c2))
+
+            # Rozbieżna historia (c_side) -> nie zatrzymuje (ostrzeżenie).
+            _git(kit, "switch", "-c", "side", c1)
+            (kit / "s.txt").write_text("side\n", encoding="utf-8")
+            _git(kit, "add", "s.txt")
+            _git(kit, "commit", "-m", "side")
+            self.assertFalse(is_proven_downgrade(kit, c2))
+
+            # Brakujący obiekt -> nie zatrzymuje (ostrzeżenie).
+            self.assertFalse(is_proven_downgrade(kit, "0" * 40))
+
+            # Starszy klon (HEAD=c1, kit_commit=c2) -> STOP.
+            _git(kit, "switch", "--detach", c1)
+            self.assertTrue(is_proven_downgrade(kit, c2))
+
+    def test_second_reload_on_dirty_tree_keeps_clean_tree_condition_in_doctor_line(self) -> None:
+        """Po drugim `reload` na brudnym drzewie (`_commit_hint` pusty) linia doctora ma warunek czystego drzewa."""
+        with tempfile.TemporaryDirectory() as tmp:
+            app = _init_app_repo(Path(tmp))
+            (app / "BUGBOT.md").write_text(
+                "<!-- project:rules -->\n`src/missing/`\n<!-- /project:rules -->\n",
+                encoding="utf-8",
+            )
+            _run_cli("reload", str(app))
+            code, out, err = _run_cli("reload", str(app))
+            self.assertEqual(code, 0, f"{out}\n{err}")
+            self.assertNotIn("Reload zmienił pliki kita:", out)
+            last_line = out.rstrip().splitlines()[-1]
+            self.assertIn("doctor: 1 do naprawy → /kit-ai:kit-check", last_line)
+            self.assertIn("czystym drzewie bez lokalnych commitów na bazie", last_line)
+            self.assertIn("osobny branch → PR → merge", last_line)
 
 
 class TestKitCheckGeneration(_BootstrapTestCase):
@@ -283,7 +367,11 @@ class TestKitCheckGeneration(_BootstrapTestCase):
                 encoding="utf-8",
             )
             text_both, _ = cli.reload_doctor(workspace, KIT_ROOT, "claude")
-            self.assertEqual(text_both.rstrip().splitlines()[-1], "doctor: 1 do naprawy → /kit-ai:kit-check")
+            self.assertTrue(
+                text_both.rstrip().splitlines()[-1].startswith(
+                    "doctor: 1 do naprawy → /kit-ai:kit-check (tylko na czystym drzewie"
+                )
+            )
 
             (workspace / ".ai" / "project.profile.yaml").write_text(
                 "language: pl\nclients: claude\ncommands: [git, tasks]\n",

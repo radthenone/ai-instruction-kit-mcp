@@ -36,21 +36,26 @@ Pojedyncza zmiana konfiguracji z podglądem: /kit-ai:kit-project-edit
 ### 1. Start
 
 1. Ustal gałąź bazową `<BASE>`: wartość `base:` z `.ai/project.md`, a gdy jej brak — gałąź domyślna
-   repo (`git symbolic-ref refs/remotes/origin/HEAD` albo `dev`/`main`).
+   repo (`git symbolic-ref --short refs/remotes/origin/HEAD` z odcięciem prefiksu `origin/`, albo
+   `dev`/`main`).
 2. Wykonaj `git fetch origin`. Błąd → **STOP** z komunikatem.
 3. Sprawdź bieżącą gałąź i wyprzedzenie względem `origin/<BASE>`:
    - Inny branch niż `<BASE>` → **STOP** z komunikatem, niczego nie ruszaj.
    - `git rev-list origin/<BASE>..HEAD` musi być **puste** — niewypchnięte commity lokalnej `<BASE>`
-     → **STOP** z komunikatem (nie mogą trafić do PR `chore: sync kit files`).
-4. Sprawdź czystość drzewa roboczego i indeksu: `git status --porcelain`.
+     → **STOP** z komunikatem (nie mogą trafić do PR `chore: sync kit files`): przenieś je na osobny
+     branch, przejdź przez PR i merge, wróć na `<BASE>`, wykonaj `git pull --ff-only` i dopiero
+     uruchom `/kit-ai:kit-check`.
+4. Sprawdź czystość drzewa roboczego i indeksu: `git status --porcelain=v1 -uall` (flaga `-uall`
+   nadpisuje `status.showUntrackedFiles=no`).
    - Wynik niepusty (dowolna zmiana, usunięcie, staged zmiana albo nieśledzony plik) → **STOP**:
-     wypisz listę plików z `git status --porcelain` i dokładnie jedno zdanie, co zrobić:
-     „Zacommituj albo odłóż te zmiany, a potem uruchom `/kit-ai:kit-check` ponownie.”
+     wypisz listę plików z `git status --porcelain=v1 -uall` i dokładnie jedno zdanie, co zrobić:
+     „Odłóż te zmiany albo zacommituj je na osobnym branchu, przejdź przez PR i merge, wróć na
+     `<BASE>`, wykonaj `git pull --ff-only`, a potem uruchom `/kit-ai:kit-check` ponownie.”
      Niczego sam nie cofaj, nie chowaj i nie usuwaj.
 5. Wykonaj `git pull --ff-only`. Błąd → **STOP** z komunikatem.
 6. Przed utworzeniem nowego brancha sprawdź otwarte PR-y (bez limitu 30, **z pominięciem forków**):
    - Wykonaj:
-     `gh api --paginate 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[] | select((.head.repo != null and .head.repo.fork == false and .head.repo.full_name == .base.repo.full_name) and (.title == "chore: sync kit files" or (.head.ref | startswith("chore/sync-kit-files")))) | {number, title, head: .head.ref, base: .base.ref, url: .html_url}'`.
+     `gh api --paginate 'repos/{owner}/{repo}/pulls?state=open&per_page=100' --jq '.[] | select((.head.repo != null and .head.repo.full_name == .base.repo.full_name) and (.title == "chore: sync kit files" or (.head.ref | startswith("chore/sync-kit-files")))) | {number, title, head: .head.ref, base: .base.ref, url: .html_url}'`.
    - Gdy istnieje otwarty PR z tego wyszukiwania → **STOP z linkiem do PR**, nie ruszaj go i nie
      twórz drugiego brancha ani PR-a (automatyczny merge i wznawianie PR-ów są poza zakresem).
    - Sama istniejąca gałąź `chore/sync-kit-files*` bez otwartego PR (np. po squash merge) **nie
@@ -69,12 +74,15 @@ klon kita (katalog z `.git`):
   (`git -C <klon> pull`; na VPS według dokumentacji hosta) i **pracuj dalej na obecnej wersji**.
 - **Nigdy nie aktualizuj klonu sam**, bo może z niego korzystać kilka projektów.
 - **Kontrola starszego klonu (downgrade):** gdy lokalny `.ai/.kit-bootstrap.json` zawiera
-  `kit_commit`, sprawdź `git -C <klon> merge-base --is-ancestor <kit_commit> HEAD`.
-  - Kod różny od `0` to **dowód**, że lokalny klon kita jest starszy lub rozbieżny względem wersji,
-    którą projekt już ma → **STOP** z komunikatem, nie uruchamiaj `reload` i nie cofaj plików kita.
-  - Brak dowodu (brak stampu, brak `kit_commit`, źródło zdalne albo koło bez `.git`) → nie
-    zatrzymuj przebiegu; odnotuj to w raporcie i w body PR (jeśli PR powstanie). Nie polegaj na
-    stampie z `<BASE>` (`.ai/.kit-bootstrap.json` jest w `.gitignore`).
+  `kit_commit`, sprawdź `git -C <klon> rev-parse HEAD` oraz
+  `git -C <klon> merge-base --is-ancestor HEAD <kit_commit>`.
+  - Tylko gdy `merge-base --is-ancestor HEAD <kit_commit>` zwraca kod `0` **i** `HEAD` różni się od
+    `<kit_commit>` — to **dowód**, że lokalny klon kita jest starszy niż wersja, którą projekt już
+    ma → **STOP** z komunikatem, nie uruchamiaj `reload` i nie cofaj plików kita.
+  - W każdym innym przypadku (nowszy klon, rozbieżna historia, shallow clone, brak obiektu
+    `<kit_commit>`, brak stampu, źródło zdalne albo koło bez `.git`) → nie zatrzymuj przebiegu;
+    odnotuj ostrzeżenie w raporcie i w body PR (jeśli PR powstanie). Nie polegaj na stampie z
+    `<BASE>` (`.ai/.kit-bootstrap.json` jest w `.gitignore`).
 
 ### 3. Odświeżenie
 
@@ -84,7 +92,9 @@ Uruchom kolejno:
    przeniesienia”. Gdy status nie zwraca tej listy (np. przy instalacji z koła bez `.git` w kicie
    albo po wcześniejszym ręcznym `kit-ai reload`, który nadpisał stamp), zapisz **„lista
    niedostępna”**, nigdy **„brak”**.
-2. `kit-ai reload` — odśwież pliki kita w projekcie (na VPS `reload` niczego nie instaluje).
+2. `kit-ai reload` — odśwież pliki kita w projekcie (na VPS `reload` niczego nie instaluje);
+   podpowiedź o commicie z wyjścia `kit-ai reload` pomijasz — `kit-check` sam otworzy PR z osobnym
+   branchem.
 3. `kit-ai doctor --json` — zbierz zgłoszenia doctora (oraz sprawdź `.ai/.kit-doctor.json`).
 
 Zapisz bieżącą listę zmienionych, usuniętych i nieśledzonych plików z
@@ -106,12 +116,11 @@ Przejdź zgłoszenia z `kit-ai doctor --json` (te same klasy co tryb C w
 - **Naprawiaj wyłącznie przy jednoznacznym dowodzie w repo**: jednoznaczne `suggestion` z doctora
   albo dokładnie jeden kandydat w `git ls-files` (bez `node_modules`/`.venv`), bez konfliktu i bez
   zgadywania. Brak czekania na akceptację dotyczy wyłącznie tej komendy.
-- Dozwolone miejsca zapisu: `.ai/project.md`, sekcje `paths:` oraz nie-wykonawcze pola `gates:`
-  (wyłącznie `paths`/`host` — **nie zmieniaj `run`**) w `.ai/project.profile.yaml`, blok
+- Dozwolone miejsca zapisu: `.ai/project.md`, sekcja `paths:` w `.ai/project.profile.yaml`, blok
   `project:rules` w `BUGBOT.md` i blok `project:agents` w `AGENTS.md`.
-- **Nigdy nie zapisuj `merge:`** w Profilu (każde zgłoszenie dot. `merge:` → issue
-  `ready-for-human`). **Nie zmieniaj `gates[].run`** (wymagana zmiana `run` → issue
-  `ready-for-human`).
+- **Nigdy nie zapisuj `merge:` ani nie zmieniaj `gates:`** (`run`, `paths` ani `host`) w Profilu —
+  zmiana `gates[].host`/`paths` może uruchomić polecenie przed review. Każde zgłoszenie dot.
+  `merge:` lub `gates:` → issue `ready-for-human`.
 - **Nie** porównuj brakujących kluczy Profilu z szablonem — brak klucza znaczy wartość domyślną.
 - Gdy zmieniłeś `paths:`, `stale-kit-content` lub `uncertain-migration`, uruchom ponownie
   `kit-ai reload`.
@@ -133,8 +142,9 @@ w projekcie:
    Istnieje otwarte issue **albo** zamknięte z `stateReason == "NOT_PLANNED"` o tym samym typie i
    ścieżce → nie twórz nowego, podaj jego link w raporcie.
 3. **Bezpieczeństwo i dane:** auth, ACL, uprawnienia, płatności, sekrety, migracje, usuwanie danych,
-   `merge:` oraz zmiany `gates[].run` → **zawsze** issue z etykietą `ready-for-human` (nazwy z
-   `docs/agents/triage-labels.md` projektu, jeśli istnieją). Nigdy nie naprawiaj ich automatycznie.
+   `merge:` oraz dowolne zmiany `gates:` (`run`, `paths`, `host`) → **zawsze** issue z etykietą
+   `ready-for-human` (nazwy z `docs/agents/triage-labels.md` projektu, jeśli istnieją). Nigdy nie
+   naprawiaj ich automatycznie.
 4. **Pozostałe niepewne zgłoszenia** (wielu kandydatów, brak dowodu, szablonowa część
    `AGENTS.md` / `CODING_STANDARDS.md`, niejednoznaczna sekcja „ręcznie”) → issue w projekcie z
    typem zgłoszenia, ścieżką względną i opcjami.
@@ -208,7 +218,7 @@ Gdy `SYNC_FILES` jest puste (nie ma żadnych zmian do zacommitowania) → przejd
 
 - Praca na brudnym worktree — nigdy (najpierw commit albo odłożenie zmian przez użytkownika).
 - Automatyczny merge PR-a i usuwanie gałęzi lokalnej/zdalnej — nigdy (człowiek merguje po CI).
-- Zapis do `modules/`, `manifest.yaml`, `templates/`, `CODING_STANDARDS.md`, `merge:` ani `gates[].run` — nigdy.
+- Zapis do `modules/`, `manifest.yaml`, `templates/`, `CODING_STANDARDS.md`, `merge:` ani `gates:` (`run`/`paths`/`host`) — nigdy.
 - Aktualizacja lokalnego klonu kita albo rejestru wielu projektów.
 - Porównywanie brakujących kluczy Profilu z szablonem.
 - Automatyczne naprawy w obszarach auth, ACL, płatności, sekretów, migracji lub usuwania danych.

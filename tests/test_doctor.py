@@ -1326,7 +1326,9 @@ class TestCli(unittest.TestCase):
             self.assertEqual(code, 0, out)
             self.assertEqual(
                 out.rstrip().splitlines()[-1],
-                "doctor: 1 do naprawy → /kit-ai:kit-check",
+                "doctor: 1 do naprawy → /kit-ai:kit-check "
+                "(tylko na czystym drzewie bez lokalnych commitów na bazie; "
+                "wcześniej osobny branch → PR → merge → powrót na bazę i pull, albo odłóż zmiany)",
             )
             self.assertEqual(json.loads(state.read_text(encoding="utf-8"))["warnings"], 1)
 

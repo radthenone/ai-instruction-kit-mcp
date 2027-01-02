@@ -30,7 +30,7 @@ Pełna ścieżka po zmianie wersji kita (kolejne aktualizacje: 2 komendy):
 uv tool upgrade guides-mcp         # nowa wersja kita (dla lokalnego klonu: git -C <klon> pull)
 ```
 
-W istniejącym projekcie **za pierwszym razem** (przed pierwszym reloadem komendy `kit-check` jeszcze nie ma): uruchom `kit-ai reload`, zrestartuj klienta, zacommituj zmiany (bo `kit-check` wymaga czystego drzewa roboczego), a potem wywołaj `/kit-ai:kit-check`.
+W istniejącym projekcie **za pierwszym razem** (przed pierwszym reloadem komendy `kit-check` jeszcze nie ma): uruchom `kit-ai reload`, zrestartuj klienta, dowieź zmiany przez osobny branch, PR i merge, wróć na gałąź bazową (`git pull --ff-only`), a potem wywołaj `/kit-ai:kit-check`.
 
 Potem w kliencie AI:
 

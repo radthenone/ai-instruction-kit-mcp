@@ -583,7 +583,8 @@ class TestReloadCommitHint(_BootstrapTestCase):
             hint = self._hint_section(out)
             self.assertIn("/kit-ai:kit-check", hint)
             self.assertIn("czystego drzewa", hint)
-            self.assertIn("zacommituj", hint)
+            self.assertIn("osobnym branchu", hint)
+            self.assertIn("git pull --ff-only", hint)
             self.assertIn(self.HOOK, hint)
             self.assertNotIn("src/app.py", out)
 

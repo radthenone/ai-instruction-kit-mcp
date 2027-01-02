@@ -1419,7 +1419,7 @@ def run_doctor(
 
     available = _command_names(workspace, configured, is_kit=is_kit)
     if has_command(workspace, kit_root, "kit-check"):
-        fix = f"`{DOCTOR_CHECK_COMMAND}`"
+        fix = f"`{DOCTOR_CHECK_COMMAND}` (na czystym drzewie bez lokalnych commitów na bazie)"
     elif has_command(workspace, kit_root, "kit-project-edit"):
         fix = f"`{DOCTOR_FIX_COMMAND}`"
     else:
