@@ -55,7 +55,7 @@ Doctor **nigdy nie blokuje** reloadu. Raport wychodzi zawsze, a kod wyjścia to 
 
 ## Po reloadzie
 
-`kit-ai reload` i MCP `reload_workspace` zapisują ostrzeżenia do `.ai/.kit-doctor.json`. Raport kończy się linią `doctor: N do naprawy → /kit-ai:kit-project-edit "napraw zgłoszenia doctora"`. Czysty przebieg usuwa ten plik.
+`kit-ai reload` i MCP `reload_workspace` zapisują ostrzeżenia do `.ai/.kit-doctor.json`. Raport kończy się linią `doctor: N do naprawy → …` w kolejności: `/kit-ai:kit-check` (gdy jest zainstalowana), `/kit-ai:kit-project-edit "napraw zgłoszenia doctora"` albo ręczna poprawka wskazanych plików. MCP `reload_workspace` przy `kit-check` proponuje użytkownikowi jej uruchomienie zamiast odpalać ją automatycznie. Czysty przebieg usuwa ten plik.
 
 ## Naprawa
 

@@ -118,9 +118,12 @@ Cały wywiad od zera: /kit-project-begin
 Doctor nie blokuje reloadu: pokazuje `doctor: OSTRZEŻENIE <plik>:<linia> — …` i
 `doctor: INFO …`. Ten tryb zamienia zgłoszenia w poprawki reguł — nie w kod.
 
-Start bez prośby: reload kończy się linią `doctor: N do naprawy → /kit-project-edit
-"napraw zgłoszenia doctora"` (MCP `reload_workspace` — poleceniem dla agenta), a partia
-leży w `.ai/.kit-doctor.json`. Wtedy wchodzisz w ten tryb sam.
+Start bez prośby: po reloadzie raport kończy się linią `doctor: N do naprawy → …` w kolejności
+`/kit-check`, potem `/kit-project-edit "napraw zgłoszenia doctora"`,
+a bez obu komend — ręczna poprawka wskazanych plików (MCP `reload_workspace` przy `kit-check`
+proponuje użytkownikowi jej uruchomienie i nie uruchamia jej sam), a partia leży w
+`.ai/.kit-doctor.json`. W tryb C wchodzisz sam wyłącznie wtedy, gdy linia wskazuje
+`/kit-project-edit` (albo gdy użytkownik wprost poprosi o ten tryb).
 
 1. **Raport.** `.ai/.kit-doctor.json` (zapisany przez reload) albo `kit-ai doctor --json`;
    każde zgłoszenie ma `kind`, `file`, `line`, `value`, `suggestion`. Bez CLI — MCP

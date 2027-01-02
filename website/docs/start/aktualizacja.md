@@ -1,13 +1,22 @@
 # Aktualizacja kita
 
-Aktualizacja to dwa kroki: nowa wersja narzędzia i odświeżenie plików w projekcie.
+Aktualizacja to nowa wersja narzędzia i jedno wywołanie `/kit-ai:kit-check` w projekcie:
 
 ```bash title="Git Bash · bash"
-uv tool upgrade guides-mcp      # nowa wersja kita
-kit-ai reload                   # odśwież pliki kita w projekcie
+uv tool upgrade guides-mcp      # nowa wersja kita (dla lokalnego klonu: git -C <klon> pull)
 ```
 
-Inny ref, np. `dev`: `uv tool install --force git+https://github.com/radthenone/ai-instruction-kit-mcp@dev`, a potem `kit-ai reload`.
+```text
+/kit-ai:kit-check               # status, reload, doctor, jednoznaczne poprawki i PR chore: sync kit files
+```
+
+W istniejącym projekcie **za pierwszym razem** (gdy komendy `kit-check` jeszcze nie ma) wykonaj najpierw `kit-ai reload`, zrestartuj klienta, dowieź zmiany przez osobny branch, PR i merge, wróć na gałąź bazową (`git pull --ff-only`) i dopiero uruchom `/kit-ai:kit-check`.
+
+Komenda `kit-check` działa na gałęzi bazowej z **czystego worktree** i bez pytań o akceptację podglądu (wyjątek od trybu C `kit-project-edit` dotyczy wyłącznie jej): sprawdza, czy lokalny klon kita nie jest za `origin` (samego klonu nie aktualizuje), uruchamia `kit-ai status`, `kit-ai reload` i `kit-ai doctor --json`, naprawia jednoznaczne zgłoszenia oraz sekcję „ręcznie” i otwiera osobny PR `chore: sync kit files` po review i bramkach (bez automatycznego merge — merge wykonuje człowiek po zielonym CI). Niejednoznaczne zgłoszenia trafiają do issue w projekcie (obszary bezpieczeństwa i danych zawsze jako `ready-for-human`). Przy brudnym drzewie roboczym albo lokalnych commitach na bazie zatrzymuje się (przy brudnym drzewie wypisuje listę plików) — odłóż zmiany albo przenieś je na osobny branch (przy commitach na bazie użytkownik uruchamia `git switch -c <nowy-branch>`, potem `git branch -f <BASE> origin/<BASE>`, bo po squash merge `git pull --ff-only` się nie uda), przejdź przez PR i merge, wróć na gałąź bazową i wykonaj `git pull --ff-only`.
+
+Ręcznie w terminalu (bez agenta): `kit-ai reload`, a potem `kit-ai status` i `kit-ai doctor`.
+
+Inny ref, np. `dev`: `uv tool install --force git+https://github.com/radthenone/ai-instruction-kit-mcp@dev`, a potem `/kit-ai:kit-check` albo `kit-ai reload`.
 
 ## Wersje i tagi
 

@@ -150,7 +150,7 @@ Bez klucza albo z wartością `all` kit instaluje wszystkie komendy i skille. Li
 | Grupa | Komendy |
 |---|---|
 | `git` | `git-start`, `git-check`, `git-commit`, `git-end`, `cleanup` |
-| `config` | `kit-project-begin`, `kit-project-edit` |
+| `config` | `kit-project-begin`, `kit-project-edit`, `kit-check` |
 | `tasks` | `create-task`, `review-bugbot` |
 | `autonomous` | `create-prompt`, `issue-run`, `issue-run-ticket`, `review-edge`, `review-security` |
 

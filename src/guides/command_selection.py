@@ -49,8 +49,9 @@ REQUIREMENTS: dict[str, tuple[str, ...]] = {
 }
 # Klienci, którym headless zleca pracę (jak HEADLESS_EXECUTORS w bootstrapie); potrzebnych jest dwóch.
 HEADLESS_EXECUTORS = frozenset({"claude", "opencode", "antigravity"})
+DOCTOR_CHECK_COMMAND = "/kit-ai:kit-check"
 DOCTOR_FIX_COMMAND = '/kit-ai:kit-project-edit "napraw zgłoszenia doctora"'
-# Gdy `kit-project-edit` nie jest zainstalowany.
+# Gdy `kit-check` i `kit-project-edit` nie są zainstalowane.
 DOCTOR_MANUAL_FIX = "popraw wskazane pliki ręcznie i uruchom `kit-ai reload`"
 OPENCODE_LOOP_COMMANDS = frozenset({"goal", "loop"})
 OPENCODE_LOOP_PLUGIN = ".opencode/plugins/kit-loop.js"

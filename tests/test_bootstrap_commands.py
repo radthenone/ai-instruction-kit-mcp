@@ -18,7 +18,7 @@ from guides.kit_copies import copy_hash
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
 CLIENTS = "claude,codex,antigravity,opencode"
-NINE = {
+TEN = {
     "git-start",
     "git-check",
     "git-commit",
@@ -26,6 +26,7 @@ NINE = {
     "cleanup",
     "kit-project-begin",
     "kit-project-edit",
+    "kit-check",
     "create-task",
     "review-bugbot",
 }
@@ -91,7 +92,7 @@ class TestCommandSelection(_BootstrapTestCase, unittest.TestCase):
         self.assertEqual(code, 0, out)
         for client, names in _installed(self.app).items():
             with self.subTest(client=client):
-                self.assertEqual(names, NINE)
+                self.assertEqual(names, TEN)
         stamp = json.loads((self.app / ".ai/.kit-bootstrap.json").read_text(encoding="utf-8"))
         text = json.dumps(stamp)
         for path in ("AGENTS.md", ".gitignore"):
@@ -141,7 +142,7 @@ class TestCommandSelection(_BootstrapTestCase, unittest.TestCase):
         edited.unlink()
         for client, names in _installed(self.app).items():
             with self.subTest(client=client):
-                self.assertEqual(names, NINE)
+                self.assertEqual(names, TEN)
         removed = set(before) - set(after)
         self.assertGreater(len(removed), 20)
         for path in removed:
@@ -189,7 +190,7 @@ class TestCommandSelection(_BootstrapTestCase, unittest.TestCase):
         own.unlink()
         for client, names in _installed(self.app).items():
             with self.subTest(client=client):
-                self.assertEqual(names, NINE)
+                self.assertEqual(names, TEN)
 
     def test_narrowing_with_linked_codex_skills(self) -> None:
         """`.codex/skills` dowiązane do `../.agents/skills`: reload nie pada w połowie."""
@@ -206,7 +207,7 @@ class TestCommandSelection(_BootstrapTestCase, unittest.TestCase):
 
         self.assertEqual(code, 0, out)
         self.assertTrue(link.is_symlink())
-        self.assertEqual({path.name for path in link.iterdir()}, NINE)
+        self.assertEqual({path.name for path in link.iterdir()}, TEN)
 
     def test_own_files_named_like_deselected_commands_stay(self) -> None:
         """Pod nazwą odznaczonej komendy znika tylko kopia kita, także u wyłączonego klienta."""

@@ -50,6 +50,7 @@ Szczegóły: [Review](review.md).
 | `create-prompt` | duży pomysł: grillowanie, dokumenty w repo, kamienie milowe i start `issue-run` |
 | `kit-project-begin` | pierwsza konfiguracja projektu |
 | `kit-project-edit` | jedna zmiana konfiguracji albo naprawa zgłoszeń doctora |
+| `kit-check` | po aktualizacji kita: status, reload, naprawa jednoznacznych zgłoszeń i PR `chore: sync kit files` |
 
 Szczegóły: [Zadania, skille i konfiguracja](zadania-i-konfiguracja.md).
 

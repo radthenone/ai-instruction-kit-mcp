@@ -26,9 +26,9 @@ from guides.kit_copies import STAMP_REL, copy_hash
 from guides.manifest import load_manifest
 
 KIT_ROOT = Path(__file__).resolve().parents[1]
-NINE = {
+TEN = {
     "git-start", "git-check", "git-commit", "git-end", "cleanup",
-    "kit-project-begin", "kit-project-edit", "create-task", "review-bugbot",
+    "kit-project-begin", "kit-project-edit", "kit-check", "create-task", "review-bugbot",
 }
 
 
@@ -68,8 +68,8 @@ class TestExpand(unittest.TestCase):
         for name, members in groups.items():
             self.assertLessEqual(set(members), known, name)
 
-    def test_groups_expand_to_nine_commands(self) -> None:
-        self.assertEqual(selected_commands("commands: git,config,tasks\n", KIT_ROOT), NINE)
+    def test_groups_expand_to_ten_commands(self) -> None:
+        self.assertEqual(selected_commands("commands: git,config,tasks\n", KIT_ROOT), TEN)
 
     def test_unknown_name_gets_a_hint(self) -> None:
         with self.assertRaisesRegex(SelectionError, r"git-strat.*git-start.*Grupy: git, config, tasks, autonomous"):

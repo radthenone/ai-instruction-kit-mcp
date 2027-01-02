@@ -300,7 +300,7 @@ class TestProjectAgentsNeverWriteModules(unittest.TestCase):
 
     def test_modules_only_mentioned_as_forbidden(self) -> None:
         negations = ("nie ", "nigdy", "nic ", "zakaz")
-        for name in ("kit-project-begin", "kit-project-edit"):
+        for name in ("kit-project-begin", "kit-project-edit", "kit-check"):
             text = (KIT_ROOT / "templates" / "shared" / "agents" / f"{name}.md").read_text(encoding="utf-8")
             for line in text.splitlines():
                 if re.search(r"(?<![\w])modules/", line):
