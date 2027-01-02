@@ -16,6 +16,7 @@ from unittest import mock
 from _shell import is_ci, resolve_bash
 
 from guides.bootstrap import plan_bootstrap, run_bootstrap
+from guides.doctor import run_doctor
 from guides.matt_contract import (
     AGENT_SKILLS_HEADING,
     CODING_STANDARDS_REL,
@@ -258,6 +259,67 @@ class TestAgentSkillsBlock(unittest.TestCase):
         self.assertIn("## Inne\n\nZostaje.", merged)
         self.assertEqual(merged.count(AGENT_SKILLS_HEADING), 1)
 
+    def test_domain_docs_lists_only_existing_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+
+            empty = agent_skills_block(workspace)
+            self.assertIn("Single-context. See `docs/agents/domain.md`.", empty)
+            self.assertNotIn("CONTEXT.md", empty)
+            self.assertNotIn("docs/adr/", empty)
+
+            (workspace / "docs" / "adr").mkdir(parents=True)
+            adr_only = agent_skills_block(workspace)
+            self.assertIn("Single-context (`docs/adr/`). See `docs/agents/domain.md`.", adr_only)
+            self.assertNotIn("CONTEXT.md", adr_only)
+
+            (workspace / "CONTEXT.md").write_text("# Słownik\n", encoding="utf-8")
+            both = agent_skills_block(workspace)
+            self.assertIn(
+                "Single-context (`CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.",
+                both,
+            )
+
+    def test_domain_docs_reload_adds_context_md(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            sync(workspace, KIT_ROOT)
+            agents = _read(workspace / "AGENTS.md")
+            self.assertIn("Single-context. See `docs/agents/domain.md`.", agents)
+
+            (workspace / "CONTEXT.md").write_text("# Słownik\n", encoding="utf-8")
+            sync(workspace, KIT_ROOT)
+            agents = _read(workspace / "AGENTS.md")
+            self.assertIn("Single-context (`CONTEXT.md`). See `docs/agents/domain.md`.", agents)
+            self.assertNotIn("docs/adr/", agents)
+
+    def test_domain_docs_multi_context_unchanged(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            (workspace / "CONTEXT-MAP.md").write_text("# Mapa\n", encoding="utf-8")
+
+            block = agent_skills_block(workspace)
+            self.assertIn(
+                "Multi-context (`CONTEXT-MAP.md` + per-context `CONTEXT.md` and `docs/adr/`). "
+                "See `docs/agents/domain.md`.",
+                block,
+            )
+
+    def test_doctor_does_not_warn_on_missing_domain_docs_but_flags_typo(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            (workspace / "AGENTS.md").write_text(
+                "# App\n\nSprawdź `src/nieistniejacy.py`.\n", encoding="utf-8"
+            )
+            sync(workspace, KIT_ROOT)
+
+            report = run_doctor(workspace, KIT_ROOT, clients="claude")
+            missing = {f.value for f in report.findings if f.file == "AGENTS.md"}
+            self.assertNotIn("CONTEXT.md", missing)
+            self.assertNotIn("docs/adr/", missing)
+            self.assertNotIn("docs/adr", missing)
+            self.assertIn("src/nieistniejacy.py", missing)
+
 
 class TestCodingStandards(unittest.TestCase):
     def test_lists_only_sources_that_exist_in_priority_order(self) -> None:
@@ -346,6 +408,53 @@ class TestRemove(unittest.TestCase):
 
             self.assertFalse(standards.exists())
 
+    def test_removes_agent_skills_after_context_md_added_without_reload(self) -> None:
+        """Dodanie CONTEXT.md bez reloadu nie blokuje usunięcia nietkniętego bloku."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            sync(workspace, KIT_ROOT)
+            (workspace / "CONTEXT.md").write_text("# Słownik\n", encoding="utf-8")
+
+            remove(workspace, KIT_ROOT)
+
+            self.assertFalse((workspace / "docs/agents").exists())
+            self.assertEqual(_read(workspace / "AGENTS.md"), "# App\n\nReguły projektu.\n")
+
+    def test_removes_legacy_both_paths_agent_skills_block(self) -> None:
+        """Stary render z obiema ścieżkami też jest uznawany za nietknięty."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            sync(workspace, KIT_ROOT)
+            agents = workspace / "AGENTS.md"
+            agents.write_text(
+                _read(agents).replace(
+                    "Single-context. See `docs/agents/domain.md`.",
+                    "Single-context (`CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.",
+                ),
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            remove(workspace, KIT_ROOT)
+
+            self.assertEqual(_read(agents), "# App\n\nReguły projektu.\n")
+
+    def test_keeps_edited_agent_skills_block(self) -> None:
+        """Ręcznie zmieniony blok ## Agent skills nie jest usuwany."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            sync(workspace, KIT_ROOT)
+            agents = workspace / "AGENTS.md"
+            edited = _read(agents).replace(
+                "See `docs/agents/domain.md`.",
+                "See `docs/agents/domain.md` (custom).",
+            )
+            agents.write_text(edited, encoding="utf-8", newline="\n")
+
+            remove(workspace, KIT_ROOT)
+
+            self.assertEqual(_read(agents), edited)
+
 
 class TestReviewAgents(unittest.TestCase):
     """`/review-*` biorą źródła standardów z jednego indeksu, nie z wyliczanki w każdym agencie."""
@@ -399,6 +508,23 @@ class TestBootstrapReload(unittest.TestCase):
             self.assertIn("`AGENTS.md`", standards)
             self.assertIn("`BUGBOT.md`", standards)
             self.assertNotIn(b"\r\n", (workspace / CODING_STANDARDS_REL).read_bytes())
+
+    def test_doctor_after_install_without_domain_docs(self) -> None:
+        """Po instalacji bez CONTEXT.md i docs/adr/ doctor nie zgłasza tych ścieżek."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            (workspace / "AGENTS.md").write_text(
+                "# App\n\nSprawdź `src/literowka.py`.\n", encoding="utf-8"
+            )
+
+            self._install(workspace)
+            report = run_doctor(workspace, KIT_ROOT, clients="claude")
+
+            missing = {f.value for f in report.findings if f.file == "AGENTS.md"}
+            self.assertNotIn("CONTEXT.md", missing)
+            self.assertNotIn("docs/adr/", missing)
+            self.assertNotIn("docs/adr", missing)
+            self.assertIn("src/literowka.py", missing)
 
     def test_reload_keeps_edited_docs_and_refreshes_index(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

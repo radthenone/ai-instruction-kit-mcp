@@ -167,6 +167,30 @@ def render_domain(seed: str, layout: str) -> str:
     return note + text
 
 
+_MULTI_CONTEXT_DOMAIN = (
+    "Multi-context (`CONTEXT-MAP.md` + per-context `CONTEXT.md` and `docs/adr/`)."
+)
+_SINGLE_CONTEXT_DOMAINS = (
+    "Single-context.",
+    "Single-context (`CONTEXT.md`).",
+    "Single-context (`docs/adr/`).",
+    "Single-context (`CONTEXT.md` + `docs/adr/`).",
+)
+
+
+def _format_agent_skills_block(domain: str) -> str:
+    return (
+        f"{AGENT_SKILLS_HEADING}\n\n"
+        "### Issue tracker\n\n"
+        "GitHub issues (`gh` CLI). See `docs/agents/issue-tracker.md`.\n\n"
+        "### Triage labels\n\n"
+        "Canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, "
+        "`ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.\n\n"
+        "### Domain docs\n\n"
+        f"{domain} See `docs/agents/domain.md`.\n"
+    )
+
+
 def agent_skills_block(workspace: Path) -> str:
     """
     Blok ``## Agent skills`` w formacie setupu Matta.
@@ -179,20 +203,19 @@ def agent_skills_block(workspace: Path) -> str:
     """
     layout = domain_layout(workspace)
     if layout == "multi-context":
-        domain = "Multi-context (`CONTEXT-MAP.md` + per-context `CONTEXT.md` and `docs/adr/`)."
+        domain = _MULTI_CONTEXT_DOMAIN
     else:
-        domain = "Single-context (`CONTEXT.md` + `docs/adr/`)."
+        existing = [
+            f"`{label}`"
+            for label, present in (
+                ("CONTEXT.md", (workspace / "CONTEXT.md").is_file()),
+                ("docs/adr/", (workspace / "docs" / "adr").is_dir()),
+            )
+            if present
+        ]
+        domain = f"Single-context ({' + '.join(existing)})." if existing else "Single-context."
 
-    return (
-        f"{AGENT_SKILLS_HEADING}\n\n"
-        "### Issue tracker\n\n"
-        "GitHub issues (`gh` CLI). See `docs/agents/issue-tracker.md`.\n\n"
-        "### Triage labels\n\n"
-        "Canonical labels (`needs-triage`, `needs-info`, `ready-for-agent`, "
-        "`ready-for-human`, `wontfix`). See `docs/agents/triage-labels.md`.\n\n"
-        "### Domain docs\n\n"
-        f"{domain} See `docs/agents/domain.md`.\n"
-    )
+    return _format_agent_skills_block(domain)
 
 
 def merge_agent_skills(text: str, block: str) -> str:
@@ -224,7 +247,7 @@ def merge_agent_skills(text: str, block: str) -> str:
     return merged
 
 
-def _strip_agent_skills(text: str, block: str) -> str:
+def _strip_agent_skills(text: str, blocks: tuple[str, ...]) -> str:
     """Usuń blok tylko wtedy, gdy jest nietkniętym renderem kita."""
     match = _HEADING_RE.search(text)
     if match is None:
@@ -232,7 +255,7 @@ def _strip_agent_skills(text: str, block: str) -> str:
     next_section = _NEXT_SECTION_RE.search(text, match.end())
     end = next_section.start() if next_section else len(text)
     section = text[match.start() : end].strip("\n")
-    if section != block.strip("\n"):
+    if section not in {block.strip("\n") for block in blocks}:
         return text
     prefix = text[: match.start()]
     suffix = text[end:]
@@ -415,7 +438,11 @@ def remove(workspace: Path, kit_root: Path) -> list[Change]:
     agents = workspace / AGENTS_REL
     if agents.is_file():
         current = _read(agents)
-        stripped = _strip_agent_skills(current, agent_skills_block(workspace))
+        variants = tuple(
+            _format_agent_skills_block(domain)
+            for domain in (*_SINGLE_CONTEXT_DOMAINS, _MULTI_CONTEXT_DOMAIN)
+        )
+        stripped = _strip_agent_skills(current, variants)
         if stripped != current:
             _write(agents, stripped)
             changes.append(Change(AGENTS_REL.as_posix(), "updated"))
