@@ -46,6 +46,10 @@ await denied("bash", { command: "git reset --hard" }, /git-guard/)
 await denied("read", { filePath: ".env" }, /sensitive-files-guard/)
 // brak oczekiwanego pola = deny, nie cichy allow
 await denied("shell", {}, /brak/)
+// Patch bez odczytanej ścieżki = deny (#916): żaden guard nie miałby czego sprawdzić.
+await denied("patch", {}, /żadnej ścieżki/)
+await denied("patch", { patchText: "" }, /żadnej ścieżki/)
+await denied("patch", { patchText: "--- a/.env\\n+++ b/.env\\n@@\\n-a\\n+b" }, /żadnej ścieżki/)
 
 await run("shell", { command: "git status" })
 await run("shell", { command: "cat README.md" })

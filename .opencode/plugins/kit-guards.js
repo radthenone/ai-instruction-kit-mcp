@@ -58,7 +58,7 @@ function check(tool, input) {
 
 // Patch dotyka wielu plików — każdy (także cel `Move to`) idzie przez guard osobno.
 const patchPaths = (text) =>
-  [...String(text || "").matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map((m) => m[1].trim())
+  [...String(text || "").matchAll(/^\*\*\* (?:Add File|Update File|Delete File|Move to): (.+)$/gm)].map((m) => m[1].trim()).filter(Boolean)
 
 export default {
   id: "kit-guards",
@@ -68,7 +68,12 @@ export default {
       const known = GUARDS[event.tool] || PLAYWRIGHT_TOOL.test(event.tool)
       if (!known) return
       if (event.tool !== "patch") return check(event.tool, input)
-      for (const path of patchPaths(input.patchText)) check("patch", { path })
+      const paths = patchPaths(input.patchText)
+      // Bez ścieżki żaden guard nie sprawdziłby edycji — deny zamiast cichego allow.
+      if (!paths.length) {
+        throw new Error("Zablokowane przez guard kita — patch: nie odczytano żadnej ścieżki z `patchText`")
+      }
+      for (const path of paths) check("patch", { path })
     })
   },
 }
