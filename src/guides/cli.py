@@ -14,7 +14,11 @@ import json
 import logging
 import os
 import re
+import shutil
+import subprocess
 import sys
+import tarfile
+import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -664,6 +668,162 @@ def workspace_settings(workspace: Path) -> WorkspaceSettings:
     )
 
 
+def _status_paths(workspace: Path) -> list[str]:
+    """Zwróć wszystkie niezacommitowane ścieżki (zmienione, usunięte, nowe; w tym obie z rename)."""
+    proc = subprocess.run(
+        ["git", "-C", str(workspace), "-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "-uall"],
+        capture_output=True,
+        check=False,
+    )
+    if proc.returncode != 0:
+        detail = proc.stderr.decode("utf-8", errors="replace").strip() or f"kod {proc.returncode}"
+        raise SetupError(f"git status nie powiódł się w `{workspace}`: {detail}")
+    tokens = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
+    paths: set[str] = set()
+    idx = 0
+    while idx < len(tokens):
+        entry = tokens[idx]
+        idx += 1
+        if len(entry) < 4:
+            continue
+        status = entry[:2]
+        paths.add(entry[3:])
+        if "R" in status or "C" in status:
+            if idx < len(tokens) and tokens[idx]:
+                paths.add(tokens[idx])
+            idx += 1
+    return sorted(paths)
+
+
+def _is_kit_surface_path(rel: str) -> bool:
+    """Czy ścieżka względna należy do powierzchni kita (``KIT_SURFACE``)."""
+    return any(rel == entry or rel.startswith(entry + "/") for entry in KIT_SURFACE)
+
+
+def _entry_state(path: Path) -> tuple[str, bytes]:
+    """Stan wpisu na dysku do dokładnego porównania wyniku reloadu."""
+    if path.is_symlink():
+        return ("symlink", os.readlink(path).encode("utf-8", errors="surrogateescape"))
+    if path.is_file():
+        return ("file", path.read_bytes())
+    if not path.exists():
+        return ("missing", b"")
+    return ("other", b"")
+
+
+def _extract_head_surface(workspace: Path, dest: Path) -> None:
+    """Rozpakuj do ``dest`` istniejące w ``HEAD`` wpisy ``KIT_SURFACE`` bez dotykania drzewa."""
+    listed = subprocess.run(
+        ["git", "-C", str(workspace), "ls-tree", "--name-only", "-z", "HEAD", "--", *KIT_SURFACE],
+        capture_output=True,
+        check=False,
+    )
+    if listed.returncode != 0:
+        detail = listed.stderr.decode("utf-8", errors="replace").strip() or f"kod {listed.returncode}"
+        raise SetupError(f"git ls-tree HEAD nie powiódł się w `{workspace}`: {detail}")
+    existing = [item for item in listed.stdout.decode("utf-8", errors="surrogateescape").split("\0") if item]
+    if not existing:
+        return
+    archive = subprocess.run(
+        ["git", "-C", str(workspace), "archive", "--format=tar", "HEAD", "--", *existing],
+        capture_output=True,
+        check=False,
+    )
+    if archive.returncode != 0:
+        detail = archive.stderr.decode("utf-8", errors="replace").strip() or f"kod {archive.returncode}"
+        raise SetupError(f"git archive HEAD nie powiódł się w `{workspace}`: {detail}")
+    with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as tar:
+        if hasattr(tarfile, "data_filter"):
+            tar.extractall(dest, filter="data")
+        else:
+            tar.extractall(dest)
+
+
+def check_dirty_reload(workspace: Path, kit_root: Path) -> dict[str, Any]:
+    """
+    Sprawdź, czy wszystkie niezacommitowane zmiany pochodzą wyłącznie z ``kit-ai reload``.
+
+    Porównuje każdy zmieniony, usunięty i nieśledzony plik z wynikiem bootstrapu uruchomionego
+    w sandboxie na czystym stanie ``HEAD`` (dla ``KIT_SURFACE``). Obejmuje kopie kita, pliki
+    scalane (np. ``.claude/settings.json``, ``.agents/hooks.json``, ``.gitattributes``,
+    ``.gitignore``, ``CLAUDE.md``, ``docs/agents/*``) oraz pliki usunięte przez reload. Każda
+    różnica względem wyniku reloadu — w tym dopisana zmiana użytkownika w pliku scalanym lub
+    bloku ``project:*`` albo staged revert — trafia do ``unexpected``.
+
+    Args:
+        workspace: Repo aplikacji.
+        kit_root: Root kita.
+
+    Returns:
+        dict[str, Any]: ``{"clean": bool, "files": list[str], "unexpected": list[str]}``.
+
+    Raises:
+        SetupError: Poza repo gita, brak commita ``HEAD`` albo błąd odczytu ``HEAD``.
+        BootstrapError: Skrypt Bootstrapu w sandboxie nie wykonał się.
+    """
+    workspace = workspace.resolve()
+    kit_root = own_kit_root(workspace, kit_root)
+    dirty = _status_paths(workspace)
+    if not dirty:
+        return {"clean": True, "files": [], "unexpected": []}
+
+    on_surface: list[str] = []
+    unexpected: list[str] = []
+    for rel in dirty:
+        (on_surface if _is_kit_surface_path(rel) else unexpected).append(rel)
+    if not on_surface:
+        return {"clean": False, "files": [], "unexpected": sorted(unexpected)}
+
+    head_check = subprocess.run(
+        ["git", "-C", str(workspace), "rev-parse", "--verify", "HEAD"],
+        capture_output=True,
+        check=False,
+    )
+    if head_check.returncode != 0:
+        raise SetupError(f"`{workspace}` nie ma commita HEAD do porównania zmian z reloadem.")
+
+    files: list[str] = []
+    with (
+        tempfile.TemporaryDirectory(prefix="guides-head-surface-") as head_tmp,
+        tempfile.TemporaryDirectory(prefix="guides-reload-check-") as sandbox_tmp,
+    ):
+        head_dir = Path(head_tmp) / "head"
+        sandbox = Path(sandbox_tmp) / "workspace"
+        head_dir.mkdir(parents=True)
+        _extract_head_surface(workspace, head_dir)
+        shutil.copytree(head_dir, sandbox, symlinks=True)
+
+        if not (sandbox / PROFILE_REL_PATH).is_file() and (workspace / STAMP_REL_PATH).is_file():
+            (sandbox / STAMP_REL_PATH).parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(workspace / STAMP_REL_PATH, sandbox / STAMP_REL_PATH)
+        settings = workspace_settings(sandbox)
+        if settings.migrated:
+            write_profile(sandbox, kit_root, language=settings.language, clients=settings.clients)
+        run_bootstrap(
+            target=sandbox,
+            workspace=workspace,
+            kit_root=kit_root,
+            clients=settings.clients,
+            language=settings.language,
+            from_src=kit_source(kit_root).value,
+        )
+
+        for rel in on_surface:
+            head_state = _entry_state(head_dir / rel)
+            sandbox_state = _entry_state(sandbox / rel)
+            work_state = _entry_state(workspace / rel)
+            if sandbox_state != head_state and work_state == sandbox_state:
+                files.append(rel)
+            else:
+                unexpected.append(rel)
+
+    return {
+        "clean": not unexpected,
+        "files": sorted(files),
+        "unexpected": sorted(unexpected),
+    }
+
+
 def reload_workspace(
     workspace: Path,
     kit_root: Path,
@@ -1188,6 +1348,11 @@ def main(argv: list[str] | None = None) -> int:
     reload = sub.add_parser("reload", help="Odśwież pliki kita z Profilu repo")
     reload.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
     reload.add_argument("--dry-run", action="store_true", help="Pokaż plan, nic nie zapisuj")
+    reload.add_argument(
+        "--check-dirty",
+        action="store_true",
+        help="Sprawdź (JSON), czy niezacommitowane zmiany pochodzą wyłącznie z reloadu; kod 1 przy obcych",
+    )
 
     remove = sub.add_parser("remove", help="Usuń pliki kita z repo (własne pliki zostają)")
     remove.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
@@ -1413,6 +1578,10 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(install_summary(workspace, kit_root, language=language, clients=clients))
         elif args.command == "reload":
+            if args.check_dirty:
+                check = check_dirty_reload(workspace, kit_root)
+                print(json.dumps(check, ensure_ascii=False, indent=2))
+                return 0 if check["clean"] else 1
             settings, result, hint = reload_workspace(workspace, kit_root, dry_run=args.dry_run)
             if settings.migrated:
                 print("Stara konfiguracja (preset) → Profil core + none, nowy mcp.json.")
