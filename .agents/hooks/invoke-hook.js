@@ -21,11 +21,12 @@
  *
  * Antigravity (`--to antigravity`, workspace `.agents/hooks.json`): wejście
  * `{ toolCall: { name, args } }`. Nazwy narzędzi runtime (`run_command`, `view_file`,
- * `write_to_file`, `replace_file_content`, `multi_replace_file_content`, `edit_file`;
- * MCP jednym narzędziem `call_mcp_tool` z `ServerName`/`ToolName`/`Arguments`) i ich
- * PascalCase-owe argumenty (`CommandLine`, `AbsolutePath`, `TargetFile`) sprowadzamy do
- * kształtu guardów; narzędzie plikowe bez ścieżki, `run_command` bez `CommandLine` albo
- * `call_mcp_tool` bez `ServerName`/`ToolName` = deny. Wyjście `{ decision, reason }`.
+ * `read_file`, `write_to_file`, `write_file`, `replace_file_content`,
+ * `multi_replace_file_content`, `edit_file`; MCP jednym narzędziem `call_mcp_tool` z
+ * `ServerName`/`ToolName`/`Arguments`) i ich PascalCase-owe argumenty (`CommandLine`,
+ * `AbsolutePath`, `TargetFile`, `Path`) sprowadzamy do kształtu guardów; narzędzie
+ * plikowe bez ścieżki, `run_command` bez `CommandLine` albo `call_mcp_tool` bez
+ * `ServerName`/`ToolName` = deny. Wyjście `{ decision, reason }`.
  * Sprawdzone na agy 1.3.0 (payloady z żywej sesji): `allow` nie omija polityki
  * uprawnień (w `-p` komenda dalej wymaga reguły `command(...)`), pusta decyzja = deny,
  * awaria/exit≠0 hooka = deny (fail-closed), deny działa też z `--dangerously-skip-permissions`.
@@ -195,10 +196,11 @@ if (target === CODEX) {
 }
 
 // Antigravity: `{ toolCall: { name, args } }` → kształt Claude Code. Nazwy runtime →
-// Claude (`run_command`→Bash, `view_file`→Read, `write_to_file`→Write, `replace_file_content`/
-// `multi_replace_file_content`/`edit_file`→Edit), argumenty PascalCase (`CommandLine`,
-// `AbsolutePath`, `TargetFile`) → `command`/`file_path`. `call_mcp_tool` → `mcp__<server>__<tool>`
-// z `Arguments` — guard decyduje po nazwie. Brak pola, którego guard potrzebuje, = deny.
+// Claude (`run_command`→Bash, `view_file`/`read_file`→Read, `write_to_file`/`write_file`→Write,
+// `replace_file_content`/`multi_replace_file_content`/`edit_file`→Edit), argumenty PascalCase
+// (`CommandLine`, `AbsolutePath`, `TargetFile`, `Path`) → `command`/`file_path`.
+// `call_mcp_tool` → `mcp__<server>__<tool>` z `Arguments` — guard decyduje po nazwie.
+// Brak pola, którego guard potrzebuje, = deny.
 if (target === ANTIGRAVITY) {
   let payload;
   try {
@@ -217,15 +219,15 @@ if (target === ANTIGRAVITY) {
     const raw = args.CommandLine ?? args.command ?? args.cmd;
     toolInput = { command: Array.isArray(raw) ? raw.join(" ") : String(raw ?? "") };
     if (!toolInput.command) emitDeny(`brak CommandLine w wejściu narzędzia ${sourceName || "?"}`);
-  } else if (lower === "view_file") {
+  } else if (lower === "view_file" || lower === "read_file") {
     name = "Read";
-    toolInput = { file_path: args.AbsolutePath ?? args.file_path ?? args.path };
-  } else if (lower === "write_to_file") {
+    toolInput = { file_path: args.AbsolutePath ?? args.Path ?? args.file_path ?? args.path };
+  } else if (lower === "write_to_file" || lower === "write_file") {
     name = "Write";
-    toolInput = { file_path: args.TargetFile ?? args.file_path ?? args.path };
+    toolInput = { file_path: args.TargetFile ?? args.Path ?? args.file_path ?? args.path };
   } else if (["replace_file_content", "multi_replace_file_content", "edit_file"].includes(lower)) {
     name = "Edit";
-    toolInput = { file_path: args.TargetFile ?? args.file_path ?? args.path };
+    toolInput = { file_path: args.TargetFile ?? args.Path ?? args.file_path ?? args.path };
   } else if (lower === "call_mcp_tool") {
     if (!args.ServerName || !args.ToolName) emitDeny("call_mcp_tool bez ServerName/ToolName");
     name = `mcp__${args.ServerName}__${args.ToolName}`;
@@ -236,7 +238,7 @@ if (target === ANTIGRAVITY) {
     toolInput = args;
   }
   if (["Read", "Write", "Edit"].includes(name) && !toolInput.file_path) {
-    emitDeny(`brak TargetFile/AbsolutePath w wejściu narzędzia ${sourceName || "?"}`);
+    emitDeny(`brak TargetFile/AbsolutePath/Path w wejściu narzędzia ${sourceName || "?"}`);
   }
   stdin = JSON.stringify({ ...payload, tool_name: name, tool_input: toolInput });
 }

@@ -208,6 +208,51 @@ class AntigravityInvokeHookAdapterTest(unittest.TestCase):
         )
         self.assertEqual(out.get("decision"), "deny")
 
+    def test_sensitive_guard_acp_read_file_with_path(self) -> None:
+        """Antigravity ACP przekazuje `Path` w `read_file` — sekret deny, lockfile i źródła allow."""
+        for path, expected, reason_part in (
+            ("/repo/.env", "deny", ".env"),
+            ("/repo/uv.lock", "allow", ""),
+            ("/repo/src/app.py", "allow", ""),
+        ):
+            with self.subTest(path=path):
+                out = _run_hook("sensitive-files-guard.mjs", _antigravity("read_file", {"Path": path}))
+                self.assertEqual(out.get("decision"), expected)
+                if reason_part:
+                    self.assertIn(reason_part, out.get("reason", ""))
+
+    def test_sensitive_guard_acp_write_and_edit_file_with_path(self) -> None:
+        """Antigravity ACP przekazuje `Path` w `write_file` i `edit_file` — sekrety i lockfile deny."""
+        for tool in ("write_file", "edit_file"):
+            for path, expected, reason_part in (
+                ("app/.env", "deny", ".env"),
+                ("uv.lock", "deny", "uv.lock"),
+                (str(KIT_ROOT / "src/app.py"), "allow", ""),
+            ):
+                with self.subTest(tool=tool, path=path):
+                    out = _run_hook("sensitive-files-guard.mjs", _antigravity(tool, {"Path": path}))
+                    self.assertEqual(out.get("decision"), expected)
+                    if reason_part:
+                        self.assertIn(reason_part, out.get("reason", ""))
+
+    def test_acp_file_tools_without_path_denied(self) -> None:
+        """Brak ścieżki albo puste `Path` w narzędziach ACP kończy się odmową (fail-closed)."""
+        for tool in ("read_file", "write_file", "edit_file"):
+            for args in ({}, {"Path": ""}):
+                with self.subTest(tool=tool, args=args):
+                    out = _run_hook("sensitive-files-guard.mjs", _antigravity(tool, args))
+                    self.assertEqual(out.get("decision"), "deny")
+                    self.assertIn("invoke-hook", out.get("reason", ""))
+
+    def test_empty_target_file_does_not_fall_through_to_path(self) -> None:
+        """Puste `TargetFile` nie może po cichu spaść na `Path` — fail-closed."""
+        out = _run_hook(
+            "sensitive-files-guard.mjs",
+            _antigravity("edit_file", {"TargetFile": "", "Path": "/repo/src/app.py"}),
+        )
+        self.assertEqual(out.get("decision"), "deny")
+        self.assertIn("invoke-hook", out.get("reason", ""))
+
     def test_missing_policy_file_fails_closed(self) -> None:
         out = _run_hook("nie-ma-takiego.sh", _antigravity("run_command", {"CommandLine": "git status"}))
         self.assertEqual(out.get("decision"), "deny")
@@ -267,7 +312,15 @@ class AntigravityBootstrapGuardsTest(unittest.TestCase):
         # Zakotwiczony: `view_file` nie może łapać `view_file_outline` itp.
         self.assertTrue(file_matcher.startswith("^(") and file_matcher.endswith(")$"), file_matcher)
         file_tools = set(file_matcher[2:-2].split("|"))
-        for tool in ("view_file", "write_to_file", "replace_file_content", "multi_replace_file_content", "edit_file"):
+        for tool in (
+            "view_file",
+            "read_file",
+            "write_to_file",
+            "write_file",
+            "replace_file_content",
+            "multi_replace_file_content",
+            "edit_file",
+        ):
             with self.subTest(tool=tool):
                 self.assertIn(tool, file_tools)
         commands = " ".join(h["command"] for entry in pre for h in entry["hooks"])

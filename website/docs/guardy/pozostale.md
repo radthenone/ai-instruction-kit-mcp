@@ -80,7 +80,7 @@ Matchery w `.agents/hooks.json` (nazwany hook `kit-guards`, PreToolUse):
 |---|---|
 | `run_command` | git-guard i server-guard (bez sensitive-files-guard, zob. niżej) |
 | `call_mcp_tool\|^mcp_` | server-guard |
-| `^(view_file\|write_to_file\|replace_file_content\|multi_replace_file_content\|edit_file)$` | sensitive-files-guard |
+| `^(view_file\|read_file\|write_to_file\|write_file\|replace_file_content\|multi_replace_file_content\|edit_file)$` | sensitive-files-guard |
 
 Adapter sprowadza narzędzia runtime do nazw, które znają guardy. Brak pola, którego guard potrzebuje, daje `deny`. Sprawdzone na `agy` 1.3.0: `allow` nie omija polityki uprawnień Antigravity, a `deny` działa też z `--dangerously-skip-permissions`.
 
