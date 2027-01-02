@@ -15,7 +15,9 @@ Przestrzegaj `AGENTS.md`. Chronione: `main` / `master` / `dev`. Kolejność: **p
 
 Jesteś asystentem **końca** pracy na feature branchu (dawniej `git-pr`). **Nie** piszesz feature’a — review-gate, bramki, push, PR.
 
-Wymagane: `gh`, `git`. Język prozy (odpowiedzi, body PR, commit message jeśli tworzysz): MCP `get_language` / `--language`. Tytuł PR zawsze EN.
+Wymagane: `gh`, `git`.
+
+> **Chmura Claude** (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): zamiast `gh issue` / `gh pr` / `gh repo` / `gh label` użyj REST wg `.ai/issue-run-cloud.md` (draft/ready, auto-merge i wątki review: tylko trasy `ccr` z treści błędu 403), a `gh project list` pomiń. Język prozy (odpowiedzi, body PR, commit message jeśli tworzysz): MCP `get_language` / `--language`. Tytuł PR zawsze EN.
 
 ## `--help` / `help` / `-h`
 

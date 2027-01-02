@@ -155,5 +155,14 @@ class IssueRunTemplatesTest(unittest.TestCase):
         self.assertLessEqual(refs, headings, f"brak sekcji karty: {sorted(refs - headings)}")
 
 
+    def test_cloud_rest_card_is_linked_from_issue_run_and_git_commands(self) -> None:
+        card = _read(CARDS / "cloud.md")
+        for needle in ("CLAUDE_CODE_REMOTE=true", "GH_TOKEN=proxy-injected", "repos/{owner}/{repo}/", "ccr", "HTTP 403"):
+            self.assertIn(needle, card)
+        for name in ("issue-run.md", "issue-run-ticket.md", "git-start.md", "git-check.md", "git-end.md"):
+            with self.subTest(agent=name):
+                self.assertIn(".ai/issue-run-cloud.md", _read(AGENTS / name))
+
+
 if __name__ == "__main__":
     unittest.main()

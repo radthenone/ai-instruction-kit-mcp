@@ -16,6 +16,7 @@ z `<CTX>` czytasz nagłówek (`context.md`) i wskazane handoffy, nic więcej.
 ## Kroki
 
 Zlecenie z linią `Host wykonania: local` → najpierw `kit-ai host`; wynik `vps` → hand-back needs-human bez zmian w repo.
+Chmura Claude (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): użyj REST wg `.ai/issue-run-cloud.md`.
 
 1. **Branch.** `git fetch origin` (błąd → needs-human). W worktree z T3: pusty `git status --porcelain`
    (inaczej needs-human); gdy `HEAD` jest przodkiem `origin/<BASE>` → `git merge --ff-only origin/<BASE>`;
