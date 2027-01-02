@@ -1,6 +1,6 @@
 # Guardy: przegląd
 
-**Guard** to hook, który agent uruchamia przed akcją. Odpowiada `allow` albo `deny` z powodem. Bootstrap kopiuje guardy do katalogu hooków wybranego klienta. Polityka ma **jedno źródło**: `templates/shared/guards/`.
+**Guard** to hook, który agent uruchamia przed akcją. Odpowiada `deny` z powodem albo milczy. Nigdy nie zwraca `allow`: w Claude Code pomijałoby ono pytanie o uprawnienia. Bootstrap kopiuje guardy do katalogu hooków wybranego klienta. Polityka ma **jedno źródło**: `templates/shared/guards/`.
 
 ## Zasady
 

@@ -40,7 +40,8 @@ const emit = (permissionDecision, permissionDecisionReason) => {
   process.exit(0);
 };
 const deny = (reason) => emit("deny", `git-guard: ${reason}`);
-const allow = () => emit("allow", "git-guard: brak wzorca destrukcyjnego");
+// Brak dopasowania = cisza: jawne `allow` pomija w Claude Code pytanie o uprawnienia (ADR-0006).
+const allow = () => process.exit(0);
 
 let raw = "";
 try {

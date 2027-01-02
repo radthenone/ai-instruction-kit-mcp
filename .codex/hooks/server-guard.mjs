@@ -6,15 +6,15 @@
  * Decyzja zapada w momencie wywołania (runtime), bo `.claude/settings.json` i Profil
  * są commitowane i wspólne dla PC i VPS. Kolejność:
  *
- *   1. `server.guard: off` w Profilu (JSON obok guarda) → allow.
+ *   1. `server.guard: off` w Profilu (JSON obok guarda) → bez decyzji (pusty stdout).
  *   2. `KIT_HOST_PROFILE` / `GUIDES_HOST_PROFILE` = `vps` / `local` → wymuszenie
  *      (tylko gdy heurystyka się myli; normalnie nieustawiane).
  *   3. Heurystyka z `host-profile.mjs` (ADR-0011, parytet z `src/guides/host_profile.py`:
  *      Linux, nie CI, nie WSL, CPU ≤ 2, RAM ≤ 8 GB, swap 0, wirtualizacja albo brak
  *      desktopu) → aktywny.
- *   4. W pozostałych przypadkach → allow.
+ *   4. W pozostałych przypadkach → bez decyzji (pusty stdout).
  *
- * Polityka zna tylko allow/deny (ADR 0006). Dopasowanie po tokenach od początku
+ * Polityka odpowiada deny albo milczy (ADR 0006). Dopasowanie po tokenach od początku
  * segmentu — `server.allow` > `server.deny` > allow kita > deny kita. Szczegóły tabeli:
  * dokumentacja kita „Server guard” (https://github.com/radthenone/ai-instruction-kit-mcp/blob/dev/website/docs/hosty/server-guard.md).
  *
@@ -589,7 +589,8 @@ try {
 if (raw.charCodeAt(0) === 0xfeff) raw = raw.slice(1);
 
 // Poza VPS guard nie wtrąca się w ogóle — także w nieczytelny payload.
-if (!isActive()) abstainOrAllow("");
+// Brak dopasowania = cisza, nie `allow` (ADR-0006).
+if (!isActive()) process.exit(0);
 
 let payload;
 try {
@@ -610,20 +611,4 @@ if (hit) {
   const chain = hit.chain ? ` (${hit.chain})` : "";
   deny(`${hit.reason}${chain} [${hit.id === "wrapper" ? `wrapper:${hit.rule}` : hit.id}]`);
 }
-abstainOrAllow(toolName);
-
-// Bash: jawne allow jak pozostałe guardy kita (ADR 0006; adapter OpenCode
-// wymaga decyzji). Inne narzędzia (Playwright MCP w Claude): bez decyzji — jawne
-// `allow` zatwierdzałoby narzędzie z pominięciem pytania o zgodę.
-function abstainOrAllow(name) {
-  let tool = name;
-  if (!tool) {
-    try {
-      tool = String(JSON.parse(raw || "{}").tool_name || "");
-    } catch {
-      tool = "";
-    }
-  }
-  if (tool.startsWith("mcp__")) process.exit(0);
-  emit("allow", "server-guard: brak reguły albo host nie-VPS");
-}
+process.exit(0);

