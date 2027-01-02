@@ -1049,6 +1049,32 @@ class TestReloadAndRunToolFlags(_BootstrapTestCase):
         self.assertEqual(code, 0)
         self.assertEqual(mocked.call_args.kwargs["tool_mode"], "cloud")
 
+    def test_mcp_reload_workspace_includes_tools_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "app"
+            (app / ".ai").mkdir(parents=True)
+            (app / ".ai" / "project.profile.yaml").write_text(
+                "name: app\nlanguage: pl\nclients: claude\nbackend: none\nweb: none\nmobile: none\ncodegen: none\n",
+                encoding="utf-8",
+            )
+            fake_plan = cli.BootstrapPlan(created=(), modified=(), deleted=(), script_output="")
+            with (
+                mock.patch.object(server, "_require_workspace", return_value=app),
+                mock.patch.object(
+                    server,
+                    "reload_workspace_files",
+                    return_value=(cli.workspace_settings(app), fake_plan, ""),
+                ),
+                mock.patch.object(server, "reload_doctor", return_value=("doctor: ok", 0)),
+                mock.patch.object(
+                    server,
+                    "tools_report",
+                    return_value=["tools: blender (local): Blender 5.3.1 [/opt/blender]"],
+                ),
+            ):
+                out = server.reload_workspace(dry_run=True)
+        self.assertIn("tools: blender (local): Blender 5.3.1", out)
+
 
 if __name__ == "__main__":
     unittest.main()

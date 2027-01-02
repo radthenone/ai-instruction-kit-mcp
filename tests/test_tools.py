@@ -101,9 +101,11 @@ class TestResolveToolExecutable(unittest.TestCase):
             exe.parent.mkdir(parents=True)
             exe.write_text("", encoding="utf-8")
             calls: list[list[str]] = []
+            seen_kwargs: list[dict[str, object]] = []
 
-            def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+            def fake_run(cmd: list[str], **kwargs: object) -> subprocess.CompletedProcess[str]:
                 calls.append(cmd)
+                seen_kwargs.append(kwargs)
                 return _completed("Blender 5.3.1\nbuild date: 2026-12-01\n")
 
             probe = resolve_tool_executable(
@@ -113,9 +115,26 @@ class TestResolveToolExecutable(unittest.TestCase):
                 run=fake_run,
             )
             self.assertEqual(probe.status, "ok")
-            self.assertEqual(probe.path, str(exe))
+            self.assertEqual(probe.path, str(exe.resolve()))
             self.assertEqual(probe.version, "Blender 5.3.1")
-            self.assertEqual(calls, [[str(exe), "--version"]])
+            self.assertEqual(calls, [[str(exe.resolve()), "--version"]])
+            self.assertEqual(seen_kwargs[0].get("encoding"), "utf-8")
+            self.assertEqual(seen_kwargs[0].get("errors"), "replace")
+
+    def test_non_utf8_output_does_not_raise(self) -> None:
+        import os
+        import stat
+
+        if os.name == "nt":
+            self.skipTest("skrypt /bin/sh tylko na POSIX")
+        with tempfile.TemporaryDirectory() as tmp:
+            exe = Path(tmp) / "blender"
+            exe.write_text("#!/bin/sh\nprintf 'Blender 5.3 \\377\\n'\n", encoding="utf-8")
+            exe.chmod(exe.stat().st_mode | stat.S_IXUSR)
+            probe = resolve_tool_executable("blender", env={"BLENDER_PATH": str(exe)})
+            self.assertEqual(probe.status, "ok")
+            self.assertIn("Blender 5.3", probe.version or "")
+            self.assertIn("\ufffd", probe.version or "")
 
     def test_missing_env_var_does_not_fall_back_to_path(self) -> None:
         probe = resolve_tool_executable(
@@ -188,6 +207,18 @@ class TestDetectIssueTools(unittest.TestCase):
         self.assertEqual(detect_issue_tools("Build", "Wyrenderuj w Blenderze i odpal Godota"), ["blender", "godot"])
         self.assertEqual(detect_issue_tools("Scene", "No keyword here", labels=["tool:unity"]), ["unity"])
         self.assertEqual(detect_issue_tools("Docs", "Community update"), [])
+
+    def test_detects_godot_locative_and_skips_out_of_scope_section(self) -> None:
+        self.assertEqual(detect_issue_tools("UI", "Sprawdź scenę w Godocie"), ["godot"])
+        body = (
+            "## Zakres\n"
+            "- Poprawka eksportu.\n"
+            "## Poza zakresem\n"
+            "- Unity, Blender, Godot.\n"
+            "## Kryteria akceptacji\n"
+            "- [ ] Działa.\n"
+        )
+        self.assertEqual(detect_issue_tools("Docs", body), [])
 
 
 class TestResolverTools(unittest.TestCase):

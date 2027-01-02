@@ -19,6 +19,7 @@ from guides.cli import (
     kit_source,
     own_kit_root,
     reload_doctor,
+    tools_report,
 )
 from guides.cli import reload_workspace as reload_workspace_files
 from guides.clients import (
@@ -467,6 +468,8 @@ def reload_workspace(dry_run: bool = True) -> str:
     report, warnings = reload_doctor(
         workspace, _get_resolved().kit_root, settings.clients, dry_run=dry_run
     )
+    tools_lines = tools_report(workspace)
+    tools_block = ["", *tools_lines] if tools_lines else []
     if has_command(workspace, own_kit_root(workspace, _get_resolved().kit_root), "kit-project-edit"):
         fix = f"Uruchom teraz `{DOCTOR_FIX_COMMAND}` na tej partii"
     else:
@@ -481,11 +484,12 @@ def reload_workspace(dry_run: bool = True) -> str:
                 "Żeby zastosować: wywołaj ponownie z `dry_run=False`.",
                 "",
                 report,
+                *tools_block,
             ]
         )
     return "\n".join(
         ["# reload_workspace — odświeżono", "", *header, "```", result, "```", ""]
-        + ["- Zrestartuj IDE w repo aplikacji, żeby wczytało hooki i komendy.", "", report]
+        + ["- Zrestartuj IDE w repo aplikacji, żeby wczytało hooki i komendy.", "", report, *tools_block]
         + (
             [
                 "",

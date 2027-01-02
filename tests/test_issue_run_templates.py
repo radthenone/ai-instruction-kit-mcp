@@ -19,7 +19,8 @@ AGENTS = ROOT / "templates" / "shared" / "agents"
 CARDS = ROOT / "templates" / "shared" / "issue-run"
 # Limity w bajtach: wcześniej night-run + karta + reference ~123 KB, sesja ticketu ~36 KB.
 LIMITS = {
-    AGENTS / "issue-run.md": 11_000,
+    # 11_000 → 11_300 (#898): orkiestrator bez TTY musi sam wykonać `plan` i zadać pytanie o `tools_ask`.
+    AGENTS / "issue-run.md": 11_300,
     AGENTS / "issue-run-ticket.md": 7_000,
     AGENTS / "wave-run.md": 4_500,
     AGENTS / "night-run.md": 1_000,
@@ -186,6 +187,9 @@ class IssueRunTemplatesTest(unittest.TestCase):
         for name in ("git-start.md", "git-end.md"):
             req_line = next(line for line in _read(AGENTS / name).splitlines() if line.startswith("Wymagane:"))
             self.assertIn("get_language", req_line)
+
+        for needle in ("kit-ai run plan", "tools_ask", "--cloud|--local", "tools.<nazwa>.run"):
+            self.assertIn(needle, _read(AGENTS / "issue-run.md"))
 
     def test_ticket_specs_read_only_trusted_comments(self) -> None:
         headless = ROOT / "templates" / "shared" / "headless" / "headless.mjs"

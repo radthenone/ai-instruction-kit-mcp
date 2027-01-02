@@ -44,7 +44,7 @@ TOOL_SPECS: dict[str, ToolSpec] = {
         env_var="GODOT_PATH",
         executables=("godot", "godot4"),
         version_args=("--version",),
-        pattern=re.compile(r"\bgodot(?:a|em|owi|zie)?\b", re.IGNORECASE),
+        pattern=re.compile(r"\bgodoci(?:e|owi)?\b|\bgodot(?:a|em|owi)?\b", re.IGNORECASE),
     ),
     "unity": ToolSpec(
         id="unity",
@@ -201,7 +201,7 @@ def resolve_tool_executable(
                     "(nie używam innej wersji z PATH)"
                 ),
             )
-        executable = raw_env
+        executable = str(Path(raw_env).resolve())
     else:
         for candidate in spec.executables:
             found = which(candidate)
@@ -225,6 +225,8 @@ def resolve_tool_executable(
             [executable, *spec.version_args],
             capture_output=True,
             text=True,
+            encoding="utf-8",
+            errors="replace",
             timeout=VERSION_TIMEOUT_S,
             stdin=subprocess.DEVNULL,
             check=False,
@@ -302,6 +304,28 @@ def check_tools_report(
     return lines
 
 
+_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
+_OUT_OF_SCOPE_RE = re.compile(r"^poza zakresem\b", re.IGNORECASE)
+
+
+def _strip_out_of_scope(body: str) -> str:
+    """Usuń sekcje markdown ``Poza zakresem``, żeby nie wywoływały fałszywych trafień."""
+    kept: list[str] = []
+    skip_level = 0
+    for line in body.splitlines():
+        heading = _HEADING_RE.match(line)
+        if heading:
+            level = len(heading[1])
+            if skip_level and level <= skip_level:
+                skip_level = 0
+            if _OUT_OF_SCOPE_RE.match(heading[2]):
+                skip_level = level
+                continue
+        if not skip_level:
+            kept.append(line)
+    return "\n".join(kept)
+
+
 def detect_issue_tools(
     title: str,
     body: str,
@@ -310,7 +334,8 @@ def detect_issue_tools(
     """Wykryj znane narzędzia z :data:`KNOWN_TOOLS` wymagane przez issue.
 
     Sprawdza etykiety (``<id>`` albo ``tool:<id>``) oraz dopasowania całych słów w tytule
-    i treści (z podstawową polską odmianą dla ``blender`` i ``godot``).
+    i treści z pominięciem sekcji ``Poza zakresem`` (z podstawową polską odmianą dla
+    ``blender`` i ``godot``).
 
     Args:
         title: Tytuł issue.
@@ -326,7 +351,7 @@ def detect_issue_tools(
         normalized = lower.removeprefix("tool:")
         if normalized in TOOL_SPECS:
             matched.add(normalized)
-    text = f"{title}\n{body}"
+    text = f"{title}\n{_strip_out_of_scope(body)}"
     for tool_id, spec in TOOL_SPECS.items():
         if spec.pattern.search(text):
             matched.add(tool_id)

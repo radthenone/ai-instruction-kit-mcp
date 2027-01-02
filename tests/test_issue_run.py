@@ -2564,6 +2564,105 @@ class ToolModeTest(NightTestCase):
         self.assertIn("Narzędzia: godot=cloud (profil)", resume_brief["task"])
         self.assertIn("wypchnij pliki na GitHub", resume_brief["task"])
 
+    def test_default_interactive_none_skips_prompt_without_both_ttys(self) -> None:
+        from guides.tools import ToolProbe
+
+        self._write_profile("tools:\n  godot: { run: ask }\n")
+        for idx, (stdin_tty, stderr_tty) in enumerate(((False, False), (True, False)), start=1):
+            with (
+                self.subTest(stdin_tty=stdin_tty, stderr_tty=stderr_tty),
+                mock.patch.object(sys.stdin, "isatty", return_value=stdin_tty),
+                mock.patch.object(sys.stderr, "isatty", return_value=stderr_tty),
+            ):
+                started = self._start_with_issues(
+                    [_issue(idx, "Scene", body="Test w Godocie")],
+                    suffix=f"notty-{idx}",
+                    input_fn=lambda _p: self.fail("bez TTY nie wolno pytać"),
+                    probe_fn=lambda tid: ToolProbe(
+                        tid, "missing", None, "GODOT_PATH", warning="tools.godot: brak programu"
+                    ),
+                )
+            self.assertEqual(started["state"]["plan"]["tools"]["godot"]["mode"], "cloud")
+            self.assertIn("tools.godot: brak programu", started["state"]["plan"]["warnings"])
+
+    def test_ask_tool_mode_writes_prompt_and_hint_to_stderr(self) -> None:
+        import builtins
+        import contextlib
+        import io
+
+        from guides.tools import ToolProbe
+
+        answers = iter(["maybe", "local"])
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+            mock.patch("builtins.input", side_effect=lambda _p="": next(answers)),
+        ):
+            resolved, warnings, overrides = night._ask_tool_mode(
+                {"blender": [1, 3]},
+                input_fn=builtins.input,
+                probe_fn=lambda tid: ToolProbe(tid, "missing", None, "BLENDER_PATH"),
+            )
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("#1, #3 (blender)", stderr.getvalue())
+        self.assertIn("local (lokalnie) albo cloud (w chmurze)", stderr.getvalue())
+        self.assertEqual(resolved["blender"]["mode"], "local")
+        self.assertEqual(warnings, [])
+        self.assertEqual(overrides, {})
+
+    def test_local_env_skips_probe_and_overrides_mixed_env_ticket(self) -> None:
+        from guides.tools import ToolProbe
+
+        self._write_profile("tools:\n  godot: { run: ask }\n")
+        # Czyste --local-env: wszystkie issue z narzędziem mają env → brak sondowania.
+        gh_all = FakeGh([_issue(1, "Scene", labels=["needs-local"], body="Godot build")])
+        started_all = night.start_night(
+            self.ws,
+            [1],
+            suffix="envall",
+            root=self.root / "cache",
+            clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
+            header_fn=lambda _ws: "# Kontekst nocy",
+            plan_fn=lambda ws, n, **kw: night.build_plan(
+                ws, n, host="vps", local_env="env-1", gh_run=gh_all, design_spec=lambda *_: None, **kw
+            ),
+            interactive=False,
+            probe_fn=lambda _tid: self.fail("nie wolno sondować hosta orkiestratora dla --local-env"),
+        )
+        self.assertEqual(started_all["state"]["plan"]["tools"]["godot"]["mode"], "local")
+        self.assertEqual(started_all["state"]["plan"]["tools"]["godot"]["source"], "local-env")
+
+        # Mieszana lista: #2 ma env, #3 nie → #3 dostaje cloud (brak na hoście), #2 zostaje local w briefie.
+        gh_mix = FakeGh(
+            [
+                _issue(2, "Local scene", labels=["needs-local"], body="Godot build"),
+                _issue(3, "Cloud scene", body="Godot export"),
+            ]
+        )
+        started_mix = night.start_night(
+            self.ws,
+            [2, 3],
+            suffix="envmix",
+            root=self.root / "cache",
+            clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
+            header_fn=lambda _ws: "# Kontekst nocy",
+            plan_fn=lambda ws, n, **kw: night.build_plan(
+                ws, n, host="vps", local_env="env-1", gh_run=gh_mix, design_spec=lambda *_: None, **kw
+            ),
+            interactive=False,
+            probe_fn=lambda tid: ToolProbe(tid, "missing", None, "GODOT_PATH", warning="tools.godot: brak"),
+        )
+        ctx = Path(started_mix["ctx"])
+        self.assertEqual(started_mix["state"]["plan"]["tools"]["godot"]["mode"], "cloud")
+        self.assertIn("tools.godot: brak", started_mix["state"]["plan"]["warnings"])
+        env_brief = night.brief(ctx, 2, "implement", workspace=self.ws)
+        host_brief = night.brief(ctx, 3, "implement", workspace=self.ws)
+        self.assertIn("Narzędzia: godot=local (local-env)", env_brief["task"])
+        self.assertNotIn("wypchnij pliki na GitHub", env_brief["task"])
+        self.assertIn("Narzędzia: godot=cloud (auto (brak lokalnie))", host_brief["task"])
+        self.assertIn("wypchnij pliki na GitHub", host_brief["task"])
+
 
 if __name__ == "__main__":
     unittest.main()

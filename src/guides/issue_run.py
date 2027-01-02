@@ -620,16 +620,33 @@ def _resolve_plan_tools(
 def _auto_resolve_tools(
     tools_ask: dict[str, list[int]],
     probe_fn: Callable[[str], ToolProbe],
-) -> dict[str, dict[str, Any]]:
-    """Bez obecnego użytkownika: lokalnie, a gdy programu brak — w chmurze (#898)."""
+    *,
+    env_issues: set[int] | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[str], dict[int, dict[str, str]]]:
+    """Bez obecnego użytkownika: lokalnie, a gdy programu brak — w chmurze (#898).
+
+    Ticket z ``env`` (``--local-env``) wykonuje się na hoście ``local``, nie na hoście
+    orkiestratora, więc nie jest sondowany lokalnie i dostaje ``local``.
+    """
+    env_set = env_issues or set()
     resolved: dict[str, dict[str, Any]] = {}
+    warnings: list[str] = []
+    env_overrides: dict[int, dict[str, str]] = {}
     for tool_id, issues in tools_ask.items():
+        if issues and all(num in env_set for num in issues):
+            resolved[tool_id] = {"mode": "local", "source": "local-env", "issues": issues}
+            continue
         probe = probe_fn(tool_id)
         if probe.status == "ok":
             resolved[tool_id] = {"mode": "local", "source": "auto (lokalnie)", "issues": issues}
         else:
             resolved[tool_id] = {"mode": "cloud", "source": "auto (brak lokalnie)", "issues": issues}
-    return resolved
+            if probe.warning:
+                warnings.append(probe.warning)
+            for num in issues:
+                if num in env_set:
+                    env_overrides.setdefault(num, {})[tool_id] = "local"
+    return resolved, warnings, env_overrides
 
 
 def _format_tools_prompt(tools_ask: dict[str, list[int]]) -> str:
@@ -641,29 +658,50 @@ def _format_tools_prompt(tools_ask: dict[str, list[int]]) -> str:
     return f"Narzędzia wymagane przez issue: {'; '.join(parts)} — uruchomić lokalnie czy w chmurze? [local/cloud]: "
 
 
+_DEFAULT_INPUT = input
+
+
 def _ask_tool_mode(
     tools_ask: dict[str, list[int]],
     *,
     input_fn: Callable[[str], str],
     probe_fn: Callable[[str], ToolProbe],
-) -> dict[str, dict[str, Any]]:
-    """Zadaj raz pytanie „lokalnie czy w chmurze”; przy EOF rozstrzygnij automatycznie."""
+    env_issues: set[int] | None = None,
+) -> tuple[dict[str, dict[str, Any]], list[str], dict[int, dict[str, str]]]:
+    """Zadaj raz pytanie na stderr (bez psucia JSON na stdout); przy EOF — automat."""
+    import builtins
+
     prompt = _format_tools_prompt(tools_ask)
     while True:
         try:
-            answer = input_fn(prompt).strip().lower()
+            if input_fn is builtins.input or input_fn is _DEFAULT_INPUT:
+                sys.stderr.write(prompt)
+                sys.stderr.flush()
+                answer = input_fn("").strip().lower()
+            else:
+                answer = input_fn(prompt).strip().lower()
         except EOFError:
-            return _auto_resolve_tools(tools_ask, probe_fn)
+            return _auto_resolve_tools(tools_ask, probe_fn, env_issues=env_issues)
         if answer in ("local", "l", "lokalnie"):
-            return {
-                tool_id: {"mode": "local", "source": "pytanie", "issues": issues}
-                for tool_id, issues in tools_ask.items()
-            }
+            return (
+                {
+                    tool_id: {"mode": "local", "source": "pytanie", "issues": issues}
+                    for tool_id, issues in tools_ask.items()
+                },
+                [],
+                {},
+            )
         if answer in ("cloud", "c", "chmura", "w chmurze"):
-            return {
-                tool_id: {"mode": "cloud", "source": "pytanie", "issues": issues}
-                for tool_id, issues in tools_ask.items()
-            }
+            return (
+                {
+                    tool_id: {"mode": "cloud", "source": "pytanie", "issues": issues}
+                    for tool_id, issues in tools_ask.items()
+                },
+                [],
+                {},
+            )
+        sys.stderr.write("Wpisz: local (lokalnie) albo cloud (w chmurze).\n")
+        sys.stderr.flush()
 
 
 def build_plan(
@@ -1413,12 +1451,15 @@ def start_night(
     plan = plan_fn(workspace, numbers, busy=busy, **plan_kwargs)
     plan_tools = dict(plan.get("tools") or {})
     tools_ask = dict(plan.get("tools_ask") or {})
+    tool_warnings: list[str] = []
+    env_overrides: dict[int, dict[str, str]] = {}
     if tools_ask:
-        can_ask = sys.stdin.isatty() if interactive is None else interactive
-        resolved_ask = (
-            _ask_tool_mode(tools_ask, input_fn=input_fn, probe_fn=probe_fn)
+        env_issues = {int(ticket["number"]) for ticket in plan["tickets"] if ticket.get("env")}
+        can_ask = (sys.stdin.isatty() and sys.stderr.isatty()) if interactive is None else interactive
+        resolved_ask, tool_warnings, env_overrides = (
+            _ask_tool_mode(tools_ask, input_fn=input_fn, probe_fn=probe_fn, env_issues=env_issues)
             if can_ask
-            else _auto_resolve_tools(tools_ask, probe_fn)
+            else _auto_resolve_tools(tools_ask, probe_fn, env_issues=env_issues)
         )
         plan_tools.update(resolved_ask)
     implements = [ticket["implement"] for ticket in plan["tickets"]]
@@ -1428,7 +1469,13 @@ def start_night(
     # Katalog dopiero po planie: błąd startu nie zostawia pustej nocy.
     ctx.mkdir(parents=True, exist_ok=True)
     tickets = {
-        str(ticket["number"]): {**ticket, "status": "pending", "rounds": 0, "idle_ticks": 0}
+        str(ticket["number"]): {
+            **ticket,
+            "status": "pending",
+            "rounds": 0,
+            "idle_ticks": 0,
+            **({"tool_modes": env_overrides[int(ticket["number"])]} if int(ticket["number"]) in env_overrides else {}),
+        }
         for ticket in plan["tickets"]
     }
     state = {
@@ -1443,7 +1490,10 @@ def start_night(
         "pauses": 0,
         "max_pauses": max_pauses,
         "plan": {key: plan[key] for key in ("base", "base_reason", "host", "client")}
-        | {"warnings": plan.get("warnings") or [], "protected_mode": plan.get("protected_mode", PROTECTED_MODES[0])}
+        | {
+            "warnings": [*(plan.get("warnings") or []), *tool_warnings],
+            "protected_mode": plan.get("protected_mode", PROTECTED_MODES[0]),
+        }
         | ({"tools": plan_tools} if plan_tools else {}),
         "skipped": plan["skipped"],
         "tickets": tickets,
@@ -2311,11 +2361,19 @@ def brief(
             f"kit-ai cloud run --ref HEAD -- {shlex.join(ticket['cloud_check'])} > {log} 2>&1; echo \"EXIT=$?\" >> {log}"
         )
     plan_tools = (state.get("plan") or {}).get("tools") or {}
+    ticket_overrides = ticket.get("tool_modes") or {}
     ticket_tools = list(ticket.get("tools") or []) or [
         tool_id for tool_id, entry in plan_tools.items() if number in (entry.get("issues") or [])
     ]
     tool_entries = [
-        (tool_id, plan_tools[tool_id]) for tool_id in ticket_tools if tool_id in plan_tools
+        (
+            tool_id,
+            {"mode": ticket_overrides[tool_id], "source": "local-env"}
+            if tool_id in ticket_overrides
+            else plan_tools[tool_id],
+        )
+        for tool_id in ticket_tools
+        if tool_id in plan_tools
     ]
     if tool_entries:
         formatted = ", ".join(
