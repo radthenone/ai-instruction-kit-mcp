@@ -23,8 +23,7 @@ To repo jest nowe i prawie puste. Zainstaluj w nim ai-instruction-kit.
 2. Jeśli nie ma komendy kit-ai:
    uv tool install git+https://github.com/radthenone/ai-instruction-kit-mcp
 3. kit-ai install --language pl --clients claude,codex,opencode,antigravity
-   a zaraz po nim: kit-ai reload
-   (kit już zainstalowany: samo kit-ai reload)
+   (kit już zainstalowany: kit-ai reload)
 4. kit-ai labels --apply
 5. Zacommituj pliki kita przeznaczone do repo. Nie wypychaj: pierwszy push na
    domyślną gałąź robię ja. Podaj mi komendę i poczekaj, aż potwierdzę.
@@ -43,8 +42,6 @@ Język i klientów w kroku 3 zmień, jeśli chcesz inne.
 ```bash title="Git Bash · bash"
 git push -u origin main        # albo master: nazwa Twojej gałęzi
 ```
-
-**`kit-ai reload` zaraz po `install` jest potrzebny.** Sam `install` zostawia w `AGENTS.md` brief niezgodny z Profilem i overlayem (`doctor` to zgłasza); `reload` go odświeża, zanim pliki trafią do commita.
 
 **`kit-ai doctor` w świeżym repo zgłasza 5 ostrzeżeń.** Dotyczą ścieżek z szablonu `.ai/project.md` (`Taskfile.yml`, `backend/…`, `frontend/…`), których jeszcze nie ma. To nie jest błąd instalacji: znikają, gdy overlay opisze prawdziwy projekt.
 
