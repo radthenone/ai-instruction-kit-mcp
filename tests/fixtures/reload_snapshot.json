@@ -6,7 +6,7 @@
   ".agents/hooks/sensitive-files-guard.mjs": "5c97bba112c47c72e5454a226311e949548981c3df02d2a7c093a85ae2cd01c6",
   ".agents/hooks/server-guard.json": "c6593b461c559991b280b5b5061039165835031587ba16fec46065d5ef85967f",
   ".agents/hooks/server-guard.mjs": "7ffa52b0d8e62ef7b5f4404a79031b0dae033ed0c4ca06f5d38e8c92fc0e80e3",
-  ".agents/mcp_config.json": "2f898b02a9b058c9a31ce935a3933fa6b50ca44a8823b7bfcfc84b8201a52208",
+  ".agents/mcp_config.json": "f512dab73e267e749e7fa8015268858b987d4764ee47b54f6982cc4aa113f776",
   ".agents/skills/cleanup/SKILL.md": "0b9d3debab4808941b8110f1e53aae7f4cb6ebcd7f2390bfd5f131e1f5aa78b9",
   ".agents/skills/create-prompt/SKILL.md": "123897bafe2d968a893c45e9dc4a3c35ffeb8c3de4eb991218ca441d2d618c19",
   ".agents/skills/create-skill/SKILL.md": "15b742854bc728bd551cd49e3db3bef9be292333dc496f2b76f0a3f82f4561ce",
@@ -118,7 +118,7 @@
   ".claude/skills/kit-ai/skills/wave-run/SKILL.md": "86b7324bceb8168901c2720cbce6c4121b7f22ba4853056e1eab1560e4905677",
   ".claude/skills/kit-retro/SKILL.md": "8dbfb4c68e50fe69156b78540bc0e8cea61446fdac2ec039270f8a29630e0730",
   ".claude/skills/skill-authoring/SKILL.md": "8ea57ca1728b4ebf95269918cdf7cd38f9e4b3f42cf5132d57e63c1e835c2e33",
-  ".codex/config.toml": "539d652358e25078b76a69a31b668a70aede01f8ae9cbe123d390e0f63049b24",
+  ".codex/config.toml": "676d1f8c3e93d7356a3ebc513be5e4f0f0fd9003bde2ce2daa5ea812efaec916",
   ".codex/hooks.json": "388753b3379c468880ae19e0f2f901947b2c1fd1764dfd1ed088d7400899d1c8",
   ".codex/hooks/git-guard.mjs": "89cf2f2020b012c54d9c32a4e03e71f35644a63c54f208d61790749fd664aca4",
   ".codex/hooks/host-profile.mjs": "fba9e1f803efc2dcc8a5b1d65d70020e8eff94cad0e9a1197465c1d168158082",
@@ -158,7 +158,7 @@
   ".codex/skills/wave-run/SKILL.md": "123ecf7c1eb69b27f672fed31e02faaf8839290180cd1ac28a1ff209db116b02",
   ".gitattributes": "b758d948512b6555567ac5c6f23dc8f3e533ad58738e41779887538620124d9b",
   ".gitignore": "94184aa4cb3d538ca3fd52bf8a042fb764a1067514ef1a1521ac8d4c6d7c5b98",
-  ".mcp.json": "20a46ac98572c808252677f7f4283940372ab0d1a178678c4888000ebd9eefa1",
+  ".mcp.json": "4666803f4702bfb7968e1c5b205e09120ad8735a7b5be026ad6d6ac0237fbbea",
   ".opencode/commands/kit-ai/cleanup.md": "91b86674c3d72c50935c39a4e409dd536ba2f8941a4b60800aeaff3ae9e192eb",
   ".opencode/commands/kit-ai/create-prompt.md": "bbf5809e4999497cf06d1bbb028d3fb81109952750e8b4869afd60a0cfdd1d63",
   ".opencode/commands/kit-ai/create-skill.md": "1830624d5ee9178f9f453ae23d598b4bbcbc819658673b6eb64978ce6d0303b7",
@@ -202,5 +202,5 @@
   "BUGBOT.md": "1bebbc17fdb516dd58ad757c538489acbb429e74bb612fe261576761694a5441",
   "CLAUDE.md": "336cc4fbf19beaada7ccf9986414fa91851a8d7a07dfb3ccbe800a69eed0ab49",
   "CODING_STANDARDS.md": "038de94ae944c1a6ee124d0c4f5835b809a066ae70f4823b175caa67ea5f794a",
-  "opencode.json": "6898ee8b0bf796d851e69cd6f3885def12a91f58323b41b62f22b2a3d1f13fb5"
+  "opencode.json": "38cb11705b2dafc71bf7525c8a71fc99771c8277d5e543604880c8e13c8e364f"
 }

@@ -1658,7 +1658,7 @@ class HeadlessWrapperTest(unittest.TestCase):
     def test_footer_names_ticket_from_branch_and_work_rules(self) -> None:
         prompt, log = self.footer_on_branch("feat/212-x")
         self.assertIn(
-            "Zasady tej sesji (headless, bez użytkownika):\n- Ticket #212: przeczytaj `gh issue view 212 --comments`",
+            "Zasady tej sesji (headless, bez użytkownika):\n- Ticket #212: przeczytaj `gh issue view 212 --json title,body,labels,state`",
             prompt,
         )
         self.assertIn("[headless] ticket #212", log)

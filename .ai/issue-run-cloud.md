@@ -28,7 +28,6 @@ w `--jq` są niżej w blokach kodu (bez escape'owania z tabeli).
 | `gh repo view --json defaultBranchRef -q .defaultBranchRef.name` | `gh api repos/{owner}/{repo} --jq .default_branch` |
 | `gh label list --limit 200 --json name -q '.[].name'` | `gh api 'repos/{owner}/{repo}/labels?per_page=100' --paginate --jq '.[].name'` |
 | `gh issue view <N> --json number,title,labels,body,state` | `gh api repos/{owner}/{repo}/issues/<N> --jq '{number,title,labels:[.labels[].name],body,state}'` |
-| `gh issue view <N> --comments` | `gh api repos/{owner}/{repo}/issues/<N>` + `gh api 'repos/{owner}/{repo}/issues/<N>/comments?per_page=100'` |
 | `gh issue list --state open --label <lbl>` | patrz blok „Listy i checks (jq z potokiem)” niżej |
 | `gh issue create --title T --body-file F --label L` | `gh api repos/{owner}/{repo}/issues -X POST -f title="$T" -F body=@"$F" -f 'labels[]='"$L"` |
 | `gh issue edit <N> --title T --body-file F` | `gh api repos/{owner}/{repo}/issues/<N> -X PATCH -f title="$T" -F body=@"$F"` |
