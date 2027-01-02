@@ -1060,6 +1060,8 @@ class BriefTest(NightTestCase):
         self.assertIn(f"kit-ai run watchdog --ctx {self.ctx}", dog["prompt"])
         # Każda świeża sesja watchdoga sama dołącza do grupy runu: orkiestrator nie zna jej id.
         self.assertIn(f"kit-ai run brief --ctx {self.ctx} --role group", dog["prompt"])
+        # Halt po nieudanych wznowieniach zamyka grupę z watchdoga, bo orkiestrator już nie wstanie.
+        self.assertIn("„Koniec grupy” z `.ai/issue-run-t3.md` §0", dog["prompt"])
         with mock.patch.dict("os.environ", {"T3CODE_THREAD_ID": ""}), self.assertRaisesRegex(ValueError, "T3CODE_THREAD_ID"):
             self.brief(None, "watchdog")
 
@@ -1080,6 +1082,73 @@ class BriefTest(NightTestCase):
             night.write_state(self.ctx, {**state, key: value})
             self.assertNotEqual(self.brief(None, "group")["group"]["id"], group["id"], key)
 
+    def other_night(self, suffix: str) -> Path:
+        """Druga trwająca noc w tym samym katalogu cache, także innego repo."""
+        ctx = self.ctx.parent / f"issue-run-{suffix}"
+        ctx.mkdir()
+        state = night.read_state(self.ctx)
+        state.pop("color", None)
+        night.write_state(ctx, {**state, "ctx": str(ctx), "repo": suffix})
+        return ctx
+
+    def group_color(self, ctx: Path | None = None, **kwargs) -> str:
+        return night.brief(ctx or self.ctx, None, "group", workspace=self.ws, **kwargs)["group"]["icon"]["color"]
+
+    def test_group_color_avoids_taken_and_result_colors(self) -> None:
+        self.assertFalse({"green", "yellow", "red"} & set(night.GROUP_COLORS))
+        free = night.GROUP_COLORS[3]
+        taken = [color for color in night.GROUP_COLORS if color != free]
+        self.assertEqual(self.group_color(taken=taken), free)
+        self.assertEqual(night.read_state(self.ctx)["color"], free)
+        # Zapisany kolor wygrywa z późniejszą listą zajętych (wznowienie widzi na niej własną grupę).
+        self.assertEqual(self.group_color(taken=[free]), free)
+
+    def test_parallel_nights_get_different_colors_until_pool_is_empty(self) -> None:
+        nights = [self.ctx, *(self.other_night(f"repo{i}-2026-12-20") for i in range(len(night.GROUP_COLORS)))]
+        colors = [self.group_color(ctx) for ctx in nights]
+        self.assertEqual(set(colors[:-1]), set(night.GROUP_COLORS))
+        self.assertIn(colors[-1], night.GROUP_COLORS)
+
+    def test_finished_night_releases_color(self) -> None:
+        other = self.other_night("repo-2026-12-20")
+        color = self.group_color(other)
+        night.set_fields(other, None, ["finished=now"])
+        self.assertEqual(self.group_color(taken=[item for item in night.GROUP_COLORS if item != color]), color)
+
+    def test_group_result_color_and_settle(self) -> None:
+        work = self.group_color()
+        cases = (
+            (("merged", "merged"), "finished=now", "green", True),
+            (("merged", "needs-human"), "finished=now", "yellow", False),
+            (("needs-human", "skipped"), "halt=sufit", "yellow", False),
+            (("merged", "pr"), "finished=now", "red", False),
+            (("merged", "skipped"), "finished=now", "red", False),
+            (("merged", "working"), "halt=sufit", "red", False),
+            (("merged", "merged"), "halt=sufit", "green", False),
+        )
+        for statuses, end, color, settle in cases:
+            with self.subTest(statuses=statuses, end=end):
+                for num, status in zip((1, 2), statuses, strict=True):
+                    night.set_fields(self.ctx, num, [f"status={status}"])
+                running = self.brief(None, "group")
+                self.assertEqual(running["group"]["icon"]["color"], work)
+                self.assertNotIn("settle", running)
+                night.set_fields(self.ctx, None, [end])
+                out = self.brief(None, "group")
+                self.assertEqual((out["group"]["icon"]["color"], out["settle"]), (color, settle))
+                self.assertEqual(out["group"]["id"], running["group"]["id"])
+                night.set_fields(self.ctx, None, ["finished=null", "halt=null"])
+                self.assertEqual(self.group_color(), work)
+
+    def test_resumed_halted_night_returns_to_work_color(self) -> None:
+        work = self.group_color()
+        for _ in range(night.MAX_RESUMES + 1):
+            night.watchdog(self.ctx, "failed")
+        self.assertEqual(self.group_color(), "red")
+        self.assertTrue(self.start()["resumed"])
+        self.assertEqual(self.group_color(), work)
+        self.assertEqual(night.watchdog(self.ctx, "failed"), f"resume (1/{night.MAX_RESUMES})")
+
     def test_ticket_roles_need_number(self) -> None:
         with self.assertRaisesRegex(ValueError, "#N"):
             self.brief(None, "implement")
@@ -1095,6 +1164,12 @@ class BriefTest(NightTestCase):
             code = cli.main(["run", "brief", "--ctx", str(self.ctx), "--path", str(self.ws), "#1", "--role", "implement"])
         self.assertEqual(code, 0)
         self.assertEqual(json.loads(buf.getvalue())["clientRequestId"], "issue-run-demo-2026-12-20-1")
+        free = night.GROUP_COLORS[0]
+        taken = ", ".join([*night.GROUP_COLORS[1:], "green"])
+        buf = StringIO()
+        with redirect_stdout(buf):
+            cli.main(["run", "brief", "--ctx", str(self.ctx), "--path", str(self.ws), "--role", "group", "--taken", taken])
+        self.assertEqual(json.loads(buf.getvalue())["group"]["icon"]["color"], free)
         night.set_fields(self.ctx, 2, ["worktree=/wt/2"])
         buf = StringIO()
         with redirect_stdout(buf):

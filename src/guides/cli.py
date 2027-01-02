@@ -736,7 +736,8 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif command == "brief":
         number = _issue_numbers([args.number])[0] if args.number else None
-        result = brief(ctx, number, args.role, workspace=workspace, goal=args.goal, agent=args.agent)
+        taken = [color.strip() for color in args.taken.split(",")]
+        result = brief(ctx, number, args.role, workspace=workspace, goal=args.goal, agent=args.agent, taken=taken)
         print(json.dumps(result, ensure_ascii=False, indent=2))
     elif command == "tick":
         print("\n".join(tick(ctx)))
@@ -874,6 +875,7 @@ def main(argv: list[str] | None = None) -> int:
             night_parser.add_argument("--role", choices=BRIEF_ROLES, required=True, help="Rola delegacji albo zadania T3")
             night_parser.add_argument("--goal", help="Polecenia z tekstu celu dla tego ticketu")
             night_parser.add_argument("--agent", help="Agent review z reviews ticketu (rola review)")
+            night_parser.add_argument("--taken", default="", help="Kolory pozostałych grup T3 po przecinku (rola group)")
         if name == "watchdog":
             night_parser.add_argument("--status", required=True, help="thread.status wątku orkiestratora (t3_thread_read)")
 

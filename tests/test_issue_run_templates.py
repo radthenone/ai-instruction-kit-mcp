@@ -23,7 +23,8 @@ LIMITS = {
     AGENTS / "issue-run-ticket.md": 7_000,
     AGENTS / "wave-run.md": 4_500,
     AGENTS / "night-run.md": 1_000,
-    CARDS / "t3.md": 8_000,
+    # 8_000 → 8_800 (#907): zamknięcie grupy to wywołania narzędzi T3, których `kit-ai run` nie wykona.
+    CARDS / "t3.md": 8_800,
     # Czytany tylko w danej sytuacji, nie w każdej turze (#799).
     # §9 (#788) trzyma w jednym miejscu prozę fal wspólną dla issue-run i wave-run.
     CARDS / "reference.md": 7_000,
@@ -104,8 +105,21 @@ class IssueRunTemplatesTest(unittest.TestCase):
 
     def test_t3_card_groups_run_threads(self) -> None:
         card = _read(CARDS / "t3.md")
-        for needle in ("--role group", "`t3_thread_group`", "threadId: <childThreadId>", "bez `ungroup`", "bez needs-human"):
+        for needle in ("--role group", "`t3_thread_group`", "threadId: <childThreadId>", '`action: "ungroup"`', "--taken", "bez needs-human"):
             self.assertIn(needle, card)
+
+    def test_t3_card_closes_group_after_schedules_and_finish(self) -> None:
+        card = _read(CARDS / "t3.md")
+        closing = " ".join(card.split("**Koniec grupy**")[1].split("\n- ")[0].split())
+        for needle in ("`settle: true`", "orkiestrator ostatni", "bez `settle`", "includeSubagents: true"):
+            self.assertIn(needle, closing)
+        tick = card.split("## 4b.")[1].split("## 5.")[0]
+        self.assertLess(tick.index("watchdog=<scheduledTaskId>"), tick.index("run_scheduled_task_now"))
+        end = tick.split("Koniec nocy:")[1]
+        self.assertLess(end.index("delete_scheduled_task"), end.index("finished=now"))
+        self.assertLess(end.index("finished=now"), end.index("koniec grupy"))
+        for name in ("issue-run.md", "wave-run.md"):
+            self.assertRegex(_read(AGENTS / name), r"finished=now[^#]*koniec grupy \(karta §0\)", name)
 
     def test_cards_send_needs_local_to_linked_environment(self) -> None:
         for name in ("issue-run.md", "wave-run.md"):

@@ -45,7 +45,7 @@ bramki, merge) jak w `@KIT_CMD_PREFIX@issue-run`. W wątku trzymasz jedną lini�
 ## Krok 2 — koniec
 
 Gdy `next` zwraca `done`:
-`kit-ai run set --ctx <CTX> finished=now` i wynik `kit-ai run report --ctx <CTX>`.
+`kit-ai run set --ctx <CTX> finished=now`, koniec grupy (karta §0) i wynik `kit-ai run report --ctx <CTX>`.
 
 ## Zakazy
 
