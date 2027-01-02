@@ -408,6 +408,53 @@ class TestRemove(unittest.TestCase):
 
             self.assertFalse(standards.exists())
 
+    def test_removes_agent_skills_after_context_md_added_without_reload(self) -> None:
+        """Dodanie CONTEXT.md bez reloadu nie blokuje usunięcia nietkniętego bloku."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            sync(workspace, KIT_ROOT)
+            (workspace / "CONTEXT.md").write_text("# Słownik\n", encoding="utf-8")
+
+            remove(workspace, KIT_ROOT)
+
+            self.assertFalse((workspace / "docs/agents").exists())
+            self.assertEqual(_read(workspace / "AGENTS.md"), "# App\n\nReguły projektu.\n")
+
+    def test_removes_legacy_both_paths_agent_skills_block(self) -> None:
+        """Stary render z obiema ścieżkami też jest uznawany za nietknięty."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            sync(workspace, KIT_ROOT)
+            agents = workspace / "AGENTS.md"
+            agents.write_text(
+                _read(agents).replace(
+                    "Single-context. See `docs/agents/domain.md`.",
+                    "Single-context (`CONTEXT.md` + `docs/adr/`). See `docs/agents/domain.md`.",
+                ),
+                encoding="utf-8",
+                newline="\n",
+            )
+
+            remove(workspace, KIT_ROOT)
+
+            self.assertEqual(_read(agents), "# App\n\nReguły projektu.\n")
+
+    def test_keeps_edited_agent_skills_block(self) -> None:
+        """Ręcznie zmieniony blok ## Agent skills nie jest usuwany."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            sync(workspace, KIT_ROOT)
+            agents = workspace / "AGENTS.md"
+            edited = _read(agents).replace(
+                "See `docs/agents/domain.md`.",
+                "See `docs/agents/domain.md` (custom).",
+            )
+            agents.write_text(edited, encoding="utf-8", newline="\n")
+
+            remove(workspace, KIT_ROOT)
+
+            self.assertEqual(_read(agents), edited)
+
 
 class TestReviewAgents(unittest.TestCase):
     """`/review-*` biorą źródła standardów z jednego indeksu, nie z wyliczanki w każdym agencie."""
