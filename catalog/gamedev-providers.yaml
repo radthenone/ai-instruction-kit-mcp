@@ -1,0 +1,626 @@
+# Katalog dostawców gamedev (ADR-0001).
+# Nowy dostawca = jeden wpis tutaj, bez zmian w Pythonie.
+# Zasady kosztu (#920):
+#   1. Domyślnie darmowe źródło (cost: free).
+#   2. Płatne/freemium tylko po zgodzie użytkownika.
+#   3. Każdy wpis paid i freemium ma pole free_alternative (id wpisu cost: free)
+#      albo jawne null z polem free_alternative_note.
+#   4. Gotowy plik i jego licencja zostają w projekcie; runtime: true tylko gdy
+#      gra woła usługę w trakcie działania.
+# Przy sprzecznych źródłach wpis przyjmuje wersję ostrzejszą.
+
+providers:
+  # ─── Silniki (kind: engine) ─────────────────────────────
+  # Id silników/edytorów będących narzędziami lokalnymi (godot, unity, blender)
+  # pokrywają się z KNOWN_TOOLS w src/guides/tools.py (`tools:` = gdzie, `game:` = co).
+
+  - id: godot
+    name: Godot Engine
+    kind: engine
+    produces: []
+    dimensions: ["2d", "2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: local
+        env: GODOT_PATH
+        url: https://godotengine.org/
+        note: Open source; tryb local/cloud ustawiany w tools.godot.run
+    plans:
+      - name: free
+        paid: false
+        license: MIT (silnik; kod i assety gry należą do twórcy)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://godotengine.org/license/
+        checked_at: "2027-01-02"
+        notes: Brak opłat i limitów przychodu; wymagane zachowanie noty licencyjnej MIT w grze.
+
+  - id: unity
+    name: Unity
+    kind: engine
+    produces: []
+    dimensions: ["2d", "2.5d", "3d"]
+    cost: freemium
+    free_alternative: godot
+    runtime: false
+    access:
+      - type: local
+        env: UNITY_PATH
+        url: https://unity.com/
+        note: Tryb local/cloud ustawiany w tools.unity.run
+    plans:
+      - name: personal
+        paid: false
+        license: Unity Editor Terms (darmowy do 200 000 USD przychodu/finansowania rocznie)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://unity.com/legal/editor-terms-of-service/software
+        checked_at: "2027-01-02"
+        notes: Brak opłaty Runtime Fee; po przekroczeniu progu 200k USD/rok wymagany plan Pro.
+      - name: pro
+        paid: true
+        license: Unity Pro Subscription Terms (brak limitu przychodu)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: unverified
+        terms_url: https://unity.com/pricing
+        checked_at: "2027-01-02"
+        notes: Wymaga aktywnej subskrypcji podczas tworzenia/publikowania gry; prawa do wydanych gier po rezygnacji niezweryfikowane.
+
+  - id: web
+    name: Web (Canvas / WebGL / WebGPU)
+    kind: engine
+    produces: []
+    dimensions: ["2d", "2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: local
+        url: https://developer.mozilla.org/en-US/docs/Games
+        note: Silniki JS (np. Phaser, Three.js, PlayCanvas, Kaplay, Excalibur, Babylon.js) w package.json
+    plans:
+      - name: free
+        paid: false
+        license: Standardy przeglądarkowe (biblioteki JS wg własnych licencji OSS)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://developer.mozilla.org/en-US/docs/Games
+        checked_at: "2027-01-02"
+        notes: Sprawdź licencję wybranej biblioteki (np. MIT/Apache-2.0) w package.json.
+
+  # ─── Edytory (kind: editor) ─────────────────────────────
+
+  - id: blender
+    name: Blender
+    kind: editor
+    produces: [model, texture, animation]
+    dimensions: ["2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: local
+        env: BLENDER_PATH
+        url: https://www.blender.org/
+        note: Tryb local/cloud ustawiany w tools.blender.run; skill scripting-blender-scenes
+    plans:
+      - name: free
+        paid: false
+        license: GPL-3.0-or-later (oprogramowanie; wyeksportowane modele należą do twórcy)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://www.blender.org/about/license/
+        checked_at: "2027-01-02"
+        notes: GPL obejmuje modyfikacje samego Blendera, nie tworzone w nim pliki .blend/.glb.
+
+  # ─── Biblioteki gotowych assetów (kind: library) ────────
+
+  - id: polyfork
+    name: Polyfork
+    kind: library
+    produces: [model]
+    dimensions: ["2.5d", "3d"]
+    cost: freemium
+    free_alternative: quaternius
+    runtime: false
+    access:
+      - type: browser
+        url: https://polyfork.dev/
+    plans:
+      - name: free-mesh
+        paid: false
+        license: CC BY 4.0 (siatki GLB/FBX/USD/OBJ) albo własna Polyfork License
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://polyfork.dev/licensing
+        checked_at: "2027-01-02"
+        notes: CC BY 4.0 dotyczy wyłącznie darmowych siatek (wymagana atrybucja). Moduły .mjs i wersje HD są na własnej licencji Polyfork (zakaz redystrybucji plików w publicznym repo).
+      - name: polyfork-license
+        paid: true
+        license: Polyfork License (bez wymogu atrybucji, zakaz redystrybucji samych plików)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: unverified
+        terms_url: https://polyfork.dev/licensing
+        checked_at: "2027-01-02"
+        notes: Nie wolno commitować plików HD ani modułów .mjs do publicznego repo; prawa po rezygnacji niezweryfikowane.
+
+  - id: quaternius
+    name: Quaternius
+    kind: library
+    produces: [model, animation]
+    dimensions: ["2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: browser
+        url: https://quaternius.com/
+    plans:
+      - name: free
+        paid: false
+        license: CC0 1.0 albo QAL 1.0 (zależnie od paczki)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://quaternius.com/license.html
+        checked_at: "2027-01-02"
+        notes: Przyjęto wersję ostrzejszą (QAL 1.0 zabrania redystrybucji samych plików w publicznym repo). Paczki jawnie oznaczone jako CC0 1.0 wolno commitować po sprawdzeniu pliku licencji paczki.
+
+  - id: kaykit
+    name: KayKit
+    kind: library
+    produces: [model]
+    dimensions: ["2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: browser
+        url: https://kaylousberg.itch.io/
+    plans:
+      - name: free
+        paid: false
+        license: CC0 1.0 (podana na stronie każdej paczki)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://kaylousberg.itch.io/
+        checked_at: "2027-01-02"
+        notes: Zawsze sprawdź plik licencji konkretnej paczki przed commitowaniem do publicznego repo.
+
+  - id: kenney
+    name: Kenney
+    kind: library
+    produces: [model, sprite, texture, audio]
+    dimensions: ["2d", "2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: browser
+        url: https://kenney.nl/assets
+    plans:
+      - name: free
+        paid: false
+        license: CC0 1.0 (Universal)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://kenney.nl/support
+        checked_at: "2027-01-02"
+        notes: Dotyczy paczek assetów (2D, 3D, UI, audio), nie znaku towarowego/logo Kenney.
+
+  - id: polyhaven
+    name: Poly Haven
+    kind: library
+    produces: [model, texture]
+    dimensions: ["2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: browser
+        url: https://polyhaven.com/
+      - type: api
+        url: https://api.polyhaven.com/
+        note: Publiczne API bez klucza (modele, tekstury PBR, HDRI)
+    plans:
+      - name: free
+        paid: false
+        license: CC0 1.0 (Universal)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://polyhaven.com/license
+        checked_at: "2027-01-02"
+        notes: Modele i tekstury realistyczne — zwykle ciężkie, dobieraj rozdzielczość do stylu gry.
+
+  - id: freesound
+    name: Freesound (tylko CC0)
+    kind: library
+    produces: [audio]
+    dimensions: []
+    cost: free
+    runtime: false
+    access:
+      - type: browser
+        url: https://freesound.org/
+      - type: api
+        env: FREESOUND_API_KEY
+        url: https://freesound.org/docs/api/
+        note: Filtruj wyłącznie po licencji CC0
+    plans:
+      - name: free-cc0
+        paid: false
+        license: CC0 1.0 (wyłącznie nagrania oznaczone CC0; inne warianty CC wymagają atrybucji lub zabraniają komercji)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://freesound.org/help/faq/#licenses
+        checked_at: "2027-01-02"
+        notes: Używaj wyłącznie filtra CC0; weryfikuj licencję każdego pliku i zapisuj źródło w assets/CREDITS.md.
+
+  - id: mixamo
+    name: Mixamo (Adobe)
+    kind: library
+    produces: [animation]
+    dimensions: ["2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: browser
+        url: https://www.mixamo.com/
+        note: Wymaga konta Adobe ID (niedostępne dla części kont Enterprise i wybranych regionów)
+    plans:
+      - name: free
+        paid: false
+        license: Adobe Mixamo Terms (darmowe użycie komercyjne osadzone w grze, zakaz redystrybucji samodzielnych plików)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://helpx.adobe.com/creative-cloud/faq/mixamo-faq.html
+        checked_at: "2027-01-02"
+        notes: Do zweryfikowania przed użyciem w publicznym repo — licencja zabrania dystrybucji samodzielnych plików animacji/postaci; wolno dystrybuować wyłącznie jako element gotowej gry.
+
+  # ─── Generatory grafiki / 3D (kind: generator) ─────────
+
+  - id: meshy
+    name: Meshy
+    kind: generator
+    produces: [model, texture, animation]
+    dimensions: ["2.5d", "3d"]
+    cost: freemium
+    free_alternative: sculta
+    runtime: false
+    access:
+      - type: browser
+        url: https://www.meshy.ai/
+      - type: api
+        env: MESHY_API_KEY
+        url: https://docs.meshy.ai/
+        note: API wymaga planu Pro lub wyższego
+      - type: mcp
+        url: https://www.meshy.ai/
+        note: MCP wymaga planu Pro lub wyższego (wersja ostrzejsza przy sprzecznych źródłach)
+    plans:
+      - name: free
+        paid: false
+        license: CC BY 4.0 (własność po stronie Meshy; limit 10 pobrań/mies., bez tekstur)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://www.meshy.ai/terms-of-use
+        checked_at: "2027-01-02"
+        notes: Wymagana atrybucja Meshy. Brak API i MCP w wersji ostrzejszej; treści publikowane w galerii Meshy dostają CC0.
+      - name: pro
+        paid: true
+        license: Commercial (modele prywatne, bez wymogu atrybucji)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: retained
+        terms_url: https://www.meshy.ai/terms-of-use
+        checked_at: "2027-01-02"
+        notes: Modele prywatne zachowują prawa po rezygnacji; redystrybucja w publicznym repo wymaga sprawdzenia ryzyka prawnego AI-assetów (wersja ostrzejsza).
+
+  - id: tripo
+    name: Tripo 3D
+    kind: generator
+    produces: [model, texture]
+    dimensions: ["2.5d", "3d"]
+    cost: freemium
+    free_alternative: sculta
+    runtime: false
+    access:
+      - type: browser
+        url: https://www.tripo3d.ai/
+      - type: api
+        env: TRIPO_API_KEY
+        url: https://platform.tripo3d.ai/
+    plans:
+      - name: free
+        paid: false
+        license: Non-commercial (modele publiczne, własność Tripo — wersja ostrzejsza wg cennika/ToS)
+        commercial: false
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://www.tripo3d.ai/terms
+        checked_at: "2027-01-02"
+        notes: Źródła sprzeczne (blog vs ToS/cennik) — przyjęto wersję ostrzejszą; bez użytku komercyjnego i bez commitowania do publicznego repo.
+      - name: pro
+        paid: true
+        license: Commercial (prywatne modele wygenerowane na płatnym planie)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: unverified
+        terms_url: https://www.tripo3d.ai/terms
+        checked_at: "2027-01-02"
+        notes: Upewnij się, że model ma status Private; prawa po rezygnacji i redystrybucja w publicznym repo niezweryfikowane.
+
+  - id: agent-sprite-forge
+    name: agent-sprite-forge
+    kind: generator
+    produces: [sprite, animation]
+    dimensions: ["2d", "2.5d"]
+    cost: free
+    runtime: false
+    access:
+      - type: skill
+        url: https://github.com/0x0funky/agent-sprite-forge
+        note: Kod i skille MIT; licencja wynikowych obrazów zależy od podpiętego modelu AI
+    plans:
+      - name: free
+        paid: false
+        license: MIT (wyłącznie kod i skille; wynik podlega licencji wybranego modelu AI)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://github.com/0x0funky/agent-sprite-forge/blob/main/LICENSE
+        checked_at: "2027-01-02"
+        notes: Przed użyciem w projekcie sprawdź licencję i koszt zewnętrznego providera obrazów/wideo.
+
+  - id: pixellab
+    name: PixelLab
+    kind: generator
+    produces: [sprite, animation]
+    dimensions: ["2d", "2.5d"]
+    cost: freemium
+    free_alternative: agent-sprite-forge
+    runtime: false
+    access:
+      - type: browser
+        url: https://www.pixellab.ai/
+      - type: api
+        env: PIXELLAB_API_KEY
+        url: https://api.pixellab.ai/
+      - type: mcp
+        url: https://api.pixellab.ai/mcp
+    plans:
+      - name: free
+        paid: false
+        license: Commercial allowed (wg podsumowania; zakaz trenowania modeli AI na wynikach)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://www.pixellab.ai/terms
+        checked_at: "2027-01-02"
+        notes: Limit rozdzielczości i dziennych generacji; przed commitowaniem do publicznego repo potwierdź aktualny tekst ToS.
+      - name: paid
+        paid: true
+        license: Commercial (własność wyniku po stronie użytkownika; zakaz trenowania konkurencyjnych modeli)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: unverified
+        terms_url: https://www.pixellab.ai/terms
+        checked_at: "2027-01-02"
+        notes: Prawa po rezygnacji i publikacja surowych assetów w publicznym repo niezweryfikowane.
+
+  - id: retro-diffusion
+    name: Retro Diffusion
+    kind: generator
+    produces: [sprite, texture, model, animation]
+    dimensions: ["2d", "2.5d", "3d"]
+    cost: freemium
+    free_alternative: kenney
+    runtime: false
+    access:
+      - type: browser
+        url: https://www.retrodiffusion.ai/
+      - type: api
+        env: RETRO_DIFFUSION_API_KEY
+        url: https://api.retrodiffusion.ai/
+      - type: mcp
+        url: https://mcp.retrodiffusion.ai/mcp
+      - type: local
+        url: https://www.retrodiffusion.ai/
+        note: Opcjonalna jednorazowa wtyczka Aseprite (bez subskrypcji)
+    plans:
+      - name: free-trial
+        paid: false
+        license: Commercial (jednorazowa pula startowa kredytów)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://www.retrodiffusion.ai/terms
+        checked_at: "2027-01-02"
+        notes: Zwrot płatności unieważnia licencję na powiązane wyniki; przed publicznym repo zweryfikuj bieżące ToS.
+      - name: credits-or-extension
+        paid: true
+        license: Commercial (kredyty prepaid niewygasające albo jednorazowa licencja Aseprite)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: unverified
+        terms_url: https://www.retrodiffusion.ai/terms
+        checked_at: "2027-01-02"
+        notes: Prawa po rezygnacji / refundacji oraz publikacja w publicznym repo — wersja ostrzejsza.
+
+  - id: scenario
+    name: Scenario
+    kind: generator
+    produces: [sprite, texture, model, audio]
+    dimensions: ["2d", "2.5d", "3d"]
+    cost: freemium
+    free_alternative: kenney
+    runtime: false
+    access:
+      - type: browser
+        url: https://www.scenario.com/
+      - type: api
+        env: SCENARIO_API_KEY
+        url: https://docs.scenario.com/
+      - type: mcp
+        url: https://docs.scenario.com/
+    plans:
+      - name: free
+        paid: false
+        license: Personal and evaluation only (non-commercial)
+        commercial: false
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://www.scenario.com/terms
+        checked_at: "2027-01-02"
+        notes: Wynik z darmowego planu tylko do użytku osobistego i testów.
+      - name: starter-and-up
+        paid: true
+        license: Commercial (własność assetów bez tantiem)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: unverified
+        terms_url: https://www.scenario.com/terms
+        checked_at: "2027-01-02"
+        notes: Prawa po rezygnacji i publikacja surowych assetów w publicznym repo niezweryfikowane.
+
+  - id: sculta
+    name: Sculta
+    kind: generator
+    produces: [model]
+    dimensions: ["2.5d", "3d"]
+    cost: free
+    runtime: false
+    access:
+      - type: local
+        url: https://github.com/wrong-nebula/sculta
+        note: Opcja do prostych brył geometrycznych (np. sculta-3d@0.5.1, eksport GLB); nie instalować na VPS
+    plans:
+      - name: free
+        paid: false
+        license: GPL-3.0-or-later (kod narzędzia; wyeksportowane modele GLB należą do twórcy)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: n/a
+        terms_url: https://github.com/wrong-nebula/sculta/blob/v0.5.1/LICENSE
+        checked_at: "2027-01-02"
+        notes: Opcjonalne narzędzie z poradnika #869; postacie, rig, animacje i tekstury zostają w Blenderze.
+
+  # ─── Generatory audio (kind: generator, dimensions: []) ─
+
+  - id: elevenlabs
+    name: ElevenLabs
+    kind: generator
+    produces: [audio]
+    dimensions: []
+    cost: freemium
+    free_alternative: freesound
+    runtime: false
+    access:
+      - type: browser
+        url: https://elevenlabs.io/
+      - type: api
+        env: ELEVENLABS_API_KEY
+        url: https://elevenlabs.io/docs/
+        note: "Domyślnie generowanie plików przed wydaniem (runtime: false)"
+    plans:
+      - name: free
+        paid: false
+        license: Non-commercial (wymagana atrybucja elevenlabs.io)
+        commercial: false
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://elevenlabs.io/terms-of-use
+        checked_at: "2027-01-02"
+        notes: Brak praw komercyjnych; późniejszy abonament nie działa wstecz.
+      - name: paid-sound-effects
+        paid: true
+        license: ElevenLabs Sound Effects Terms (komercyjne w grze, zakaz sprzedaży jako samodzielna paczka SFX)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: retained
+        terms_url: https://elevenlabs.io/sound-effects-terms
+        checked_at: "2027-01-02"
+        notes: "Pliki muszą być wygenerowane i pobrane w trakcie aktywnej subskrypcji. Zakaz redystrybucji jako samodzielnej biblioteki dźwięków (public_repo: false)."
+      - name: paid-music
+        paid: true
+        license: Eleven Music Model-Specific Terms (ograniczenia dla gier Studio / Indie zależnie od planu)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: unverified
+        terms_url: https://elevenlabs.io/eleven-music-model-specific-terms
+        checked_at: "2027-01-02"
+        notes: Na większości planów część gier komercyjnych jest wyłączona — sprawdź próg Indie vs Studio przed użyciem w grze.
+
+  - id: suno
+    name: Suno
+    kind: generator
+    produces: [audio]
+    dimensions: []
+    cost: freemium
+    free_alternative: null
+    free_alternative_note: Brak darmowego generatora muzyki o porównywalnym działaniu; darmowe źródło audio CC0 to biblioteka freesound (bez generowania z tekstu).
+    runtime: false
+    access:
+      - type: browser
+        url: https://suno.com/
+    plans:
+      - name: free
+        paid: false
+        license: Non-commercial (tylko użytek osobisty; późniejszy abonament nie działa wstecz)
+        commercial: false
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://suno.com/terms
+        checked_at: "2027-01-02"
+        notes: Utwory z darmowego planu nie zyskują praw komercyjnych po wykupieniu Pro/Premier.
+      - name: pro-premier
+        paid: true
+        license: Commercial (dla utworów wygenerowanych i pobranych w trakcie aktywnego płatnego planu)
+        commercial: true
+        public_repo: false
+        rights_after_cancel: retained
+        terms_url: https://suno.com/terms
+        checked_at: "2027-01-02"
+        notes: Prawa zachowane bezterminowo wg Suno Help Center; nie commituj surowych plików muzycznych do publicznego repo bez sprawdzenia warunków redystrybucji.
+
+  # ─── Animacja i rigging (kind: generator) ───────────────
+
+  - id: cascadeur
+    name: Cascadeur
+    kind: generator
+    produces: [animation]
+    dimensions: ["2.5d", "3d"]
+    cost: freemium
+    free_alternative: mixamo
+    runtime: false
+    access:
+      - type: local
+        url: https://cascadeur.com/
+        note: Aplikacja desktopowa; eksport FBX/glTF/USD wymaga planu Indie lub Pro
+    plans:
+      - name: free
+        paid: false
+        license: Non-commercial (eksport wyłącznie do własnego formatu .casc, brak FBX/glTF/USD)
+        commercial: false
+        public_repo: false
+        rights_after_cancel: n/a
+        terms_url: https://cascadeur.com/help/cascadeur_end_user_agreement
+        checked_at: "2027-01-02"
+        notes: Brak eksportu do silników gier bez płatnego planu.
+      - name: indie-pro
+        paid: true
+        license: Commercial (Indie do 100 000 USD przychodu/rok; Pro bez limitu; pełny eksport)
+        commercial: true
+        public_repo: true
+        rights_after_cancel: unverified
+        terms_url: https://cascadeur.com/help/cascadeur_end_user_agreement
+        checked_at: "2027-01-02"
+        notes: Prawa po rezygnacji niezweryfikowane.

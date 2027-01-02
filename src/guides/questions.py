@@ -6,6 +6,11 @@ Ten moduł tylko wybiera pytania aktualne dla Profilu i podpowiedź układu kata
 
 from __future__ import annotations
 
+from guides.gamedev_catalog import (
+    GamedevCatalog,
+    format_provider_option,
+    load_gamedev_catalog,
+)
 from guides.manifest import LayoutHint, Manifest, ProfileValues, Question
 
 _PROFILE_KEYS = ("backend", "web", "mobile", "codegen")
@@ -24,6 +29,13 @@ def layout_hints(manifest: Manifest, values: ProfileValues) -> list[LayoutHint]:
 def _target(question: Question) -> str:
     if question.sets.startswith("paths."):
         return f"`{question.sets}` (mapa `paths:`) w `.ai/project.profile.yaml`"
+    if question.sets.startswith("game."):
+        if question.multi:
+            return (
+                f"dopisz wybrane do listy `{question.sets}` (mapa `game:`, nie nadpisuj innych grup wyboru) "
+                "w `.ai/project.profile.yaml`"
+            )
+        return f"`{question.sets}` (mapa `game:`) w `.ai/project.profile.yaml`"
     if question.sets:
         return f"`{question.sets}:` w `.ai/project.profile.yaml`"
     actions = ", ".join(
@@ -36,11 +48,27 @@ def _current(question: Question, values: ProfileValues) -> str | None:
     """Obecna wartość z Profilu: klucz z ``sets`` albo lista z ``on_yes`` obecna w ``values``."""
     if question.sets in _PROFILE_KEYS:
         return f"{values.get(question.sets, 'none')}"
+    if question.sets.startswith("game."):
+        value = values.get(question.sets)
+        if isinstance(value, tuple):
+            return f"[{', '.join(value)}]"
+        if isinstance(value, str) and value:
+            return value
+        return None
     for key in question.on_yes:
         value = values.get(key)
         if isinstance(value, tuple):
             return f"{key}: [{', '.join(value)}]"
     return None
+
+
+def _gamedev_catalog_if_needed(manifest: Manifest, active: list[Question]) -> GamedevCatalog | None:
+    if not any(q.options_from and q.options_from.catalog == "gamedev" for q in active):
+        return None
+    try:
+        return load_gamedev_catalog(manifest.kit_root)
+    except (FileNotFoundError, ValueError):
+        return None
 
 
 def render_catalog(manifest: Manifest, values: ProfileValues) -> str:
@@ -69,12 +97,29 @@ def render_catalog(manifest: Manifest, values: ProfileValues) -> str:
         "",
     ]
     active = active_questions(manifest, values)
+    gamedev_catalog = _gamedev_catalog_if_needed(manifest, active)
+    raw_dimension = values.get("game.dimension")
+    game_dimension = raw_dimension if isinstance(raw_dimension, str) and raw_dimension != "none" else None
     for number, question in enumerate(active, start=1):
         lines.append(f"## {number}. `{question.question_id}` — {question.question}")
         lines.append("")
-        if question.options:
+        if question.options_from and question.options_from.catalog == "gamedev" and gamedev_catalog:
+            # Pytanie o silnik/edytor/bibliotekę/generator bierze opcje wprost z katalogu (ADR-0001).
+            dim_filter = None if question.options_from.kind == "engine" else game_dimension
+            providers = gamedev_catalog.filter(
+                kind=question.options_from.kind,
+                produces_any=question.options_from.produces_any,
+                dimension=dim_filter,
+            )
+            if providers:
+                lines.append(f"- Opcje: {' | '.join(f'`{p.id}`' for p in providers)}")
+                for provider in providers:
+                    lines.append(f"  - {format_provider_option(provider)}")
+        elif question.options:
             lines.append(f"- Opcje: {' | '.join(f'`{o}`' for o in question.options)}")
-        lines.append(f"- Domyślnie: `{question.default_for(values)}`")
+        default_value = question.default_for(values)
+        if default_value:
+            lines.append(f"- Domyślnie: `{default_value}`")
         current = _current(question, values)
         if current is not None:
             lines.append(f"- Teraz w Profilu: `{current}`")

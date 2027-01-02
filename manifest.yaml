@@ -707,6 +707,104 @@ questions:
     when: {all: {domains: [gamedev]}}
     on_yes: {commands: [autonomous]}
 
+  # Sekcja `game:` (#920): opcje pochodzą wprost z catalog/gamedev-providers.yaml (ADR-0001).
+  # Audio i animacja to osobne grupy wyboru zapisywane do `game.assets` / `game.generators`.
+  game-dimension:
+    question: Jaki wymiar ma gra?
+    sets: game.dimension
+    options: ["2d", "2.5d", "3d"]
+    default: "3d"
+    when: {all: {domains: [gamedev]}}
+
+  game-engine:
+    question: Jaki silnik gry?
+    sets: game.engine
+    options_from:
+      catalog: gamedev
+      kind: engine
+    default: godot
+    when: {all: {domains: [gamedev]}}
+    detect:
+      - {glob: "**/project.godot", value: godot}
+      - {glob: "**/ProjectSettings/ProjectVersion.txt", value: unity}
+      - {glob: "**/package.json", pattern: '"(phaser|playcanvas|kaplay|excalibur|@babylonjs/core|three)"\s*:', value: web}
+
+  game-editors:
+    question: Jakich edytorów używa projekt (wielokrotny wybór)?
+    sets: game.editors
+    multi: true
+    options_from:
+      catalog: gamedev
+      kind: editor
+    default: ""
+    when: {all: {domains: [gamedev]}}
+
+  game-assets:
+    question: Jakich bibliotek gotowych modeli, sprite'ów lub tekstur używa projekt (wielokrotny wybór)?
+    sets: game.assets
+    multi: true
+    options_from:
+      catalog: gamedev
+      kind: library
+      produces_any: [model, sprite, texture]
+    default: ""
+    when: {all: {domains: [gamedev]}}
+
+  game-assets-audio:
+    question: Jakich bibliotek gotowego audio używa projekt (wielokrotny wybór)?
+    sets: game.assets
+    multi: true
+    options_from:
+      catalog: gamedev
+      kind: library
+      produces_any: [audio]
+    default: ""
+    when: {all: {domains: [gamedev]}}
+
+  game-assets-animation:
+    question: Jakich bibliotek animacji i auto-riggingu używa projekt (wielokrotny wybór)?
+    sets: game.assets
+    multi: true
+    options_from:
+      catalog: gamedev
+      kind: library
+      produces_any: [animation]
+    default: ""
+    when: {all: {domains: [gamedev]}}
+
+  game-generators:
+    question: Jakich generatorów modeli, sprite'ów lub tekstur używa projekt (wielokrotny wybór)?
+    sets: game.generators
+    multi: true
+    options_from:
+      catalog: gamedev
+      kind: generator
+      produces_any: [model, sprite, texture]
+    default: ""
+    when: {all: {domains: [gamedev]}}
+
+  game-generators-audio:
+    question: Jakich generatorów audio używa projekt (wielokrotny wybór)?
+    sets: game.generators
+    multi: true
+    options_from:
+      catalog: gamedev
+      kind: generator
+      produces_any: [audio]
+    default: ""
+    when: {all: {domains: [gamedev]}}
+
+  game-generators-animation:
+    question: Jakich generatorów/narzędzi animacji i riggingu używa projekt (wielokrotny wybór)?
+    sets: game.generators
+    multi: true
+    options_from:
+      catalog: gamedev
+      kind: generator
+      produces_any: [animation]
+    default: ""
+    when: {all: {domains: [gamedev]}}
+
   backend:
     question: Jaki Stack backendu?
     sets: backend

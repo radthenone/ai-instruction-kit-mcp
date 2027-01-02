@@ -1598,5 +1598,22 @@ class TestToolsProfileValidation(unittest.TestCase):
             self.assertIn("bogus", report.render())
 
 
+class TestGameProfileValidation(unittest.TestCase):
+    def test_invalid_game_entries_warn(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            _write(
+                workspace / ".ai" / "project.profile.yaml",
+                PROFILE
+                + "game:\n  dimension: 4d\n  engine: unreal\n  generators: [suno]\n",
+            )
+            report = run_doctor(workspace, clients="claude", kit_root=KIT_ROOT)
+            codes = [f.kind for f in report.warnings]
+            self.assertEqual(codes.count("invalid-game-config"), 3, report.render())
+            self.assertIn("4d", report.render())
+            self.assertIn("unreal", report.render())
+            self.assertIn("suno", report.render())
+
+
 if __name__ == "__main__":
     unittest.main()
