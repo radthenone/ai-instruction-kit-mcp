@@ -75,6 +75,7 @@ from guides.issue_run import (
 from guides.night_ctx import render_night_ctx
 from guides.pr_stats import run_pr_stats
 from guides.resolver import PROFILE_REL_PATH, normalize_language
+from guides.tools import check_tools_report
 from guides.retro import (
     default_cache_root,
     default_night_root,
@@ -1051,6 +1052,33 @@ def reload_doctor(
     return text, count
 
 
+def tools_report(workspace: Path) -> list[str]:
+    """Raport zadeklarowanych narzędzi ``tools:`` / ``game:`` dla ``kit-ai reload`` (#898).
+
+    Tylko odczyt: sprawdza ścieżkę (``<TOOL>_PATH`` → ``PATH``) i wersję, nigdy nie instaluje
+    ani nie rzuca wyjątku.
+
+    Args:
+        workspace: Repo aplikacji.
+
+    Returns:
+        list[str]: Linie ``tools:`` albo pusta lista.
+    """
+    profile_path = workspace / PROFILE_REL_PATH
+    if not profile_path.is_file():
+        return []
+    try:
+        data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    try:
+        return check_tools_report(data)
+    except Exception as exc:  # noqa: BLE001 — sprawdzanie narzędzi nigdy nie blokuje reloadu
+        return [f"tools: OSTRZEŻENIE {type(exc).__name__}: {exc}"]
+
+
 def _issue_numbers(raw: list[str]) -> list[int]:
     """Numery issue z argumentów `#N` albo `N`."""
     invalid = [item for item in raw if not re.fullmatch(r"#?\d+", item.strip())]
@@ -1065,6 +1093,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
     if command in ("plan", "start"):
         numbers = _issue_numbers(args.numbers) or None
         host = None if args.host == "auto" else args.host
+        tool_mode = "cloud" if args.cloud else "local" if args.local else None
         if command == "plan":
             result = build_plan(
                 workspace,
@@ -1076,6 +1105,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 local_env=args.local_env,
                 with_client=args.with_client,
                 parallel=args.parallel,
+                tool_mode=tool_mode,
             )
         else:
             if args.pauses < 0:
@@ -1094,6 +1124,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 impl=args.impl,
                 review=args.review,
                 host=host,
+                tool_mode=tool_mode,
             )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -1220,6 +1251,9 @@ def main(argv: list[str] | None = None) -> int:
             help="Fale równoległe jak w `kit-ai issue waves` (start: tylko T3, poza T3 noc szeregowa)",
         )
         night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
+        tool_group = night_parser.add_mutually_exclusive_group()
+        tool_group.add_argument("--cloud", action="store_true", help="Uruchamiaj narzędzia z issue w chmurze (bez pytania)")
+        tool_group.add_argument("--local", action="store_true", help="Uruchamiaj narzędzia z issue lokalnie (bez pytania)")
         night_parser.add_argument(
             "--local-env",
             metavar="ENVIRONMENT_ID",
@@ -1396,6 +1430,8 @@ def main(argv: list[str] | None = None) -> int:
                 print("Stara konfiguracja (preset) → Profil core + none, nowy mcp.json.")
             print(_plan_report(result) if isinstance(result, BootstrapPlan) else result)
             print(reload_doctor(workspace, kit_root, settings.clients, dry_run=args.dry_run)[0])
+            for line in tools_report(workspace):
+                print(line)
             if hint:
                 print(hint)
         elif args.command == "remove":

@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 from _shell import posix_path, resolve_bash
@@ -121,6 +122,9 @@ paths:
   backend: api/
 codegraph_clients: [claude, codex]
 integrations: [t3code]
+tools:
+  blender: { run: local }
+  godot: { run: cloud }
 server:
   guard: off
 cloud_check: true
@@ -209,6 +213,7 @@ overlays:
                 "server",
                 "worktree",
                 "cloud_check",
+                "tools",
             ):
                 self.assertNotIn(excluded, profile)
             # Komentarze szablonu i komentarz wewnątrz targets zostają; komentarz sekcji sąsiedniej nie.
@@ -1001,6 +1006,48 @@ class TestVersionAndLogging(unittest.TestCase):
 
             self.assertEqual(code, 1)
             self.assertTrue(any("kit-ai install" in msg for msg in logs.output))
+
+
+class TestReloadAndRunToolFlags(_BootstrapTestCase):
+    def test_reload_prints_tool_version_or_warning_without_failing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "app"
+            self.assertEqual(_quiet_main("install", str(app), "--clients", "claude")[0], 0)
+            profile = app / ".ai" / "project.profile.yaml"
+            profile.write_text(
+                profile.read_text(encoding="utf-8")
+                + "\ntools:\n  blender: { run: local }\n  godot: { run: cloud }\n",
+                encoding="utf-8",
+            )
+
+            def fake_report(data: dict) -> list[str]:
+                self.assertIn("tools", data)
+                return [
+                    "tools: blender (local): Blender 5.3.1 [/opt/blender]",
+                    "tools: OSTRZEŻENIE tools.godot: nie znaleziono programu",
+                ]
+
+            with mock.patch.object(cli, "check_tools_report", side_effect=fake_report):
+                code, out = _quiet_main("reload", str(app), "--dry-run")
+
+            self.assertEqual(code, 0, out)
+            self.assertIn("tools: blender (local): Blender 5.3.1", out)
+            self.assertIn("tools: OSTRZEŻENIE tools.godot", out)
+
+    def test_run_cloud_and_local_flags_are_mutually_exclusive(self) -> None:
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            cli.main(["run", "plan", "--cloud", "--local"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_run_plan_forwards_cloud_flag(self) -> None:
+        with mock.patch.object(cli, "build_plan", return_value={"tickets": []}) as mocked:
+            code, _out = _quiet_main("run", "plan", "--cloud", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(mocked.call_args.kwargs["tool_mode"], "cloud")
 
 
 if __name__ == "__main__":
