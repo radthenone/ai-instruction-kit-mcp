@@ -51,7 +51,7 @@ Procedury issue i PR (`git-*`, `create-task`, `issue-run`) używają `gh`. Bez `
 
 ## Co zrobić po aktualizacji kita?
 
-`uv tool upgrade guides-mcp` (dla lokalnego klonu: `git -C <klon> pull`), a potem `/kit-ai:kit-check` w każdym projekcie (odświeży pliki, naprawi jednoznaczne zgłoszenia doctora i dowiezie PR `chore: sync kit files`). Zob. [Aktualizacja](../start/aktualizacja.md).
+`uv tool upgrade guides-mcp` (dla lokalnego klonu: `git -C <klon> pull`), a potem `/kit-ai:kit-check` w każdym projekcie (odświeży pliki, naprawi jednoznaczne zgłoszenia doctora i dowiezie PR `chore: sync kit files`). W istniejącym projekcie za pierwszym razem uruchom wcześniej `kit-ai reload` i zrestartuj klienta — przed reloadem komendy `kit-check` jeszcze nie ma. Zob. [Aktualizacja](../start/aktualizacja.md).
 
 ## Czego kit świadomie nie robi?
 

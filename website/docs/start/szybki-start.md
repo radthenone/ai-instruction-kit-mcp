@@ -1,8 +1,8 @@
 # Szybki start
 
-Cykl życia kita w projekcie to trzy kroki. Szczegóły każdego są na osobnych stronach.
+Cykl życia kita w projekcie to dwa kroki. Szczegóły każdego są na osobnych stronach.
 
-Zaczynasz od pustego repo? Zamiast kroków 1–2 wklej [prompt startowy](nowe-repo.md).
+Zaczynasz od pustego repo? Zamiast kroku 1 wklej [prompt startowy](nowe-repo.md).
 
 ## 1. Nowy projekt
 
@@ -24,11 +24,13 @@ Po zapisie zrestartuj klienta jeszcze raz. Bez `@` instalujesz gałąź domyśln
 
 ## 2. Aktualizacja
 
-Pełna ścieżka po zmianie wersji kita (2 komendy):
+Pełna ścieżka po zmianie wersji kita (kolejne aktualizacje: 2 komendy):
 
 ```bash title="Git Bash · bash"
 uv tool upgrade guides-mcp         # nowa wersja kita (dla lokalnego klonu: git -C <klon> pull)
 ```
+
+W istniejącym projekcie **za pierwszym razem** (przed pierwszym reloadem komendy `kit-check` jeszcze nie ma): uruchom `kit-ai reload`, zrestartuj klienta, a potem wywołaj `/kit-ai:kit-check` (łącznie 3 komendy).
 
 Potem w kliencie AI:
 

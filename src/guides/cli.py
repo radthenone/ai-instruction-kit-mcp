@@ -39,6 +39,7 @@ from guides.clients import (
 )
 from guides.cloud import DEFAULT_TIMEOUT_MINUTES, CloudArgumentParser, run_cloud, timeout_minutes
 from guides.command_selection import (
+    DOCTOR_CHECK_COMMAND,
     DOCTOR_FIX_COMMAND,
     DOCTOR_MANUAL_FIX,
     SelectionError,
@@ -1062,7 +1063,13 @@ def reload_doctor(
             pass
     text = report.render()
     if count:
-        text += f"\ndoctor: {count} do naprawy → {DOCTOR_FIX_COMMAND if mode_c else DOCTOR_MANUAL_FIX}"
+        if check_cmd:
+            target = DOCTOR_CHECK_COMMAND
+        elif mode_c:
+            target = DOCTOR_FIX_COMMAND
+        else:
+            target = DOCTOR_MANUAL_FIX
+        text += f"\ndoctor: {count} do naprawy → {target}"
     return text, count
 
 

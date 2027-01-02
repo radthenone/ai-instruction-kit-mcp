@@ -47,6 +47,7 @@ from guides import kit_copies
 from guides.clients import expand_clients, parse_clients
 from guides.command_selection import (
     effective_domains,
+    DOCTOR_CHECK_COMMAND,
     DOCTOR_FIX_COMMAND,
     DOCTOR_MANUAL_FIX,
     SelectionError,
@@ -1416,7 +1417,12 @@ def run_doctor(
     findings.extend(_path_key_findings(workspace, kit_root, path_keys, layout))
 
     available = _command_names(workspace, configured, is_kit=is_kit)
-    fix = f"`{DOCTOR_FIX_COMMAND}`" if has_command(workspace, kit_root, "kit-project-edit") else DOCTOR_MANUAL_FIX
+    if has_command(workspace, kit_root, "kit-check"):
+        fix = f"`{DOCTOR_CHECK_COMMAND}`"
+    elif has_command(workspace, kit_root, "kit-project-edit"):
+        fix = f"`{DOCTOR_FIX_COMMAND}`"
+    else:
+        fix = DOCTOR_MANUAL_FIX
     for rel in RULE_FILES:
         path = workspace / rel
         if not path.is_file():

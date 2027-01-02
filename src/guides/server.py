@@ -27,7 +27,12 @@ from guides.clients import (
     format_clients_arg,
     parse_clients,
 )
-from guides.command_selection import DOCTOR_FIX_COMMAND, DOCTOR_MANUAL_FIX, has_command
+from guides.command_selection import (
+    DOCTOR_CHECK_COMMAND,
+    DOCTOR_FIX_COMMAND,
+    DOCTOR_MANUAL_FIX,
+    has_command,
+)
 from guides.council import load_council
 from guides.host_profile import get_host_profile
 from guides.kit_status import check_kit_updates
@@ -467,10 +472,22 @@ def reload_workspace(dry_run: bool = True) -> str:
     report, warnings = reload_doctor(
         workspace, _get_resolved().kit_root, settings.clients, dry_run=dry_run
     )
-    if has_command(workspace, own_kit_root(workspace, _get_resolved().kit_root), "kit-project-edit"):
-        fix = f"Uruchom teraz `{DOCTOR_FIX_COMMAND}` na tej partii"
+    resolved_kit = own_kit_root(workspace, _get_resolved().kit_root)
+    if has_command(workspace, resolved_kit, "kit-check"):
+        agent_line = (
+            f"**Agent:** Zaproponuj użytkownikowi `{DOCTOR_CHECK_COMMAND}` na tej partii "
+            f"({warnings} do naprawy, `.ai/.kit-doctor.json`) — nie uruchamiaj `kit-check` sam."
+        )
+    elif has_command(workspace, resolved_kit, "kit-project-edit"):
+        agent_line = (
+            f"**Agent:** Uruchom teraz `{DOCTOR_FIX_COMMAND}` na tej partii "
+            f"({warnings} do naprawy, `.ai/.kit-doctor.json`) — nie czekaj na prośbę."
+        )
     else:
-        fix = f"Zajmij się teraz tą partią: {DOCTOR_MANUAL_FIX}"
+        agent_line = (
+            f"**Agent:** Zajmij się teraz tą partią: {DOCTOR_MANUAL_FIX} "
+            f"({warnings} do naprawy, `.ai/.kit-doctor.json`) — nie czekaj na prośbę."
+        )
     if isinstance(result, BootstrapPlan):
         return "\n".join(
             [
@@ -486,15 +503,7 @@ def reload_workspace(dry_run: bool = True) -> str:
     return "\n".join(
         ["# reload_workspace — odświeżono", "", *header, "```", result, "```", ""]
         + ["- Zrestartuj IDE w repo aplikacji, żeby wczytało hooki i komendy.", "", report]
-        + (
-            [
-                "",
-                f"**Agent:** {fix} "
-                f"({warnings} do naprawy, `.ai/.kit-doctor.json`) — nie czekaj na prośbę.",
-            ]
-            if warnings
-            else []
-        )
+        + (["", agent_line] if warnings else [])
         + (["", hint] if hint else [])
     )
 

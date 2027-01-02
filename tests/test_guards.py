@@ -968,6 +968,8 @@ class KitDoctorReminderTest(unittest.TestCase):
             self.assertEqual(out.get("hookEventName"), "SessionStart")
             context = out.get("additionalContext", "")
             self.assertIn(".ai/.kit-doctor.json", context)
+            self.assertIn("zaproponuj użytkownikowi", context)
+            self.assertIn("nie uruchamiaj", context)
             self.assertIn(self.KIT_CHECK, context)
             self.assertIn(self.MODE_C, context)
 
@@ -979,6 +981,7 @@ class KitDoctorReminderTest(unittest.TestCase):
                 '{"warnings": 2, "manual_fix": true, "has_kit_check": true}', encoding="utf-8"
             )
             context = run_guard("kit-doctor-reminder.mjs", {}, {"CLAUDE_PROJECT_DIR": tmp})["additionalContext"]
+            self.assertIn("zaproponuj użytkownikowi", context)
             self.assertIn(self.KIT_CHECK, context)
             self.assertNotIn("kit-project-edit", context)
 
