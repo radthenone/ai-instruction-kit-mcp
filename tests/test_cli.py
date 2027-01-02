@@ -1065,7 +1065,7 @@ class TestReloadAndRunToolFlags(_BootstrapTestCase):
                 "name: app\nlanguage: pl\nclients: claude\nbackend: none\nweb: none\nmobile: none\ncodegen: none\n",
                 encoding="utf-8",
             )
-            fake_plan = cli.BootstrapPlan(created=(), modified=(), deleted=(), script_output="")
+            fake_plan = cli.BootstrapPlan(created=[], modified=[], deleted=[], script_output="")
             with (
                 mock.patch.object(server, "_require_workspace", return_value=app),
                 mock.patch.object(
