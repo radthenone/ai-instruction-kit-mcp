@@ -14,11 +14,7 @@ import json
 import logging
 import os
 import re
-import shutil
-import subprocess
 import sys
-import tarfile
-import tempfile
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -28,8 +24,6 @@ import yaml
 
 from guides import configure_logging, get_version
 from guides.bootstrap import (
-    _STAMP_REL,
-    _STAMP_TIME,
     KIT_SURFACE,
     BootstrapError,
     BootstrapPlan,
@@ -82,6 +76,7 @@ from guides.issue_run import (
 from guides.night_ctx import render_night_ctx
 from guides.pr_stats import run_pr_stats
 from guides.resolver import PROFILE_REL_PATH, normalize_language
+from guides.tools import check_tools_report
 from guides.retro import (
     default_cache_root,
     default_night_root,
@@ -670,237 +665,6 @@ def workspace_settings(workspace: Path) -> WorkspaceSettings:
     )
 
 
-def _status_paths(workspace: Path) -> list[str]:
-    """Zwróć wszystkie niezacommitowane ścieżki (zmienione, usunięte, nowe; w tym obie z rename)."""
-    proc = subprocess.run(
-        ["git", "-C", str(workspace), "-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "-uall"],
-        capture_output=True,
-        check=False,
-    )
-    if proc.returncode != 0:
-        detail = proc.stderr.decode("utf-8", errors="replace").strip() or f"kod {proc.returncode}"
-        raise SetupError(f"git status nie powiódł się w `{workspace}`: {detail}")
-    tokens = proc.stdout.decode("utf-8", errors="surrogateescape").split("\0")
-    paths: set[str] = set()
-    idx = 0
-    while idx < len(tokens):
-        entry = tokens[idx]
-        idx += 1
-        if len(entry) < 4:
-            continue
-        status = entry[:2]
-        paths.add(entry[3:])
-        if "R" in status or "C" in status:
-            if idx < len(tokens) and tokens[idx]:
-                paths.add(tokens[idx])
-            idx += 1
-    return sorted(paths)
-
-
-def _is_kit_surface_path(rel: str) -> bool:
-    """Czy ścieżka względna należy do powierzchni kita (``KIT_SURFACE``)."""
-    return any(rel == entry or rel.startswith(entry + "/") for entry in KIT_SURFACE)
-
-
-def _entry_state(path: Path) -> tuple[str, bytes]:
-    """Stan wpisu na dysku do dokładnego porównania wyniku reloadu."""
-    if path.is_symlink():
-        return ("symlink", os.readlink(path).encode("utf-8", errors="surrogateescape"))
-    if path.is_file():
-        return ("file", path.read_bytes())
-    if not path.exists():
-        return ("missing", b"")
-    return ("other", b"")
-
-
-def _index_state(workspace: Path, rel: str) -> tuple[str, bytes]:
-    """Stan wpisu w indeksie gita (do wykrywania staged zmian użytkownika, np. ``MM``)."""
-    staged = subprocess.run(
-        ["git", "-C", str(workspace), "ls-files", "--stage", "-z", "--", rel],
-        capture_output=True,
-        check=False,
-    )
-    if staged.returncode != 0:
-        detail = staged.stderr.decode("utf-8", errors="replace").strip() or f"kod {staged.returncode}"
-        raise SetupError(f"git ls-files --stage nie powiódł się w `{workspace}`: {detail}")
-    entries = [item for item in staged.stdout.decode("utf-8", errors="surrogateescape").split("\0") if item]
-    if not entries:
-        return ("missing", b"")
-    if len(entries) > 1:
-        # Konflikt (stage 1/2/3) — zawsze traktuj jako obcy stan.
-        return ("conflict", b"")
-    meta, _, _ = entries[0].partition("\t")
-    parts = meta.split()
-    if len(parts) < 2:
-        return ("other", b"")
-    mode, oid = parts[0], parts[1]
-    if mode not in {"100644", "100755", "120000"}:
-        return ("other", b"")
-    blob = subprocess.run(
-        ["git", "-C", str(workspace), "cat-file", "blob", oid],
-        capture_output=True,
-        check=False,
-    )
-    if blob.returncode != 0:
-        detail = blob.stderr.decode("utf-8", errors="replace").strip() or f"kod {blob.returncode}"
-        raise SetupError(f"git cat-file blob nie powiódł się w `{workspace}`: {detail}")
-    kind = "symlink" if mode == "120000" else "file"
-    return (kind, blob.stdout)
-
-
-def _normalise_state(rel: str, state: tuple[str, bytes]) -> tuple[str, bytes]:
-    """Dla śledzonego stampu ignoruj ``bootstrapped_at``, tak jak ``plan_bootstrap``."""
-    if rel == _STAMP_REL and state[0] == "file":
-        return ("file", _STAMP_TIME.sub(b"", state[1]))
-    return state
-
-
-def _safe_extract_tar(tar: tarfile.TarFile, dest: Path, *, use_data_filter: bool = True) -> None:
-    """Rozpakuj archiwum tar wyłącznie w obrębie ``dest`` (z bezpiecznym fallbackiem dla Pythona 3.11)."""
-    if use_data_filter and hasattr(tarfile, "data_filter"):
-        tar.extractall(dest, filter="data")
-        return
-    dest_root = dest.resolve()
-    members = tar.getmembers()
-    for member in members:
-        member_path = Path(member.name)
-        if member_path.is_absolute() or ".." in member_path.parts or member.isdev() or member.isfifo():
-            raise SetupError(f"niebezpieczny wpis w archiwum HEAD: `{member.name}`")
-        target = (dest_root / member_path).resolve()
-        if not target.is_relative_to(dest_root):
-            raise SetupError(f"wpis wychodzi poza katalog tymczasowy: `{member.name}`")
-        if member.issym():
-            link_path = Path(member.linkname)
-            if link_path.is_absolute():
-                raise SetupError(f"absolutny symlink w archiwum HEAD: `{member.name}`")
-            link_target = (target.parent / link_path).resolve()
-            if not link_target.is_relative_to(dest_root):
-                raise SetupError(f"symlink wychodzi poza katalog tymczasowy: `{member.name}`")
-        elif member.islnk():
-            link_path = Path(member.linkname)
-            if link_path.is_absolute() or ".." in link_path.parts:
-                raise SetupError(f"niebezpieczny hardlink w archiwum HEAD: `{member.name}`")
-            link_target = (dest_root / link_path).resolve()
-            if not link_target.is_relative_to(dest_root):
-                raise SetupError(f"hardlink wychodzi poza katalog tymczasowy: `{member.name}`")
-    tar.extractall(dest, members=members)
-
-
-def _extract_head_surface(workspace: Path, dest: Path) -> None:
-    """Rozpakuj do ``dest`` istniejące w ``HEAD`` wpisy ``KIT_SURFACE`` bez dotykania drzewa."""
-    listed = subprocess.run(
-        ["git", "-C", str(workspace), "ls-tree", "--name-only", "-z", "HEAD", "--", *KIT_SURFACE],
-        capture_output=True,
-        check=False,
-    )
-    if listed.returncode != 0:
-        detail = listed.stderr.decode("utf-8", errors="replace").strip() or f"kod {listed.returncode}"
-        raise SetupError(f"git ls-tree HEAD nie powiódł się w `{workspace}`: {detail}")
-    existing = [item for item in listed.stdout.decode("utf-8", errors="surrogateescape").split("\0") if item]
-    if not existing:
-        return
-    archive = subprocess.run(
-        ["git", "-C", str(workspace), "archive", "--format=tar", "HEAD", "--", *existing],
-        capture_output=True,
-        check=False,
-    )
-    if archive.returncode != 0:
-        detail = archive.stderr.decode("utf-8", errors="replace").strip() or f"kod {archive.returncode}"
-        raise SetupError(f"git archive HEAD nie powiódł się w `{workspace}`: {detail}")
-    with tarfile.open(fileobj=io.BytesIO(archive.stdout), mode="r:") as tar:
-        _safe_extract_tar(tar, dest)
-
-
-def check_dirty_reload(workspace: Path, kit_root: Path) -> dict[str, Any]:
-    """
-    Sprawdź, czy wszystkie niezacommitowane zmiany pochodzą wyłącznie z ``kit-ai reload``.
-
-    Porównuje każdy zmieniony, usunięty i nieśledzony plik z wynikiem bootstrapu uruchomionego
-    w sandboxie na czystym stanie ``HEAD`` (dla ``KIT_SURFACE``). Obejmuje kopie kita, pliki
-    scalane (np. ``.claude/settings.json``, ``.agents/hooks.json``, ``.gitattributes``,
-    ``.gitignore``, ``CLAUDE.md``, ``docs/agents/*``) oraz pliki usunięte przez reload. Każda
-    różnica względem wyniku reloadu — w tym dopisana zmiana użytkownika w pliku scalanym lub
-    bloku ``project:*`` albo staged revert — trafia do ``unexpected``.
-
-    Args:
-        workspace: Repo aplikacji.
-        kit_root: Root kita.
-
-    Returns:
-        dict[str, Any]: ``{"clean": bool, "files": list[str], "unexpected": list[str]}``.
-
-    Raises:
-        SetupError: Poza repo gita, brak commita ``HEAD`` albo błąd odczytu ``HEAD``.
-        BootstrapError: Skrypt Bootstrapu w sandboxie nie wykonał się.
-    """
-    workspace = workspace.resolve()
-    kit_root = own_kit_root(workspace, kit_root)
-    dirty = _status_paths(workspace)
-    if not dirty:
-        return {"clean": True, "files": [], "unexpected": []}
-
-    on_surface: list[str] = []
-    unexpected: list[str] = []
-    for rel in dirty:
-        (on_surface if _is_kit_surface_path(rel) else unexpected).append(rel)
-    if not on_surface:
-        return {"clean": False, "files": [], "unexpected": sorted(unexpected)}
-
-    head_check = subprocess.run(
-        ["git", "-C", str(workspace), "rev-parse", "--verify", "HEAD"],
-        capture_output=True,
-        check=False,
-    )
-    if head_check.returncode != 0:
-        raise SetupError(f"`{workspace}` nie ma commita HEAD do porównania zmian z reloadem.")
-
-    files: list[str] = []
-    with (
-        tempfile.TemporaryDirectory(prefix="guides-head-surface-") as head_tmp,
-        tempfile.TemporaryDirectory(prefix="guides-reload-check-") as sandbox_tmp,
-    ):
-        head_dir = Path(head_tmp) / "head"
-        sandbox = Path(sandbox_tmp) / "workspace"
-        head_dir.mkdir(parents=True)
-        _extract_head_surface(workspace, head_dir)
-        shutil.copytree(head_dir, sandbox, symlinks=True)
-
-        if not (sandbox / PROFILE_REL_PATH).is_file() and (workspace / STAMP_REL_PATH).is_file():
-            (sandbox / STAMP_REL_PATH).parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(workspace / STAMP_REL_PATH, sandbox / STAMP_REL_PATH)
-        settings = workspace_settings(sandbox)
-        if settings.migrated:
-            write_profile(sandbox, kit_root, language=settings.language, clients=settings.clients)
-        run_bootstrap(
-            target=sandbox,
-            workspace=workspace,
-            kit_root=kit_root,
-            clients=settings.clients,
-            language=settings.language,
-            from_src=kit_source(kit_root).value,
-        )
-
-        for rel in on_surface:
-            head_state = _normalise_state(rel, _entry_state(head_dir / rel))
-            sandbox_state = _normalise_state(rel, _entry_state(sandbox / rel))
-            work_state = _normalise_state(rel, _entry_state(workspace / rel))
-            index_state = _normalise_state(rel, _index_state(workspace, rel))
-            index_ok = index_state in (head_state, sandbox_state)
-            if rel == _STAMP_REL and sandbox_state == head_state and work_state == sandbox_state and index_ok:
-                # Śledzony stamp różni się wyłącznie polem `bootstrapped_at`.
-                continue
-            if sandbox_state != head_state and work_state == sandbox_state and index_ok:
-                files.append(rel)
-            else:
-                unexpected.append(rel)
-
-    return {
-        "clean": not unexpected,
-        "files": sorted(files),
-        "unexpected": sorted(unexpected),
-    }
-
-
 def reload_workspace(
     workspace: Path,
     kit_root: Path,
@@ -986,8 +750,8 @@ def _commit_hint(
     lines = ["Reload zmienił pliki kita:", *(f"  {rel}" for rel in changed)]
     if kit_root is not None and has_command(workspace, kit_root, "kit-check"):
         lines.append(
-            "Uruchom `/kit-ai:kit-check`, żeby dowieźć je osobnym PR-em, "
-            'albo zacommituj przed następnym `git pull`, np. `git commit -m "chore: sync kit files"`.'
+            "`kit-check` wymaga czystego drzewa roboczego — najpierw zacommituj te pliki "
+            'przed uruchomieniem `/kit-ai:kit-check`, np. `git commit -m "chore: sync kit files"`.'
         )
     else:
         lines.append('Zacommituj je przed następnym `git pull`, np. `git commit -m "chore: sync kit files"`.')
@@ -1310,6 +1074,33 @@ def reload_doctor(
     return text, count
 
 
+def tools_report(workspace: Path) -> list[str]:
+    """Raport zadeklarowanych narzędzi ``tools:`` / ``game:`` dla ``kit-ai reload`` (#898).
+
+    Tylko odczyt: sprawdza ścieżkę (``<TOOL>_PATH`` → ``PATH``) i wersję, nigdy nie instaluje
+    ani nie rzuca wyjątku.
+
+    Args:
+        workspace: Repo aplikacji.
+
+    Returns:
+        list[str]: Linie ``tools:`` albo pusta lista.
+    """
+    profile_path = workspace / PROFILE_REL_PATH
+    if not profile_path.is_file():
+        return []
+    try:
+        data = yaml.safe_load(profile_path.read_text(encoding="utf-8"))
+    except (OSError, UnicodeDecodeError, yaml.YAMLError):
+        return []
+    if not isinstance(data, dict):
+        return []
+    try:
+        return check_tools_report(data)
+    except Exception as exc:  # noqa: BLE001 — sprawdzanie narzędzi nigdy nie blokuje reloadu
+        return [f"tools: OSTRZEŻENIE {type(exc).__name__}: {exc}"]
+
+
 def _issue_numbers(raw: list[str]) -> list[int]:
     """Numery issue z argumentów `#N` albo `N`."""
     invalid = [item for item in raw if not re.fullmatch(r"#?\d+", item.strip())]
@@ -1324,6 +1115,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
     if command in ("plan", "start"):
         numbers = _issue_numbers(args.numbers) or None
         host = None if args.host == "auto" else args.host
+        tool_mode = "cloud" if args.cloud else "local" if args.local else None
         if command == "plan":
             result = build_plan(
                 workspace,
@@ -1335,6 +1127,8 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 local_env=args.local_env,
                 with_client=args.with_client,
                 parallel=args.parallel,
+                tool_mode=tool_mode,
+                ask_tools=args.ask_tools,
             )
         else:
             if args.pauses < 0:
@@ -1353,6 +1147,8 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 impl=args.impl,
                 review=args.review,
                 host=host,
+                tool_mode=tool_mode,
+                ask_tools=args.ask_tools,
             )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -1425,11 +1221,6 @@ def main(argv: list[str] | None = None) -> int:
     reload = sub.add_parser("reload", help="Odśwież pliki kita z Profilu repo")
     reload.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
     reload.add_argument("--dry-run", action="store_true", help="Pokaż plan, nic nie zapisuj")
-    reload.add_argument(
-        "--check-dirty",
-        action="store_true",
-        help="Sprawdź (JSON), czy niezacommitowane zmiany pochodzą wyłącznie z reloadu; kod 1 przy obcych",
-    )
 
     remove = sub.add_parser("remove", help="Usuń pliki kita z repo (własne pliki zostają)")
     remove.add_argument("path", nargs="?", default=".", help="Repo aplikacji (domyślnie: .)")
@@ -1484,6 +1275,14 @@ def main(argv: list[str] | None = None) -> int:
             help="Fale równoległe jak w `kit-ai issue waves` (start: tylko T3, poza T3 noc szeregowa)",
         )
         night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
+        tool_group = night_parser.add_mutually_exclusive_group()
+        tool_group.add_argument("--cloud", action="store_true", help="Uruchamiaj wszystkie narzędzia z issue w chmurze (nadpisuje Profil)")
+        tool_group.add_argument("--local", action="store_true", help="Uruchamiaj wszystkie narzędzia z issue lokalnie (nadpisuje Profil)")
+        night_parser.add_argument(
+            "--ask-tools",
+            choices=("local", "cloud"),
+            help="Odpowiedź na tools_ask (nie nadpisuje jawnego run: w Profilu)",
+        )
         night_parser.add_argument(
             "--local-env",
             metavar="ENVIRONMENT_ID",
@@ -1655,15 +1454,13 @@ def main(argv: list[str] | None = None) -> int:
             )
             print(install_summary(workspace, kit_root, language=language, clients=clients))
         elif args.command == "reload":
-            if args.check_dirty:
-                check = check_dirty_reload(workspace, kit_root)
-                print(json.dumps(check, ensure_ascii=False, indent=2))
-                return 0 if check["clean"] else 1
             settings, result, hint = reload_workspace(workspace, kit_root, dry_run=args.dry_run)
             if settings.migrated:
                 print("Stara konfiguracja (preset) → Profil core + none, nowy mcp.json.")
             print(_plan_report(result) if isinstance(result, BootstrapPlan) else result)
             print(reload_doctor(workspace, kit_root, settings.clients, dry_run=args.dry_run)[0])
+            for line in tools_report(workspace):
+                print(line)
             if hint:
                 print(hint)
         elif args.command == "remove":

@@ -19,6 +19,7 @@ from guides.cli import (
     kit_source,
     own_kit_root,
     reload_doctor,
+    tools_report,
 )
 from guides.cli import reload_workspace as reload_workspace_files
 from guides.clients import (
@@ -472,11 +473,14 @@ def reload_workspace(dry_run: bool = True) -> str:
     report, warnings = reload_doctor(
         workspace, _get_resolved().kit_root, settings.clients, dry_run=dry_run
     )
+    tools_lines = tools_report(workspace)
+    tools_block = ["", *tools_lines] if tools_lines else []
     resolved_kit = own_kit_root(workspace, _get_resolved().kit_root)
     if has_command(workspace, resolved_kit, "kit-check"):
         agent_line = (
             f"**Agent:** Zaproponuj użytkownikowi `{DOCTOR_CHECK_COMMAND}` na tej partii "
-            f"({warnings} do naprawy, `.ai/.kit-doctor.json`) — nie uruchamiaj `kit-check` sam."
+            f"({warnings} do naprawy, `.ai/.kit-doctor.json`), po zacommitowaniu zmian "
+            "(`kit-check` wymaga czystego drzewa) — nie uruchamiaj `kit-check` sam."
         )
     elif has_command(workspace, resolved_kit, "kit-project-edit"):
         agent_line = (
@@ -498,11 +502,12 @@ def reload_workspace(dry_run: bool = True) -> str:
                 "Żeby zastosować: wywołaj ponownie z `dry_run=False`.",
                 "",
                 report,
+                *tools_block,
             ]
         )
     return "\n".join(
         ["# reload_workspace — odświeżono", "", *header, "```", result, "```", ""]
-        + ["- Zrestartuj IDE w repo aplikacji, żeby wczytało hooki i komendy.", "", report]
+        + ["- Zrestartuj IDE w repo aplikacji, żeby wczytało hooki i komendy.", "", report, *tools_block]
         + (["", agent_line] if warnings else [])
         + (["", hint] if hint else [])
     )

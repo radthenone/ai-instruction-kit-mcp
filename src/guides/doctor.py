@@ -61,6 +61,7 @@ from guides.issue_run import validate_gate_config
 from guides.kit_status import STAMP_REL_PATH
 from guides.night_ctx import GATES_MIGRATION, path_rules
 from guides.project_paths import merge_paths, profile_path_entries
+from guides.tools import parse_tools
 from guides.worktree import (
     check_worktree_drift,
     check_worktree_hook,
@@ -1513,6 +1514,10 @@ def run_doctor(
             except ValueError as err:
                 findings.append(
                     Finding("warning", ".ai/project.profile.yaml", None, f"Profil: {err}", "invalid-gates-config")
+                )
+            for warning in parse_tools(profile_data).warnings:
+                findings.append(
+                    Finding("warning", ".ai/project.profile.yaml", None, warning, "invalid-tools-config")
                 )
         if kit_root is not None:
             try:

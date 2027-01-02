@@ -13,6 +13,7 @@ import subprocess
 import tempfile
 import unittest
 from pathlib import Path
+from unittest import mock
 
 import yaml
 from _shell import posix_path, resolve_bash
@@ -121,6 +122,9 @@ paths:
   backend: api/
 codegraph_clients: [claude, codex]
 integrations: [t3code]
+tools:
+  blender: { run: local }
+  godot: { run: cloud }
 server:
   guard: off
 cloud_check: true
@@ -209,6 +213,7 @@ overlays:
                 "server",
                 "worktree",
                 "cloud_check",
+                "tools",
             ):
                 self.assertNotIn(excluded, profile)
             # Komentarze szablonu i komentarz wewnątrz targets zostają; komentarz sekcji sąsiedniej nie.
@@ -577,6 +582,8 @@ class TestReloadCommitHint(_BootstrapTestCase):
             self.assertTrue(out.rstrip().endswith(f'"{self.HINT}"`.'), out[-300:])
             hint = self._hint_section(out)
             self.assertIn("/kit-ai:kit-check", hint)
+            self.assertIn("czystego drzewa", hint)
+            self.assertIn("zacommituj", hint)
             self.assertIn(self.HOOK, hint)
             self.assertNotIn("src/app.py", out)
 
@@ -1017,6 +1024,82 @@ class TestVersionAndLogging(unittest.TestCase):
 
             self.assertEqual(code, 1)
             self.assertTrue(any("kit-ai install" in msg for msg in logs.output))
+
+
+class TestReloadAndRunToolFlags(_BootstrapTestCase):
+    def test_reload_prints_tool_version_or_warning_without_failing(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "app"
+            self.assertEqual(_quiet_main("install", str(app), "--clients", "claude")[0], 0)
+            profile = app / ".ai" / "project.profile.yaml"
+            profile.write_text(
+                profile.read_text(encoding="utf-8")
+                + "\ntools:\n  blender: { run: local }\n  godot: { run: cloud }\n",
+                encoding="utf-8",
+            )
+
+            def fake_report(data: dict) -> list[str]:
+                self.assertIn("tools", data)
+                return [
+                    "tools: blender (local): Blender 5.3.1 [/opt/blender]",
+                    "tools: OSTRZEŻENIE tools.godot: nie znaleziono programu",
+                ]
+
+            with mock.patch.object(cli, "check_tools_report", side_effect=fake_report):
+                code, out = _quiet_main("reload", str(app), "--dry-run")
+
+            self.assertEqual(code, 0, out)
+            self.assertIn("tools: blender (local): Blender 5.3.1", out)
+            self.assertIn("tools: OSTRZEŻENIE tools.godot", out)
+
+    def test_run_cloud_and_local_flags_are_mutually_exclusive(self) -> None:
+        with (
+            contextlib.redirect_stdout(io.StringIO()),
+            contextlib.redirect_stderr(io.StringIO()),
+            self.assertRaises(SystemExit) as ctx,
+        ):
+            cli.main(["run", "plan", "--cloud", "--local"])
+        self.assertEqual(ctx.exception.code, 2)
+
+    def test_run_plan_forwards_cloud_flag(self) -> None:
+        with mock.patch.object(cli, "build_plan", return_value={"tickets": []}) as mocked:
+            code, _out = _quiet_main("run", "plan", "--cloud", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(mocked.call_args.kwargs["tool_mode"], "cloud")
+        self.assertIsNone(mocked.call_args.kwargs["ask_tools"])
+
+    def test_run_start_forwards_ask_tools_flag(self) -> None:
+        with mock.patch.object(cli, "start_night", return_value={"state": {}}) as mocked:
+            code, _out = _quiet_main("run", "start", "--ask-tools", "cloud", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(mocked.call_args.kwargs["ask_tools"], "cloud")
+        self.assertIsNone(mocked.call_args.kwargs["tool_mode"])
+
+    def test_mcp_reload_workspace_includes_tools_report(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            app = Path(tmp) / "app"
+            (app / ".ai").mkdir(parents=True)
+            (app / ".ai" / "project.profile.yaml").write_text(
+                "name: app\nlanguage: pl\nclients: claude\nbackend: none\nweb: none\nmobile: none\ncodegen: none\n",
+                encoding="utf-8",
+            )
+            fake_plan = cli.BootstrapPlan(created=[], modified=[], deleted=[], script_output="")
+            with (
+                mock.patch.object(server, "_require_workspace", return_value=app),
+                mock.patch.object(
+                    server,
+                    "reload_workspace_files",
+                    return_value=(cli.workspace_settings(app), fake_plan, ""),
+                ),
+                mock.patch.object(server, "reload_doctor", return_value=("doctor: ok", 0)),
+                mock.patch.object(
+                    server,
+                    "tools_report",
+                    return_value=["tools: blender (local): Blender 5.3.1 [/opt/blender]"],
+                ),
+            ):
+                out = server.reload_workspace(dry_run=True)
+        self.assertIn("tools: blender (local): Blender 5.3.1", out)
 
 
 if __name__ == "__main__":

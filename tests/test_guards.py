@@ -969,6 +969,7 @@ class KitDoctorReminderTest(unittest.TestCase):
             context = out.get("additionalContext", "")
             self.assertIn(".ai/.kit-doctor.json", context)
             self.assertIn("zaproponuj użytkownikowi", context)
+            self.assertIn("na czystym drzewie po commicie zmian", context)
             self.assertIn("nie uruchamiaj", context)
             self.assertIn(self.KIT_CHECK, context)
             self.assertIn(self.MODE_C, context)
@@ -982,6 +983,7 @@ class KitDoctorReminderTest(unittest.TestCase):
             )
             context = run_guard("kit-doctor-reminder.mjs", {}, {"CLAUDE_PROJECT_DIR": tmp})["additionalContext"]
             self.assertIn("zaproponuj użytkownikowi", context)
+            self.assertIn("na czystym drzewie po commicie zmian", context)
             self.assertIn(self.KIT_CHECK, context)
             self.assertNotIn("kit-project-edit", context)
 

@@ -75,7 +75,7 @@ Moduł podaje serwer MCP kita, więc działa lokalnie i w T3 Code. Wątki w chmu
 
 Domena `gamedev` włącza też pięć skilli z `manifest.yaml` (`domain_skills`): `scripting-blender-scenes`, `gd-economy-balance`, `web-game-playtest`, `isometric-ops` i `gltf-models` (dołączane automatycznie również przy zawężonym `commands:`, jak w przykładzie wyżej; projekty bez `gamedev` nie dostają żadnego z nich, a ich nazwy trafiają do `.gitignore` tylko przy `gamedev`). Każdy z pięciu skilli ma w `SKILL.md` (i komendzie OpenCode) trwały znacznik pochodzenia kita: katalog ze znacznikiem jest aktualizowany bez kasowania dodatkowych plików użytkownika (zmienione lokalnie pliki kita są nadpisywane z ostrzeżeniem `UWAGA: nadpisuję zmieniony plik <ścieżka>`), a po usunięciu domeny albo `kit-ai remove` znikają tylko jego niezmienione pliki (zgodne ze stampem albo renderem). Istniejący katalog lub komenda OpenCode bez znacznika nie są nadpisywane ani usuwane — kit zgłasza kolizję i zachowuje dotychczasowe wpisy stampu. W OpenCode skille trafiają jako pojedyncze pliki komend, więc zasoby obok `SKILL.md` przepadają — instalator wypisuje wtedy ostrzeżenie z pełną listą pominiętych plików.
 
-### Ścieżka do Blendera (`BLENDER_PATH`)
+### Ścieżka do Blendera (`BLENDER_PATH`) i narzędzia w Profilu (`tools:`)
 
 Skille `scripting-blender-scenes` i `isometric-ops` szukają Blendera wyłącznie w kolejności:
 zmienna środowiskowa `BLENDER_PATH` → `blender` w `PATH` — bez przeszukiwania dysku. Jeśli
@@ -99,6 +99,27 @@ export BLENDER_PATH="/Applications/Blender.app/Contents/MacOS/Blender"
 W środowisku chmurowym na Linuxie (np. w chmurze Claude) ta sama kolejność działa bez zmian,
 ale Blender nie musi tam być preinstalowany — trzeba go doinstalować w konfiguracji środowiska
 (szczegóły w dokumentacji dostawcy). Na hoście `vps` kit nadal niczego nie instaluje.
+
+Analogiczne zmienne działają dla Godota (`GODOT_PATH` → `godot` / `godot4` w `PATH`) i Unity
+(`UNITY_PATH` → `unity` w `PATH`). Miejsce uruchamiania narzędzi w `issue-run` deklaruje osobny
+klucz `tools:` (nie `integrations:`; `kit-ai install --from` go nie kopiuje):
+
+```yaml title=".ai/project.profile.yaml"
+tools:
+  blender: { run: ask }   # ask | local | cloud
+  godot: { run: local }
+  unity: { run: cloud }
+```
+
+- Silnik lub edytor wybrany w `game.engine` / `game.editors` bez wpisu w `tools:` działa jak `ask`.
+- `kit-ai reload` sprawdza lokalną obecność i wersję zadeklarowanych narzędzi (najwyżej ostrzega;
+  niczego nie instaluje). Nieznana nazwa albo wartość `run:` daje ostrzeżenie.
+- W `issue-run` kolejność wyboru to: flaga `--cloud` / `--local` (nadpisuje wszystko) → `run:` z Profilu →
+  `--ask-tools local|cloud` (tylko dla narzędzi z `tools_ask`, bez zmiany Profilu) → jedno pytanie
+  przed pierwszym ticketem (gdy któreś issue wymaga narzędzia). Bez obecnego użytkownika (brak TTY)
+  start wybiera `local`, a gdy programu brak — `cloud` (dla ticketów `--local-env`: `local` bez
+  sondowania hosta orkiestratora). Wybór trafia do `state.json` i do briefu każdej sesji ticketu
+  (także po wznowieniu). Przy pracy w chmurze pliki muszą być wypchnięte na GitHub.
 
 ## Wybór komend i skilli
 

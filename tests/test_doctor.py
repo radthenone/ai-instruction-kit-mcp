@@ -1584,5 +1584,20 @@ class TestStaleBootstrapStamp(unittest.TestCase):
             self.assertEqual(self._found("kit-stamp-stale"), [])
 
 
+class TestToolsProfileValidation(unittest.TestCase):
+    def test_invalid_tools_name_and_value_warn(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = _workspace(tmp)
+            _write(
+                workspace / ".ai" / "project.profile.yaml",
+                PROFILE + "tools:\n  unreal: { run: local }\n  blender: { run: bogus }\n",
+            )
+            report = _report(workspace)
+            codes = [f.kind for f in report.warnings]
+            self.assertEqual(codes.count("invalid-tools-config"), 2, report.render())
+            self.assertIn("unreal", report.render())
+            self.assertIn("bogus", report.render())
+
+
 if __name__ == "__main__":
     unittest.main()

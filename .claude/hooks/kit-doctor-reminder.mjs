@@ -36,10 +36,10 @@ const hasCheck = stateData.has_kit_check === true || (!manual && stateData.has_k
 let action;
 if (hasCheck && !manual) {
   action =
-    'zaproponuj użytkownikowi `/kit-ai:kit-check` (albo z podglądem: `/kit-ai:kit-project-edit "napraw zgłoszenia doctora"`; nie uruchamiaj `kit-check` sam — po naprawie plik znika).';
+    'zaproponuj użytkownikowi `/kit-ai:kit-check` na czystym drzewie po commicie zmian (albo z podglądem: `/kit-ai:kit-project-edit "napraw zgłoszenia doctora"`; nie uruchamiaj `kit-check` sam — po naprawie plik znika).';
 } else if (hasCheck) {
   action =
-    "zaproponuj użytkownikowi `/kit-ai:kit-check` (nie uruchamiaj `kit-check` sam — po naprawie plik znika).";
+    "zaproponuj użytkownikowi `/kit-ai:kit-check` na czystym drzewie po commicie zmian (nie uruchamiaj `kit-check` sam — po naprawie plik znika).";
 } else if (!manual) {
   action = 'uruchom `/kit-ai:kit-project-edit "napraw zgłoszenia doctora"` (po naprawie plik znika).';
 } else {

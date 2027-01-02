@@ -8,7 +8,6 @@ import json
 import re
 import subprocess
 import sys
-import tarfile
 import tempfile
 import unittest
 from pathlib import Path
@@ -50,21 +49,18 @@ def _run_cli(*argv: str) -> tuple[int, str, str]:
     return code, out.getvalue(), err.getvalue()
 
 
-def _init_app_repo(tmp: Path, *, with_origin: bool = True) -> tuple[Path, Path | None]:
-    """Tymczasowe repo aplikacji (z opcjonalnym bare `origin` i gałęzią `dev`)."""
-    origin: Path | None = None
-    if with_origin:
-        origin = tmp / "origin.git"
-        origin.mkdir()
-        _git(origin, "init", "--bare", "-b", "dev")
+def _init_app_repo(tmp: Path) -> Path:
+    """Tymczasowe repo aplikacji z bare `origin` i gałęzią `dev`."""
+    origin = tmp / "origin.git"
+    origin.mkdir()
+    _git(origin, "init", "--bare", "-b", "dev")
     app = tmp / "app"
     app.mkdir()
     _git(app, "init", "-b", "dev")
     _git(app, "config", "user.email", "test@example.com")
     _git(app, "config", "user.name", "Test")
     _git(app, "config", "core.autocrlf", "false")
-    if origin is not None:
-        _git(app, "remote", "add", "origin", str(origin))
+    _git(app, "remote", "add", "origin", str(origin))
     (app / ".ai").mkdir(parents=True)
     (app / ".ai" / "project.profile.yaml").write_text(
         "language: pl\nclients: claude\n",
@@ -78,30 +74,12 @@ def _init_app_repo(tmp: Path, *, with_origin: bool = True) -> tuple[Path, Path |
     (app / "src" / "app.py").write_text("VALUE = 1\n", encoding="utf-8")
     _git(app, "add", "-A")
     _git(app, "commit", "-m", "chore: initial")
-    if origin is not None:
-        _git(app, "push", "-u", "origin", "dev")
-    return app, origin
-
-
-def _make_tar_bytes(entries: list[tuple[str, str, bytes | str]]) -> bytes:
-    """Zbuduj archiwum tar w pamięci: (nazwa, typ 'file'|'symlink', zawartość/cel)."""
-    buf = io.BytesIO()
-    with tarfile.open(fileobj=buf, mode="w:") as tar:
-        for name, kind, payload in entries:
-            info = tarfile.TarInfo(name=name)
-            if kind == "symlink":
-                info.type = tarfile.SYMTYPE
-                info.linkname = str(payload)
-                tar.addfile(info)
-            else:
-                data = payload if isinstance(payload, bytes) else payload.encode("utf-8")
-                info.size = len(data)
-                tar.addfile(info, io.BytesIO(data))
-    return buf.getvalue()
+    _git(app, "push", "-u", "origin", "dev")
+    return app
 
 
 class TestKitCheckTemplate(unittest.TestCase):
-    """Sprawdzenie kontraktu szablonu `kit-check` (wariant b) i opisów doctora."""
+    """Sprawdzenie kontraktu szablonu `kit-check` (czysty worktree, otwarty PR) i opisów doctora."""
 
     def test_in_config_group(self) -> None:
         self.assertIn("kit-check", read_groups(KIT_ROOT)["config"])
@@ -116,9 +94,10 @@ class TestKitCheckTemplate(unittest.TestCase):
         self.assertIn("kit-ai gates --base <BASE> --run", text)
         self.assertIn("kit-ai gates --base <BASE> --format json", text)
 
-    def test_template_variant_b_has_no_auto_merge_or_branch_delete(self) -> None:
+    def test_template_has_no_auto_merge_or_manual_reload_exception(self) -> None:
         text = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-check.md").read_text(encoding="utf-8")
         for forbidden in (
+            "--check-dirty",
             "gh pr merge",
             "git push origin --delete",
             "git branch -d",
@@ -139,13 +118,16 @@ class TestKitCheckTemplate(unittest.TestCase):
             "git rev-list origin/<BASE>..HEAD",
             "--no-track origin/<BASE>",
             "git pull --ff-only",
-            "kit-ai reload --check-dirty",
+            "git status --porcelain",
+            "Zacommituj albo odłóż te zmiany",
             "SYNC_FILES",
             "git add -A -- <SYNC_FILES>",
             "gh api --paginate",
+            ".head.repo.fork == false",
+            ".head.repo.full_name == .base.repo.full_name",
             "STOP z linkiem do PR",
-            "git diff --name-status origin/<BASE> -- <SYNC_FILES>",
-            "kit_commit",
+            "merge-base --is-ancestor <kit_commit> HEAD",
+            "Brak dowodu",
             "Nigdy nie aktualizuj klonu sam",
             "klon nie ma skonfigurowanego upstreamu",
             "lista niedostępna",
@@ -189,9 +171,15 @@ class TestKitCheckTemplate(unittest.TestCase):
 class TestKitCheckBehavior(_BootstrapTestCase):
     """Testy zachowania komend z szablonu `kit-check` na tymczasowym repo git."""
 
+    def test_check_dirty_flag_removed_from_cli(self) -> None:
+        self.assertFalse(hasattr(cli, "check_dirty_reload"))
+        with self.assertRaises(SystemExit) as ctx:
+            _run_cli("reload", "--check-dirty", ".")
+        self.assertEqual(ctx.exception.code, 2)
+
     def test_template_cli_commands_accept_expected_arguments(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            app, _ = _init_app_repo(Path(tmp))
+            app = _init_app_repo(Path(tmp))
 
             code, out, err = _run_cli("gates", "--base", "dev", "--run", "--path", str(app))
             self.assertEqual(code, 0, f"{out}\n{err}")
@@ -207,236 +195,41 @@ class TestKitCheckBehavior(_BootstrapTestCase):
             bad_code, _, _ = _run_cli("gates", "--base", "origin/dev", "--format", "json", "--path", str(app))
             self.assertNotEqual(bad_code, 0)
 
-            code, out, err = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-            self.assertEqual(json.loads(out), {"clean": True, "files": [], "unexpected": []})
-
             code, out, err = _run_cli("doctor", "--json", str(app))
             self.assertEqual(code, 0, f"{out}\n{err}")
             self.assertIsInstance(json.loads(out), dict)
 
-    def test_check_dirty_after_manual_reload_allows_merged_and_deleted_files(self) -> None:
+    def test_clean_reload_then_git_add_and_second_run_empty(self) -> None:
+        """Start z czystego worktree -> `reload` -> `git add -A -- <SYNC_FILES>` -> drugi przebieg pusty."""
         with tempfile.TemporaryDirectory() as tmp:
-            app, _ = _init_app_repo(Path(tmp))
-            # Stary plik komendy, który reload usuwa, oraz minimalny plik scalany settings.json.
+            app = _init_app_repo(Path(tmp))
             old_cmd = app / ".claude" / "commands" / "git-start.md"
             old_cmd.parent.mkdir(parents=True)
             old_cmd.write_text("# old command\n", encoding="utf-8")
-            settings_path = app / ".claude" / "settings.json"
-            settings_path.parent.mkdir(parents=True, exist_ok=True)
-            settings_path.write_text(
-                json.dumps({"permissions": {"allow": ["Bash(ls)"]}}, indent=2) + "\n",
-                encoding="utf-8",
-            )
             _git(app, "add", "-A")
             _git(app, "commit", "-m", "chore: old kit state")
-
-            # Ręczny reload przed uruchomieniem `kit-check`.
-            code, out, err = _run_cli("reload", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-            self.assertFalse(old_cmd.exists(), "reload powinien usunąć stary plik .claude/commands/git-start.md")
-            self.assertTrue((app / "CLAUDE.md").is_file(), "reload powinien założyć CLAUDE.md")
-
-            code, out, err = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-            result = json.loads(out)
-            self.assertTrue(result["clean"], result)
-            self.assertEqual(result["unexpected"], [])
-            files = result["files"]
-            self.assertIn(".claude/settings.json", files)
-            self.assertIn("CLAUDE.md", files)
-            self.assertIn(".claude/commands/git-start.md", files)
-            self.assertIn(".claude/agents/kit-check.md", files)
-
-            # Dokładnie komenda z kroku 6.2 szablonu stage'uje też usunięty plik.
-            _git(app, "add", "-A", "--", *files)
-            staged = set(_git(app, "diff", "--cached", "--name-only").stdout.splitlines())
-            self.assertIn(".claude/commands/git-start.md", staged)
-            self.assertIn(".claude/settings.json", staged)
-            self.assertIn("CLAUDE.md", staged)
-            self.assertIn(".claude/agents/kit-check.md", staged)
-
-    def test_check_dirty_rejects_staged_user_edit_with_clean_worktree(self) -> None:
-        """Regresja MM: staged zmiana użytkownika w pliku scalanym nie może zwrócić `clean: true`."""
-        with tempfile.TemporaryDirectory() as tmp:
-            app, _ = _init_app_repo(Path(tmp))
-            settings_path = app / ".claude" / "settings.json"
-            settings_path.parent.mkdir(parents=True, exist_ok=True)
-            settings_path.write_text(
-                json.dumps({"permissions": {"allow": ["Bash(ls)"]}}, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            _git(app, "add", "-A")
-            _git(app, "commit", "-m", "chore: old settings")
-
-            # Użytkownik staguje własną zmianę w .claude/settings.json, potem uruchamia reload (MM).
-            staged_data = {"permissions": {"allow": ["Bash(ls)"]}, "env": {"USER_STAGED": "1"}}
-            settings_path.write_text(json.dumps(staged_data, indent=2) + "\n", encoding="utf-8")
-            _git(app, "add", ".claude/settings.json")
-            # Przywróć dysk do HEAD, żeby reload nadpisał go czystym wynikiem bez USER_STAGED.
-            _git(app, "show", "HEAD:.claude/settings.json")
-            settings_path.write_text(
-                json.dumps({"permissions": {"allow": ["Bash(ls)"]}}, indent=2) + "\n",
-                encoding="utf-8",
-            )
-            code, out, err = _run_cli("reload", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-
-            status = _git(app, "status", "--porcelain", "--", ".claude/settings.json").stdout
-            self.assertTrue(status.startswith("MM "), f"oczekiwano MM, otrzymano: {status!r}")
-
-            code, out, _ = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 1)
-            result = json.loads(out)
-            self.assertFalse(result["clean"])
-            self.assertIn(".claude/settings.json", result["unexpected"])
-
-    def test_check_dirty_ignores_tracked_stamp_timestamp_only_and_rejects_other_edits(self) -> None:
-        """Śledzony `.ai/.kit-bootstrap.json` (`git add -f`): sam `bootstrapped_at` nie jest błędem."""
-        with tempfile.TemporaryDirectory() as tmp:
-            app, _ = _init_app_repo(Path(tmp))
-            code, out, err = _run_cli("reload", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-            _git(app, "add", "-A")
-            _git(app, "add", "-f", ".ai/.kit-bootstrap.json")
-            _git(app, "commit", "-m", "chore: track stamp")
-
-            # Ręczna zmiana wyłącznie `bootstrapped_at` (jak po kolejnym reloadzie).
-            stamp_path = app / ".ai" / ".kit-bootstrap.json"
-            stamp_data = json.loads(stamp_path.read_text(encoding="utf-8"))
-            stamp_data["bootstrapped_at"] = "2099-01-01T00:00:00Z"
-            stamp_path.write_text(json.dumps(stamp_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-            code, out, err = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-            self.assertEqual(json.loads(out), {"clean": True, "files": [], "unexpected": []})
-
-            # Zmiana innego pola w śledzonym stampie musi zostać odrzucona.
-            stamp_data["language"] = "en"
-            stamp_path.write_text(json.dumps(stamp_data, indent=2, ensure_ascii=False) + "\n", encoding="utf-8")
-
-            code, out, _ = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 1)
-            result = json.loads(out)
-            self.assertFalse(result["clean"])
-            self.assertIn(".ai/.kit-bootstrap.json", result["unexpected"])
-
-    def test_safe_extract_tar_fallback_rejects_traversal_and_escaping_symlink(self) -> None:
-        """Fallback bez `tarfile.data_filter` (Python 3.11) odrzuca wpisy i symlinki uciekające z temp."""
-        cases = (
-            ("../escape.txt", "file", b"bad"),
-            ("sub/../../escape.txt", "file", b"bad"),
-            ("link_abs", "symlink", "/etc/passwd"),
-            ("sub/link_rel", "symlink", "../../../etc/passwd"),
-        )
-        for name, kind, payload in cases:
-            with self.subTest(name=name, kind=kind):
-                raw = _make_tar_bytes([(name, kind, payload)])
-                with tempfile.TemporaryDirectory() as tmp:
-                    dest = Path(tmp) / "out"
-                    dest.mkdir()
-                    with tarfile.open(fileobj=io.BytesIO(raw), mode="r:") as tar:
-                        with self.assertRaises(cli.SetupError):
-                            cli._safe_extract_tar(tar, dest, use_data_filter=False)
-
-        good_raw = _make_tar_bytes([
-            ("a/file.txt", "file", b"ok"),
-            ("a/link_ok", "symlink", "file.txt"),
-        ])
-        with tempfile.TemporaryDirectory() as tmp:
-            dest = Path(tmp) / "out"
-            dest.mkdir()
-            with tarfile.open(fileobj=io.BytesIO(good_raw), mode="r:") as tar:
-                cli._safe_extract_tar(tar, dest, use_data_filter=False)
-            self.assertEqual((dest / "a" / "file.txt").read_bytes(), b"ok")
-            self.assertTrue((dest / "a" / "link_ok").is_symlink())
-
-    def test_check_dirty_rejects_user_edit_in_merged_file_and_project_block(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            app, _ = _init_app_repo(Path(tmp))
-            code, out, err = _run_cli("reload", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-            _git(app, "add", "-A")
-            _git(app, "commit", "-m", "chore: sync kit files")
-
-            # Ręczna zmiana użytkownika w pliku scalanym po reloadzie.
-            settings_path = app / ".claude" / "settings.json"
-            data = json.loads(settings_path.read_text(encoding="utf-8"))
-            data["env"] = {"MY_CUSTOM_FLAG": "1"}
-            settings_path.write_text(json.dumps(data, indent=2) + "\n", encoding="utf-8")
-
-            code, out, _ = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 1)
-            result = json.loads(out)
-            self.assertFalse(result["clean"])
-            self.assertIn(".claude/settings.json", result["unexpected"])
-
-            # Przywróć settings.json i zmień blok project:agents w AGENTS.md.
-            _git(app, "checkout", "HEAD", "--", ".claude/settings.json")
-            agents_path = app / "AGENTS.md"
-            agents_text = agents_path.read_text(encoding="utf-8")
-            self.assertIn("<!-- project:agents -->", agents_text)
-            agents_path.write_text(
-                agents_text.replace("<!-- project:agents -->\n", "<!-- project:agents -->\nWlasna regula.\n"),
-                encoding="utf-8",
-            )
-            code, out, _ = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 1)
-            result = json.loads(out)
-            self.assertFalse(result["clean"])
-            self.assertIn("AGENTS.md", result["unexpected"])
-
-    def test_check_dirty_rejects_foreign_file_and_staged_revert(self) -> None:
-        with tempfile.TemporaryDirectory() as tmp:
-            app, _ = _init_app_repo(Path(tmp))
-            (app / "src" / "app.py").write_text("VALUE = 2\n", encoding="utf-8")
-            code, out, _ = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 1)
-            result = json.loads(out)
-            self.assertFalse(result["clean"])
-            self.assertEqual(result["unexpected"], ["src/app.py"])
-
-        with tempfile.TemporaryDirectory() as tmp:
-            app, _ = _init_app_repo(Path(tmp))
-            code, out, err = _run_cli("reload", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-            _git(app, "add", "-A")
-            _git(app, "commit", "-m", "chore: sync kit files")
-
-            # Staged zmiana w pliku na powierzchni kita, który na dysku wrócił do HEAD.
-            agents = app / "AGENTS.md"
-            original = agents.read_text(encoding="utf-8")
-            agents.write_text(original + "\nzmiana w indexie\n", encoding="utf-8")
-            _git(app, "add", "AGENTS.md")
-            agents.write_text(original, encoding="utf-8")
-
-            code, out, _ = _run_cli("reload", "--check-dirty", str(app))
-            self.assertEqual(code, 1)
-            result = json.loads(out)
-            self.assertFalse(result["clean"])
-            self.assertIn("AGENTS.md", result["unexpected"])
-
-    def test_second_run_after_merge_sees_clean_repo(self) -> None:
-        """Drugie uruchomienie `reload --check-dirty` po zmergowaniu PR-a zwraca pusty wynik."""
-        with tempfile.TemporaryDirectory() as tmp:
-            app, _ = _init_app_repo(Path(tmp))
-            _git(app, "switch", "-c", "chore/sync-kit-files", "--no-track", "origin/dev")
-            code, out, err = _run_cli("reload", str(app))
-            self.assertEqual(code, 0, f"{out}\n{err}")
-            _git(app, "add", "-A")
-            _git(app, "commit", "-m", "chore: sync kit files")
-            _git(app, "push", "-u", "origin", "chore/sync-kit-files")
-            _git(app, "switch", "dev")
-            _git(app, "merge", "--no-ff", "chore/sync-kit-files", "-m", "Merge chore/sync-kit-files")
             _git(app, "push", "origin", "dev")
 
-            # Stara zmergowana gałąź zdalna nie jest wyżej niż origin/dev.
-            _git(app, "fetch", "origin", "+refs/heads/chore/sync-kit-files:refs/remotes/origin/chore/sync-kit-files")
-            self.assertEqual(_git(app, "rev-list", "origin/dev..origin/chore/sync-kit-files").stdout.strip(), "")
+            self.assertEqual(_git(app, "status", "--porcelain").stdout, "")
 
-            code, out, err = _run_cli("reload", "--check-dirty", str(app))
+            code, out, err = _run_cli("reload", str(app))
             self.assertEqual(code, 0, f"{out}\n{err}")
-            self.assertEqual(json.loads(out), {"clean": True, "files": [], "unexpected": []})
+            self.assertFalse(old_cmd.exists())
+
+            porcelain = _git(app, "-c", "core.quotePath=false", "status", "--porcelain=v1", "-z", "-uall").stdout
+            tokens = porcelain.split("\0")
+            sync_files = [entry[3:] for entry in tokens if len(entry) >= 4]
+            self.assertIn(".claude/commands/git-start.md", sync_files)
+            self.assertIn(".claude/agents/kit-check.md", sync_files)
+
+            _git(app, "add", "-A", "--", *sync_files)
+            _git(app, "commit", "-m", "chore: sync kit files")
+            _git(app, "push", "origin", "dev")
+
+            # Drugie uruchomienie `reload` na czystym drzewie nie zmienia żadnego pliku.
+            code, out, err = _run_cli("reload", str(app))
+            self.assertEqual(code, 0, f"{out}\n{err}")
+            self.assertEqual(_git(app, "status", "--porcelain").stdout, "")
 
 
 class TestKitCheckGeneration(_BootstrapTestCase):

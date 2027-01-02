@@ -38,6 +38,15 @@ codegraph_clients: []
 # Dostępne na start: orca (orca.yaml), coderabbit (.coderabbit.yaml).
 integrations: []
 
+# Narzędzia i silniki do gier (#898): gdzie uruchamiać program w `issue-run` (`ask|local|cloud`).
+# Znane nazwy: blender, godot, unity (bez wpisu dla elementu z `game:` = `ask`).
+# Ścieżki lokalne wyłącznie ze zmiennych środowiskowych (`BLENDER_PATH`, `GODOT_PATH`, `UNITY_PATH`)
+# albo `PATH` — nigdy z Profilu. `kit-ai install --from` nie kopiuje tej sekcji.
+# tools:
+#   blender: { run: ask }
+#   godot: { run: ask }
+#   unity: { run: ask }
+
 # Server guard (VPS) — twarda blokada ciężkich komend tylko na słabym hoście
 # serwerowym (decyzja w runtime, normalnie nic nie ustawiasz). Brak sekcji
 # = `guard: auto`, sama lista kita + rozwinięte wrappery. Po zmianie Taskfile
