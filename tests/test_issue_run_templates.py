@@ -188,7 +188,7 @@ class IssueRunTemplatesTest(unittest.TestCase):
             req_line = next(line for line in _read(AGENTS / name).splitlines() if line.startswith("Wymagane:"))
             self.assertIn("get_language", req_line)
 
-        for needle in ("kit-ai run plan", "tools_ask", "--cloud|--local", "tools.<nazwa>.run"):
+        for needle in ("kit-ai run plan", "tools_ask", "--ask-tools local|cloud", "--local-env"):
             self.assertIn(needle, _read(AGENTS / "issue-run.md"))
 
     def test_ticket_specs_read_only_trusted_comments(self) -> None:

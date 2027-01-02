@@ -1048,6 +1048,14 @@ class TestReloadAndRunToolFlags(_BootstrapTestCase):
             code, _out = _quiet_main("run", "plan", "--cloud", "1")
         self.assertEqual(code, 0)
         self.assertEqual(mocked.call_args.kwargs["tool_mode"], "cloud")
+        self.assertIsNone(mocked.call_args.kwargs["ask_tools"])
+
+    def test_run_start_forwards_ask_tools_flag(self) -> None:
+        with mock.patch.object(cli, "start_night", return_value={"state": {}}) as mocked:
+            code, _out = _quiet_main("run", "start", "--ask-tools", "cloud", "1")
+        self.assertEqual(code, 0)
+        self.assertEqual(mocked.call_args.kwargs["ask_tools"], "cloud")
+        self.assertIsNone(mocked.call_args.kwargs["tool_mode"])
 
     def test_mcp_reload_workspace_includes_tools_report(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

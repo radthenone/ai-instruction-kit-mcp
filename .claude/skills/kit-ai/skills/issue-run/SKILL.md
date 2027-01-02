@@ -49,9 +49,9 @@ idzie szeregowo z linią `Tryb:` w raporcie.
 
 1. **Transport:** T3 (`T3CODE_THREAD_ID` + `.ai/issue-run-t3.md`) → karta T3; bez → „Poza T3”.
    Chmura (`CLAUDE_CODE_REMOTE=true`): REST wg `.ai/issue-run-cloud.md`.
-2. Najpierw `kit-ai run plan`: przy niepustym `tools_ask` i obecnym użytkowniku jedno pytanie z numerami issue, potem `start --cloud|--local` (różne tryby → `tools.<nazwa>.run` w Profilu); bez użytkownika automat.
-   `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] [--pauses <N>] --client <klient> [--impl …] [--review …] [--with <klient>] [--parallel] [--cloud|--local]`.
-   T3, `kit-ai host` = `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
+2. T3, `kit-ai host` = `vps`: najpierw `.ai/issue-run-reference.md` §8 (`--local-env`).
+   Nowa noc (bez CTX): `kit-ai run plan` (te same `#N` i flagi, też `--local-env`); niepuste `tools_ask` + user → jedno pytanie z numerami issue, potem `start --ask-tools local|cloud` (nie zmienia Profilu; `--cloud|--local` nadpisuje wszystko), bez usera automat.
+   `kit-ai run start #N1 #N2 … [--ctx <sufiks>] [--hours <H>|0] [--pauses <N>] --client <klient> [--impl …] [--review …] [--with <klient>] [--parallel] [--cloud|--local|--ask-tools <tryb>]`.
    - `resumed: true` → wznawiasz: tickety o stanie innym niż `merged`/`needs-human`/`skipped` kończysz
      od ich stanu (`working`, `review`, `fixing`, `pr`); `paused` czeka na `resume #N` z ticku.
    - Ticket z `implement.error` albo `reviews[].error` (brak targetu w Profilu, nieznany ref) → needs-human

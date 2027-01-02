@@ -201,7 +201,7 @@ def resolve_tool_executable(
                     "(nie używam innej wersji z PATH)"
                 ),
             )
-        executable = str(Path(raw_env).resolve())
+        executable = os.path.abspath(raw_env)
     else:
         for candidate in spec.executables:
             found = which(candidate)
@@ -304,21 +304,53 @@ def check_tools_report(
     return lines
 
 
-_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})\s+(.*?)\s*#*\s*$")
-_OUT_OF_SCOPE_RE = re.compile(r"^poza zakresem\b", re.IGNORECASE)
+_HEADING_RE = re.compile(r"^ {0,3}(#{1,6})[ \t]+(.*)$")
+_FENCE_RE = re.compile(r"^ {0,3}(`{3,}|~{3,})")
+_OUT_OF_SCOPE_RE = re.compile(r"^(?:poza zakresem|out of scope)\b", re.IGNORECASE)
+
+
+def _heading_title(raw: str) -> str:
+    """Usuń opcjonalne końcowe znaki ``#`` z nagłówka ATX bez backtrackingu."""
+    stripped = raw.rstrip(" \t")
+    if stripped.endswith("#"):
+        without_hashes = stripped.rstrip("#")
+        if not without_hashes or without_hashes[-1] in (" ", "\t"):
+            stripped = without_hashes.rstrip(" \t")
+    return stripped
 
 
 def _strip_out_of_scope(body: str) -> str:
-    """Usuń sekcje markdown ``Poza zakresem``, żeby nie wywoływały fałszywych trafień."""
+    """Usuń sekcje markdown ``Poza zakresem`` / ``Out of scope`` (pomijając bloki kodu)."""
     kept: list[str] = []
     skip_level = 0
+    fence_char = ""
+    fence_len = 0
     for line in body.splitlines():
+        if fence_char:
+            if not skip_level:
+                kept.append(line)
+            fence_match = _FENCE_RE.match(line)
+            if fence_match and fence_match[1][0] == fence_char and len(fence_match[1]) >= fence_len:
+                if line[fence_match.end() :].strip(" \t") == "":
+                    fence_char = ""
+                    fence_len = 0
+            continue
+        fence_match = _FENCE_RE.match(line)
+        if fence_match:
+            marker = fence_match[1]
+            # Backticki w jednej linii (np. ```` ```foo``` ````) nie otwierają bloku w CommonMark.
+            if marker[0] != "`" or "`" not in line[fence_match.end() :]:
+                fence_char = marker[0]
+                fence_len = len(marker)
+            if not skip_level:
+                kept.append(line)
+            continue
         heading = _HEADING_RE.match(line)
         if heading:
             level = len(heading[1])
             if skip_level and level <= skip_level:
                 skip_level = 0
-            if _OUT_OF_SCOPE_RE.match(heading[2]):
+            if _OUT_OF_SCOPE_RE.match(_heading_title(heading[2])):
                 skip_level = level
                 continue
         if not skip_level:

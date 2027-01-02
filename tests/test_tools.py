@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import os
 import subprocess
 import tempfile
 import unittest
@@ -115,14 +116,33 @@ class TestResolveToolExecutable(unittest.TestCase):
                 run=fake_run,
             )
             self.assertEqual(probe.status, "ok")
-            self.assertEqual(probe.path, str(exe.resolve()))
+            self.assertEqual(probe.path, os.path.abspath(str(exe)))
             self.assertEqual(probe.version, "Blender 5.3.1")
-            self.assertEqual(calls, [[str(exe.resolve()), "--version"]])
+            self.assertEqual(calls, [[os.path.abspath(str(exe)), "--version"]])
             self.assertEqual(seen_kwargs[0].get("encoding"), "utf-8")
             self.assertEqual(seen_kwargs[0].get("errors"), "replace")
 
+    def test_env_var_symlink_is_not_dereferenced(self) -> None:
+        if os.name == "nt":
+            self.skipTest("symlink bez uprawnień administratora na Windows")
+        with tempfile.TemporaryDirectory() as tmp:
+            real_exe = Path(tmp) / "real-tool"
+            real_exe.write_text("", encoding="utf-8")
+            shim = Path(tmp) / "blender"
+            shim.symlink_to(real_exe)
+            calls: list[list[str]] = []
+
+            def fake_run(cmd: list[str], **_kwargs: object) -> subprocess.CompletedProcess[str]:
+                calls.append(cmd)
+                return _completed("Blender 5.3.1\n")
+
+            probe = resolve_tool_executable("blender", env={"BLENDER_PATH": str(shim)}, run=fake_run)
+            self.assertEqual(probe.status, "ok")
+            self.assertEqual(probe.path, os.path.abspath(str(shim)))
+            self.assertNotEqual(probe.path, os.path.realpath(str(shim)))
+            self.assertEqual(calls, [[os.path.abspath(str(shim)), "--version"]])
+
     def test_non_utf8_output_does_not_raise(self) -> None:
-        import os
         import stat
 
         if os.name == "nt":
@@ -219,6 +239,34 @@ class TestDetectIssueTools(unittest.TestCase):
             "- [ ] Działa.\n"
         )
         self.assertEqual(detect_issue_tools("Docs", body), [])
+
+    def test_detect_issue_tools_skips_english_out_of_scope_and_ignores_code_fences(self) -> None:
+        body_en = (
+            "## Scope\n"
+            "- Update docs.\n"
+            "## Out of scope ###\n"
+            "- Blender, Godot, Unity.\n"
+            "## Acceptance criteria\n"
+            "- [ ] Done.\n"
+        )
+        self.assertEqual(detect_issue_tools("Docs", body_en), [])
+        body_fence = (
+            "```markdown\n"
+            "## Poza zakresem\n"
+            "```\n"
+            "- Run Blender headless.\n"
+        )
+        self.assertEqual(detect_issue_tools("Mesh", body_fence), ["blender"])
+        body_inside_out_of_scope = (
+            "## Poza zakresem\n"
+            "```markdown\n"
+            "## Kryteria\n"
+            "```\n"
+            "- Godot, Unity.\n"
+            "## Kryteria\n"
+            "- Plain docs.\n"
+        )
+        self.assertEqual(detect_issue_tools("Docs", body_inside_out_of_scope), [])
 
 
 class TestResolverTools(unittest.TestCase):

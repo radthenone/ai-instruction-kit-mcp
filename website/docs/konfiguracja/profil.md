@@ -114,11 +114,12 @@ tools:
 - Silnik lub edytor wybrany w `game.engine` / `game.editors` bez wpisu w `tools:` działa jak `ask`.
 - `kit-ai reload` sprawdza lokalną obecność i wersję zadeklarowanych narzędzi (najwyżej ostrzega;
   niczego nie instaluje). Nieznana nazwa albo wartość `run:` daje ostrzeżenie.
-- W `issue-run` kolejność wyboru to: flaga `--cloud` / `--local` → `run:` z Profilu → jedno
-  pytanie przed pierwszym ticketem (gdy któreś issue wymaga narzędzia). Bez obecnego użytkownika
-  (brak TTY) start wybiera `local`, a gdy programu brak — `cloud`. Wybór trafia do `state.json`
-  i do briefu każdej sesji ticketu (także po wznowieniu). Przy pracy w chmurze pliki muszą być
-  wypchnięte na GitHub.
+- W `issue-run` kolejność wyboru to: flaga `--cloud` / `--local` (nadpisuje wszystko) → `run:` z Profilu →
+  `--ask-tools local|cloud` (tylko dla narzędzi z `tools_ask`, bez zmiany Profilu) → jedno pytanie
+  przed pierwszym ticketem (gdy któreś issue wymaga narzędzia). Bez obecnego użytkownika (brak TTY)
+  start wybiera `local`, a gdy programu brak — `cloud` (dla ticketów `--local-env`: `local` bez
+  sondowania hosta orkiestratora). Wybór trafia do `state.json` i do briefu każdej sesji ticketu
+  (także po wznowieniu). Przy pracy w chmurze pliki muszą być wypchnięte na GitHub.
 
 ## Wybór komend i skilli
 

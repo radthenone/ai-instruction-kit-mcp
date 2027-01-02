@@ -2523,6 +2523,36 @@ class ToolModeTest(NightTestCase):
         self.assertEqual(started_profile["state"]["plan"]["tools"]["blender"]["mode"], "local")
         self.assertEqual(started_profile["state"]["plan"]["tools"]["godot"]["mode"], "cloud")
 
+    def test_ask_tools_answers_only_asked_without_overriding_profile(self) -> None:
+        self._write_profile("tools:\n  godot: { run: local }\n  blender: { run: ask }\n")
+        started = self._start_with_issues(
+            [
+                _issue(1, "Scene", body="Godot build"),
+                _issue(2, "Mesh", body="Blender export"),
+            ],
+            suffix="asktools",
+            ask_tools="cloud",
+            interactive=False,
+            input_fn=lambda _p: self.fail("nie powinno pytać przy --ask-tools"),
+        )
+        tools = started["state"]["plan"]["tools"]
+        self.assertEqual(tools["godot"]["mode"], "local")
+        self.assertEqual(tools["godot"]["source"], "profil")
+        self.assertEqual(tools["blender"]["mode"], "cloud")
+        self.assertEqual(tools["blender"]["source"], "pytanie")
+        resumed = self._start_with_issues(
+            [
+                _issue(1, "Scene", body="Godot build"),
+                _issue(2, "Mesh", body="Blender export"),
+            ],
+            suffix="asktools",
+            ask_tools="local",
+            interactive=False,
+        )
+        self.assertTrue(resumed["resumed"])
+        self.assertTrue(any("--ask-tools" in w for w in resumed["warnings"]))
+        self.assertEqual(resumed["state"]["plan"]["tools"]["blender"]["mode"], "cloud")
+
     def test_game_section_without_tools_acts_as_ask_and_non_interactive_auto_resolves(self) -> None:
         from guides.tools import ToolProbe
 

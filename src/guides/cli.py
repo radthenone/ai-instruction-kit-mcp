@@ -1106,6 +1106,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 with_client=args.with_client,
                 parallel=args.parallel,
                 tool_mode=tool_mode,
+                ask_tools=args.ask_tools,
             )
         else:
             if args.pauses < 0:
@@ -1125,6 +1126,7 @@ def _run_command(args: argparse.Namespace, workspace: Path) -> int:
                 review=args.review,
                 host=host,
                 tool_mode=tool_mode,
+                ask_tools=args.ask_tools,
             )
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return 0
@@ -1252,8 +1254,13 @@ def main(argv: list[str] | None = None) -> int:
         )
         night_parser.add_argument("--host", choices=("auto", "vps", "local"), default="auto", help="Host (domyślnie wykryty)")
         tool_group = night_parser.add_mutually_exclusive_group()
-        tool_group.add_argument("--cloud", action="store_true", help="Uruchamiaj narzędzia z issue w chmurze (bez pytania)")
-        tool_group.add_argument("--local", action="store_true", help="Uruchamiaj narzędzia z issue lokalnie (bez pytania)")
+        tool_group.add_argument("--cloud", action="store_true", help="Uruchamiaj wszystkie narzędzia z issue w chmurze (nadpisuje Profil)")
+        tool_group.add_argument("--local", action="store_true", help="Uruchamiaj wszystkie narzędzia z issue lokalnie (nadpisuje Profil)")
+        night_parser.add_argument(
+            "--ask-tools",
+            choices=("local", "cloud"),
+            help="Odpowiedź na tools_ask (nie nadpisuje jawnego run: w Profilu)",
+        )
         night_parser.add_argument(
             "--local-env",
             metavar="ENVIRONMENT_ID",

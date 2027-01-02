@@ -589,10 +589,12 @@ def _resolve_plan_tools(
     profile: dict[str, Any],
     tool_issues: dict[str, list[int]],
     tool_mode: str | None,
+    ask_tools: str | None = None,
 ) -> tuple[dict[str, dict[str, Any]], dict[str, list[int]]]:
     """Rozstrzygnij tryb uruchomienia narzędzi wykrytych w issue (#898).
 
-    Kolejność: flaga ``--cloud`` / ``--local`` → ``run:`` z Profilu → pytanie (``ask`` albo brak wpisu).
+    Kolejność: flaga ``--cloud`` / ``--local`` (nadpisuje wszystko) → ``run:`` z Profilu →
+    ``--ask-tools`` (tylko dla narzędzi z ``tools_ask``) → pytanie (``ask`` albo brak wpisu).
     """
     parsed = parse_tools(profile)
     resolved: dict[str, dict[str, Any]] = {}
@@ -607,6 +609,9 @@ def _resolve_plan_tools(
         profile_mode = parsed.tools.get(tool_id)
         if profile_mode in ("local", "cloud"):
             resolved[tool_id] = {"mode": profile_mode, "source": "profil", "issues": issues}
+            continue
+        if ask_tools in ("local", "cloud"):
+            resolved[tool_id] = {"mode": ask_tools, "source": "pytanie", "issues": issues}
             continue
         resolved[tool_id] = {
             "mode": "ask",
@@ -719,6 +724,7 @@ def build_plan(
     with_client: str | None = None,
     parallel: bool = False,
     tool_mode: str | None = None,
+    ask_tools: str | None = None,
 ) -> dict[str, Any]:
     """Plan nocy: baza, host, tickety w kolejności i pominięcia z powodem.
 
@@ -749,10 +755,12 @@ def build_plan(
             sekcja bez poleceń trafia do ``skipped``. Ticket z ``env`` działa na ``local``, więc bez tego pola.
 
     Raises:
-        ValueError: Błędny Profil, nadpisanie dla numeru spoza listy nocy albo nieznany ``with_client`` / ``tool_mode``.
+        ValueError: Błędny Profil, nadpisanie dla numeru spoza listy nocy albo nieznany ``with_client`` / ``tool_mode`` / ``ask_tools``.
     """
     if tool_mode not in (None, "local", "cloud"):
         raise ValueError(f"--cloud/--local: nieznany tryb {tool_mode!r} (oczekiwano local albo cloud)")
+    if ask_tools not in (None, "local", "cloud"):
+        raise ValueError(f"--ask-tools: nieznany tryb {ask_tools!r} (oczekiwano local albo cloud)")
     workspace = workspace.resolve()
     host = host or get_host_profile()
     try:
@@ -881,7 +889,7 @@ def build_plan(
             }
         tickets.append(ticket)
     parsed_tools = parse_tools(profile)
-    tools_resolved, tools_ask = _resolve_plan_tools(profile, tool_issues, tool_mode)
+    tools_resolved, tools_ask = _resolve_plan_tools(profile, tool_issues, tool_mode, ask_tools)
     warnings = [
         f"#{issue.number}: etykieta `{label}` spoza S/M/L, pominięta"
         for issue in taken
@@ -1342,6 +1350,7 @@ PLAN_FLAGS = {
     "parallel": "--parallel",
     "sessions": "--sessions",
     "tool_mode": "--cloud/--local",
+    "ask_tools": "--ask-tools",
 }
 
 
