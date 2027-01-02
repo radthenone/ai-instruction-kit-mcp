@@ -30,6 +30,7 @@ def _init_kit_repo(kit_root: Path) -> None:
     agents_dir.mkdir(parents=True)
     (agents_dir / "git-start.md").write_text("v1\n", encoding="utf-8")
     (kit_root / "templates" / "AGENTS.md").write_text("agents v1\n", encoding="utf-8")
+    (kit_root / "templates" / "project.md").write_text("project v1\n", encoding="utf-8")
     (kit_root / "unrelated.md").write_text("noise\n", encoding="utf-8")
     _git(kit_root, "add", "-A")
     _git(kit_root, "commit", "-q", "-m", "initial")
@@ -128,8 +129,8 @@ class TestKitStatus(unittest.TestCase):
             self.assertIn("re-bootstrap niepotrzebny", out)
             self.assertNotIn("unrelated.md", out)
 
-    def test_manual_file_is_not_promised_as_overwritten(self) -> None:
-        """AGENTS.md bootstrap kopiuje tylko gdy brak — status nie może obiecać nadpisania."""
+    def test_agents_md_is_reported_as_overwritten(self) -> None:
+        """Od #269 reload renderuje AGENTS.md z szablonu (zachowując blok projektu)."""
         with tempfile.TemporaryDirectory() as tmp:
             kit_root = Path(tmp) / "kit"
             workspace = Path(tmp) / "workspace"
@@ -142,6 +143,23 @@ class TestKitStatus(unittest.TestCase):
 
             out = check_kit_updates(kit_root, workspace)
             self.assertIn("templates/AGENTS.md", out)
+            self.assertIn("Re-bootstrap wciągnie sam", out)
+            self.assertNotIn("NIE nadpisze", out)
+
+    def test_manual_file_is_not_promised_as_overwritten(self) -> None:
+        """project.md bootstrap kopiuje tylko gdy brak — status nie może obiecać nadpisania."""
+        with tempfile.TemporaryDirectory() as tmp:
+            kit_root = Path(tmp) / "kit"
+            workspace = Path(tmp) / "workspace"
+            _init_kit_repo(kit_root)
+            _write_stamp(workspace, kit_commit=_head(kit_root))
+
+            (kit_root / "templates" / "project.md").write_text("project v2\n", encoding="utf-8")
+            _git(kit_root, "add", "-A")
+            _git(kit_root, "commit", "-q", "-m", "update project template")
+
+            out = check_kit_updates(kit_root, workspace)
+            self.assertIn("templates/project.md", out)
             self.assertIn("NIE nadpisze", out)
             self.assertNotIn("Re-bootstrap wciągnie sam", out)
 
@@ -157,6 +175,7 @@ class TestKitStatus(unittest.TestCase):
                 "v2\n", encoding="utf-8"
             )
             (kit_root / "templates" / "AGENTS.md").write_text("agents v2\n", encoding="utf-8")
+            (kit_root / "templates" / "project.md").write_text("project v2\n", encoding="utf-8")
             _git(kit_root, "add", "-A")
             _git(kit_root, "commit", "-q", "-m", "update both")
 
@@ -166,9 +185,10 @@ class TestKitStatus(unittest.TestCase):
             overwritten_at = out.index("Re-bootstrap wciągnie sam")
             manual_at = out.index("NIE nadpisze")
             self.assertLess(overwritten_at, manual_at)
-            # git-start jest nadpisywany, AGENTS.md nie — każdy pod swoją sekcją.
+            # git-start i AGENTS.md są nadpisywane, project.md nie — każdy pod swoją sekcją.
             self.assertLess(out.index("git-start.md"), manual_at)
-            self.assertGreater(out.index("templates/AGENTS.md"), manual_at)
+            self.assertLess(out.index("templates/AGENTS.md"), manual_at)
+            self.assertGreater(out.index("templates/project.md"), manual_at)
 
     def test_guard_change_is_reported(self) -> None:
         """Hooki bezpieczeństwa też są kopiowane — ich zmiana musi być widoczna."""
@@ -228,6 +248,105 @@ class TestKitStatus(unittest.TestCase):
 
             out = check_kit_updates(kit_root, workspace)
             self.assertIn("re-bootstrap niepotrzebny", out)
+
+    def _init_domain_skill_kit(self, kit_root: Path) -> None:
+        _init_kit_repo(kit_root)
+        (kit_root / "manifest.yaml").write_text(
+            "domain_skills:\n  gamedev: [gd-economy-balance]\n",
+            encoding="utf-8",
+        )
+        _git(kit_root, "add", "-A")
+        _git(kit_root, "commit", "-q", "-m", "add domain_skills manifest")
+
+    def _commit_skill_changes(self, kit_root: Path, *rels: str) -> None:
+        for rel in rels:
+            path = kit_root / rel
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_text("v1\n", encoding="utf-8")
+        _git(kit_root, "add", "-A")
+        _git(kit_root, "commit", "-q", "-m", "update skills")
+
+    def test_domain_skills_hidden_when_domain_not_in_profile(self) -> None:
+        """Profil bez `gamedev` pomija pliki skilli gamedev, ale zachowuje inne skille."""
+        for profile_text in ("name: app\n", "name: app\ndomains: []\n"):
+            with self.subTest(profile=profile_text.strip()), tempfile.TemporaryDirectory() as tmp:
+                kit_root = Path(tmp) / "kit"
+                workspace = Path(tmp) / "workspace"
+                self._init_domain_skill_kit(kit_root)
+                _write_stamp(workspace, kit_commit=_head(kit_root))
+                (workspace / ".ai" / "project.profile.yaml").write_text(
+                    profile_text, encoding="utf-8"
+                )
+                self._commit_skill_changes(
+                    kit_root,
+                    "templates/shared/skills/gd-economy-balance/SKILL.md",
+                    "templates/shared/skills/gd-economy-balance/references/extra.md",
+                    "templates/shared/skills/kit-retro/SKILL.md",
+                    "templates/shared/skills/SOURCES.md",
+                )
+
+                out = check_kit_updates(kit_root, workspace)
+                self.assertNotIn("gd-economy-balance", out)
+                self.assertIn("templates/shared/skills/kit-retro/SKILL.md", out)
+                self.assertIn("templates/shared/skills/SOURCES.md", out)
+
+    def test_only_disabled_domain_skill_changes_report_no_rebootstrap_needed(self) -> None:
+        """Jeśli zmieniły się tylko skille wyłączonej domeny, status mówi: niepotrzebny."""
+        with tempfile.TemporaryDirectory() as tmp:
+            kit_root = Path(tmp) / "kit"
+            workspace = Path(tmp) / "workspace"
+            self._init_domain_skill_kit(kit_root)
+            _write_stamp(workspace, kit_commit=_head(kit_root))
+            (workspace / ".ai" / "project.profile.yaml").write_text(
+                "name: app\ndomains: []\n", encoding="utf-8"
+            )
+            self._commit_skill_changes(
+                kit_root, "templates/shared/skills/gd-economy-balance/SKILL.md"
+            )
+
+            out = check_kit_updates(kit_root, workspace)
+            self.assertNotIn("gd-economy-balance", out)
+            self.assertIn("re-bootstrap niepotrzebny", out)
+
+    def test_domain_skills_listed_when_domain_in_profile(self) -> None:
+        """Profil z `gamedev` normalnie wypisuje zmienione pliki skilli gamedev."""
+        with tempfile.TemporaryDirectory() as tmp:
+            kit_root = Path(tmp) / "kit"
+            workspace = Path(tmp) / "workspace"
+            self._init_domain_skill_kit(kit_root)
+            _write_stamp(workspace, kit_commit=_head(kit_root))
+            (workspace / ".ai" / "project.profile.yaml").write_text(
+                "name: game\ndomains: [gamedev]\n", encoding="utf-8"
+            )
+            self._commit_skill_changes(
+                kit_root,
+                "templates/shared/skills/gd-economy-balance/SKILL.md",
+                "templates/shared/skills/gd-economy-balance/references/extra.md",
+            )
+
+            out = check_kit_updates(kit_root, workspace)
+            self.assertIn("Re-bootstrap wciągnie sam", out)
+            self.assertIn("templates/shared/skills/gd-economy-balance/SKILL.md", out)
+            self.assertIn("templates/shared/skills/gd-economy-balance/references/extra.md", out)
+
+    def test_domain_skills_not_filtered_without_profile_or_with_invalid_profile(self) -> None:
+        """Brak Profilu albo błędny `domains:` nie ukrywa zmian i nie wywala statusu."""
+        for profile_text in (None, "domains: all\n"):
+            with self.subTest(profile=profile_text), tempfile.TemporaryDirectory() as tmp:
+                kit_root = Path(tmp) / "kit"
+                workspace = Path(tmp) / "workspace"
+                self._init_domain_skill_kit(kit_root)
+                _write_stamp(workspace, kit_commit=_head(kit_root))
+                if profile_text is not None:
+                    (workspace / ".ai" / "project.profile.yaml").write_text(
+                        profile_text, encoding="utf-8"
+                    )
+                self._commit_skill_changes(
+                    kit_root, "templates/shared/skills/gd-economy-balance/SKILL.md"
+                )
+
+                out = check_kit_updates(kit_root, workspace)
+                self.assertIn("templates/shared/skills/gd-economy-balance/SKILL.md", out)
 
 
 
