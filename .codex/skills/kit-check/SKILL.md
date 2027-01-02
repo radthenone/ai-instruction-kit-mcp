@@ -40,9 +40,10 @@ Pojedyncza zmiana konfiguracji z podglądem: /kit-project-edit
 3. Sprawdź bieżącą gałąź i wyprzedzenie względem `origin/<BASE>`:
    - Inny branch niż `<BASE>` → **STOP** z komunikatem, niczego nie ruszaj.
    - `git rev-list origin/<BASE>..HEAD` musi być **puste** — niewypchnięte commity lokalnej `<BASE>`
-     → **STOP** z komunikatem (nie mogą trafić do PR `chore: sync kit files`): utwórz osobny branch
-     z bieżącego `HEAD`, cofnij lokalną `<BASE>` do `origin/<BASE>`, przejdź przez PR i merge, wróć
-     na `<BASE>`, wykonaj `git pull --ff-only` i dopiero uruchom `/kit-check`.
+     → **STOP** z komunikatem (nie mogą trafić do PR `chore: sync kit files`): użytkownik powinien
+     uruchomić `git switch -c <nowy-branch>`, potem `git branch -f <BASE> origin/<BASE>`, przejść
+     przez PR i merge, wrócić na `<BASE>`, wykonać `git pull --ff-only` i dopiero uruchomić
+     `/kit-check`.
 4. Sprawdź czystość drzewa roboczego i indeksu: `git status --porcelain=v1 -uall` (flaga `-uall`
    nadpisuje `status.showUntrackedFiles=no`).
    - Wynik niepusty (dowolna zmiana, usunięcie, staged zmiana albo nieśledzony plik) → **STOP**:

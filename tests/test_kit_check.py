@@ -134,7 +134,8 @@ class TestKitCheckTemplate(unittest.TestCase):
             "gh api --paginate",
             ".head.repo != null and .head.repo.full_name == .base.repo.full_name",
             "STOP z linkiem do PR",
-            "cofnij lokalną `<BASE>` do `origin/<BASE>`",
+            "git switch -c <nowy-branch>",
+            "git branch -f <BASE> origin/<BASE>",
             "wygląda na starszą",
             "nie da się jej potwierdzić",
             "ostrzeżenie: wygląda na starszą",
@@ -199,14 +200,16 @@ class TestKitCheckTemplate(unittest.TestCase):
         section = section_match.group(1)
         self.assertIn("lokalnych commitów na gałęzi bazowej", section)
         self.assertIn("zatrzymuje się", section)
-        self.assertIn("cofnij lokalną `<BASE>` do `origin/<BASE>`", section)
+        self.assertIn("git switch -c <nowy-branch>", section)
+        self.assertIn("git branch -f <BASE> origin/<BASE>", section)
         self.assertIn("git pull --ff-only", section)
 
         update_doc = (KIT_ROOT / "website" / "docs" / "start" / "aktualizacja.md").read_text(
             encoding="utf-8"
         )
         self.assertIn("przy brudnym drzewie wypisuje listę plików", update_doc)
-        self.assertIn("cofnij lokalną `<BASE>` do `origin/<BASE>`", update_doc)
+        self.assertIn("git switch -c <nowy-branch>", update_doc)
+        self.assertIn("git branch -f <BASE> origin/<BASE>", update_doc)
 
     def test_doctor_line_docs_reflect_current_order(self) -> None:
         edit_doc = (KIT_ROOT / "templates" / "shared" / "agents" / "kit-project-edit.md").read_text(
