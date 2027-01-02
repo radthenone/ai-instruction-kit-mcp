@@ -37,6 +37,24 @@ class TestInstallBrief(_BootstrapTestCase, unittest.TestCase):
             self.assertEqual(plan.deleted, [])
 
 
+    def test_existing_overlay_is_not_overwritten(self) -> None:
+        """Instalacja z overlayem zostawia istniejący ``.ai/project.md``."""
+        with tempfile.TemporaryDirectory() as tmp:
+            workspace = Path(tmp) / "app"
+            overlay = workspace / ".ai" / "project.md"
+            overlay.parent.mkdir(parents=True)
+            overlay.write_text("# Mój overlay\n", encoding="utf-8", newline="\n")
+
+            run_bootstrap(
+                target=workspace,
+                kit_root=KIT_ROOT,
+                clients="claude",
+                with_overlay=True,
+            )
+
+            self.assertEqual(overlay.read_text(encoding="utf-8"), "# Mój overlay\n")
+
+
 class TestBugbotProjectRules(_BootstrapTestCase, unittest.TestCase):
     """BUGBOT.md odświeża się z szablonu, a blok ``project:rules`` zostaje (#240)."""
 
