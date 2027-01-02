@@ -1140,6 +1140,35 @@ class BriefTest(NightTestCase):
                 night.set_fields(self.ctx, None, ["finished=null", "halt=null"])
                 self.assertEqual(self.group_color(), work)
 
+    def test_group_result_counts_open_skipped_issues(self) -> None:
+        closed_skip = {"number": 3, "title": "zamknięte issue", "reason": "zamknięte"}
+        open_skip = {"number": 3, "title": "zależne issue", "reason": "zależność #1 pominięta"}
+        parent_skip = {
+            "number": 4,
+            "title": "parent issue",
+            "reason": "issue nadrzędne, wszystkie sub-issues zamknięte (2) — sprawdź i zamknij",
+        }
+        cases = (
+            (("merged", "merged"), [], "finished=now", "green", True),
+            (("merged", "merged"), [closed_skip], "finished=now", "green", True),
+            (("merged", "merged"), [closed_skip], "halt=sufit", "green", False),
+            (("merged", "merged"), [open_skip], "finished=now", "red", False),
+            (("merged", "merged"), [closed_skip, open_skip], "finished=now", "red", False),
+            (("merged", "needs-human"), [open_skip], "finished=now", "yellow", False),
+            (("merged", "merged"), [parent_skip], "finished=now", "red", False),
+        )
+        for statuses, skipped, end, color, settle in cases:
+            with self.subTest(statuses=statuses, skipped=[s["reason"] for s in skipped], end=end):
+                state = night.read_state(self.ctx)
+                state["skipped"] = skipped
+                for num, status in zip((1, 2), statuses, strict=True):
+                    state["tickets"][str(num)]["status"] = status
+                night.write_state(self.ctx, state)
+                night.set_fields(self.ctx, None, [end])
+                out = self.brief(None, "group")
+                self.assertEqual((out["group"]["icon"]["color"], out["settle"]), (color, settle))
+                night.set_fields(self.ctx, None, ["finished=null", "halt=null"])
+
     def test_resumed_halted_night_returns_to_work_color(self) -> None:
         work = self.group_color()
         for _ in range(night.MAX_RESUMES + 1):
