@@ -73,6 +73,7 @@ DEFAULT_SIZES: dict[str, dict[str, Any]] = {
 # Tier agenta review spoza `agents:` Profilu (np. skill zewnętrzny `open-code-review-delegate`).
 REVIEW_TIER_DEFAULT = "heavy"
 STATE_SKIP = ("ready-for-human", "needs-info", "needs-triage", "wontfix")
+SKIP_CLOSED = "zamknięte"
 # Ścieżki chronione bez bloku `merge.protected` w Profilu (#776); wpisy jednego repo idą do jego Profilu.
 DEFAULT_PROTECTED = (
     "**/auth/**",
@@ -809,7 +810,7 @@ def _skip_reason(
     local_env: str | None,
 ) -> str | None:
     if issue.state != "open":
-        return "zamknięte"
+        return SKIP_CLOSED
     for label in STATE_SKIP:
         if label in issue.labels:
             return label
@@ -2004,10 +2005,11 @@ def _work_color(ctx: Path, taken: Sequence[str]) -> str:
 
 
 def _group_result(state: dict[str, Any]) -> tuple[str, bool] | None:
-    """Kolor wyniku i zgoda na ``settle`` (#907); ``None`` = noc trwa."""
+    """Kolor wyniku i zgoda na ``settle`` (#907, #912); ``None`` = noc trwa."""
     if not (state.get("finished") or state.get("halt")):
         return None
     statuses = [ticket.get("status") for ticket in state["tickets"].values()]
+    statuses += ["skipped" for item in state.get("skipped") or [] if item.get("reason") != SKIP_CLOSED]
     if "needs-human" in statuses:
         return "yellow", False
     if statuses and all(status == "merged" for status in statuses):
