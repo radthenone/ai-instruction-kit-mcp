@@ -113,6 +113,10 @@ class IssueRunTemplatesTest(unittest.TestCase):
         closing = " ".join(card.split("**Koniec grupy**")[1].split("\n- ")[0].split())
         for needle in ("`settle: true`", "orkiestrator ostatni", "bez `settle`", "includeSubagents: true"):
             self.assertIn(needle, closing)
+        # Lista T3 jest sortowana po updatedAt; zmiana grupy ją przestawia, więc zbieranie id idzie przed zapisem.
+        self.assertIn("`updatedAt` < `started`", closing)
+        self.assertLess(closing.index("Zbierz `threadId`"), closing.index("ustaw kolor przez `t3_thread_group`"))
+        self.assertIn("ze wszystkich stron `t3_thread_list(allProjects: true, settled: false)`", card)
         tick = card.split("## 4b.")[1].split("## 5.")[0]
         self.assertLess(tick.index("watchdog=<scheduledTaskId>"), tick.index("run_scheduled_task_now"))
         end = tick.split("Koniec nocy:")[1]
