@@ -213,6 +213,15 @@ class Signal:
 
 
 @dataclass(frozen=True)
+class OptionsFrom:
+    """Źródło dynamicznych opcji pytania (np. katalog dostawców gamedev)."""
+
+    catalog: str
+    kind: str | None = None
+    produces_any: tuple[str, ...] = ()
+
+
+@dataclass(frozen=True)
 class Question:
     """Pytanie o projekt z katalogu manifestu."""
 
@@ -225,6 +234,8 @@ class Question:
     when: Condition
     detect: tuple[Signal, ...]
     on_yes: dict[str, tuple[str, ...]]
+    multi: bool = False
+    options_from: OptionsFrom | None = None
 
     def override_for(self, values: ProfileValues) -> str | None:
         """Pierwsza pasująca wartość z ``defaults`` albo ``None``."""
@@ -478,6 +489,15 @@ def _question(question_id: str, raw: dict[str, Any], mappings: Mappings) -> Ques
     options = [str(o) for o in raw.get("options") or []]
     if not options and sets in mappings.tiers:
         options = ["none", *mappings.tiers[sets]]
+    raw_options_from = raw.get("options_from")
+    options_from: OptionsFrom | None = None
+    if isinstance(raw_options_from, Mapping) and raw_options_from.get("catalog"):
+        produces_raw = raw_options_from.get("produces_any") or ()
+        options_from = OptionsFrom(
+            catalog=str(raw_options_from["catalog"]),
+            kind=str(raw_options_from["kind"]) if raw_options_from.get("kind") else None,
+            produces_any=tuple(str(p) for p in produces_raw),
+        )
     return Question(
         question_id=question_id,
         question=str(raw.get("question", question_id)),
@@ -501,6 +521,8 @@ def _question(question_id: str, raw: dict[str, Any], mappings: Mappings) -> Ques
             str(key): tuple(str(v) for v in values)
             for key, values in (raw.get("on_yes") or {}).items()
         },
+        multi=raw.get("multi") is True,
+        options_from=options_from,
     )
 
 

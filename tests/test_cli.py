@@ -125,6 +125,12 @@ integrations: [t3code]
 tools:
   blender: { run: local }
   godot: { run: cloud }
+game:
+  dimension: 3d
+  engine: godot
+  editors: [blender]
+  assets: [kenney]
+  generators: [sculta]
 server:
   guard: off
 cloud_check: true
@@ -214,6 +220,7 @@ overlays:
                 "worktree",
                 "cloud_check",
                 "tools",
+                "game",
             ):
                 self.assertNotIn(excluded, profile)
             # Komentarze szablonu i komentarz wewnątrz targets zostają; komentarz sekcji sąsiedniej nie.

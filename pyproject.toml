@@ -58,6 +58,7 @@ packages = ["src/guides"]
 # `_data` ma układ repo kita (KIT_ROOT): bootstrap czyta `templates/` i helpery
 # z `scripts/` względem siebie, więc `uv tool install git+…` działa bez klona.
 [tool.hatch.build.targets.wheel.force-include]
+"catalog" = "guides/_data/catalog"
 "manifest.yaml" = "guides/_data/manifest.yaml"
 "modules" = "guides/_data/modules"
 "templates" = "guides/_data/templates"
@@ -65,6 +66,7 @@ packages = ["src/guides"]
 
 [tool.hatch.build.targets.sdist]
 include = [
+    "catalog/**",
     "manifest.yaml",
     "modules/**",
     "scripts/**",
