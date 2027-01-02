@@ -14,6 +14,7 @@ from guides.manifest import BundleRule, Manifest, Mappings, load_manifest
 from guides.host_profile import VPS_LIGHTWEIGHT_MODULE, detect_host_profile
 from guides.integrations import parse_integrations
 from guides.project_paths import brief_line, merge_paths
+from guides.tools import parse_tools
 
 CODEGEN_SLOT = "codegen"
 AUTH_SLOT = "auth"
@@ -580,6 +581,8 @@ class ResolvedProfile:
     deprecated_aliases: tuple[tuple[str, str], ...]
     integrations: tuple[str, ...] = ()
     integration_warnings: tuple[str, ...] = ()
+    tools: tuple[tuple[str, str], ...] = ()
+    tool_warnings: tuple[str, ...] = ()
     paths_line: str = ""
     # Podpowiedź `kit-ai cloud run` w odmowach server guarda (#872). Błędny typ zatrzymuje
     # reload (`guides.server_guard.parse_cloud_check`), a serwer MCP działa dalej z `False`.
@@ -1279,6 +1282,7 @@ def resolve_profile(
     unknown_decisions = unrecognised_decisions(profile_data, manifest.mappings)
     deprecated_aliases = used_aliases(profile_data, manifest.mappings)
     parsed_integrations = parse_integrations(profile_data.get("integrations"))
+    parsed_tools = parse_tools(profile_data)
     lang_module = manifest.mappings.languages.module_for(language)
     project_name = str(profile_data.get("name", resolved_workspace.name))
     codegraph_content: str | None = None
@@ -1356,6 +1360,14 @@ def resolve_profile(
         index_lines.extend(["", "## Ostrzeżenia integracji", ""])
         index_lines.extend(f"- {w}" for w in parsed_integrations.warnings)
 
+    if parsed_tools.tools:
+        index_lines.extend(["", "## Narzędzia", ""])
+        index_lines.extend(f"- `{name}`: `{mode}`" for name, mode in parsed_tools.tools.items())
+
+    if parsed_tools.warnings:
+        index_lines.extend(["", "## Ostrzeżenia narzędzi", ""])
+        index_lines.extend(f"- {w}" for w in parsed_tools.warnings)
+
     if overlay_content:
         index_lines.extend(["", "## Overlay", "", "Projekt ma lokalny overlay — użyj `guides://overlay`."])
 
@@ -1378,6 +1390,8 @@ def resolve_profile(
         deprecated_aliases=deprecated_aliases,
         integrations=tuple(parsed_integrations.integrations),
         integration_warnings=tuple(parsed_integrations.warnings),
+        tools=tuple(parsed_tools.tools.items()),
+        tool_warnings=tuple(parsed_tools.warnings),
         paths_line=paths_line,
         cloud_check=raw_profile.get("cloud_check") is True,
     )

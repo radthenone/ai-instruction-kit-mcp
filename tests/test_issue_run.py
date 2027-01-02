@@ -2431,5 +2431,268 @@ class CloudRestPathTest(NightTestCase):
         self.assertEqual(pending, 10)
 
 
+class ToolModeTest(NightTestCase):
+    def _write_profile(self, extra: str) -> None:
+        (self.ws / ".ai" / "project.profile.yaml").write_text(PROFILE + extra, encoding="utf-8")
+
+    def _start_with_issues(self, issues: list[dict], **kwargs: Any) -> dict:
+        gh = FakeGh(issues)
+        nums = [item["number"] for item in issues]
+        return night.start_night(
+            self.ws,
+            nums,
+            root=self.root / "cache",
+            clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
+            header_fn=lambda _ws: "# Kontekst nocy",
+            plan_fn=lambda ws, n, **kw: night.build_plan(
+                ws, n, host="local", gh_run=gh, design_spec=lambda *_: None, **kw
+            ),
+            **kwargs,
+        )
+
+    def test_asks_once_with_issue_numbers_when_ask_and_skips_when_not_needed(self) -> None:
+        from guides.tools import ToolProbe
+
+        self._write_profile("tools:\n  blender: { run: ask }\n  godot: { run: ask }\n")
+        prompts: list[str] = []
+
+        def fake_input(prompt: str) -> str:
+            prompts.append(prompt)
+            return "cloud"
+
+        started = self._start_with_issues(
+            [
+                _issue(1, "Render icon", body="Use Blender"),
+                _issue(2, "Export scene", body="Run Godot headless"),
+                _issue(3, "Update readme", body="Docs only"),
+            ],
+            interactive=True,
+            input_fn=fake_input,
+            probe_fn=lambda tid: ToolProbe(tid, "missing", None, f"{tid.upper()}_PATH"),
+        )
+        self.assertEqual(len(prompts), 1)
+        self.assertIn("#1", prompts[0])
+        self.assertIn("blender", prompts[0])
+        self.assertIn("#2", prompts[0])
+        self.assertIn("godot", prompts[0])
+        tools = started["state"]["plan"]["tools"]
+        self.assertEqual(tools["blender"]["mode"], "cloud")
+        self.assertEqual(tools["godot"]["mode"], "cloud")
+
+        prompts.clear()
+        started_no_tools = self._start_with_issues(
+            [_issue(4, "Docs", body="Plain text")],
+            suffix="notools",
+            interactive=True,
+            input_fn=fake_input,
+        )
+        self.assertEqual(prompts, [])
+        self.assertNotIn("tools", started_no_tools["state"]["plan"])
+
+    def test_flag_and_profile_disable_prompt_and_flag_wins(self) -> None:
+        self._write_profile("tools:\n  blender: { run: local }\n  godot: { run: ask }\n")
+        issues = [
+            _issue(1, "Mesh", body="Blender export"),
+            _issue(2, "Level", body="Godot import"),
+        ]
+
+        def fail_input(_prompt: str) -> str:
+            raise AssertionError("nie powinno pytać")
+
+        started_flag = self._start_with_issues(
+            issues,
+            suffix="flag",
+            tool_mode="cloud",
+            interactive=True,
+            input_fn=fail_input,
+        )
+        self.assertEqual(started_flag["state"]["plan"]["tools"]["blender"]["mode"], "cloud")
+        self.assertEqual(started_flag["state"]["plan"]["tools"]["godot"]["mode"], "cloud")
+        self.assertEqual(started_flag["state"]["plan"]["tools"]["blender"]["source"], "flaga --cloud")
+
+        self._write_profile("tools:\n  blender: { run: local }\n  godot: { run: cloud }\n")
+        started_profile = self._start_with_issues(
+            [
+                _issue(3, "Mesh", body="Blender export"),
+                _issue(4, "Level", body="Godot import"),
+            ],
+            suffix="profile",
+            interactive=True,
+            input_fn=fail_input,
+        )
+        self.assertEqual(started_profile["state"]["plan"]["tools"]["blender"]["mode"], "local")
+        self.assertEqual(started_profile["state"]["plan"]["tools"]["godot"]["mode"], "cloud")
+
+    def test_ask_tools_answers_only_asked_without_overriding_profile(self) -> None:
+        self._write_profile("tools:\n  godot: { run: local }\n  blender: { run: ask }\n")
+        started = self._start_with_issues(
+            [
+                _issue(1, "Scene", body="Godot build"),
+                _issue(2, "Mesh", body="Blender export"),
+            ],
+            suffix="asktools",
+            ask_tools="cloud",
+            interactive=False,
+            input_fn=lambda _p: self.fail("nie powinno pytać przy --ask-tools"),
+        )
+        tools = started["state"]["plan"]["tools"]
+        self.assertEqual(tools["godot"]["mode"], "local")
+        self.assertEqual(tools["godot"]["source"], "profil")
+        self.assertEqual(tools["blender"]["mode"], "cloud")
+        self.assertEqual(tools["blender"]["source"], "pytanie")
+        resumed = self._start_with_issues(
+            [
+                _issue(1, "Scene", body="Godot build"),
+                _issue(2, "Mesh", body="Blender export"),
+            ],
+            suffix="asktools",
+            ask_tools="local",
+            interactive=False,
+        )
+        self.assertTrue(resumed["resumed"])
+        self.assertTrue(any("--ask-tools" in w for w in resumed["warnings"]))
+        self.assertEqual(resumed["state"]["plan"]["tools"]["blender"]["mode"], "cloud")
+
+    def test_game_section_without_tools_acts_as_ask_and_non_interactive_auto_resolves(self) -> None:
+        from guides.tools import ToolProbe
+
+        self._write_profile("game:\n  engine: godot\n  editors: [blender]\n")
+        issues = [_issue(1, "Crate", body="Blender"), _issue(2, "Scene", body="Godot")]
+
+        def fake_probe(tool_id: str) -> ToolProbe:
+            if tool_id == "blender":
+                return ToolProbe("blender", "ok", "/usr/bin/blender", "BLENDER_PATH", version="Blender 5.3")
+            return ToolProbe("godot", "missing", None, "GODOT_PATH", warning="missing")
+
+        started = self._start_with_issues(
+            issues,
+            interactive=False,
+            input_fn=lambda _p: self.fail("bez użytkownika nie wolno pytać"),
+            probe_fn=fake_probe,
+        )
+        tools = started["state"]["plan"]["tools"]
+        self.assertEqual(tools["blender"]["mode"], "local")
+        self.assertEqual(tools["godot"]["mode"], "cloud")
+
+    def test_choice_persists_in_brief_and_after_resume_with_cloud_push_reminder(self) -> None:
+        self._write_profile("tools:\n  godot: { run: cloud }\n")
+        started = self._start_with_issues([_issue(1, "Export", body="Godot build")], interactive=False)
+        ctx = Path(started["ctx"])
+        impl_brief = night.brief(ctx, 1, "implement", workspace=self.ws)
+        self.assertIn("Narzędzia: godot=cloud (profil)", impl_brief["task"])
+        self.assertIn("wypchnij pliki na GitHub", impl_brief["task"])
+
+        resumed = self._start_with_issues(
+            [_issue(1, "Export", body="Godot build")],
+            tool_mode="local",
+            interactive=False,
+        )
+        self.assertTrue(resumed["resumed"])
+        self.assertEqual(resumed["state"]["plan"]["tools"]["godot"]["mode"], "cloud")
+        self.assertTrue(any("--cloud/--local" in w for w in resumed["warnings"]))
+        resume_brief = night.brief(ctx, 1, "resume", workspace=self.ws)
+        self.assertIn("Narzędzia: godot=cloud (profil)", resume_brief["task"])
+        self.assertIn("wypchnij pliki na GitHub", resume_brief["task"])
+
+    def test_default_interactive_none_skips_prompt_without_both_ttys(self) -> None:
+        from guides.tools import ToolProbe
+
+        self._write_profile("tools:\n  godot: { run: ask }\n")
+        for idx, (stdin_tty, stderr_tty) in enumerate(((False, False), (True, False)), start=1):
+            with (
+                self.subTest(stdin_tty=stdin_tty, stderr_tty=stderr_tty),
+                mock.patch.object(sys.stdin, "isatty", return_value=stdin_tty),
+                mock.patch.object(sys.stderr, "isatty", return_value=stderr_tty),
+            ):
+                started = self._start_with_issues(
+                    [_issue(idx, "Scene", body="Test w Godocie")],
+                    suffix=f"notty-{idx}",
+                    input_fn=lambda _p: self.fail("bez TTY nie wolno pytać"),
+                    probe_fn=lambda tid: ToolProbe(
+                        tid, "missing", None, "GODOT_PATH", warning="tools.godot: brak programu"
+                    ),
+                )
+            self.assertEqual(started["state"]["plan"]["tools"]["godot"]["mode"], "cloud")
+            self.assertIn("tools.godot: brak programu", started["state"]["plan"]["warnings"])
+
+    def test_ask_tool_mode_writes_prompt_and_hint_to_stderr(self) -> None:
+        import builtins
+        import contextlib
+        import io
+
+        from guides.tools import ToolProbe
+
+        answers = iter(["maybe", "local"])
+        stdout, stderr = io.StringIO(), io.StringIO()
+        with (
+            contextlib.redirect_stdout(stdout),
+            contextlib.redirect_stderr(stderr),
+            mock.patch("builtins.input", side_effect=lambda _p="": next(answers)),
+        ):
+            resolved, warnings, overrides = night._ask_tool_mode(
+                {"blender": [1, 3]},
+                input_fn=builtins.input,
+                probe_fn=lambda tid: ToolProbe(tid, "missing", None, "BLENDER_PATH"),
+            )
+        self.assertEqual(stdout.getvalue(), "")
+        self.assertIn("#1, #3 (blender)", stderr.getvalue())
+        self.assertIn("local (lokalnie) albo cloud (w chmurze)", stderr.getvalue())
+        self.assertEqual(resolved["blender"]["mode"], "local")
+        self.assertEqual(warnings, [])
+        self.assertEqual(overrides, {})
+
+    def test_local_env_skips_probe_and_overrides_mixed_env_ticket(self) -> None:
+        from guides.tools import ToolProbe
+
+        self._write_profile("tools:\n  godot: { run: ask }\n")
+        # Czyste --local-env: wszystkie issue z narzędziem mają env → brak sondowania.
+        gh_all = FakeGh([_issue(1, "Scene", labels=["needs-local"], body="Godot build")])
+        started_all = night.start_night(
+            self.ws,
+            [1],
+            suffix="envall",
+            root=self.root / "cache",
+            clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
+            header_fn=lambda _ws: "# Kontekst nocy",
+            plan_fn=lambda ws, n, **kw: night.build_plan(
+                ws, n, host="vps", local_env="env-1", gh_run=gh_all, design_spec=lambda *_: None, **kw
+            ),
+            interactive=False,
+            probe_fn=lambda _tid: self.fail("nie wolno sondować hosta orkiestratora dla --local-env"),
+        )
+        self.assertEqual(started_all["state"]["plan"]["tools"]["godot"]["mode"], "local")
+        self.assertEqual(started_all["state"]["plan"]["tools"]["godot"]["source"], "local-env")
+
+        # Mieszana lista: #2 ma env, #3 nie → #3 dostaje cloud (brak na hoście), #2 zostaje local w briefie.
+        gh_mix = FakeGh(
+            [
+                _issue(2, "Local scene", labels=["needs-local"], body="Godot build"),
+                _issue(3, "Cloud scene", body="Godot export"),
+            ]
+        )
+        started_mix = night.start_night(
+            self.ws,
+            [2, 3],
+            suffix="envmix",
+            root=self.root / "cache",
+            clock=lambda: datetime(2026, 12, 20, 22, 0, tzinfo=UTC),
+            header_fn=lambda _ws: "# Kontekst nocy",
+            plan_fn=lambda ws, n, **kw: night.build_plan(
+                ws, n, host="vps", local_env="env-1", gh_run=gh_mix, design_spec=lambda *_: None, **kw
+            ),
+            interactive=False,
+            probe_fn=lambda tid: ToolProbe(tid, "missing", None, "GODOT_PATH", warning="tools.godot: brak"),
+        )
+        ctx = Path(started_mix["ctx"])
+        self.assertEqual(started_mix["state"]["plan"]["tools"]["godot"]["mode"], "cloud")
+        self.assertIn("tools.godot: brak", started_mix["state"]["plan"]["warnings"])
+        env_brief = night.brief(ctx, 2, "implement", workspace=self.ws)
+        host_brief = night.brief(ctx, 3, "implement", workspace=self.ws)
+        self.assertIn("Narzędzia: godot=local (local-env)", env_brief["task"])
+        self.assertNotIn("wypchnij pliki na GitHub", env_brief["task"])
+        self.assertIn("Narzędzia: godot=cloud (auto (brak lokalnie))", host_brief["task"])
+        self.assertIn("wypchnij pliki na GitHub", host_brief["task"])
+
+
 if __name__ == "__main__":
     unittest.main()
