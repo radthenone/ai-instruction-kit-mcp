@@ -360,7 +360,22 @@ def list_questions() -> str:
         for name, module_id in manifest.mappings.domains.items()
         if module_id in resolved.enabled_module_ids
     )
-    values = {**resolved.tiers, "codegen": resolved.codegen, "domains": domains}
+    values: dict[str, str | tuple[str, ...]] = {
+        **resolved.tiers,
+        "codegen": resolved.codegen,
+        "domains": domains,
+    }
+    if resolved.game is not None:
+        if resolved.game.dimension:
+            values["game.dimension"] = resolved.game.dimension
+        if resolved.game.engine:
+            values["game.engine"] = resolved.game.engine
+        if resolved.game.editors:
+            values["game.editors"] = resolved.game.editors
+        if resolved.game.assets:
+            values["game.assets"] = resolved.game.assets
+        if resolved.game.generators:
+            values["game.generators"] = resolved.game.generators
     return render_catalog(manifest, values)
 
 

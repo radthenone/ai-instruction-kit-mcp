@@ -85,6 +85,7 @@ nav = [
   { "Dla autorów kita" = [
     "autorzy/architektura.md",
     "autorzy/dodawanie-modulu-i-agenta.md",
+    "autorzy/katalog-gamedev.md",
     "autorzy/testy-i-ci.md",
   ] },
 ]

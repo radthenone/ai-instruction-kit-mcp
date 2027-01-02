@@ -47,6 +47,16 @@ integrations: []
 #   godot: { run: ask }
 #   unity: { run: ask }
 
+# Wybór silnika, wymiaru, edytorów, bibliotek i generatorów dla gry (#920).
+# Dostępne id pochodzą z `catalog/gamedev-providers.yaml` (nieznane id lub wymiar = ostrzeżenie).
+# `kit-ai install --from` nie kopiuje tej sekcji.
+# game:
+#   dimension: 3d          # 2d | 2.5d | 3d
+#   engine: godot          # godot | unity | web
+#   editors: [blender]
+#   assets: [kenney, freesound]
+#   generators: []
+
 # Server guard (VPS) — twarda blokada ciężkich komend tylko na słabym hoście
 # serwerowym (decyzja w runtime, normalnie nic nie ustawiasz). Brak sekcji
 # = `guard: auto`, sama lista kita + rozwinięte wrappery. Po zmianie Taskfile

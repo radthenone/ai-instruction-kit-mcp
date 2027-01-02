@@ -121,6 +121,24 @@ tools:
   sondowania hosta orkiestratora). Wybór trafia do `state.json` i do briefu każdej sesji ticketu
   (także po wznowieniu). Przy pracy w chmurze pliki muszą być wypchnięte na GitHub.
 
+- `tools:` deklaruje *gdzie* uruchamiać program (`ask | local | cloud`). Wybór *czego* używa projekt
+  (wymiar, silnik, edytory, biblioteki assetów, generatory — w tym audio i animacja) trafia do
+  osobnej sekcji `game:` (`kit-ai install --from` jej nie kopiuje):
+
+```yaml title=".ai/project.profile.yaml"
+game:
+  dimension: 3d          # 2d | 2.5d | 3d
+  engine: godot          # godot | unity | web
+  editors: [blender]
+  assets: [kenney, freesound, mixamo]
+  generators: [sculta]
+```
+
+Dostępne identyfikatory pochodzą z `catalog/gamedev-providers.yaml` (nowy dostawca = jeden wpis bez
+zmian w Pythonie, zob. [Katalog dostawców gamedev](../autorzy/katalog-gamedev.md)). Nieznane id,
+nieznany wymiar albo dostawca płatny bez `free_alternative` dają ostrzeżenie w `kit-ai doctor`
+i w katalogu pytań.
+
 ## Wybór komend i skilli
 
 ```yaml title=".ai/project.profile.yaml"

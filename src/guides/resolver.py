@@ -10,6 +10,7 @@ from typing import Any, Mapping, Sequence
 import yaml
 
 from guides.clients import active_client_id, expand_clients, format_clients_arg, parse_clients, parse_codegraph_clients
+from guides.gamedev_catalog import GameConfig, ParsedGame, load_gamedev_catalog, parse_game
 from guides.manifest import BundleRule, Manifest, Mappings, load_manifest
 from guides.host_profile import VPS_LIGHTWEIGHT_MODULE, detect_host_profile
 from guides.integrations import parse_integrations
@@ -583,6 +584,8 @@ class ResolvedProfile:
     integration_warnings: tuple[str, ...] = ()
     tools: tuple[tuple[str, str], ...] = ()
     tool_warnings: tuple[str, ...] = ()
+    game: GameConfig | None = None
+    game_warnings: tuple[str, ...] = ()
     paths_line: str = ""
     # Podpowiedź `kit-ai cloud run` w odmowach server guarda (#872). Błędny typ zatrzymuje
     # reload (`guides.server_guard.parse_cloud_check`), a serwer MCP działa dalej z `False`.
@@ -1283,6 +1286,14 @@ def resolve_profile(
     deprecated_aliases = used_aliases(profile_data, manifest.mappings)
     parsed_integrations = parse_integrations(profile_data.get("integrations"))
     parsed_tools = parse_tools(profile_data)
+    if "game" in profile_data:
+        try:
+            catalog = load_gamedev_catalog(manifest.kit_root)
+            parsed_game = parse_game(profile_data, catalog)
+        except (FileNotFoundError, ValueError) as exc:
+            parsed_game = ParsedGame(game=None, warnings=(f"game: {exc}",))
+    else:
+        parsed_game = ParsedGame(game=None)
     lang_module = manifest.mappings.languages.module_for(language)
     project_name = str(profile_data.get("name", resolved_workspace.name))
     codegraph_content: str | None = None
@@ -1368,6 +1379,24 @@ def resolve_profile(
         index_lines.extend(["", "## Ostrzeżenia narzędzi", ""])
         index_lines.extend(f"- {w}" for w in parsed_tools.warnings)
 
+    if parsed_game.game is not None:
+        index_lines.extend(["", "## Gra", ""])
+        if parsed_game.game.dimension:
+            index_lines.append(f"- Wymiar: `{parsed_game.game.dimension}`")
+        if parsed_game.game.engine:
+            index_lines.append(f"- Silnik: `{parsed_game.game.engine}`")
+        for label, items in (
+            ("Edytory", parsed_game.game.editors),
+            ("Biblioteki assetów", parsed_game.game.assets),
+            ("Generatory", parsed_game.game.generators),
+        ):
+            if items:
+                index_lines.append(f"- {label}: {', '.join(f'`{i}`' for i in items)}")
+
+    if parsed_game.warnings:
+        index_lines.extend(["", "## Ostrzeżenia gry", ""])
+        index_lines.extend(f"- {w}" for w in parsed_game.warnings)
+
     if overlay_content:
         index_lines.extend(["", "## Overlay", "", "Projekt ma lokalny overlay — użyj `guides://overlay`."])
 
@@ -1392,6 +1421,8 @@ def resolve_profile(
         integration_warnings=tuple(parsed_integrations.warnings),
         tools=tuple(parsed_tools.tools.items()),
         tool_warnings=tuple(parsed_tools.warnings),
+        game=parsed_game.game,
+        game_warnings=tuple(parsed_game.warnings),
         paths_line=paths_line,
         cloud_check=raw_profile.get("cloud_check") is True,
     )

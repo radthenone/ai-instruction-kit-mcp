@@ -57,6 +57,7 @@ from guides.command_selection import (
     known_commands,
     selected_commands,
 )
+from guides.gamedev_catalog import load_gamedev_catalog, parse_game
 from guides.issue_run import validate_gate_config
 from guides.kit_status import STAMP_REL_PATH
 from guides.night_ctx import GATES_MIGRATION, path_rules
@@ -1519,6 +1520,16 @@ def run_doctor(
                 findings.append(
                     Finding("warning", ".ai/project.profile.yaml", None, warning, "invalid-tools-config")
                 )
+            if kit_root is not None and "game" in profile_data:
+                try:
+                    catalog = load_gamedev_catalog(kit_root)
+                    game_warnings = parse_game(profile_data, catalog).warnings
+                except (FileNotFoundError, ValueError) as err:
+                    game_warnings = (f"game: {err}",)
+                for warning in game_warnings:
+                    findings.append(
+                        Finding("warning", ".ai/project.profile.yaml", None, warning, "invalid-game-config")
+                    )
         if kit_root is not None:
             try:
                 selected_commands(profile_content, kit_root)
