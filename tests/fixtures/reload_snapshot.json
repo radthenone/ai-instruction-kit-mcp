@@ -196,7 +196,7 @@
   ".opencode/hooks/sensitive-files-guard.mjs": "5c97bba112c47c72e5454a226311e949548981c3df02d2a7c093a85ae2cd01c6",
   ".opencode/hooks/server-guard.json": "c6593b461c559991b280b5b5061039165835031587ba16fec46065d5ef85967f",
   ".opencode/hooks/server-guard.mjs": "7ffa52b0d8e62ef7b5f4404a79031b0dae033ed0c4ca06f5d38e8c92fc0e80e3",
-  ".opencode/plugins/kit-guards.js": "2586c52d5c2898b05ee70f8701845a5a5c4c855a1f76d1366710f932bf89de16",
+  ".opencode/plugins/kit-guards.js": "3a6d0158bf5cf59b02fad9b013594933f94677710842b9d35a0523142d6a6256",
   ".opencode/plugins/kit-loop.js": "1e33016be9f37f837b050b0057b1e183abf26fbd0600f3588aa83969b130e4d0",
   "AGENTS.md": "bfa0a092f49ae3b6e2119864a313f9bb99895867568cb9198e714e394e7ecf57",
   "BUGBOT.md": "1bebbc17fdb516dd58ad757c538489acbb429e74bb612fe261576761694a5441",
