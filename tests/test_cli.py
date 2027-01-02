@@ -347,6 +347,138 @@ overlays:
                 ("en", "claude"),
             )
 
+    def test_install_from_flow_closing_at_col_zero_produces_valid_yaml(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            content = (
+                "name: src\n"
+                "clients: claude\n"
+                "integrations: [\n"
+                "  t3code\n"
+                "]\n"
+                "targets: {\n"
+                "  claude: {\n"
+                "    light: { providerInstanceId: claudeAgent, model: claude-haiku-5-5 }\n"
+                "  }\n"
+                "}\n"
+            )
+            src = self._write_source(tmp, content)
+            app = Path(tmp) / "new-app"
+
+            code, out = _quiet_main("install", str(app), "--from", str(src))
+
+            self.assertEqual(code, 0, out)
+            profile = yaml.safe_load((app / ".ai" / "project.profile.yaml").read_text(encoding="utf-8"))
+            self.assertEqual(profile["integrations"], ["t3code"])
+            self.assertEqual(profile["targets"]["claude"]["light"]["model"], "claude-haiku-5-5")
+
+    def test_install_from_aliases_from_uncopied_or_later_anchor(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            content = (
+                "name: src\n"
+                "clients: claude\n"
+                "defaults: &shared_opts\n"
+                "  - id: effort\n"
+                "    value: low\n"
+                "targets:\n"
+                "  claude:\n"
+                "    tiny:\n"
+                "      providerInstanceId: claudeAgent\n"
+                "      model: claude-haiku-5-5\n"
+                "      options: *shared_opts\n"
+                "    light:\n"
+                "      providerInstanceId: claudeAgent\n"
+                "      model: claude-haiku-5-5\n"
+                "      options: &opts_from_targets\n"
+                "        - id: effort\n"
+                "          value: medium\n"
+                "council:\n"
+                "  rounds: 2\n"
+                "  members:\n"
+                "    claude:\n"
+                "      target: claude.tiny\n"
+                "      options: *opts_from_targets\n"
+                "extra: &cg_list [claude]\n"
+                "codegraph_clients: *cg_list\n"
+            )
+            src = self._write_source(tmp, content)
+            shared = cli.read_shared_profile(src)
+            rendered = cli.render_profile(
+                Path(tmp) / "new-app",
+                KIT_ROOT,
+                language=shared.language or "pl",
+                clients=shared.clients or "all",
+                shared=shared,
+                source_path=src / ".ai" / "project.profile.yaml",
+            )
+            profile = yaml.safe_load(rendered)
+            self.assertEqual(profile["codegraph_clients"], ["claude"])
+            self.assertEqual(
+                profile["council"]["members"]["claude"]["options"],
+                [{"id": "effort", "value": "medium"}],
+            )
+            self.assertEqual(
+                profile["targets"]["claude"]["tiny"]["options"],
+                [{"id": "effort", "value": "low"}],
+            )
+
+    def test_install_from_bom_quoted_spaced_flow_root_and_duplicates(self) -> None:
+        cases = (
+            (
+                "bom_quoted_spaced",
+                '\ufeff"language": en\nclients : claude\n"parallel": 3\ncodegraph_clients : [claude]\n',
+                {"language": "en", "clients": "claude", "parallel": 3, "codegraph_clients": ["claude"]},
+            ),
+            (
+                "duplicate_last_wins",
+                "clients: claude\nparallel: 2\nparallel: 4\n",
+                {"clients": "claude", "parallel": 4},
+            ),
+            (
+                "flow_root",
+                "{language: en, clients: codex, parallel: 5, integrations: [t3code]}",
+                {"language": "en", "clients": "codex", "parallel": 5, "integrations": ["t3code"]},
+            ),
+            (
+                "bool_not_confused_with_int",
+                "clients: claude\nparallel: true\n",
+                {"clients": "claude", "parallel": True},
+            ),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, content, expected in cases:
+                with self.subTest(case=name):
+                    src = self._write_source(tmp, content)
+                    shared = cli.read_shared_profile(src)
+                    rendered = cli.render_profile(
+                        Path(tmp) / f"app-{name}",
+                        KIT_ROOT,
+                        language=shared.language or "pl",
+                        clients=shared.clients or "all",
+                        shared=shared,
+                        source_path=src / ".ai" / "project.profile.yaml",
+                    )
+                    profile = yaml.safe_load(rendered)
+                    for key, value in expected.items():
+                        self.assertIs(type(profile[key]), type(value), key)
+                        self.assertEqual(profile[key], value, key)
+
+    def test_install_from_rejects_invalid_targets_or_agents_without_writing(self) -> None:
+        cases = (
+            ("targets_scalar", "clients: claude\ntargets: abc\n"),
+            ("targets_tier_scalar", "clients: claude\ntargets:\n  claude:\n    light: abc\n"),
+            ("agents_list", "clients: claude\nagents: [a]\n"),
+        )
+        with tempfile.TemporaryDirectory() as tmp:
+            for name, content in cases:
+                with self.subTest(case=name):
+                    src = self._write_source(tmp, content)
+                    app = Path(tmp) / f"bad-{name}"
+
+                    code, out = _quiet_main("install", str(app), "--from", str(src))
+
+                    self.assertEqual(code, 1, out)
+                    self.assertFalse(app.exists(), f"{name} nie może zapisać plików")
+
 
 class TestReload(_BootstrapTestCase):
     def test_tier_change_keeps_mcp_json_and_overlay(self) -> None:
