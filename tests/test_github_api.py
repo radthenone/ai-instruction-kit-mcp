@@ -6,13 +6,16 @@ import json
 import sys
 import unittest
 from pathlib import Path
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "src"))
 
 from guides.github_api import (  # noqa: E402
     fetch_rest_pages,
+    gh_env,
     is_cloud_session,
+    parse_github_repo,
     is_graphql_blocked_error,
     map_check_runs,
     map_commit_statuses,
@@ -219,6 +222,33 @@ class TestRestMapping(unittest.TestCase):
                 {"author": {"login": "coderabbitai[bot]"}, "state": "COMMENTED"},
             ],
         )
+
+
+class TestRepoSlugResolution(unittest.TestCase):
+    """Wyliczanie ``GH_REPO`` z URL remote w sesji chmury."""
+
+    def test_parses_standard_and_proxy_remote_urls(self) -> None:
+        self.assertEqual(parse_github_repo("https://github.com/acme/demo.git"), "acme/demo")
+        self.assertEqual(parse_github_repo("https://github.com/acme/demo"), "acme/demo")
+        self.assertEqual(parse_github_repo("git@github.com:acme/demo.git"), "acme/demo")
+        self.assertEqual(parse_github_repo("ssh://git@github.com/acme/demo.git"), "acme/demo")
+        self.assertEqual(
+            parse_github_repo("http://local_proxy@127.0.0.1:4000/git/acme/demo"),
+            "acme/demo",
+        )
+        self.assertIsNone(parse_github_repo("not-a-url"))
+        self.assertIsNone(parse_github_repo(""))
+
+    def test_gh_env_sets_gh_repo_only_in_cloud_when_missing(self) -> None:
+        with mock.patch("guides.github_api.resolve_repo_slug", return_value="acme/demo"):
+            self.assertIsNone(gh_env(Path("."), {}))
+            self.assertIsNone(
+                gh_env(Path("."), {"CLAUDE_CODE_REMOTE": "true", "GH_REPO": "other/repo"})
+            )
+            env = gh_env(Path("."), {"CLAUDE_CODE_REMOTE": "true"})
+        self.assertIsNotNone(env)
+        assert env is not None
+        self.assertEqual(env["GH_REPO"], "acme/demo")
 
 
 if __name__ == "__main__":

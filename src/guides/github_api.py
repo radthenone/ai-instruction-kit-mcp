@@ -9,6 +9,8 @@ from __future__ import annotations
 
 import json
 import os
+import re
+import subprocess
 from collections.abc import Callable, Mapping
 from pathlib import Path
 from typing import Any
@@ -26,6 +28,9 @@ _FAIL_CONCLUSIONS = frozenset(
     {"failure", "timed_out", "action_required", "startup_failure", "stale"}
 )
 _DECISION_STATES = frozenset({"APPROVED", "CHANGES_REQUESTED", "DISMISSED"})
+_REPO_SEG_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_.-]*$")
+_SCP_REMOTE_RE = re.compile(r"^[^@\s]+@[^:\s]+:([^/\s]+/[^/\s]+?)(?:\.git)?/?$")
+_URL_REMOTE_RE = re.compile(r"^(?:https?|ssh|git)://[^/\s]+/(.+?)(?:\.git)?/?$")
 
 
 def is_cloud_session(env: Mapping[str, str] | None = None) -> bool:
@@ -48,6 +53,91 @@ def is_cloud_session(env: Mapping[str, str] | None = None) -> bool:
         str(source.get(var, "")).strip() == _PROXY_TOKEN_VALUE
         for var in ("GH_TOKEN", "GITHUB_TOKEN")
     )
+
+
+def parse_github_repo(remote_url: str) -> str | None:
+    """Wyznacz ``owner/repo`` z adresu URL remote (także proxy chmury Claude).
+
+    Args:
+        remote_url: URL z ``git remote get-url origin``.
+
+    Returns:
+        str | None: ``owner/repo`` albo ``None``, gdy format nie pasuje.
+    """
+    url = remote_url.strip()
+    if not url:
+        return None
+    path = ""
+    scp = _SCP_REMOTE_RE.match(url)
+    if scp:
+        path = scp.group(1)
+    else:
+        parsed = _URL_REMOTE_RE.match(url)
+        if parsed:
+            path = parsed.group(1)
+    if not path:
+        return None
+    parts = [part for part in path.split("/") if part]
+    if len(parts) < 2:
+        return None
+    owner, repo = parts[-2], parts[-1]
+    if not (_REPO_SEG_RE.fullmatch(owner) and _REPO_SEG_RE.fullmatch(repo)):
+        return None
+    return f"{owner}/{repo}"
+
+
+def resolve_repo_slug(cwd: Path, env: Mapping[str, str] | None = None) -> str | None:
+    """Wyznacz ``owner/repo`` z ``GH_REPO`` albo z URL ``origin``.
+
+    Args:
+        cwd: Katalog repozytorium.
+        env: Mapowanie zmiennych środowiskowych (domyślnie ``os.environ``).
+
+    Returns:
+        str | None: ``owner/repo`` albo ``None``.
+    """
+    source = os.environ if env is None else env
+    explicit = str(source.get("GH_REPO", "")).strip()
+    if explicit:
+        return explicit
+    try:
+        proc = subprocess.run(
+            ["git", "remote", "get-url", "origin"],
+            cwd=cwd,
+            capture_output=True,
+            encoding="utf-8",
+            errors="replace",
+            check=False,
+        )
+    except OSError:
+        return None
+    if proc.returncode != 0:
+        return None
+    return parse_github_repo(proc.stdout)
+
+
+def gh_env(cwd: Path, env: Mapping[str, str] | None = None) -> dict[str, str] | None:
+    """Zwróć ``env`` z ``GH_REPO`` w sesji chmury, gdy remote to proxy.
+
+    Poza sesją chmury albo gdy ``GH_REPO`` jest już ustawione, zwraca ``None``
+    (``subprocess.run`` dziedziczy bieżące środowisko).
+
+    Args:
+        cwd: Katalog repozytorium.
+        env: Opcjonalne mapowanie zmiennych środowiskowych.
+
+    Returns:
+        dict[str, str] | None: Kopia środowiska z ``GH_REPO`` albo ``None``.
+    """
+    source = os.environ if env is None else env
+    if not is_cloud_session(source) or str(source.get("GH_REPO", "")).strip():
+        return None
+    slug = resolve_repo_slug(cwd, source)
+    if not slug:
+        return None
+    updated = dict(source)
+    updated["GH_REPO"] = slug
+    return updated
 
 
 def is_graphql_blocked_error(message: str) -> bool:

@@ -9,12 +9,19 @@ Sesja chmury = `CLAUDE_CODE_REMOTE=true` albo `GH_TOKEN=proxy-injected` (albo
 `GITHUB_TOKEN=proxy-injected`). Poza chmurą używasz zwykłych komend `gh issue` / `gh pr`.
 
 Komendy `kit-ai run`, `kit-ai issue stats`, `kit-ai issue waves` i `kit-ai pr stats`
-przełączają się na REST automatycznie.
+przełączają się na REST automatycznie (i same wyliczają `GH_REPO` z URL `origin`, jeśli
+remote idzie przez proxy). Gdy ręczne `gh api repos/{owner}/{repo}/…` zgłosi
+`none of the git remotes ... point to a known GitHub host`, ustaw raz w powłoce:
+
+```bash
+export GH_REPO=<owner>/<repo>
+```
 
 ## Zamienniki `gh` → REST (`gh api repos/{owner}/{repo}/…`)
 
-Zawsze używaj `{owner}/{repo}` w ścieżce `gh api` (CLI sam podstawia repozytorium z remote).
-Dla list issue odfiltruj PR-y (`select(.pull_request | not)`).
+Zawsze używaj `{owner}/{repo}` w ścieżce `gh api` (CLI podstawia `GH_REPO` albo repo z remote).
+Dla list issue odfiltruj PR-y (`select(.pull_request | not)`). Komendy zawierające potok `|`
+w `--jq` są niżej w blokach kodu (bez escape'owania z tabeli).
 
 | Komenda `gh` | Zamiennik REST w chmurze |
 | --- | --- |
@@ -22,21 +29,71 @@ Dla list issue odfiltruj PR-y (`select(.pull_request | not)`).
 | `gh label list --limit 200 --json name -q '.[].name'` | `gh api 'repos/{owner}/{repo}/labels?per_page=100' --paginate --jq '.[].name'` |
 | `gh issue view <N> --json number,title,labels,body,state` | `gh api repos/{owner}/{repo}/issues/<N> --jq '{number,title,labels:[.labels[].name],body,state}'` |
 | `gh issue view <N> --comments` | `gh api repos/{owner}/{repo}/issues/<N>` + `gh api 'repos/{owner}/{repo}/issues/<N>/comments?per_page=100'` |
-| `gh issue list --state open --label <lbl>` | `gh api 'repos/{owner}/{repo}/issues?state=open&labels=<lbl>&per_page=100' --jq '[.[] \| select(.pull_request \| not)]'` |
+| `gh issue list --state open --label <lbl>` | patrz blok „Listy i checks (jq z potokiem)” niżej |
 | `gh issue create --title T --body-file F --label L` | `gh api repos/{owner}/{repo}/issues -X POST -f title="$T" -F body=@"$F" -f 'labels[]='"$L"` |
 | `gh issue edit <N> --title T --body-file F` | `gh api repos/{owner}/{repo}/issues/<N> -X PATCH -f title="$T" -F body=@"$F"` |
 | `gh issue edit <N> --remove-label A --add-label B` | `DELETE repos/{owner}/{repo}/issues/<N>/labels/A` + `POST repos/{owner}/{repo}/issues/<N>/labels -f 'labels[]=B'` |
 | `gh issue close <N> --comment C` | `POST repos/{owner}/{repo}/issues/<N>/comments -f body="$C"` + `PATCH repos/{owner}/{repo}/issues/<N> -f state=closed` |
 | `gh issue develop <N> --name <br> --base <BASE> --checkout` | `git checkout --no-track -b "<br>" "origin/<BASE>"` |
-| `gh pr list --state merged --limit 5` | `gh api 'repos/{owner}/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=20' --jq '[.[] \| select(.merged_at != null) \| {number,title,baseRefName:.base.ref,headRefName:.head.ref}][:5]'` |
+| `gh pr list --state merged --limit 5` | patrz blok „Listy i checks (jq z potokiem)” niżej |
 | `gh pr create --base B --head H --title T --body-file F` | `gh api repos/{owner}/{repo}/pulls -X POST -f base="$B" -f head="$H" -f title="$T" -F body=@"$F"` (+ `POST .../issues/<PR>/labels` dla etykiet) |
-| `gh pr view <PR> --json mergeable,statusCheckRollup` | `gh api repos/{owner}/{repo}/pulls/<PR>` (pole `mergeable`, `head.sha`) + `gh api repos/{owner}/{repo}/commits/<SHA>/check-runs` |
-| `gh pr checks <PR>` | `gh api repos/{owner}/{repo}/commits/<SHA>/check-runs --jq '.check_runs[] \| {name,status,conclusion}'` + `.../commits/<SHA>/status` |
+| `gh pr view <PR> --json mergeable,statusCheckRollup` | `gh api repos/{owner}/{repo}/pulls/<PR>` (`mergeable`, `head.sha`) + blok checks niżej |
+| `gh pr checks <PR>` / `gh pr checks <PR> --watch` | patrz blok „Obserwacja checks (zamiennik `--watch`)” niżej |
 | `gh pr merge <PR> --merge --match-head-commit <SHA>` | `gh api repos/{owner}/{repo}/pulls/<PR>/merge -X PUT -f merge_method=merge -f sha=<SHA>` |
-| `gh run list --branch <BASE> --limit 1` | `gh api 'repos/{owner}/{repo}/actions/runs?branch=<BASE>&per_page=1' --jq '.workflow_runs[0] \| {conclusion,headSha:.head_sha}'` |
-| `gh run view <id> --log-failed` | `gh api repos/{owner}/{repo}/actions/runs/<id>/jobs --jq '.jobs[] \| select(.conclusion=="failure") \| {id,name}'` + `gh api repos/{owner}/{repo}/actions/jobs/<job_id>/logs` |
+| `gh run list --branch <BASE> --limit 1` | patrz blok „Listy i checks (jq z potokiem)” niżej |
+| `gh run view <id> --log-failed` | patrz blok „Listy i checks (jq z potokiem)” niżej |
 
 `gh project list` wymaga GraphQL — w sesji chmury pomiń ten krok z jedną linią uwagi.
+
+### Listy i checks (`jq` z potokiem)
+
+```bash
+# gh issue list --state open --label <lbl>
+gh api 'repos/{owner}/{repo}/issues?state=open&labels=<lbl>&per_page=100' \
+  --jq '[.[] | select(.pull_request | not)]'
+
+# gh pr list --state merged --limit 5
+gh api 'repos/{owner}/{repo}/pulls?state=closed&sort=updated&direction=desc&per_page=20' \
+  --jq '[.[] | select(.merged_at != null) | {number,title,baseRefName:.base.ref,headRefName:.head.ref}][:5]'
+
+# gh run list --branch <BASE> --limit 1
+gh api 'repos/{owner}/{repo}/actions/runs?branch=<BASE>&per_page=1' \
+  --jq '.workflow_runs[0] | {conclusion,headSha:.head_sha}'
+
+# gh run view <id> --log-failed
+gh api 'repos/{owner}/{repo}/actions/runs/<id>/jobs' \
+  --jq '.jobs[] | select(.conclusion=="failure") | {id,name}'
+gh api 'repos/{owner}/{repo}/actions/jobs/<job_id>/logs'
+```
+
+### Obserwacja checks (zamiennik `gh pr checks <PR> --watch`)
+
+Pusta lista checków to **nie** sukces (checki mogą rejestrować się z opóźnieniem albo nie istnieć).
+Ograniczona czasowo pętla po `head.sha`:
+
+```bash
+PR=<PR>
+DEADLINE=$(( $(date +%s) + 1800 ))  # 30 min
+SHA=$(gh api "repos/{owner}/{repo}/pulls/$PR" --jq .head.sha)
+while true; do
+  RUNS=$(gh api "repos/{owner}/{repo}/commits/$SHA/check-runs?per_page=100") || exit 1
+  STATUS=$(gh api "repos/{owner}/{repo}/commits/$SHA/status") || exit 1
+  TOTAL=$(jq -n --argjson r "$RUNS" --argjson s "$STATUS" '($r.check_runs | length) + ($s.statuses | length)')
+  FAIL=$(jq -n --argjson r "$RUNS" --argjson s "$STATUS" '
+    ([$r.check_runs[] | select(.status=="completed" and (.conclusion | IN("failure","timed_out","action_required","cancelled","startup_failure","stale")))] | length)
+    + ([$s.statuses[] | select(.state | IN("failure","error"))] | length)')
+  PENDING=$(jq -n --argjson r "$RUNS" --argjson s "$STATUS" '
+    ([$r.check_runs[] | select(.status!="completed")] | length)
+    + ([$s.statuses[] | select(.state=="pending")] | length)')
+  [ "$FAIL" -gt 0 ] && { echo "CI FAIL ($FAIL)"; exit 1; }
+  [ "$TOTAL" -gt 0 ] && [ "$PENDING" -eq 0 ] && { echo "CI OK ($TOTAL)"; exit 0; }
+  [ "$(date +%s)" -ge "$DEADLINE" ] && { echo "CI TIMEOUT (TOTAL=$TOTAL, PENDING=$PENDING) -> needs-human"; exit 2; }
+  sleep 20
+done
+```
+
+Kod `1` → czerwone CI (pobierz log z `/actions/runs/<id>/jobs`). Kod `2` (timeout albo stale
+pusta lista checków) → `needs-human`, bez merge.
 
 ## Operacje tylko w GraphQL (trasy `ccr`)
 
@@ -51,5 +108,7 @@ pełnego odpowiednika w publicznym REST. W sesji chmury:
 ## Delegacja, tick i watchdog poza T3
 
 W sesji chmury bez T3 nie ma `delegate_task` ani `schedule_task`:
-- sesję ticketu i review prowadzisz sekwencyjnie inline w tej samej sesji (`issue-run` sekcja „Poza T3”),
+- stosujesz sekcję „Poza T3” z `/issue-run` — w Claude Code delegujesz ticket i review
+  subagentem `Agent` (`issue-run-ticket` oraz agenci review); tryb inline stosujesz wyłącznie wtedy,
+  gdy narzędzie `Agent` jest niedostępne,
 - brak automatycznego ticku i watchdoga — po przerwie wznawiasz ponownym `/issue-run`.

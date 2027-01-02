@@ -107,6 +107,8 @@ class NightTestCase(unittest.TestCase):
         env.start()
         self.addCleanup(env.stop)
         os.environ.pop(night.SESSION_ENV, None)
+        for var in ("CLAUDE_CODE_REMOTE", "GH_TOKEN", "GITHUB_TOKEN"):
+            os.environ.pop(var, None)
         # Pamięć limitów (#840) nie może trafić do prawdziwego ~/.cache.
         os.environ["XDG_CACHE_HOME"] = str(self.root / "xdg")
         # Start z --with agy w sesji T3 nie może wołać prawdziwego `t3 usage limits`.

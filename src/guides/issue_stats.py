@@ -19,6 +19,7 @@ from typing import Any
 from guides.github_api import (
     GhRun,
     fetch_rest_pages,
+    gh_env,
     is_cloud_session,
     is_graphql_blocked_error,
     map_rest_issue,
@@ -589,6 +590,7 @@ def _gh_run(argv: list[str], cwd: Path) -> str:
         proc = subprocess.run(
             argv,
             cwd=cwd,
+            env=gh_env(cwd),
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -737,11 +739,17 @@ def _pr_links_issue(issue_number: int, pr: dict[str, Any]) -> bool:
     return title_linked or branch_linked or body_linked
 
 
-def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
+_MERGED_PRS_CLOUD_LIMIT = 1000
+
+
+def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> bool:
     """Oznacz issues, których powiązane PR zostały faktycznie zmergowane na dev.
 
-    W sesji chmury pobiera jednorazowo ostatnie 100 zamkniętych PR-ów przez REST
-    i filtruje te z ``merged_at`` (bez Search API i bez GraphQL).
+    W sesji chmury pobiera kolejne strony zamkniętych PR-ów przez REST
+    (do wyczerpania albo ``_MERGED_PRS_CLOUD_LIMIT``) i filtruje te z ``merged_at``.
+
+    Returns:
+        bool: ``True``, gdy lista zamkniętych PR-ów w chmurze została obcięta limitem.
     """
     if is_cloud_session():
         try:
@@ -749,15 +757,15 @@ def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun
                 gh_run,
                 workspace,
                 "repos/{owner}/{repo}/pulls?state=closed&sort=updated&direction=desc",
-                limit=100,
+                limit=_MERGED_PRS_CLOUD_LIMIT,
             )
         except (RuntimeError, ValueError):
-            return
+            return False
         merged = [map_rest_pr(pr) for pr in raw_prs if pr.get("merged_at")]
         for issue in issues:
             if any(_pr_links_issue(issue.number, pr) for pr in merged):
                 issue.merged_pr = True
-        return
+        return len(raw_prs) >= _MERGED_PRS_CLOUD_LIMIT
     for issue in issues:
         try:
             raw = gh_run(
@@ -784,6 +792,7 @@ def detect_merged_issues(issues: list[IssueInfo], workspace: Path, gh_run: GhRun
             if isinstance(pr, dict) and _pr_links_issue(issue.number, pr):
                 issue.merged_pr = True
                 break
+    return False
 
 
 def drop_closed_dependencies(issues: list[IssueInfo], workspace: Path, gh_run: GhRun = _gh_run) -> None:
@@ -1634,9 +1643,16 @@ def issue_stats_command(workspace: Path, gh_run: GhRun = _gh_run) -> str:
         ]
         return "\n".join(empty_lines)
 
-    detect_merged_issues(issues, workspace, gh_run)
+    merged_truncated = detect_merged_issues(issues, workspace, gh_run)
     drop_closed_dependencies(issues, workspace, gh_run)
-    return render_report(issues, is_partial=is_partial, workspace=workspace)
+    report = render_report(issues, is_partial=is_partial, workspace=workspace)
+    if merged_truncated:
+        note = (
+            f"> [!WARNING] W sesji chmury sprawdzono pierwsze {_MERGED_PRS_CLOUD_LIMIT} "
+            "zamkniętych PR-ów — starsze scalone PR-y mogły nie zostać wykryte.\n\n"
+        )
+        return note + report
+    return report
 
 
 def _parse_issue_dict(item: dict) -> IssueInfo:

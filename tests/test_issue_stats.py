@@ -69,7 +69,17 @@ def _body_with_criteria(n: int = 2) -> str:
     return f"## Kryteria akceptacji\n\n{criteria_lines}\n"
 
 
-class TestFetchIssues(unittest.TestCase):
+class _NonCloudTestCase(unittest.TestCase):
+    """Czyści zmienne sesji chmury, by testy klasycznej ścieżki ``gh`` były niezależne od hosta."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        env = mock.patch.dict("os.environ", {"CLAUDE_CODE_REMOTE": "", "GH_TOKEN": "", "GITHUB_TOKEN": ""}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+
+
+class TestFetchIssues(_NonCloudTestCase):
     """Testy parsowania odpowiedzi ``gh issue list``."""
 
     def _fetch(self, data: list[dict]) -> list[IssueInfo]:
@@ -241,7 +251,7 @@ class TestRenderReport(unittest.TestCase):
         self.assertTrue(pos_a != -1 and pos_b != -1)
 
 
-class TestIssueStatsCommand(unittest.TestCase):
+class TestIssueStatsCommand(_NonCloudTestCase):
     """Integracyjny test komendy ``issue_stats_command``."""
 
     def test_command_returns_four_sections(self) -> None:
@@ -278,7 +288,7 @@ class TestIssueStatsCommand(unittest.TestCase):
         self.assertIn("Błąd GitHub CLI", result)
 
 
-class TestWavePlanner(unittest.TestCase):
+class TestWavePlanner(_NonCloudTestCase):
     """Planner fal: graf blocked_by, kolizje ścieżek, host, komendy."""
 
     def test_criteria_count_includes_abbreviated_plan(self) -> None:
@@ -517,7 +527,7 @@ class TestWavePlanner(unittest.TestCase):
         self.assertEqual(data["host"], "local")
 
 
-class TestReviewRound2Fixes(unittest.TestCase):
+class TestReviewRound2Fixes(_NonCloudTestCase):
     """Findingi review #708 runda 2: spec-placeholder, globy, brakujące numery (#708)."""
 
     def test_spec_section_placeholder_is_not_a_spec(self) -> None:
@@ -661,7 +671,7 @@ class TestReviewRound2Fixes(unittest.TestCase):
         self.assertEqual(IssueInfo(1, "A", body="Blocked by #5").dependencies, [5])
 
 
-class TestIssueWavesCliNumbers(unittest.TestCase):
+class TestIssueWavesCliNumbers(_NonCloudTestCase):
     """Nieprawidłowe numery CLI zgłaszają błąd zamiast planować backlog (#708)."""
 
     def test_invalid_number_tokens_raise_system_exit(self) -> None:
@@ -692,7 +702,7 @@ class TestIssueWavesCliNumbers(unittest.TestCase):
         self.assertEqual(result, 0)
 
 
-class TestTierFiltering(unittest.TestCase):
+class TestTierFiltering(_NonCloudTestCase):
     """Review domenowy tylko dla tierów != none."""
 
     def test_no_backend_frontend_review_when_tiers_none(self) -> None:
@@ -709,7 +719,7 @@ class TestTierFiltering(unittest.TestCase):
         self.assertNotIn("review-frontend", report)
 
 
-class TestSizeLabelAndScopeResolution(unittest.TestCase):
+class TestSizeLabelAndScopeResolution(_NonCloudTestCase):
     """Etykieta ``size:``, ścieżki zakresu względem repo i zamknięte blokady."""
 
     REPO = RepoFiles(["README.md", "src/guides/issue_run.py", "a/x.md", "b/x.md", "docs/README.md"])
@@ -885,6 +895,40 @@ class TestCloudRestIssueStats(unittest.TestCase):
         with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "", "GH_TOKEN": ""}, clear=False):
             attach_sub_issues(issues, Path("."), gh_run=gh_run)
         self.assertEqual(issues[0].sub_issues, {8: "open"})
+
+
+    def test_detect_merged_issues_paginates_past_100_and_reports_truncation(self) -> None:
+        import os
+        from guides.issue_stats import _MERGED_PRS_CLOUD_LIMIT, IssueInfo, detect_merged_issues
+
+        issues = [IssueInfo(number=420, title="Old merged")]
+        def _closed_pr(num: int, title: str = "chore: other", head: str = "chore/x", merged: str | None = "2026-01-01T00:00:00Z") -> dict:
+            return {"number": num, "title": title, "base": {"ref": "dev"}, "head": {"ref": head, "sha": f"s{num}"}, "body": "", "merged_at": merged}
+
+        pages_seen: list[str] = []
+
+        def gh_run_two_pages(argv: list[str], cwd: Path) -> str:
+            pages_seen.append(argv[2])
+            if argv[2].endswith("&page=1"):
+                return json.dumps([_closed_pr(i) for i in range(1, 101)])
+            return json.dumps([_closed_pr(420, title="feat: old (#420)", head="feat/420-old")])
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            truncated = detect_merged_issues(issues, Path("."), gh_run=gh_run_two_pages)
+        self.assertFalse(truncated)
+        self.assertTrue(issues[0].merged_pr)
+        self.assertEqual(len(pages_seen), 2)
+
+        def gh_run_full(argv: list[str], cwd: Path) -> str:
+            if "issues?state=open" in argv[2]:
+                return json.dumps([{"number": 900, "title": "Open", "labels": [], "body": "", "state": "open"}])
+            if "pulls?state=closed" in argv[2]:
+                return json.dumps([_closed_pr(i, merged=None) for i in range(100)])
+            return "[]"
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            report = issue_stats_command(Path(tmp), gh_run=gh_run_full)
+        self.assertIn(f"pierwsze {_MERGED_PRS_CLOUD_LIMIT}", report)
 
 
 if __name__ == "__main__":

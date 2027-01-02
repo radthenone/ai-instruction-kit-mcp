@@ -95,7 +95,17 @@ def _review(login: str, state: str = "APPROVED") -> dict:
     return {"author": {"login": login}, "state": state}
 
 
-class TestFetchPRs(unittest.TestCase):
+class _NonCloudTestCase(unittest.TestCase):
+    """Czyści zmienne sesji chmury, by testy klasycznej ścieżki ``gh`` były niezależne od hosta."""
+
+    def setUp(self) -> None:
+        super().setUp()
+        env = mock.patch.dict("os.environ", {"CLAUDE_CODE_REMOTE": "", "GH_TOKEN": "", "GITHUB_TOKEN": ""}, clear=False)
+        env.start()
+        self.addCleanup(env.stop)
+
+
+class TestFetchPRs(_NonCloudTestCase):
     """Testy parsowania odpowiedzi ``gh pr list``."""
 
     def _fetch(self, data: list[dict]) -> list[PRInfo]:
@@ -278,7 +288,7 @@ class TestRenderPRReport(unittest.TestCase):
         self.assertIn("Konflikty", report)
 
 
-class TestPRStatsCommand(unittest.TestCase):
+class TestPRStatsCommand(_NonCloudTestCase):
     """Integracyjny test komendy ``pr_stats_command``."""
 
     def test_command_returns_three_sections(self) -> None:
@@ -311,7 +321,7 @@ class TestPRStatsCommand(unittest.TestCase):
         self.assertIn("Błąd GitHub CLI", result)
 
 
-class TestBaseAndFailingChecks(unittest.TestCase):
+class TestBaseAndFailingChecks(_NonCloudTestCase):
     """Baza inna niż gałąź integracyjna i pełna liczba czerwonych checków."""
 
     def _pr(self, number: int, base: str, head: str) -> PRInfo:
@@ -371,6 +381,7 @@ class TestCloudRestPRStats(unittest.TestCase):
             if argv[1] != "api":
                 raise AssertionError(f"non-REST call in cloud: {argv}")
             if "pulls?state=open" in argv[2]:
+                # Lista REST nie zwraca pola ``mergeable`` — przychodzi z ``GET /pulls/{n}``.
                 return json.dumps([{
                     "number": 10,
                     "title": "feat: rest",
@@ -379,8 +390,9 @@ class TestCloudRestPRStats(unittest.TestCase):
                     "user": {"login": "alice"},
                     "state": "open",
                     "draft": False,
-                    "mergeable": True,
                 }])
+            if argv[2] == "repos/{owner}/{repo}/pulls/10":
+                return json.dumps({"number": 10, "head": {"sha": "deadbeef"}, "mergeable": True})
             if "commits/deadbeef/check-runs" in argv[2]:
                 return json.dumps({"check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]})
             if "commits/deadbeef/status" in argv[2]:
@@ -398,6 +410,54 @@ class TestCloudRestPRStats(unittest.TestCase):
         self.assertIn("approved:1", report)
         self.assertIn("LOW", report)
         self.assertTrue(all(call[1] == "api" for call in calls))
+
+
+    def test_pr_stats_fetches_conflicting_mergeable_from_pr_detail(self) -> None:
+        import os
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            if "pulls?state=open" in argv[2]:
+                return json.dumps([{
+                    "number": 11,
+                    "title": "fix: conflict",
+                    "base": {"ref": "dev"},
+                    "head": {"ref": "fix/11-conflict", "sha": "cafebabe"},
+                    "user": {"login": "alice"},
+                    "state": "open",
+                    "draft": False,
+                }])
+            if argv[2] == "repos/{owner}/{repo}/pulls/11":
+                return json.dumps({"number": 11, "head": {"sha": "cafebabe"}, "mergeable": False})
+            if "check-runs" in argv[2]:
+                return json.dumps({"check_runs": [{"name": "ci", "status": "completed", "conclusion": "success"}]})
+            if "/status" in argv[2]:
+                return json.dumps({"statuses": []})
+            if "reviews" in argv[2]:
+                return json.dumps([{"user": {"login": "bob"}, "state": "APPROVED"}])
+            raise AssertionError(f"unexpected endpoint: {argv}")
+
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False), mock.patch("guides.pr_stats.base_branch", return_value=("dev", "")):
+            report = pr_stats_command(Path(tmp), gh_run=gh_run)
+        self.assertIn("konflikt", report.lower())
+        self.assertIn("HIGH", report)
+
+    def test_pr_checks_does_not_keep_partial_green_status_when_check_runs_fail(self) -> None:
+        import os
+        from guides.pr_stats import fetch_pr_checks
+
+        pr = PRInfo(12, "PR", "dev", "feat/12", "alice", "open", head_sha="abcd", mergeable="MERGEABLE")
+
+        def gh_run(argv: list[str], cwd: Path) -> str:
+            if "check-runs" in argv[2]:
+                raise RuntimeError("HTTP 502")
+            if "/status" in argv[2]:
+                return json.dumps({"statuses": [{"context": "legacy", "state": "success"}]})
+            raise AssertionError(f"unexpected endpoint: {argv}")
+
+        with mock.patch.dict(os.environ, {"CLAUDE_CODE_REMOTE": "true"}, clear=False):
+            fetch_pr_checks(pr, Path("."), gh_run=gh_run)
+        self.assertEqual(pr.checks, [])
+        self.assertEqual(pr.risk_level, "MEDIUM")
 
 
 if __name__ == "__main__":

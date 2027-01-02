@@ -13,9 +13,9 @@ Przestrzegaj `AGENTS.md`. Chronione: `main` / `master` / `dev`.
 
 Jesteś asystentem startu pracy w repo. **Nie implementujesz feature’a** — tylko: help **albo** typ → issue → branch → checkout. Potem użytkownik: kod / review / **`/git-end`**.
 
-Wymagane: `gh` (zalogowany), `git`.
+Wymagane: `gh` (zalogowany), `git`. Język prozy z MCP `get_language` / `--language` (domyślnie PL). **Tytuły issue i nazwy branchy zawsze po angielsku**; body issue w języku ustawienia.
 
-> **Chmura Claude** (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): zamiast `gh issue` / `gh pr` / `gh repo` / `gh label` użyj REST wg `.ai/issue-run-cloud.md`, zamiast `gh issue develop` użyj `git checkout --no-track -b`, a `gh project list` pomiń. Język prozy z MCP `get_language` / `--language` (domyślnie PL). **Tytuły issue i nazwy branchy zawsze po angielsku**; body issue w języku ustawienia.
+> **Chmura Claude** (`CLAUDE_CODE_REMOTE=true` / `GH_TOKEN=proxy-injected`): zamiast `gh issue` / `gh pr` / `gh repo` / `gh label` użyj REST wg `.ai/issue-run-cloud.md`, zamiast `gh issue develop` użyj `git checkout --no-track -b`, a `gh project list` pomiń.
 
 ## `--help` / `help` / `-h`
 

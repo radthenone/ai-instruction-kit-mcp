@@ -680,8 +680,9 @@ def build_plan(
     blockers = {issue.number: _blockers(workspace, issue, gh_run) for issue in candidates}
     taken = _order(candidates, blockers, listed, skipped)
     waves: list[list[int]] = []
+    merged_truncated = False
     if parallel and taken:
-        detect_merged_issues(taken, workspace, gh_run)
+        merged_truncated = detect_merged_issues(taken, workspace, gh_run)
         waves, taken = _waves(workspace, taken, blockers, skipped, host="local" if local_env else host)
     tickets = []
     missing: list[str] = []
@@ -748,6 +749,8 @@ def build_plan(
         for label in issue.labels
         if label.startswith(SIZE_PREFIX) and label[len(SIZE_PREFIX) :] not in SIZES
     ]
+    if merged_truncated:
+        warnings.append("w sesji chmury sprawdzono pierwsze 1000 zamkniętych PR-ów — starsze scalone PR-y mogły nie zostać wykryte")
     return {
         "base": base,
         "base_reason": base_reason,

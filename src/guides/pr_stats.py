@@ -17,6 +17,7 @@ from typing import Any
 from guides.github_api import (
     GhRun,
     fetch_rest_pages,
+    gh_env,
     is_cloud_session,
     map_check_runs,
     map_commit_statuses,
@@ -157,6 +158,7 @@ def _gh_run(argv: list[str], cwd: Path) -> str:
         proc = subprocess.run(
             argv,
             cwd=cwd,
+            env=gh_env(cwd),
             capture_output=True,
             encoding="utf-8",
             errors="replace",
@@ -237,16 +239,18 @@ def fetch_prs(workspace: Path, gh_run: GhRun = _gh_run) -> tuple[list[PRInfo], b
 def fetch_pr_checks(pr: PRInfo, workspace: Path, gh_run: GhRun = _gh_run) -> None:
     """Uzupełnij check runy PR (``gh pr checks``, w chmurze REST check-runs + status)."""
     if is_cloud_session():
-        if not pr.head_sha:
+        if not pr.head_sha or pr.mergeable == "UNKNOWN":
             try:
                 pr_detail = map_rest_pr(
                     json.loads(gh_run(["gh", "api", f"repos/{{owner}}/{{repo}}/pulls/{pr.number}"], workspace))
                 )
-                pr.head_sha = pr_detail["headSha"]
+                if not pr.head_sha:
+                    pr.head_sha = pr_detail["headSha"]
                 if pr.mergeable == "UNKNOWN":
                     pr.mergeable = pr_detail["mergeable"]
             except (RuntimeError, ValueError, KeyError, TypeError):
-                return
+                if not pr.head_sha:
+                    return
         if not pr.head_sha:
             return
         data: Any = []
@@ -257,9 +261,6 @@ def fetch_pr_checks(pr: PRInfo, workspace: Path, gh_run: GhRun = _gh_run) -> Non
             )
             if runs_raw.strip():
                 data.extend(map_check_runs(json.loads(runs_raw)))
-        except (RuntimeError, ValueError):
-            pass
-        try:
             status_raw = gh_run(
                 ["gh", "api", f"repos/{{owner}}/{{repo}}/commits/{pr.head_sha}/status"],
                 workspace,
@@ -267,7 +268,9 @@ def fetch_pr_checks(pr: PRInfo, workspace: Path, gh_run: GhRun = _gh_run) -> Non
             if status_raw.strip():
                 data.extend(map_commit_statuses(json.loads(status_raw)))
         except (RuntimeError, ValueError):
-            pass
+            # Przy błędzie któregokolwiek źródła nie zapisujemy częściowych checków
+            # (inaczej zielone statusy ukryłyby błąd check-runs).
+            return
     else:
         try:
             raw = gh_run(
