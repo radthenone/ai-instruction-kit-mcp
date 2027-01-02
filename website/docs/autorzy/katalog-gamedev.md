@@ -47,7 +47,8 @@ Nowy silnik wymaga dwóch rzeczy:
 
 1. Jednego wpisu z `kind: engine` w `catalog/gamedev-providers.yaml` (oraz — jeśli silnik jest
    uruchamiany lokalnie i potrzebuje `run: ask|local|cloud` w `tools:` — definicji w
-   `src/guides/tools.py` tak, aby `KNOWN_TOOLS` i katalog pozostawały spójne).
+   `src/guides/tools.py`, bo tam żyją `env_var`, nazwy binarek i regexy detekcji w issue;
+   spójność `KNOWN_TOOLS` z katalogiem pilnuje test `test_known_tools_match_catalog_engines_and_editors`).
 2. Osobnego modułu instrukcji dla tego silnika (w ramach prac nad modułami silników, zob. `#922`).
 
 ## Weryfikacja

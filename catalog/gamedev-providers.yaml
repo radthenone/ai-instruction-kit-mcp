@@ -374,11 +374,11 @@ providers:
         paid: false
         license: MIT (wyłącznie kod i skille; wynik podlega licencji wybranego modelu AI)
         commercial: true
-        public_repo: true
+        public_repo: false
         rights_after_cancel: n/a
         terms_url: https://github.com/0x0funky/agent-sprite-forge/blob/main/LICENSE
         checked_at: "2027-01-02"
-        notes: Przed użyciem w projekcie sprawdź licencję i koszt zewnętrznego providera obrazów/wideo.
+        notes: "MIT nie daje praw do wygenerowanych obrazów; brak wyraźnego pozwolenia dla wyników w publicznym repo (public_repo: false). Przed użyciem sprawdź licencję i koszt zewnętrznego providera."
 
   - id: pixellab
     name: PixelLab
@@ -394,27 +394,28 @@ providers:
       - type: api
         env: PIXELLAB_API_KEY
         url: https://api.pixellab.ai/
+        note: "Programatyczne użycie wyłącznie przez oficjalne API api.pixellab.ai (ToS §2.2)"
       - type: mcp
         url: https://api.pixellab.ai/mcp
     plans:
       - name: free
         paid: false
-        license: Commercial allowed (wg podsumowania; zakaz trenowania modeli AI na wynikach)
+        license: "Własność wyniku po stronie użytkownika (ToS §1.3, §3.3); zakaz trenowania innych modeli bez pisemnej zgody (§1.2, §3.3) i wymóg zgodności z Open RAIL-M (§4.1)"
         commercial: true
         public_repo: false
         rights_after_cancel: n/a
-        terms_url: https://www.pixellab.ai/terms
+        terms_url: https://www.pixellab.ai/termsofservice
         checked_at: "2027-01-02"
-        notes: Limit rozdzielczości i dziennych generacji; przed commitowaniem do publicznego repo potwierdź aktualny tekst ToS.
+        notes: "ToS zaktualizowany 2026-10-30 nie rozróżnia praw między planem darmowym i płatnym. Przyjęto wersję ostrzejszą dla publicznego repo (public_repo: false) z uwagi na §1.2/§3.3 (zakaz trenowania modeli przez osoby trzecie) i Open RAIL-M (§4.1)."
       - name: paid
         paid: true
-        license: Commercial (własność wyniku po stronie użytkownika; zakaz trenowania konkurencyjnych modeli)
+        license: "Własność wyniku po stronie użytkownika (ToS §1.3, §3.3); zakaz trenowania innych modeli bez pisemnej zgody (§1.2, §3.3) i wymóg zgodności z Open RAIL-M (§4.1)"
         commercial: true
         public_repo: false
         rights_after_cancel: unverified
-        terms_url: https://www.pixellab.ai/terms
+        terms_url: https://www.pixellab.ai/termsofservice
         checked_at: "2027-01-02"
-        notes: Prawa po rezygnacji i publikacja surowych assetów w publicznym repo niezweryfikowane.
+        notes: "ToS zaktualizowany 2026-10-30 nie zawiera osobnej klauzuli o prawach po rezygnacji (unverified). Programatyczne użycie tylko przez api.pixellab.ai (§2.2); public_repo: false (wersja ostrzejsza)."
 
   - id: retro-diffusion
     name: Retro Diffusion
@@ -423,6 +424,7 @@ providers:
     dimensions: ["2d", "2.5d", "3d"]
     cost: freemium
     free_alternative: kenney
+    free_alternative_note: "kenney daje darmowe gotowe sprite'y i tekstury CC0, ale nie generuje animacji ani grafiki z promptu."
     runtime: false
     access:
       - type: browser
@@ -619,8 +621,8 @@ providers:
         paid: true
         license: Commercial (Indie do 100 000 USD przychodu/rok; Pro bez limitu; pełny eksport)
         commercial: true
-        public_repo: true
+        public_repo: false
         rights_after_cancel: unverified
         terms_url: https://cascadeur.com/help/cascadeur_end_user_agreement
         checked_at: "2027-01-02"
-        notes: Prawa po rezygnacji niezweryfikowane.
+        notes: "Brak wyraźnego pozwolenia na publiczną redystrybucję surowych plików w repo (public_repo: false); prawa po rezygnacji niezweryfikowane."

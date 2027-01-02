@@ -179,7 +179,7 @@ FILESYSTEM_ROOTS = frozenset(
 # Pliki samego kita, które AGENTS.md repo aplikacji może wymieniać — w aplikacji
 # ich nie ma i nie musi być. ``scripts/`` dzielone z aplikacją, więc tylko pliki
 # istniejące w kicie.
-KIT_ONLY_ROOTS = frozenset({"templates", "modules", "manifest.yaml", "catalog"})
+KIT_ONLY_ROOTS = frozenset({"templates", "modules", "manifest.yaml"})
 
 # Wyjścia komend kita (``design-link``, ``design-audit``): powstają dopiero po pierwszym
 # uruchomieniu, więc ich brak przed tym to nie rozjazd ścieżki.

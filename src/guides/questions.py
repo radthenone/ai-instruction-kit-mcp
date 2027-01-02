@@ -32,7 +32,8 @@ def _target(question: Question) -> str:
     if question.sets.startswith("game."):
         if question.multi:
             return (
-                f"dopisz wybrane do listy `{question.sets}` (mapa `game:`, nie nadpisuj innych grup wyboru) "
+                f"w obrębie tej grupy dopisz zaznaczone i usuń odznaczone id z listy `{question.sets}` "
+                "(mapa `game:`, nie ruszaj innych grup wyboru; brak zaznaczeń → pusta lista albo bez klucza) "
                 "w `.ai/project.profile.yaml`"
             )
         return f"`{question.sets}` (mapa `game:`) w `.ai/project.profile.yaml`"
@@ -62,13 +63,15 @@ def _current(question: Question, values: ProfileValues) -> str | None:
     return None
 
 
-def _gamedev_catalog_if_needed(manifest: Manifest, active: list[Question]) -> GamedevCatalog | None:
+def _gamedev_catalog_if_needed(
+    manifest: Manifest, active: list[Question]
+) -> tuple[GamedevCatalog | None, str | None]:
     if not any(q.options_from and q.options_from.catalog == "gamedev" for q in active):
-        return None
+        return None, None
     try:
-        return load_gamedev_catalog(manifest.kit_root)
-    except (FileNotFoundError, ValueError):
-        return None
+        return load_gamedev_catalog(manifest.kit_root), None
+    except (FileNotFoundError, ValueError) as exc:
+        return None, str(exc)
 
 
 def render_catalog(manifest: Manifest, values: ProfileValues) -> str:
@@ -97,29 +100,44 @@ def render_catalog(manifest: Manifest, values: ProfileValues) -> str:
         "",
     ]
     active = active_questions(manifest, values)
-    gamedev_catalog = _gamedev_catalog_if_needed(manifest, active)
+    gamedev_catalog, gamedev_catalog_error = _gamedev_catalog_if_needed(manifest, active)
     raw_dimension = values.get("game.dimension")
     game_dimension = raw_dimension if isinstance(raw_dimension, str) and raw_dimension != "none" else None
     for number, question in enumerate(active, start=1):
         lines.append(f"## {number}. `{question.question_id}` — {question.question}")
         lines.append("")
-        if question.options_from and question.options_from.catalog == "gamedev" and gamedev_catalog:
-            # Pytanie o silnik/edytor/bibliotekę/generator bierze opcje wprost z katalogu (ADR-0001).
-            dim_filter = None if question.options_from.kind == "engine" else game_dimension
-            providers = gamedev_catalog.filter(
-                kind=question.options_from.kind,
-                produces_any=question.options_from.produces_any,
-                dimension=dim_filter,
-            )
-            if providers:
-                lines.append(f"- Opcje: {' | '.join(f'`{p.id}`' for p in providers)}")
-                for provider in providers:
-                    lines.append(f"  - {format_provider_option(provider)}")
+        if question.options_from and question.options_from.catalog == "gamedev":
+            if gamedev_catalog_error is not None or gamedev_catalog is None:
+                lines.append(
+                    f"- ⚠ Nie udało się wczytać katalogu dostawców: {gamedev_catalog_error or 'brak pliku'}"
+                )
+            else:
+                # Pytanie o silnik/edytor/bibliotekę/generator bierze opcje wprost z katalogu (ADR-0001).
+                dim_filter = None if question.options_from.kind == "engine" else game_dimension
+                providers = gamedev_catalog.filter(
+                    kind=question.options_from.kind,
+                    produces_any=question.options_from.produces_any,
+                    dimension=dim_filter,
+                )
+                if providers:
+                    lines.append(f"- Opcje: {' | '.join(f'`{p.id}`' for p in providers)}")
+                    for provider in providers:
+                        lines.append(f"  - {format_provider_option(provider)}")
+                    if any(p.cost in ("paid", "freemium") for p in providers):
+                        lines.append(
+                            "- Zasada kosztu: domyślnie darmowe (`free`); płatne i `freemium` wybieraj tylko po zgodzie użytkownika."
+                        )
+                elif dim_filter:
+                    lines.append(f"- Opcje: brak dostawców dla wymiaru `{dim_filter}`")
+                else:
+                    lines.append("- Opcje: brak dostawców w katalogu")
         elif question.options:
             lines.append(f"- Opcje: {' | '.join(f'`{o}`' for o in question.options)}")
         default_value = question.default_for(values)
         if default_value:
             lines.append(f"- Domyślnie: `{default_value}`")
+        elif question.sets.startswith("game."):
+            lines.append("- Domyślnie: brak")
         current = _current(question, values)
         if current is not None:
             lines.append(f"- Teraz w Profilu: `{current}`")

@@ -1,9 +1,11 @@
 """Katalog dostawców gamedev oraz parsowanie/walidacja sekcji ``game:`` w Profilu (#920).
 
 Jedno źródło danych (``catalog/gamedev-providers.yaml``) ładowane bez twardych list
-dostawców w Pythonie (ADR-0001). Id silników i edytorów będących narzędziami lokalnymi
-(``godot``, ``unity``, ``blender``) są współdzielone z :data:`guides.tools.KNOWN_TOOLS`
-— ``tools:`` deklaruje *gdzie* uruchamiać program, a ``game:`` *co* projekt wybrał.
+dostawców w Pythonie (ADR-0001). Id lokalnie uruchamialnych silników i edytorów
+(``godot``, ``unity``, ``blender``) mają źródło kodu w :data:`guides.tools.KNOWN_TOOLS`
+(tam żyją też ``env_var``, binarki i regexy detekcji issue), a test spójności gwarantuje,
+że katalog je zawiera — ``tools:`` deklaruje *gdzie* uruchamiać program, a ``game:`` *co*
+projekt wybrał.
 """
 
 from __future__ import annotations
@@ -255,7 +257,10 @@ def load_gamedev_catalog(kit_root: Path, *, catalog_path: Path | None = None) ->
     path = catalog_path if catalog_path is not None else kit_root / CATALOG_REL_PATH
     if not path.is_file():
         raise FileNotFoundError(f"Brak katalogu dostawców gamedev: {path}")
-    raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    try:
+        raw = yaml.safe_load(path.read_text(encoding="utf-8"))
+    except yaml.YAMLError as exc:
+        raise ValueError(f"katalog: błąd składni YAML w {path}: {exc}") from exc
     if not isinstance(raw, Mapping):
         raise ValueError(f"katalog: oczekiwano mapy najwyższego poziomu w {path}")
     raw_providers = raw.get("providers")
@@ -359,6 +364,8 @@ def _check_provider_choice(
     field_name: str,
     item_id: str,
     warnings: list[str],
+    *,
+    dimension: str | None = None,
 ) -> None:
     expected_kind = _FIELD_KIND[field_name]
     provider = catalog.providers.get(item_id)
@@ -374,6 +381,11 @@ def _check_provider_choice(
             f"oczekiwano {expected_kind!r}"
         )
         return
+    if dimension and provider.dimensions and dimension not in provider.dimensions:
+        warnings.append(
+            f"game.{field_name}: {item_id!r} nie wspiera wymiaru {dimension!r} "
+            f"(obsługiwane: {', '.join(provider.dimensions)})"
+        )
     if provider.needs_free_alternative_warning:
         detail = f" — {provider.free_alternative_note}" if provider.free_alternative_note else ""
         warnings.append(
@@ -433,7 +445,7 @@ def parse_game(
             warnings.append(f"game.engine: oczekiwano niepustego id silnika, jest {raw_engine!r}")
         else:
             engine = raw_engine.strip()
-            _check_provider_choice(catalog, "engine", engine, warnings)
+            _check_provider_choice(catalog, "engine", engine, warnings, dimension=dimension)
 
     parsed_lists: dict[str, tuple[str, ...]] = {}
     for list_field in ("editors", "assets", "generators"):
@@ -453,9 +465,10 @@ def parse_game(
                 )
                 continue
             item_id = entry.strip()
-            if item_id not in items:
-                items.append(item_id)
-            _check_provider_choice(catalog, list_field, item_id, warnings)
+            if item_id in items:
+                continue
+            items.append(item_id)
+            _check_provider_choice(catalog, list_field, item_id, warnings, dimension=dimension)
         parsed_lists[list_field] = tuple(items)
 
     return ParsedGame(

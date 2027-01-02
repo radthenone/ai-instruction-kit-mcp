@@ -161,6 +161,24 @@ class TestGamedevCatalogFile(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "free_alternative"):
                 load_gamedev_catalog(KIT_ROOT, catalog_path=bad)
 
+    def test_yaml_syntax_error_raises_value_error(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            bad = Path(tmp) / "broken.yaml"
+            bad.write_text("providers: [unclosed\n", encoding="utf-8")
+            with self.assertRaisesRegex(ValueError, "YAML"):
+                load_gamedev_catalog(KIT_ROOT, catalog_path=bad)
+
+    def test_pixellab_public_repo_and_retro_diffusion_note(self) -> None:
+        pixellab = self.catalog.providers["pixellab"]
+        for plan in pixellab.plans:
+            self.assertEqual(plan.terms_url, "https://www.pixellab.ai/termsofservice")
+            self.assertNotIn("wg podsumowania", plan.license)
+            self.assertFalse(plan.public_repo)
+        self.assertFalse(self.catalog.providers["agent-sprite-forge"].plans[0].public_repo)
+        for plan in self.catalog.providers["cascadeur"].plans:
+            self.assertFalse(plan.public_repo)
+        self.assertTrue(self.catalog.providers["retro-diffusion"].free_alternative_note)
+
 
 class TestGameProfileParsing(unittest.TestCase):
     @classmethod
@@ -222,6 +240,19 @@ class TestGameProfileParsing(unittest.TestCase):
         self.assertIn("suno", joined)
         self.assertIn("zamiennika", joined)
         self.assertIn("nonexistent", joined)
+
+    def test_duplicate_id_and_dimension_mismatch_warn_once(self) -> None:
+        profile_data = {
+            "game": {
+                "dimension": "2d",
+                "editors": ["blender"],
+                "assets": ["missing-lib", "missing-lib"],
+            }
+        }
+        parsed = parse_game(profile_data, self.catalog)
+        missing_warnings = [w for w in parsed.warnings if "missing-lib" in w]
+        self.assertEqual(len(missing_warnings), 1, parsed.warnings)
+        self.assertTrue(any("blender" in w and "2d" in w for w in parsed.warnings), parsed.warnings)
 
     def test_resolver_exposes_game_and_warnings_in_index(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
@@ -298,11 +329,22 @@ class TestGameQuestionsAndDetection(unittest.TestCase):
         self.assertIn("`kenney`", assets_section)
         self.assertNotIn("`quaternius`", assets_section)
         self.assertNotIn("`blender`", out_2d)
+        self.assertIn("brak dostawców dla wymiaru `2d`", out_2d)
+        self.assertIn("Zasada kosztu: domyślnie darmowe", out_2d)
+        self.assertIn("usuń odznaczone id", out_2d)
+        self.assertIn("- Domyślnie: brak", out_2d)
 
         out_3d = render_catalog(self.manifest, {"domains": ("gamedev",), "game.dimension": "3d"})
         self.assertIn("`blender`", out_3d)
         self.assertIn("`mixamo`", out_3d)
         self.assertIn("`cascadeur`", out_3d)
+
+    def test_render_catalog_warns_when_catalog_fails_to_load(self) -> None:
+        from unittest import mock
+
+        with mock.patch("guides.questions.load_gamedev_catalog", side_effect=ValueError("uszkodzony YAML")):
+            out = render_catalog(self.manifest, {"domains": ("gamedev",)})
+        self.assertIn("Nie udało się wczytać katalogu dostawców: uszkodzony YAML", out)
 
     def test_list_questions_shows_current_game_values(self) -> None:
         saved = (server._kit_root, server._workspace_root)
