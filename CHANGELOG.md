@@ -23,6 +23,9 @@ Wersja w tagu `vX.Y.Z` musi zgadzać się z polem `version` w `pyproject.toml`
 - `kit-ai run start --with agy` w T3 Code raz czyta `t3 usage limits`: wyczerpany
   limit Antigravity trafia do pamięci limitów, więc już pierwszy ticket rusza
   na zapasie (#840).
+- Każdy przebieg `issue-run` / `wave-run` w T3 ma grupę wątków we własnym kolorze,
+  a na końcu w kolorze wyniku: zielony, żółty (needs-human) albo czerwony. Po
+  zmergowaniu wszystkich issue wątki grupy same przechodzą w settled (#907).
 
 ### Naprawione
 

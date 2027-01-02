@@ -137,6 +137,6 @@ migracji usuwającej dane → najbezpieczniejsze założenie jako Q/A w opisie P
 
 Wszystkie tickety zakończone, sufit albo pauzy (`kit-ai run tick` / `kit-ai run limit` → `halt`) albo halt:
 1. W T3 usuń tick i watchdog nocy (karta §4b).
-2. `kit-ai run set --ctx <CTX> finished=now` (przy halt także `halt="<powód>"`).
+2. `kit-ai run set --ctx <CTX> finished=now` (halt: też `halt="<powód>"`); T3: koniec grupy (karta §0).
 3. Opcjonalnie `kit-ai retro scan --since <data>` → linia raportu, bez issue.
 4. Ostatnia wiadomość: wynik `kit-ai run report --ctx <CTX>` bez zmian (`/goal` wymaga go w rozmowie).
